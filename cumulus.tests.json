@@ -1248,6 +1248,20 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.session-drop": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/move-sessions/run/2",
+      "value": "VaporAppTests.SessionRenderTests/testMissing",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.session-drop-recovery": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/move-sessions/steps/3/image",
+      "value": "session-drop-removed.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.mission-drop": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/move-missions/run/2",

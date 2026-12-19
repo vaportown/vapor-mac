@@ -348,11 +348,15 @@ final class SessionGridBand {
         /// AppKit uses physical coordinates. The cells start at the
         /// leading edge, with gaps and unoccupied places left empty.
         func key(at point: CGPoint, direction: LayoutDirection) -> String? {
+            cell(at: point, direction: direction)?.key
+        }
+
+        func cell(at point: CGPoint, direction: LayoutDirection) -> (key: String, frame: CGRect)? {
             let width = extent.width
             for index in ids.indices {
                 var frame = rect(index, origin: .zero)
                 if direction == .rightToLeft { frame.origin.x = width - frame.maxX }
-                if frame.contains(point) { return ids[index] }
+                if frame.contains(point) { return (ids[index], frame) }
             }
             return nil
         }

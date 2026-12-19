@@ -18,10 +18,10 @@ private final class SessionMeasurementWindow: NSWindow {
 }
 
 @MainActor
-private final class MissionDragFixture: NSObject, NSDraggingInfo {
+private final class GridDragFixture: NSObject, NSDraggingInfo {
     let draggingPasteboard = NSPasteboard.withUniqueName()
     let draggingDestinationWindow: NSWindow?
-    let draggingLocation: NSPoint
+    var draggingLocation: NSPoint
     let draggingSourceOperationMask = NSDragOperation.every
     let draggingSequenceNumber: Int
     var draggedImageLocation: NSPoint { draggingLocation }
@@ -35,14 +35,38 @@ private final class MissionDragFixture: NSObject, NSDraggingInfo {
     func slideDraggedImage(to screenPoint: NSPoint) {}
     override nonisolated func namesOfPromisedFilesDropped(atDestination url: URL) -> [String]? { nil }
 
-    init(_ window: NSWindow, at location: NSPoint, source: MissionGridDrag, serial: Int) throws {
+    private init(_ window: NSWindow, at location: NSPoint, serial: Int) {
         draggingDestinationWindow = window
         draggingLocation = location
         draggingSequenceNumber = serial
         super.init()
+    }
+
+    convenience init(_ window: NSWindow, at location: NSPoint, source: MissionGridDrag, serial: Int) throws {
+        self.init(window, at: location, serial: serial)
         let type = NSPasteboard.PasteboardType(MissionGridDrag.contentType.identifier)
         let data = try JSONEncoder().encode(source)
         XCTAssertTrue(draggingPasteboard.setData(data, forType: type))
+    }
+
+    convenience init(_ window: NSWindow, at location: NSPoint, source: String, serial: Int) {
+        self.init(window, at: location, serial: serial)
+        XCTAssertTrue(draggingPasteboard.setString(source, forType: .string))
+    }
+
+    func receiver(in view: NSView) -> NSView? {
+        guard view.bounds.contains(view.convert(draggingLocation, from: nil)) else { return nil }
+        for child in view.subviews {
+            if let target = receiver(in: child) { return target }
+        }
+        return view.registeredDraggedTypes.isEmpty ? nil : view
+    }
+
+    func release(on target: NSView) -> Bool {
+        _ = target.draggingUpdated(self)
+        guard target.prepareForDragOperation(self), target.performDragOperation(self) else { return false }
+        target.concludeDragOperation(self)
+        return true
     }
 
     func enumerateDraggingItems(options: NSDraggingItemEnumerationOptions, for view: NSView?, classes: [AnyClass],
@@ -363,18 +387,11 @@ final class SessionRenderTests: XCTestCase {
         let node = try XCTUnwrap(gridButtons(in: host)[missionIDs[0]])
         let rect = window.convertFromScreen(try XCTUnwrap((node as AnyObject).accessibilityFrame?()))
         let point = CGPoint(x: rect.midX, y: rect.midY)
-        func receiver(_ view: NSView) -> NSView? {
-            guard view.bounds.contains(view.convert(point, from: nil)) else { return nil }
-            for child in view.subviews {
-                if let target = receiver(child) { return target }
-            }
-            return view.registeredDraggedTypes.isEmpty ? nil : view
-        }
         for attempt in 1...2 {
-            let target = try XCTUnwrap(receiver(host))
             let source = MissionGridDrag(window: section.dragScope, subject: missions[attempt == 1 ? 3 : 2].gridKey.subject)
-            let drag = try MissionDragFixture(window, at: point, source: source, serial: attempt)
+            let drag = try GridDragFixture(window, at: point, source: source, serial: attempt)
             defer { drag.draggingPasteboard.releaseGlobally() }
+            let target = try XCTUnwrap(drag.receiver(in: host))
             XCTAssertFalse(target.draggingEntered(drag).isEmpty)
             await layout()
             if attempt == 1 {
@@ -382,10 +399,7 @@ final class SessionRenderTests: XCTestCase {
                 await layout()
                 XCTAssertEqual(section.rows.first?.id, missions[1].id)
             }
-            _ = target.draggingUpdated(drag)
-            let accepted = target.prepareForDragOperation(drag) && target.performDragOperation(drag)
-            if accepted { target.concludeDragOperation(drag) }
-            XCTAssertEqual(accepted, attempt == 2)
+            XCTAssertEqual(drag.release(on: target), attempt == 2)
             // Layout passes do not wait for AppKit to decode the transfer.
             if attempt == 2 {
                 let deadline = ContinuousClock.now + .seconds(5)
@@ -705,6 +719,160 @@ final class SessionRenderTests: XCTestCase {
         }
     }
 
+    // spec[verify session.grid.reorder] spec[verify session.grid.layout]
+    func testSessionDropKeepsItsTargetWhenTheGridRefreshes() async throws {
+        let app = NSApplication.shared
+        _ = app.setActivationPolicy(.prohibited)
+        precondition(app.activationPolicy() == .prohibited)
+        let now: UInt64 = 1_799_222_400
+        func task(_ index: Int, activity: String = "Reading files") -> TaskRecord {
+            TaskRecord(id: "row-\(index)", prompt: "Review changes", title: "Review session \(index)",
+                       provider: .codex, cwd: "/work", project: "Sample", rexSession: "", state: .working,
+                       headline: activity, createdAtSecs: now - 100, updatedAtSecs: now - UInt64(index))
+        }
+        let tasks = (0..<64).map { task($0) }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
+        precondition(!store.allowConnections)
+        let model = MainWindowModel(defaults: nil)
+        model.chooseDensity(.standard)
+        model.chooseOrder(.latest)
+        let grid = SessionGridView(store: store, model: model, overlayCoordinator: VaporOverlayCoordinator())
+            .environment(\.accessibilityEnabled, true)
+        let host = NSHostingView(rootView: grid)
+        host.sizingOptions = []
+        let frame = CGRect(x: 0, y: 0, width: 390, height: 440)
+        let window = SessionMeasurementWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        func layout() async {
+            for _ in 0..<8 {
+                host.layoutSubtreeIfNeeded()
+                await withCheckedContinuation { continuation in
+                    DispatchQueue.main.async { continuation.resume() }
+                }
+            }
+            XCTAssertFalse(window.isVisible)
+        }
+        func capture(_ step: String) throws {
+            guard let folder = ProcessInfo.processInfo.environment["VLINT_WALK_DIR"] else { return }
+            host.displayIfNeeded()
+            let file = URL(fileURLWithPath: folder).appendingPathComponent("session-drop-\(step).png")
+            try SnapshotRenderer.writePNG(host, to: file, size: host.bounds.size)
+        }
+        func order() -> [String] { model.layout(store).sessions.map(\.hostIdentity) }
+        func center(_ index: Int) throws -> CGPoint {
+            let key = "vapor.grid.cell." + tasks[index].hostIdentity
+            let node = try XCTUnwrap(gridButtons(in: host)[key])
+            let box = window.convertFromScreen(try XCTUnwrap((node as AnyObject).accessibilityFrame?()))
+            let point = CGPoint(x: box.midX, y: box.midY)
+            XCTAssertTrue(host.bounds.contains(host.convert(point, from: nil)))
+            return point
+        }
+        // The model changes before the spring finishes moving the cards.
+        // Start the next action at the settled location.
+        func waitForCell(_ index: Int, at point: CGPoint) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while try center(index) != point, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(16))
+                await layout()
+            }
+            XCTAssertEqual(try center(index), point)
+        }
+        func viewport(_ view: NSView) -> VaporOverlayScrollView? {
+            if let scroll = view as? VaporOverlayScrollView { return scroll }
+            for child in view.subviews {
+                if let scroll = viewport(child) { return scroll }
+            }
+            return nil
+        }
+        model.compactLayout = true
+        await layout()
+        XCTAssertEqual(order(), tasks.map(\.hostIdentity))
+        XCTAssertEqual(model.gridColumns, 1)
+        try capture("narrow")
+        model.compactLayout = false
+        window.setContentSize(CGSize(width: 1240, height: 609))
+        await layout()
+        XCTAssertEqual(model.gridColumns, 4)
+        let scroll = try XCTUnwrap(viewport(host))
+        let pitch = CGFloat(GridDensity.standard.cellHeight + GridDensity.gap)
+        scroll.contentView.scroll(to: CGPoint(x: 0, y: 8 * pitch))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        await layout()
+        let point = try center(37)
+        let source = tasks[41].hostIdentity
+        try capture("wide")
+        for attempt in 1...3 {
+            let drag = GridDragFixture(window, at: point, source: source, serial: attempt)
+            defer { drag.draggingPasteboard.releaseGlobally() }
+            let receiver = try XCTUnwrap(drag.receiver(in: host))
+            XCTAssertFalse(receiver.draggingEntered(drag).isEmpty)
+            await layout()
+            switch attempt {
+            case 1:
+                store.state.tasks[37].facets["vapor.native_session"] = .object(["id": .string("replacement")])
+            case 2:
+                store.state.tasks.remove(at: 37)
+            default:
+                // A fresh drag can move to another cell. Changing its
+                // headline while the drag is there keeps the binding.
+                drag.draggingLocation = try center(39)
+                XCTAssertFalse(receiver.draggingUpdated(drag).isEmpty)
+                store.state.tasks[38] = task(39, activity: "Editing files")
+            }
+            await layout()
+            var expected = order()
+            guard drag.release(on: receiver) == (attempt == 3) else {
+                return XCTFail("Unexpected drop result on attempt \(attempt)")
+            }
+            if attempt == 3 {
+                expected.removeAll { $0 == source }
+                expected.insert(source, at: try XCTUnwrap(expected.firstIndex(of: tasks[39].hostIdentity)))
+                let deadline = ContinuousClock.now + .seconds(5)
+                while order() != expected, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+            }
+            await layout()
+            XCTAssertEqual(order(), expected)
+            if attempt == 2 {
+                try await waitForCell(38, at: point)
+                try capture("removed")
+            }
+            if attempt == 3 { try await waitForCell(41, at: drag.draggingLocation) }
+        }
+        try capture("moved")
+    }
+
+    // spec[verify session.grid.reorder]
+    func testDragFollowsACardToItsNewCellButNotItsReplacement() {
+        let now: UInt64 = 1_799_222_400
+        let tasks = (0..<4).map { index in
+            TaskRecord(id: "row-\(index)", prompt: "Review", title: "Review \(index)", provider: .codex, cwd: "/w",
+                       project: "Sample", rexSession: "", state: .working, headline: "", createdAtSecs: now, updatedAtSecs: now)
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
+        let model = MainWindowModel(defaults: nil)
+        let ids = tasks.map(\.hostIdentity)
+        for direction in [LayoutDirection.leftToRight, .rightToLeft] {
+            let hover = SessionBandDrop.Hover()
+            func target(after removing: Int, column: Int) -> String? {
+                let grid = SessionGridBand.Document(ids: Array(ids.dropFirst(removing)), columns: 2,
+                                                    size: CGSize(width: 120, height: 52), gap: 8, keep: [])
+                let drop = SessionBandDrop(grid: grid, direction: direction, store: store, model: model, hover: hover) { key in
+                    tasks.first { $0.hostIdentity == key }
+                }
+                let x = CGFloat(direction == .leftToRight ? column : 1 - column) * 128 + 60
+                return drop.target(at: CGPoint(x: x, y: 26))?.hostIdentity
+            }
+            XCTAssertEqual(target(after: 0, column: 1), ids[1])
+            XCTAssertEqual(target(after: 1, column: 0), ids[1])
+            XCTAssertNil(target(after: 2, column: 0))
+            XCTAssertEqual(target(after: 2, column: 1), ids[3])
+        }
+    }
+
     // spec[verify session.grid.layout]
     func testGridDropCannotFollowAReplacementAtTheSameLocation() throws {
         let now: UInt64 = 1_799_222_400
@@ -717,7 +885,7 @@ final class SessionRenderTests: XCTestCase {
         let model = MainWindowModel(defaults: nil)
         let ids = tasks.map(\.hostIdentity)
         let grid = SessionGridBand.Document(ids: ids, columns: 2, size: CGSize(width: 120, height: 52), gap: 8, keep: [])
-        let drop = SessionBandDrop(grid: grid, direction: .leftToRight, store: store, model: model) {
+        let drop = SessionBandDrop(grid: grid, direction: .leftToRight, store: store, model: model, hover: .init()) {
             model.arrangement(store)[$0]
         }
         let point = CGPoint(x: 12, y: 18)

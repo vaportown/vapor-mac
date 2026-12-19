@@ -855,6 +855,18 @@
       "run": ["bash", "scripts/check-apple.sh", "debug", "VaporAppTests.MenuSearchRedrawTests/testDismissingAMenuReturnsTheNextClickDuringTheFade"],
       "sources": ["Sources/VaporUI/VaporCustomMenu.swift", "Tests/VaporAppTests/MenuSearchRedrawTests.swift"]
     },
+    "move-sessions": {
+      "title": "Move a session after the grid refreshes",
+      "start": "Use a Mac with full Xcode and Metal. A hidden window shows 64 synthetic sessions in Latest order. The fixture disables connections and app activation.",
+      "steps": [
+        {"action": "Open the narrow grid.", "expect": "Sessions appear in one column, starting with Review session 0.", "image": "session-drop-narrow.png"},
+        {"action": "Widen the window and scroll down eight rows.", "expect": "The grid shows four columns. Review session 41 sits below Review session 37.", "image": "session-drop-wide.png"},
+        {"action": "Drag session 41 over session 37. The host replaces session 37 before release. Try again and let the host remove session 37 before release.", "expect": "Both drops leave the remaining sessions in order. Session 38 now occupies the old target.", "image": "session-drop-removed.png"},
+        {"action": "Start a new drag over session 38. Move to session 39 and release after its activity changes.", "expect": "Session 41 moves between sessions 38 and 39.", "image": "session-drop-moved.png"}
+      ],
+      "run": ["scripts/check-apple.sh", "debug", "VaporAppTests.SessionRenderTests/testSessionDropKeepsItsTargetWhenTheGridRefreshes"],
+      "sources": ["Sources/VaporApp/MainWindow/SessionGridView.swift", "Sources/VaporApp/SessionSummaryViewport.swift", "Tests/VaporAppTests/SessionRenderTests.swift"]
+    },
     "move-missions": {
       "title": "Move a Mission after the previous target disappears",
       "start": "Use a Mac with full Xcode and Metal. A hidden window shows seven running Missions and synthetic sessions from one Mac. The fixture disables connections and app activation.",
