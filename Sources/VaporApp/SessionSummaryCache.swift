@@ -455,7 +455,10 @@ final class SessionSummaryCache {
                     self?.debouncing = nil
                     let due = ordinary ?? now().advanced(by: Self.interval)
                     let at = early.isEmpty ? due : min(due, now().advanced(by: .seconds(2)))
-                    self?.recheck = (at, !early.isEmpty, early.isEmpty ? nil : partial)
+                    let retry = early.isEmpty ? nil : partial.map {
+                        PartialRead(needed: $0.needed.union(early), due: $0.due)
+                    }
+                    self?.recheck = (at, !early.isEmpty, retry)
                 }
             }
             var batch = next.requests
@@ -469,6 +472,7 @@ final class SessionSummaryCache {
                     batch = next.requests
                     ordinary = nil
                 }
+                var discarded: Set<String> = []
                 var active: [String: Publication] = [:]
                 var awaitPublication: Set<String> = []
                 for original in batch {
@@ -510,10 +514,13 @@ final class SessionSummaryCache {
                         loaded = []
                         // A failed read can mean the host withdrew access.
                         // Clear the entire affected batch, including quiet rows.
-                        request = original
                         if allowEarlyCheck, attempt == 0 {
                             early.formUnion(request.replyIDs.intersection(completed))
+                            if request.tasks.count < original.tasks.count {
+                                discarded.formUnion(original.tasks.map(\.taskID))
+                            }
                         }
+                        request = original
                     }
                     guard let self, !Task.isCancelled, self.plan == next else { return }
                     var updated = self.rows
@@ -546,6 +553,9 @@ final class SessionSummaryCache {
                     if updated != self.rows { self.rows = updated }
                     self.scheduleExpiry()
                 }
+                // A partial failure can remove verified neighbors. Include
+                // them in either kind of early retry, without starting one.
+                if !early.isEmpty { early.formUnion(discarded) }
                 if ordinary == nil { ordinary = now().advanced(by: Self.interval) }
                 guard !active.isEmpty || !awaitPublication.isEmpty else { return }
                 // A neighboring preview already has a two-second wakeup.

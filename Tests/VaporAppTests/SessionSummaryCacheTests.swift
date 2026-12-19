@@ -922,6 +922,59 @@ final class SessionSummaryCacheTests: XCTestCase {
         }
     }
 
+    // spec[verify summary.reader.recovery] spec[verify summary.final.fallback]
+    func testCompletionRetryRestoresIdleNeighborsClearedByAFailedPartialRead() async {
+        for otherPreview in [false, true] {
+            var clock = ContinuousClock.now
+            var reads: [[String]] = []
+            var finishing = false
+            var failed = false
+            let cache = SessionSummaryCache(read: { request in
+                let ids = request.tasks.map(\.taskID)
+                reads.append(ids)
+                if finishing, ids.contains("work"), !failed {
+                    failed = true
+                    if otherPreview { throw CocoaError(.fileReadUnknown) }
+                    return Data(#"{"host_id":"different","sessions":[]}"#.utf8)
+                }
+                if finishing, ids == ["preview"], reads.count == 4 {
+                    return try self.data(request, pending: true, preview: true)
+                }
+                return try self.data(request, latest: finishing ? 4 : 3)
+            }, wait: { delay in clock = clock.advanced(by: delay) }, now: { clock })
+            let idle = (1..<(otherPreview ? 32 : 2)).map { task("idle\($0)", session: "s\($0)", state: .idle) }
+            let preview = otherPreview ? [task("preview", session: "p")] : []
+            let active = task("work", session: "w")
+            let done = task("work", session: "w", state: .idle)
+            let batch = ([active] + idle).map(\.id)
+            cache.setVisible(Set(batch + preview.map(\.id)), in: UUID())
+            cache.update(local: true, features: localReplies, tasks: [active] + idle + preview)
+            await cache.refresh?.value
+            XCTAssertEqual(cache.summary(idle[0])?.latest.turn, 3)
+            finishing = true
+            cache.update(local: true, features: localReplies, tasks: [done] + idle + preview)
+            await cache.refresh?.value
+            if !otherPreview {
+                XCTAssertNil(cache.summary(idle[0]))
+                XCTAssertNil(cache.chapterTitle(idle[0]))
+                clock = clock.advanced(by: .seconds(2))
+                cache.recheckIfDue { true }
+                await cache.refresh?.value
+            }
+            let first = otherPreview ? [batch, ["preview"]] : [batch]
+            let second = otherPreview ? [["work"], ["preview"]] : [["work"]]
+            let expected = first + second + first
+            XCTAssertEqual(reads, expected)
+            XCTAssertEqual(cache.summary(done)?.latest.turn, 4)
+            XCTAssertEqual(cache.summary(idle[idle.count - 1])?.latest.turn, 4)
+            XCTAssertEqual(cache.chapterTitle(idle[0]), "Check build idle1")
+            clock = clock.advanced(by: .seconds(2))
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(reads, expected)
+        }
+    }
+
     // spec[verify session.grid.activity] spec[verify summary.reader.recovery]
     func testPendingAndReboundNeighborsStayInTheReadAcrossBatchBoundaries() async {
         var reads: [[String]] = []
