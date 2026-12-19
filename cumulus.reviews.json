@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-19",
-    "evidence": "At a02d80a3 with runner 64d03df4 and map c39bd2fd, vlint 0.9.3 reports 92 journeys and 43 commands with images on 646 of 652 steps. Version 2 and a missing action failed. A note preserved the counts and an extra step added one image. Traced VLINT_WALK_DIR through the Mac and iPhone runners. The new session-layout job keeps all five tab review images. Compared every prebuilt selector and ordered checkpoint with the previous matrix on simulated iOS 17, 25, 26 and 27 plans. Combined access and ci matched every separate host capture group. All 56 CI scope tests passed, including rejection of interleaved images. Device replays run in CI.",
-    "fingerprint": "7ee5e230bd7bd3a48f5f4eee3d6444a5e1ed5d48ac4e0f5decf66a5a787ddb21"
+    "evidence": "Checked the pinned vlint 0.9.3 map and summary on Mac 2052fd1e against 92 journeys, 43 commands, source paths, session window, composer and iOS checkpoint names and VLINT_WALK_DIR handling. Version 2 and a missing action failed. A note and an extra step worked. Twelve offscreen journeys passed. Reviewed 104 distinct checkpoints. Model-backed Topics, simulator and visible replays stay on dedicated runners.",
+    "fingerprint": "2460a8fa40b66245d3f0ffc8ec93c21a8de1b26029bfeb0fffbed56eafb2131b"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -85,9 +85,9 @@
   },
   "panel.controls": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "On Mac ac931e9c the pinned Home, offline, browser, composer and session replays passed. Inspected active and waiting panels, the three-line draft with seven full rows, Open App, and both compact and wide session grids. Open offline chat works without vapord and preserves the session draft. The missing executable offers Install in Terminal, while the installed service offers Start Daemon and Retry. Compared PoolView and AppDelegate handlers to PanelShortcutTests and MainWindowKeysTests. Both suites passed.",
-    "fingerprint": "1bd53230b57cc50c320172f83638a3f02bb1ae48e7ed4fc2cf03c43238f9875d"
+    "date": "2026-12-19",
+    "evidence": "Replayed Home, menu window opening, attention, offline recovery and session selection offscreen on Mac 2052fd1e. Checked compact and wide controls, separate Start Daemon and Retry actions versus missing CLI setup, the keyboard route into the selected host and the window handler. PanelShortcutTests and MainWindowKeysTests passed, including selection and typing. Checked row actions, pending questions, and clock behavior through scrolling.",
+    "fingerprint": "4dbf8866b5e00d37358e2388564ccc8ce18eb77a93dfe61142388738d0363761"
   },
   "reset.recovery": {
     "assessment": "supported",
@@ -128,8 +128,8 @@
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-19",
-    "evidence": "Rechecked the session grid, marks, keyboard controls, and older session cases on Mac 9380ffbb with the host pin. The grid and session history tests covered Stop, a host or connection change, keyboard selection, Retry, local marks, and paging in groups of 24. At Vapor 129d326f1d, state/archive.rs compares the selected revision and confirms pane closure. Unarchive changes a Mac mark without starting a process.",
-    "fingerprint": "5791ac99e54cc1029a73d6935442279317cd62361efac042a94aa13d336b8a4b"
+    "evidence": "Reviewed archive and menu images, marked preview, retained Report 25, Retry and continuation on Mac 2052fd1e. SessionGridAppTests, MainWindowKeysTests and OlderSessionTests passed. Host, capability, wrapper and connection guards precede the local mark. Vapor v0.7.76 state/archive.rs requires a confirmed close or a missing pane for a finished task. Stop leaves work visible. Unarchive only clears the mark. Verified descending mark times, groups of 24, automatic and explicit paging, and the older reader’s host, filter, cursor and empty scan guards.",
+    "fingerprint": "d3d003f64d8f3e2f9d9211dd157d6753484c241d080f24f9833b9bd41ef3d36f"
   },
   "session.prompts": {
     "assessment": "supported",
