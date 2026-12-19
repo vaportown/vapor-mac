@@ -1407,7 +1407,7 @@
         {"action": "Expand Examples.", "expect": "The tab explains that it has no access to the original file. Opening Files on this iPhone requires a separate tap.", "image": "ios-layout-guide.png"},
         {"action": "Rename Examples to Pocket, move it earlier and save. Review and accept another copy from the Mac.", "expect": "Forum and Pocket remain beside the new shared pins. Only one Release files pin appears and Examples is selected.", "image": "ios-layout-kept.png"}
       ],
-      "run": ["scripts/replay-ios.sh", "session-actions"],
+      "run": ["scripts/replay-ios.sh", "session-layout"],
       "sources": ["Sources/VaporIOS/IOSAppDesign.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporUI/NearbyPanelReview.swift", "Sources/VaporMacCore/NearbyPanelLayout.swift", "Sources/VaporMacCore/ConversationPanel.swift", "Sources/VaporUI/PhonePanel.swift", "Sources/VaporUI/PhoneTabEditor.swift", "Sources/VaporUI/ConversationPanelSource.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Tests/VaporAppTests/NearbyPanelReviewTests.swift", "Tests/VaporMacCoreTests/NearbyPanelLayoutTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-app-design": {

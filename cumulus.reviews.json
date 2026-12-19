@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-19",
-    "evidence": "Rechecked the combined cf1613d0 and d57e75a8 journeys. Pinned vlint 0.9.3 mapped 92 journeys, 42 commands and 646 of 652 steps with images. Version 2 and a missing action failed, an attached note left counts unchanged and a new step added one image. Traced VLINT_WALK_DIR through session windows, Home, menu and iPhone output. Matched ordered capture names for tab layout, app design, the lost schedule reply and meeting recovery. Typechecked all 21 simulator UI test sources and passed 56 CI scope tests, 653 Cumulus cases, 18 iPhone and 7 document probes. Device journeys run in CI.",
-    "fingerprint": "372e4cdab5513a6fd518d3f5d1ebbbda22af71146c57f0d477897f31c344916d"
+    "evidence": "At a02d80a3 with runner 64d03df4 and map c39bd2fd, vlint 0.9.3 reports 92 journeys and 43 commands with images on 646 of 652 steps. Version 2 and a missing action failed. A note preserved the counts and an extra step added one image. Traced VLINT_WALK_DIR through the Mac and iPhone runners. The new session-layout job keeps all five tab review images. Compared every prebuilt selector and ordered checkpoint with the previous matrix on simulated iOS 17, 25, 26 and 27 plans. Combined access and ci matched every separate host capture group. All 56 CI scope tests passed, including rejection of interleaved images. Device replays run in CI.",
+    "fingerprint": "7ee5e230bd7bd3a48f5f4eee3d6444a5e1ed5d48ac4e0f5decf66a5a787ddb21"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -140,8 +140,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-19",
-    "evidence": "At 14d05024, finishShare taps Save once and checks dismissal before it checks the editor. In run 50455731294, the link, review, and restored prompt captures show one link after the original text. Their order matches the runner and journey. ShareViewController stages the selection. IOSSessionsView places IOSSharedPromptReview above the editor. Add to draft calls PromptShareTransfer.append. All 38 Mac inbox and draft tests passed on the same core sources, including interruption before and after writing, failed saves, retries, and a different pairing. Eleven simulated return cases passed. The dedicated simulator checks the revised wait.",
-    "fingerprint": "21baf21ba5fcfbb23126253b3924d30a6ef4cac3985592adee318a4acf1cebeb"
+    "evidence": "At a02d80a3 with CI matrix dff68361 and runner 64d03df4, share and share-text still run separately. The three PromptShareTests link checkpoints match the map and runner in order. ShareViewController stages the link, IOSSessionsView shows the review above the editor and Add to draft calls PromptShareTransfer.append. The relaunch assertion checks the original text and one link. All 38 Mac inbox and draft tests passed, including interruptions before and after writing, failed saves, retries and another pairing. The earlier run 50455731294 supplied the simulator captures. The share views and tests are unchanged by this split.",
+    "fingerprint": "caefca3ea984ba04e6fcfd96d051ca64985c288956729a61635c01b61f374ceb"
   },
   "shortcut.notation": {
     "assessment": "supported",

@@ -568,13 +568,18 @@ class CIScopeTests(unittest.TestCase):
                                  [step["image"] for step in journeys["ios-forum-sketch"]["steps"]])
                 media = selected("session-media")
                 details = selected("session-details")
+                layout_group = selected("session-layout")
+                self.assertEqual([case for case, _ in layout_group], [
+                    "SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits",
+                ])
+                self.assertEqual(journeys["ios-session-tabs"]["run"], ["scripts/replay-ios.sh", "session-layout"])
                 actions = selected("session-actions")
                 tabs = dict(actions)["PhonePanelTests"]
                 self.assertEqual([name + ".png" for name in tabs],
                                  [step["image"] for step in journeys["ios-panel-pins"]["steps"]])
                 panel = (ROOT / "ios/UITests/PhonePanelTests.swift").read_text()
                 self.assertEqual(re.findall(r'capture\("(ios-tabs-[-a-z]+)"\)', panel), list(tabs))
-                combined = access + media + details + actions
+                combined = access + media + details + layout_group + actions
                 self.assertEqual(combined, selected("access"))
                 self.assertEqual(len(dict(combined)), len(combined))
                 frames = [frame for _, checkpoints in combined for frame in checkpoints]
@@ -621,7 +626,7 @@ class CIScopeTests(unittest.TestCase):
                 preview = (ROOT / "Sources/VaporIOS/IOSPreview.swift").read_text()
                 binding = preview.partition("let sessionBound =")[2].partition("return TaskRecord(")[0]
                 self.assertIn('"app-design"', binding)
-                layout = dict(actions)["SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits"]
+                layout = dict(layout_group)["SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits"]
                 self.assertEqual([name + ".png" for name in layout],
                                  [step["image"] for step in journeys["ios-session-tabs"]["steps"]])
                 design = dict(actions)["SessionRowActionTests/testReviewAnAppDesignRecoverAfterWithdrawalAndReopenThePrivateItem"]
@@ -638,7 +643,7 @@ class CIScopeTests(unittest.TestCase):
                                  [step["image"] for step in journeys["ios-session-question"]["steps"]])
                 self.assertIn("SessionRowActionTests/testReturningFromALaterSessionKeepsTheListPosition", dict(actions))
         matrix = next(line for line in self.jobs["ios-journey"].splitlines() if "journey: [" in line)
-        for shard in ("host-access", "session-media", "session-details", "session-actions"):
+        for shard in ("host-access", "session-media", "session-details", "session-layout", "session-actions"):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
 
@@ -1440,6 +1445,8 @@ class CIScopeTests(unittest.TestCase):
         checks += [((test,), failure) for test in (layout, tabs) for failure in errors]
         checks += [((viewer,), ""), ((viewer,), "missing"), ((layout, tabs), ""), ((tabs, layout), ""),
                    ((layout, tabs), "interleave")]
+        combined = (recovery, layout, image, tabs, case, forum)
+        checks += [(combined, ""), ((draft,) + combined, "")]
         for cases, failure in checks:
             flags = ["-only-testing:VaporIOSUITests/" + name for name in sorted(cases)]
             command = ["xcodebuild", "-destination", "platform=iOS Simulator,id=" + phone, *flags, "test-without-building"]
@@ -1450,22 +1457,30 @@ class CIScopeTests(unittest.TestCase):
                     journey = "host-access"
                 if draft in cases or meeting in cases:
                     journey = "draft-recovery"
-                if any(test in cases for test in (layout, tabs, viewer)):
+                if layout in cases:
+                    # The combined local plan must still reject interleaved captures.
+                    journey = "session-layout"
+                    if tabs in cases:
+                        journey = "ci" if draft in cases else "access"
+                elif tabs in cases or viewer in cases:
                     journey = "session-actions"
                 path = Path(folder, "runner.json")
                 path.write_text(json.dumps({"ownedSimulator": "other" if failure == "owner" else phone,
                                             "previewBuild": "Debug", "runtimeVersion": "26.0"}))
                 with patch("sys.argv", [str(script), phone, folder, journey]):
                     exec(plan, scope)
-                if journey == "host-access":
-                    names = list(dict(scope["selected"])[recovery][:10])
-                    self.assertEqual(names[-1], "ios-model-selected")
-                elif journey == "draft-recovery":
-                    names = [name for name in dict(scope["selected"])[draft] if name.startswith("ios-notes-")]
-                    self.assertEqual(len(names), 6)
-                else:
-                    expected = dict(scope["selected"])
-                    names = [name for test in cases for name in expected[tabs if test == viewer else test]]
+                expected = dict(scope["selected"])
+                names = []
+                for test in cases:
+                    if test in (recovery, resumed):
+                        frames = expected[recovery][:10]
+                        self.assertEqual(frames[-1], "ios-model-selected")
+                    elif test in (draft, meeting):
+                        frames = [name for name in expected[draft] if name.startswith("ios-notes-")]
+                        self.assertEqual(len(frames), 6)
+                    else:
+                        frames = expected[tabs if test == viewer else test]
+                    names.extend(frames)
                 if failure == "interleave":
                     names[1] = expected[cases[1]][0]
                 actions = []

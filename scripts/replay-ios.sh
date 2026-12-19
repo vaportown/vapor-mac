@@ -192,7 +192,7 @@ control('status_bar', 'override', '--time', '9:41', '--batteryState', 'charged',
 # Mark the slide-to-type introduction seen before the first editor appears.
 control('spawn', 'defaults', 'write', 'com.apple.keyboard.preferences', 'DidShowContinuousPathIntroduction', '-bool', 'true')
 PY
-if [[ "${1:-}" == "writing" || "${1:-}" == "composer-history" || "${1:-}" == "draft-recovery" || "${1:-}" == "share" || "${1:-}" == "share-text" || "${1:-}" == "access" || "${1:-}" == "host-access" || "${1:-}" == "session-media" || "${1:-}" == "session-details" || "${1:-}" == "session-actions" ]]; then
+if [[ "${1:-}" == "writing" || "${1:-}" == "composer-history" || "${1:-}" == "draft-recovery" || "${1:-}" == "share" || "${1:-}" == "share-text" || "${1:-}" == "access" || "${1:-}" == "host-access" || "${1:-}" == "session-media" || "${1:-}" == "session-details" || "${1:-}" == "session-layout" || "${1:-}" == "session-actions" ]]; then
     run_ios_tests "$1"
     exit 0
 fi
