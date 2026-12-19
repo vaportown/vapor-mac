@@ -1,1 +1,0 @@
-- Scroll through sessions while a status highlight fades. The menu loads closed sessions in smaller groups as you approach the end of the list.
