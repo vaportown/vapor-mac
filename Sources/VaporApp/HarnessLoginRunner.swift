@@ -177,10 +177,10 @@ final class HarnessLoginRunner {
         self.outPipe = stdoutPipe
         self.errPipe = stderrPipe
 
-        let buffer = LockedOutputBuffer()
-        let handleChunk: @Sendable (Data) -> Void = { [weak self] data in
+        let buffer = LoginOutputBuffer()
+        let handleChunk: @Sendable (Data, LoginOutputBuffer.Stream) -> Void = { [weak self] data, stream in
             guard !data.isEmpty else { return }
-            let newLines = buffer.append(data)
+            let newLines = buffer.append(data, from: stream)
             for line in newLines {
                 if let url = HarnessLoginOutput.extractAuthURL(from: line) {
                     Task { @MainActor [weak self] in
@@ -191,13 +191,11 @@ final class HarnessLoginRunner {
             }
         }
 
-        stdoutPipe.start(handleChunk)
-        stderrPipe.start(handleChunk)
         proc.terminationHandler = { [weak self] terminated in
             // The final bytes are for the error message only. A process
             // that has exited cannot continue a sign-in in the browser.
-            _ = buffer.append(stdoutPipe.finish())
-            _ = buffer.append(stderrPipe.finish())
+            _ = buffer.append(stdoutPipe.finish(), from: .stdout)
+            _ = buffer.append(stderrPipe.finish(), from: .stderr)
             let status = terminated.terminationStatus
             let combinedOutput = buffer.snapshot()
             Task { @MainActor [weak self] in
@@ -225,6 +223,8 @@ final class HarnessLoginRunner {
         }
 
         do {
+            try stdoutPipe.start { handleChunk($0, .stdout) }
+            try stderrPipe.start { handleChunk($0, .stderr) }
             try proc.run()
             self.process = proc
         } catch {
@@ -289,7 +289,9 @@ final class LoginOutputPipe: @unchecked Sendable {
     private let lock = NSLock()
     private var closed = false
 
-    func start(_ receive: @escaping @Sendable (Data) -> Void) {
+    func start(_ receive: @escaping @Sendable (Data) -> Void) throws {
+        // Do not hold up cancellation if a readiness event outlives its bytes.
+        guard makeNonblocking(pipe.fileHandleForReading) else { throw POSIXError(.EIO) }
         pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
             guard let self else { return }
             let eof = self.lock.withLock {
@@ -305,6 +307,12 @@ final class LoginOutputPipe: @unchecked Sendable {
     func cancel() { _ = close(drain: false) }
     func finish() -> Data { close(drain: true) }
 
+    private func makeNonblocking(_ handle: FileHandle) -> Bool {
+        let fd = handle.fileDescriptor
+        let flags = fcntl(fd, F_GETFL)
+        return flags >= 0 && fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0
+    }
+
     private func close(drain: Bool) -> Data {
         let handle = pipe.fileHandleForReading
         handle.readabilityHandler = nil
@@ -314,10 +322,10 @@ final class LoginOutputPipe: @unchecked Sendable {
             defer { try? handle.close() }
             // A descendant may still have the write end open. Never wait
             // for EOF or chase a writer beyond the buffered pipe capacity.
-            guard drain, fcntl(handle.fileDescriptor, F_SETFL, O_NONBLOCK) == 0 else { return Data() }
+            guard drain, makeNonblocking(handle) else { return Data() }
             var tail = Data()
             for _ in 0..<64 {
-                guard let data = readAvailableBytes(from: handle) else { break }
+                guard let data = readAvailableBytes(from: handle), !data.isEmpty else { break }
                 tail.append(data)
             }
             return tail
@@ -331,31 +339,40 @@ private func readAvailableBytes(from handle: FileHandle) -> Data? {
     let fd = handle.fileDescriptor
     guard fd >= 0 else { return nil }
     var chunk = [UInt8](repeating: 0, count: 4096)
-    let count = Darwin.read(fd, &chunk, chunk.count)
+    var count: Int
+    repeat {
+        count = Darwin.read(fd, &chunk, chunk.count)
+    } while count < 0 && errno == EINTR
+    if count < 0 && errno == EAGAIN { return Data() }
     guard count > 0 else { return nil }
     return Data(chunk.prefix(count))
 }
 
 /// Thread-safe byte-buffered line collector so multi-byte UTF-8 sequences split across
 /// pipe reads are decoded cleanly without dropping chunks.
-private final class LockedOutputBuffer: @unchecked Sendable {
+final class LoginOutputBuffer: @unchecked Sendable {
+    enum Stream { case stdout, stderr }
+
     private let lock = NSLock()
-    private var partial = Data()
+    // A newline on one pipe must never split a sign-in link on the other.
+    private var partial: [Stream: Data] = [:]
     private var lines: [String] = []
     private let maxLines = 64
 
-    func append(_ chunk: Data) -> [String] {
+    func append(_ chunk: Data, from stream: Stream) -> [String] {
         lock.lock()
         defer { lock.unlock() }
-        partial.append(chunk)
+        var pending = partial.removeValue(forKey: stream) ?? Data()
+        pending.append(chunk)
         var completed: [String] = []
-        while let newlineIndex = partial.firstIndex(of: 0x0A) {
-            let lineData = partial.subdata(in: partial.startIndex..<newlineIndex)
-            partial.removeSubrange(partial.startIndex...newlineIndex)
+        while let newlineIndex = pending.firstIndex(of: 0x0A) {
+            let lineData = pending.subdata(in: pending.startIndex..<newlineIndex)
+            pending.removeSubrange(pending.startIndex...newlineIndex)
             let decoded = String(decoding: lineData, as: UTF8.self)
                 .trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
             completed.append(decoded)
         }
+        if !pending.isEmpty { partial[stream] = pending }
         if !completed.isEmpty {
             lines.append(contentsOf: completed)
             if lines.count > maxLines {
@@ -369,8 +386,8 @@ private final class LockedOutputBuffer: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         var all = lines
-        if !partial.isEmpty {
-            all.append(String(decoding: partial, as: UTF8.self))
+        for stream in [Stream.stdout, .stderr] {
+            if let bytes = partial[stream] { all.append(String(decoding: bytes, as: UTF8.self)) }
         }
         return all.joined(separator: "\n")
     }

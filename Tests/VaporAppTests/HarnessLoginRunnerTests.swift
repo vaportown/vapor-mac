@@ -128,6 +128,22 @@ final class HarnessLoginRunnerTests: XCTestCase {
         XCTAssertEqual(reportedURLs.map(\.host), ["auth.openai.com"])
     }
 
+    func testInterleavedOutputKeepsSplitLinksAndUTF8OnTheirOwnPipes() {
+        let buffer = LoginOutputBuffer()
+        let link = "https://example.invalid/sign-in?state="
+        let message = Data("Opening…".utf8)
+        XCTAssertTrue(buffer.append(Data(link.utf8), from: .stderr).isEmpty)
+        XCTAssertTrue(buffer.append(message.dropLast(), from: .stdout).isEmpty)
+        XCTAssertEqual(buffer.append(message.suffix(1) + Data("\n".utf8), from: .stdout), ["Opening…"])
+        XCTAssertEqual(buffer.append(Data("fixture\n".utf8), from: .stderr), [link + "fixture"])
+        XCTAssertEqual(HarnessLoginOutput.sanitizeErrorMessage(buffer.snapshot(), provider: .codex), "[sign-in link]")
+
+        XCTAssertTrue(buffer.append(Data("Error: ".utf8), from: .stderr).isEmpty)
+        XCTAssertTrue(buffer.append(Data("Exiting".utf8), from: .stdout).isEmpty)
+        XCTAssertTrue(buffer.append(Data((link + "fixture").utf8), from: .stderr).isEmpty)
+        XCTAssertEqual(HarnessLoginOutput.sanitizeErrorMessage(buffer.snapshot(), provider: .codex), "Error: [sign-in link]")
+    }
+
     func testExitCanBeatTheFirstReadWithoutLosingTheRedactedError() throws {
         let output = LoginOutputPipe()
         let writer = output.pipe.fileHandleForWriting
