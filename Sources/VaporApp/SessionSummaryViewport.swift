@@ -514,13 +514,16 @@ final class SessionGridBand {
             // row before lending a position to a distant selection or menu.
             let atEnd = keepEnds && (clip.minY <= 0 || clip.maxY >= d.extent.height)
             let prefetch = atEnd ? d.gap : d.step / 2
+            // A jump can pass the whole section. Even when no row is
+            // visible, only mounted positions can wrap to the other end.
+            let endBuffer = min(buffer, length)
             if first == 0 {
                 let end = Int(ceil((clip.maxY + prefetch) / d.step)) * per
-                let spare = keepEnds ? buffer : (d.keep.contains(d.ids[count - 1]) ? 1 : 0)
+                let spare = keepEnds ? endBuffer : (d.keep.contains(d.ids[count - 1]) ? 1 : 0)
                 first -= max(0, min(spare, length - end))
             } else if first + length == count {
                 let begin = Int(floor((clip.minY - prefetch) / d.step)) * per
-                let spare = keepEnds ? buffer : (d.keep.contains(d.ids[0]) ? 1 : 0)
+                let spare = keepEnds ? endBuffer : (d.keep.contains(d.ids[0]) ? 1 : 0)
                 first += max(0, min(spare, begin - first))
             } else {
                 keepEnds = false

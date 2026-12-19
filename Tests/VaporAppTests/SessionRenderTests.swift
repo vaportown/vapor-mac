@@ -1221,6 +1221,34 @@ final class SessionRenderTests: XCTestCase {
     }
 
     // spec[verify session.grid.layout] spec[verify session.grid.activity]
+    func testJumpAcrossAnOffscreenSectionAfterAShortFirstPage() {
+        let ids = (0..<24).map(String.init)
+        for towardStart in [true, false] {
+            let band = SessionGridBand()
+            func grid(_ count: Int, keeping: Set<String> = []) -> SessionGridBand.Document {
+                .init(ids: Array(ids.prefix(count)), columns: 4, size: CGSize(width: 280, height: 120),
+                      gap: 8, keep: keeping)
+            }
+            let height: CGFloat = towardStart ? 609 : 94
+            func move(_ y: CGFloat) {
+                band.update(clip: CGRect(x: 0, y: y, width: 1180, height: height), keyboard: false, pressed: false)
+            }
+            band.set(grid(4))
+            move(towardStart ? 900 : -900)
+            let target = towardStart ? ids[0] : ids[23]
+            let page = grid(ids.count, keeping: [target])
+            band.set(page)
+            move(towardStart ? -900 : 2_200)
+            let keys = band.positions.map(\.key)
+            XCTAssertEqual(Set(keys).count, keys.count)
+            XCTAssertTrue(Set(keys).isSubset(of: Set(ids)))
+            XCTAssertTrue(keys.contains(target))
+            move(towardStart ? 0 : page.extent.height - height)
+            XCTAssertTrue(Set(towardStart ? ids.prefix(4) : ids.suffix(4)).isSubset(of: Set(band.positions.map(\.key))))
+        }
+    }
+
+    // spec[verify session.grid.layout] spec[verify session.grid.activity]
     func testWiderGridAppendsOnlyTheCardsApproachingTheClip() {
         let band = SessionGridBand()
         let ids = (0..<70).map(String.init)
