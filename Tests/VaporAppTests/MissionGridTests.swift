@@ -281,6 +281,49 @@ private actor DeferredMissionPage {
     }
 
     // spec[verify mission.grid.section] spec[verify list.one] spec[verify ui.focus.navigation]
+    func testMissionHighlightFollowsOnlyTheTwoCardsThatChanged() async throws {
+        for running in [false, true] {
+            let tasks = running ? ["one", "two", "three"].map { session($0) } : [session("mission/one@desk")]
+            let store = missionStore(tasks)
+            let model = MainWindowModel(defaults: nil)
+            await model.missionGrid.load(MissionGridScope(store)) { _, _ in
+                try missionPage("desk", ids: ["one", "two", "three"], running: running,
+                                status: running ? .active : .paused)
+            }
+            let sections = model.gridSections(store, rows: model.arrangement(store))
+            let keys = sections.missions.map(\.gridKey)
+            guard keys.count == 3 else { return XCTFail("Expected three Mission cards") }
+            XCTAssertEqual(sections.managers.count, running ? 3 : 0)
+            func selected(_ key: MissionGridKey) -> Bool {
+                model.highlightsMission(key, manager: sections.managers[key], store: store)
+            }
+            func check(_ indices: [Int], after move: () -> Void, selectedIndex: Int?, line: UInt = #line) {
+                nonisolated(unsafe) var changed = Set<MissionGridKey>()
+                for key in keys {
+                    withObservationTracking { _ = selected(key) } onChange: { changed.insert(key) }
+                }
+                move()
+                XCTAssertEqual(changed, Set(indices.map { keys[$0] }), line: line)
+                XCTAssertEqual(keys.filter(selected), selectedIndex.map { [keys[$0]] } ?? [], line: line)
+            }
+
+            check([0], after: { model.moveToBoundary(last: false, store: store) }, selectedIndex: 0)
+            check([0, 1], after: { model.moveSelection(by: 1, store: store) }, selectedIndex: 1)
+            check([1, 2], after: { model.moveSelection(by: 1, store: store) }, selectedIndex: 2)
+            if running {
+                check([], after: { model.moveToBoundary(last: true, store: store) }, selectedIndex: 2)
+                check([2], after: { model.selection = nil }, selectedIndex: nil)
+            } else {
+                // The session has the first Mission's exact placement string.
+                check([2], after: { model.moveSelection(by: 1, store: store) }, selectedIndex: nil)
+                XCTAssertEqual(model.selection, keys[0].subject)
+                check([0], after: { model.moveToBoundary(last: false, store: store) }, selectedIndex: 0)
+                check([0], after: { model.filter = "unmatched" }, selectedIndex: nil)
+            }
+        }
+    }
+
+    // spec[verify mission.grid.section] spec[verify list.one] spec[verify ui.focus.navigation]
     func testStandaloneMissionsUseTheirActualPositionsAndReturnOpensTheSameHost() async throws {
         let store = missionStore([session("one"), session("two"), session("three")])
         let model = MainWindowModel(defaults: nil)
