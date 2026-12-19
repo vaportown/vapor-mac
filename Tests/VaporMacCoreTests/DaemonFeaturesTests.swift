@@ -8,7 +8,7 @@ import XCTest
 /// One independent release boundary for discovery, setup and metadata.
 /// Keep prereleases of the pinned version in the upgrade cases.
 enum ManagedHostVersions {
-    static let patch = 75
+    static let patch = 76
     static let pinned = "0.7.\(patch)"
     static let currentAndNewer = [pinned, pinned + "+build.1", "0.7.\(patch + 1)"]
     static let earlier: [String] = (24..<patch).flatMap { number in

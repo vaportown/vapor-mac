@@ -1,0 +1,1 @@
+- Start automatic summaries on a new Claude subscription when the usage meters show enough capacity. On weekly plans, a Fable limit can leave Sonnet available.
