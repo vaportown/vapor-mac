@@ -87,7 +87,7 @@ open vapor://on-device
 Offline chat and apps using Vapor’s local agent share Gemma 4 E2B (3.58 GB). If you already have that model, Vapor reuses it. Other models and provider choices stay unchanged. A failed request never switches models.
 
 <!-- watch[chat.local] -->
-Before a trip, check the model name and size and choose **Download model** while online. Keep Vapor running. It downloads the files from Hugging Face, verifies them, and tests a short reply. If you stop, retry to reuse completed files. If the model is installed, choose **Test offline**. Wait for **Ready offline** before disconnecting. Choose **Ready offline** to repeat the test without sharing your conversation.
+Before a trip, check the model name and size and choose **Download model** while online. Keep Vapor running. It downloads the files from Hugging Face, verifies them, and tests a short reply. If you stop, retry to reuse completed files. If the model is installed and the reply test fails, choose **Test offline** to try again. Vapor reuses the files on this Mac. Wait for **Ready offline** before disconnecting. Choose **Ready offline** to repeat the test without sharing your conversation.
 
 <!-- watch[chat.local] -->
 Type a question or paste text and press `⌘↩`. Press Escape to stop a reply. This chat needs no provider login and sends no prompts to a hosted model. The menu and window share a draft and conversation in memory until you quit or choose **New chat**. Your session draft stays separate. Updates wait for you to clear the chat or choose **Relaunch Now**.

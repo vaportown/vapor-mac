@@ -96,6 +96,20 @@
       "expect": ["chat.local"],
       "expectBroken": ["chat.local"]
     },
+    "local.chat.test-ready": {
+      "path": "Sources/VaporApp/OnDeviceChat.swift",
+      "before": "if failed == .testing, isReady, (error as? AgentError) == .invalidResponse {",
+      "after": "if failed == .testing, !isReady, (error as? AgentError) == .invalidResponse {",
+      "expect": ["chat.local"],
+      "expectBroken": ["chat.local"]
+    },
+    "local.chat.test-retry": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/on-device-chat/steps/3/image",
+      "value": "test-missing.png",
+      "expect": ["chat.local"],
+      "expectBroken": ["chat.local"]
+    },
     "local.chat.action": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/on-device-chat/steps/1/action",

@@ -31,9 +31,9 @@
   },
   "chat.local": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "On Mac tree 0e522b41 with VaporAgents bece5005, 49 selected XCTest cases passed. Inspected all 29 images from on-device-chat, on-device-folder, and on-device-new-file. Synthetic checks covered setup, download interruption, draft isolation, a read-only folder, and help for an unsupported test run. Apply and Undo each led to a fresh read, including after declining a second edit. New files required review and removal required confirmation. Undo worked at low memory without a prompt or download. Occupied names and external edits survived. A separate in-process Gemma 4 E2B trial with networking blocked read 120 after Apply and 32 after Undo. The trial did not use the signed app service or hosted providers.",
-    "fingerprint": "c9fa0097a28360b388b50f213d96c7eec1515cd90e9a59e6ab633653c4b5ef2a"
+    "date": "2026-12-19",
+    "evidence": "Tested with Vapor SDK 27a0cb0c. OnDeviceChatTests verifies setup cancellation, an installed model with malformed replies, draft and history retention, then a clean retry without a download. Reviewed 30 captures from on-device-chat, on-device-folder and on-device-new-file, including both window widths and review, apply, conflict and undo. The four focused XCTest suites passed all 37 tests with synthetic inputs. SharedModelCacheTests covers artifact reuse. NativeToolTurnTests and VaporLocalAgentTests cover local tools and limits.",
+    "fingerprint": "120c799c1bbd83de740172e1dcbcad362ea5718ca498cdbf44f6a5f7852895dd"
   },
   "dispatch.diagram": {
     "assessment": "supported",

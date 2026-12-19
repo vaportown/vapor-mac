@@ -1,0 +1,1 @@
+- If the offline reply test fails, choose Test offline to try again with the model already on your Mac. Vapor keeps your draft and chat in place.

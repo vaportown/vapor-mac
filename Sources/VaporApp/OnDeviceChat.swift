@@ -304,7 +304,9 @@ final class OnDeviceChat {
                 tested = false
                 let failed = activity
                 status = try? await host.client().localStatus()
-                if (error as? AgentError) == .invalidRequest {
+                if failed == .testing, isReady, (error as? AgentError) == .invalidResponse {
+                    feedback = "The model is installed, but the test got no usable reply. Choose Test offline to try again."
+                } else if (error as? AgentError) == .invalidRequest {
                     feedback = "This message is too long. Shorten it and try again."
                 } else if (error as? AgentError) == .insufficientMemory, status?.state == .insufficientMemory,
                           folder?.composing != true, folder?.showsReview != true, folder?.removal == nil {
