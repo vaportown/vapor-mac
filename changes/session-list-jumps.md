@@ -1,1 +1,0 @@
-- Jump through a long session list with fewer card updates. Vapor keeps the selected session and its menu in place when it reuses offscreen cards.
