@@ -321,7 +321,8 @@ final class CompanionRecoveryTests: XCTestCase {
                     initial: XCUIApplication.State = .runningForeground,
                     beforeRetry: XCUIApplication.State = .runningForeground) {
             var attempts = 0
-            let entered = pressHomeToBackground(state: { attempts == 0 ? initial : beforeRetry }) {
+            let entered = pressHomeToBackground(state: { attempts == 0 ? initial : beforeRetry }) { action in
+                XCTAssertEqual(action, .home)
                 defer { attempts += 1 }
                 return attempts < results.count ? results[attempts] : .unknown
             }

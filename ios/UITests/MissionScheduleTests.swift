@@ -5,6 +5,27 @@ import XCTest
 
 @MainActor
 final class MissionScheduleTests: XCTestCase {
+    func testSwitchAppsOnlyWhenHomeLeavesThePreviewInFront() {
+        func verify(_ results: [XCUIApplication.State], recheck: XCUIApplication.State = .runningForeground,
+                    actions expected: [BackgroundAction], entered: Bool) {
+            var actions: [BackgroundAction] = []
+            let result = pressHomeToBackground(state: { actions.isEmpty ? .runningForeground : recheck },
+                                               retry: .openSimulatorSettings) { action in
+                actions.append(action)
+                return results.indices.contains(actions.count - 1) ? results[actions.count - 1] : .unknown
+            }
+            XCTAssertEqual(actions, expected)
+            XCTAssertEqual(result, entered)
+        }
+        verify([.runningBackground], actions: [.home], entered: true)
+        verify([.runningForeground], recheck: .runningBackgroundSuspended, actions: [.home], entered: true)
+        verify([.runningForeground], recheck: .notRunning, actions: [.home], entered: false)
+        verify([.unknown], actions: [.home], entered: false)
+        verify([.runningForeground, .runningBackground], actions: [.home, .openSimulatorSettings], entered: true)
+        verify([.runningForeground, .runningForeground], actions: [.home, .openSimulatorSettings], entered: false)
+        verify([.runningForeground, .notRunning], actions: [.home, .openSimulatorSettings], entered: false)
+    }
+
     // spec[verify mission.edit.chat] spec[verify mission.edit.proposal] spec[verify mission.edit.metered+2]
     func testReviewOnePausedIntervalAndCheckALostReceiptWithoutSendingAgain() {
         continueAfterFailure = false
@@ -65,7 +86,7 @@ final class MissionScheduleTests: XCTestCase {
         capture("ios-interval-return")
 
         preview("B65F3B18")
-        guard pressHomeToBackground(app) else {
+        guard pressHomeToBackground(app, retry: .openSimulatorSettings) else {
             return XCTFail("Vapor did not enter the background. State \(app.state).")
         }
         app.activate()
