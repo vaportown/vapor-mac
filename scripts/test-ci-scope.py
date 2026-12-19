@@ -202,6 +202,162 @@ class CIScopeTests(unittest.TestCase):
                     calls.append(call(command, timeout=60, check=True))
                 self.assertEqual(run.call_args_list, calls)
 
+    def test_static_onboarding_launch_recovers_only_a_timely_live_checkpoint(self):
+        import json
+        import time
+        from unittest.mock import patch
+        replay = self.checkpoint_script()
+        shell = (ROOT / "scripts/replay-ios.sh").read_text()
+        # The checkpoint script owns onboarding's one launch. Do not erase
+        # stale evidence or also launch it from the shell.
+        loop = shell.split('scenario="${pair%%:*}"', 1)[1].split('python3 -IB - "$CHECKPOINT"', 1)[0]
+        guarded = re.findall(r'if \[\[ "\$scenario" != onboarding \]\]; then\n(.*?)\n    fi', loop, re.S)
+        self.assertEqual(len(guarded), 2)
+        for block, action in zip(guarded, ('rm -f "$CHECKPOINT"', 'preview_control 120 launch "$TASK_DEVICE" "$BUNDLE_ID"')):
+            self.assertEqual(loop.count(action), 1)
+            self.assertIn(action, block)
+
+        device = "7B503864-C080-45A9-8C92-140258C35135"
+        bundle = "town.vapor.ios"
+        approved = ("ready", "cold", "delayed", "timeout")
+        before_launch = ("stale", "alias", "other-device", "release", "other-bundle", "broken-link")
+        for case in (*approved, *before_launch, "explicit-error", "late-ack", "bad-ack", "wrong-ack-pid",
+                     "missing", "late", "predates", "wrong-screen", "bad-pid", "missing-pid", "wrong-pid",
+                     "signed-in", "error", "account", "failed", "network", "boolean-counter", "keychain",
+                     "push", "link", "hard-link", "early-timeout",
+                     "unbooted", "unavailable", "other-runtime", "other-data", "other-app", "dead",
+                     "old-process", "new-process", "restarted", "changed", "verification-timeout", "bad-image"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder).resolve()
+                home, app = root / "data", root / "Vapor.app"
+                app.mkdir()
+                (app / "Vapor").touch()
+                source, dest = home / "Documents/preview-checkpoint.json", root / "01-ios-onboarding.json"
+                source.parent.mkdir(parents=True)
+                if case == "stale":
+                    source.write_text("{}")
+                if case == "broken-link":
+                    source.symlink_to(root / "missing")
+                runner = root / "runner.json"
+                owned = "booted" if case == "alias" else device
+                runner.write_text(json.dumps(dict(ownedSimulator=owned, runtime="ios",
+                                                  previewBuild="Release" if case == "release" else "Debug")))
+                args = ["-", str(source), str(dest), "onboarding", "other" if case == "other-device" else owned,
+                        "other" if case == "other-bundle" else bundle, ""]
+                actions = []
+                start_ns = 1_800_000_000_000_000_000
+                now = 0
+
+                def checkpoint(seconds):
+                    result = dict(scenario="tasks" if case == "wrong-screen" else "onboarding",
+                                  passed=case != "failed", signedIn=case == "signed-in",
+                                  hasError=case == "error", accountCount=int(case == "account"),
+                                  processIdentifier=True if case == "bad-pid" else 7230,
+                                  networkAttempts=False if case == "boolean-counter" else int(case == "network"),
+                                  keychainLoaded=case == "keychain", pushRegistrationRequested=case == "push")
+                    if case == "missing-pid":
+                        result.pop("processIdentifier")
+                    if case == "link":
+                        source.symlink_to(root / "outside")
+                    source.write_text(json.dumps(result))
+                    if case == "hard-link":
+                        os.link(source, root / "outside")
+                    stamp = start_ns + int(seconds * 10**9)
+                    os.utime(source, ns=(stamp, stamp))
+
+                def wait(seconds):
+                    nonlocal now
+                    self.assertGreater(seconds, 0)
+                    now += seconds
+                    self.assertLessEqual(now, 240.001)
+                    if case == "delayed" and now >= 77 and not source.exists():
+                        checkpoint(now)
+
+                def run(command, *, timeout, **options):
+                    nonlocal now
+                    self.assertGreater(timeout, 0)
+                    if command == ["check-frame"]:
+                        actions.append("check")
+                        self.assertEqual(options["stdin"].read(), b"onboarding image")
+                        return subprocess.CompletedProcess(command, 1 if case == "bad-image" else 0)
+                    self.assertTrue(options["check"])
+                    if command[0] == "/bin/ps":
+                        self.assertIn("123" if case == "wrong-ack-pid" else "7230", command)
+                        self.assertLessEqual(timeout, 5)
+                        actions.append("pid")
+                        if case == "dead":
+                            raise subprocess.CalledProcessError(1, command)
+                        if case == "changed":
+                            source.write_text("{}")
+                        after = {"old-process": -1, "new-process": 240}.get(case, 1)
+                        if case == "restarted" and actions.count("pid") == 2:
+                            after += 1
+                        stamp = time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(start_ns // 10**9 + after))
+                        return subprocess.CompletedProcess(command, 0, f"{stamp} {app}/Vapor\n")
+                    self.assertEqual(command[:2], ["xcrun", "simctl"])
+                    action = command[2]
+                    actions.append(action)
+                    if action == "launch":
+                        self.assertEqual(command[3:], [device, bundle])
+                        self.assertEqual(options["env"]["SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO"], "onboarding")
+                        self.assertEqual(timeout, 240)
+                        if case in ("ready", "cold", "delayed", "late-ack", "bad-ack", "wrong-ack-pid"):
+                            now = {"cold": 155, "late-ack": 231}.get(case, 2)
+                            if case not in ("delayed", "late-ack"):
+                                checkpoint(now)
+                            pid = "123" if case == "wrong-ack-pid" else "7230"
+                            return subprocess.CompletedProcess(command, 0, "" if case == "bad-ack" else f"{bundle}: {pid}\n")
+                        now = 120 if case == "early-timeout" else timeout
+                        if case != "missing":
+                            checkpoint({"predates": -1, "late": 241}.get(case, now - 1))
+                        if case == "explicit-error":
+                            raise subprocess.CalledProcessError(1, command)
+                        partial = b"town.vapor.ios: 999" if case == "wrong-pid" else None
+                        raise subprocess.TimeoutExpired(command, timeout, output=partial)
+                    if action == "list":
+                        self.assertEqual(command[3:], ["devices", "-j"])
+                        self.assertLessEqual(timeout, 15)
+                        row = dict(udid=device, state="Shutdown" if case == "unbooted" else "Booted",
+                                   isAvailable=case != "unavailable")
+                        if case == "verification-timeout":
+                            now += 46
+                        devices = {"wrong" if case == "other-runtime" else "ios": [row]}
+                        return subprocess.CompletedProcess(command, 0, json.dumps(dict(devices=devices)))
+                    self.assertEqual(command[3], device)
+                    if action == "get_app_container":
+                        self.assertEqual(command[4], bundle)
+                        self.assertLessEqual(timeout, 15)
+                        path = {"app": app, "data": home}[command[-1]]
+                        return subprocess.CompletedProcess(command, 0, str(root if case == "other-" + command[-1] else path))
+                    self.assertEqual(command[2:-1], ["io", device, "screenshot"])
+                    command[-1].write_bytes(b"onboarding image")
+                    return subprocess.CompletedProcess(command, 0)
+
+                with patch("sys.argv", args), patch.dict(os.environ, VAPOR_IOS_FRAME_CHECK="check-frame"), \
+                        patch("builtins.print"), patch("subprocess.run", run), patch("time.sleep", wait), \
+                        patch("time.time_ns", return_value=start_ns), patch("time.monotonic", lambda: now):
+                    if case in approved:
+                        exec(replay, {})
+                        self.assertEqual(actions[-2:], ["io", "check"])
+                        self.assertEqual(dest.with_suffix(".png").read_bytes(), b"onboarding image")
+                        self.assertEqual(dest.read_bytes(), source.read_bytes())
+                        self.assertEqual(json.loads(runner.read_text()).get("firstLaunchAcknowledgementTimedOut"),
+                                         True if case == "timeout" else None)
+                        if case == "timeout":
+                            self.assertEqual(actions[:-2], ["launch", "list", "pid", "get_app_container",
+                                                           "get_app_container", "pid"])
+                    else:
+                        failure = {"explicit-error": subprocess.CalledProcessError, "missing": subprocess.TimeoutExpired,
+                                   "early-timeout": subprocess.TimeoutExpired}
+                        for invalid in ("wrong-screen", "failed", "network", "boolean-counter", "keychain", "push"):
+                            failure[invalid] = AssertionError
+                        with self.assertRaises(failure.get(case, SystemExit)):
+                            exec(replay, {})
+                        self.assertFalse(dest.with_suffix(".png").exists())
+                        if case != "bad-image":
+                            self.assertNotIn("io", actions)
+                    self.assertEqual(actions.count("launch"), 0 if case in before_launch else 1)
+
     def test_slow_static_preview_requires_the_original_live_application(self):
         import json
         from unittest.mock import patch
