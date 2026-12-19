@@ -639,6 +639,46 @@ private final class IOSTabStub: URLProtocol {
         XCTAssertNil(sheetSwitchCenter(row, in: .null))
     }
 
+    func testSessionRowNeedsTwoCompleteReadsBeforeTheDeadline() {
+        typealias Sample = SettledSessionRow.Sample
+        let window = CGRect(x: 0, y: 0, width: 393, height: 852)
+        let row = CGRect(x: 16, y: 269, width: 317, height: 87)
+        let actions = CGRect(x: 333, y: 269, width: 44, height: 44)
+        let ready: Sample = (window, row, actions)
+        func check(_ samples: [Sample?], line: UInt = #line) {
+            var time: TimeInterval = 0
+            var reads = 0
+            let target = SettledSessionRow.measure(now: { time }, pause: { time += $0 }) {
+                defer { reads += 1 }
+                return reads < samples.count ? samples[reads] : nil
+            }
+            XCTAssertEqual(target?.row, row, line: line)
+            XCTAssertEqual(reads, samples.count, line: line)
+            if reads == 2 { XCTAssertEqual(time, 0.1, line: line) }
+        }
+        check([ready, ready])
+        check([ready, nil, ready, ready])
+        check([ready, (window.offsetBy(dx: 1, dy: 0), row, actions), ready, ready])
+        check([ready, (window, CGRect(x: 16, y: 269, width: 317, height: 88), actions), ready, ready])
+        check([ready, (window, row, CGRect(x: 333, y: 269, width: 45, height: 44)), ready, ready])
+        let overlap: Sample = (window, row, actions.offsetBy(dx: -2, dy: 0))
+        let shifted: Sample = (window, row, actions.offsetBy(dx: 0, dy: 2))
+        check([overlap, overlap, shifted, shifted, ready, ready])
+        let clipped: Sample = (CGRect(x: 0, y: 0, width: 375, height: 852), row, actions)
+        let small: Sample = (window, row, CGRect(x: 333, y: 269, width: 43, height: 44))
+        check([clipped, clipped, small, small, ready, ready])
+
+        var time: TimeInterval = 0
+        var reads = 0
+        let expired = SettledSessionRow.measure(now: { time }, pause: { time += $0 }) {
+            reads += 1
+            time += 8
+            return ready
+        }
+        XCTAssertNil(expired)
+        XCTAssertEqual(reads, 2)
+    }
+
     private func rotate(_ app: XCUIApplication, landscape: Bool, line: UInt = #line) async throws {
         XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
         // The device acknowledges the change before the app rotates. A control

@@ -904,7 +904,22 @@ class CIScopeTests(unittest.TestCase):
         helper = source.split("private func openBuildSession(", 1)[1].split("\n    }", 1)[0]
         self.assertEqual(helper.count("tapSheetTarget(row,"), 1)
         self.assertIn('tapSheetTarget(row, in: app, "Mac Studio build", titleBand: true', helper)
-        tap = (ROOT / "ios/UITests/TapTarget.swift").read_text().split("func tapSheetTarget(", 1)[1].split("\n}", 1)[0]
+        before, after = helper.split("tapSheetTarget(row,", 1)
+        self.assertIn('app.buttons["ios.sessions.actions.studio:studio-build"]', before)
+        ready = before.split("guard let target = SettledSessionRow.measure(", 1)[1]
+        for check in ("app.state == .runningForeground", "window.exists", "row.exists", "actions.exists",
+                      "row.isEnabled", "actions.isEnabled", "row.isHittable", "actions.isHittable",
+                      "return (window.frame, frame, actions.frame)"):
+            self.assertIn(check, ready)
+        self.assertIn("settledRow: target", after)
+        self.assertNotRegex(helper, r"(?m)^\s*(?:repeat\s*\{|while\b|for\s+\w+\s+in\b)")
+        targets = (ROOT / "ios/UITests/TapTarget.swift").read_text()
+        settle = targets.split("struct SettledSessionRow:", 1)[1].split("\n}", 1)[0]
+        self.assertIn("SheetTransitionPoll(deadline: now() + 15)", settle)
+        self.assertIn("current == previous", settle)
+        self.assertNotIn(".tap()", settle)
+        tap = targets.split("func tapSheetTarget(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("bounds != settledRow.window", tap)
         self.assertIn("bounds.contains(frame)", tap)
         self.assertIn("frame.divided(atDistance: 44, from: .minYEdge).slice", tap)
         self.assertEqual(tap.count(".tap()"), 1)
