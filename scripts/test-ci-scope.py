@@ -962,12 +962,32 @@ class CIScopeTests(unittest.TestCase):
 
     def test_recovery_captures_the_foreground_simulator_without_an_app_element_snapshot(self):
         source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
-        capture = source.split("private func capture(_ name: String)", 1)[1].split("\n    }", 1)[0]
+        capture = source.split("private func capture(_ name: String", 1)[1].split("\n    }", 1)[0]
         self.assertNotIn("app.screenshot()", capture)
         self.assertLess(capture.index(".runningForeground"), capture.index("XCUIScreen.main.screenshot()"))
         self.assertIn(".pngRepresentation", capture)
         self.assertIn("attachment.name = name", capture)
         self.assertIn(".keepAlways", capture)
+
+    def test_access_recovery_holds_each_screen_through_model_selection(self):
+        import json
+        import re
+        source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
+        capture = source.split("private func capture(_ name: String", 1)[1].split("\n    }", 1)[0]
+        request = capture.index("try QuestionFrame.request(name)")
+        self.assertIn("if let check", capture[:request])
+        self.assertIn("check()", capture[:request])
+        self.assertIn("check()", capture[request:])
+        self.assertIn(".runningForeground", capture[request:])
+        self.assertIn("return XCTFail", capture.split("catch {", 1)[1])
+        test = source.split("func testAccessRetryThenSwitchMacAndChooseADifferentDestinationForTheDraft()", 1)[1]
+        names = re.findall(r'capture\("([^"]+)"\) \{', test.split("\n    }", 1)[0])
+        self.assertEqual(len(names), 10)
+        self.assertEqual(names[-4:], ["ios-model-closed", "ios-model-tiers", "ios-model-frontier", "ios-model-selected"])
+        steps = json.loads((ROOT / "vlint.journeys.json").read_bytes())["journeys"]["ios-access-and-hosts"]["steps"]
+        self.assertEqual([name + ".png" for name in names], [step["image"] for step in steps[:len(names)]])
+        helper = (ROOT / "ios/UITests/QuestionFrame.swift").read_text()
+        self.assertIn('name == "ios-access-retry"', helper)
 
     def test_queue_cancellation_refocuses_before_typing_each_message_once(self):
         source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
@@ -1372,6 +1392,10 @@ class CIScopeTests(unittest.TestCase):
         checks += [((forum,), failure) for failure in errors]
         image = "SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage"
         checks += [((image,), failure) for failure in errors]
+        recovery = "CompanionRecoveryTests"
+        resumed = recovery + "/testAccessRetryThenSwitchMacAndChooseADifferentDestinationForTheDraft"
+        checks += [((recovery,), failure) for failure in errors]
+        checks += [((resumed,), ""), ((resumed,), "missing")]
         checks += [((case, forum), ""), ((forum, case), ""), ((case, forum), "interleave")]
         for cases, failure in checks:
             flags = ["-only-testing:VaporIOSUITests/" + name for name in sorted(cases)]
@@ -1379,12 +1403,18 @@ class CIScopeTests(unittest.TestCase):
             with self.subTest(cases=cases, failure=failure), tempfile.TemporaryDirectory() as folder:
                 scope = {"__file__": str(script)}
                 journey = "session-media" if image in cases else "session-details"
+                if recovery in cases or resumed in cases:
+                    journey = "host-access"
                 with patch("sys.argv", [str(script), phone, folder, journey]):
                     exec(plan, scope)
                 path = Path(folder, "runner.json")
                 path.write_text(json.dumps({"ownedSimulator": "other" if failure == "owner" else phone,
                                             "previewBuild": "Debug"}))
-                names = [name for test in cases for name in dict(scope["selected"])[test]]
+                if journey == "host-access":
+                    names = list(dict(scope["selected"])[recovery][:10])
+                    self.assertEqual(names[-1], "ios-model-selected")
+                else:
+                    names = [name for test in cases for name in dict(scope["selected"])[test]]
                 if failure == "interleave":
                     names[1] = dict(scope["selected"])[forum][0]
                 actions = []
@@ -1412,9 +1442,11 @@ class CIScopeTests(unittest.TestCase):
                         request = frames / "writing"
                         request.write_text(json.dumps(data))
                         request.rename(frames / "request")
-                        limit = time.monotonic() + 3
+                        # Allow the worker to be scheduled on a busy build host.
+                        # The separate clock test enforces the actual capture deadlines.
+                        limit = time.monotonic() + 12
                         while not (frames / "failed").exists() and not (response.exists() and failure != "stale"):
-                            self.assertLess(time.monotonic(), limit)
+                            self.assertLess(time.monotonic(), limit, f"No worker response for {name}")
                             time.sleep(0.01)
                         if failure and failure != "assertion" and (failure != "interleave" or i == 1): break
                         self.assertEqual(response.read_bytes(), b"\x89PNG\r\n\x1a\nframe")
