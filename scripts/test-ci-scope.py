@@ -600,7 +600,9 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual([name + ".png" for name in notes],
                                      [step["image"] for step in journeys["ios-meeting-notes"]["steps"]])
                     source = (ROOT / "ios/UITests/PromptDraftRecoveryTests.swift").read_text()
-                    self.assertEqual(re.findall(r'capture\("(ios-notes-[-a-z]+)", in: app\)', source), notes)
+                    self.assertEqual(re.findall(r'captureNote\("(ios-notes-[-a-z]+)"\) \{', source), notes)
+                    self.assertEqual(source.count("QuestionFrame.request(name)"), 1)
+                    self.assertIn('name == "ios-notes-recovered"', (ROOT / "ios/UITests/QuestionFrame.swift").read_text())
                 groups = {"session-media": dict(media), "session-actions": dict(actions)}
                 for journey, test, shard in [
                     ("ios-nearby-folder", "testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect", "session-media"),
@@ -1409,6 +1411,9 @@ class CIScopeTests(unittest.TestCase):
         checks += [((recovery,), failure) for failure in errors]
         checks += [((resumed,), ""), ((resumed,), "missing")]
         checks += [((case, forum), ""), ((forum, case), ""), ((case, forum), "interleave")]
+        draft = "PromptDraftRecoveryTests"
+        meeting = draft + "/testInterruptedMeetingSaveOpensTheReviewedTranscriptAndPreservesPrompt"
+        checks += [((test,), failure) for test in (draft, meeting) for failure in errors]
         layout = "SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits"
         tabs = "IOSTabScreenTests"
         viewer = tabs + "/testSharedMacTabInPortraitAndLandscape"
@@ -1423,6 +1428,8 @@ class CIScopeTests(unittest.TestCase):
                 journey = "session-media" if image in cases else "session-details"
                 if recovery in cases or resumed in cases:
                     journey = "host-access"
+                if draft in cases or meeting in cases:
+                    journey = "draft-recovery"
                 if any(test in cases for test in (layout, tabs, viewer)):
                     journey = "session-actions"
                 path = Path(folder, "runner.json")
@@ -1433,6 +1440,9 @@ class CIScopeTests(unittest.TestCase):
                 if journey == "host-access":
                     names = list(dict(scope["selected"])[recovery][:10])
                     self.assertEqual(names[-1], "ios-model-selected")
+                elif journey == "draft-recovery":
+                    names = [name for name in dict(scope["selected"])[draft] if name.startswith("ios-notes-")]
+                    self.assertEqual(len(names), 6)
                 else:
                     expected = dict(scope["selected"])
                     names = [name for test in cases for name in expected[tabs if test == viewer else test]]
@@ -1482,6 +1492,24 @@ class CIScopeTests(unittest.TestCase):
                 calls = 0 if failure in ("owner", "device", "unexpected", "stale", "missing") else (
                     1 if failure in ("timeout", "empty", "interleave") else len(names))
                 self.assertEqual(actions, ([] if failure == "owner" else ["xcodebuild"]) + ["xcrun"] * calls)
+
+    def test_relaunch_without_the_meeting_does_not_request_meeting_frames(self):
+        import time
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        phone = "12345678-90AB-4CDE-8123-0123456789AB"
+        with tempfile.TemporaryDirectory() as folder:
+            scope = {"__file__": str(script)}
+            with patch("sys.argv", [str(script), phone, folder, "draft-recovery"]):
+                exec(plan, scope)
+            for case in ("PromptDraftRecoveryTests/testEditingUndoRedoRefusedSendAndOrdinaryRelaunch", "MissionScheduleTests"):
+                command = ["xcodebuild", "-only-testing:VaporIOSUITests/" + case, "test-without-building"]
+                with self.subTest(case=case), patch("subprocess.run") as runner:
+                    result = scope["run_xctest"](command, phone, time.monotonic() + 10, timeout=10)
+                    self.assertIs(result, runner.return_value)
+                    runner.assert_called_once_with(command, timeout=10)
 
     def test_only_the_first_simctl_image_can_take_longer_than_45_seconds(self):
         import json

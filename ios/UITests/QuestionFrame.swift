@@ -48,6 +48,7 @@ enum QuestionFrame {
         let first = name == "ios-question-review" || name == "ios-forum-image-copy"
             || name == "ios-turn-image-confirm" || name == "ios-access-retry"
             || name == "Shared tab on Studio" || name == "ios-layout-review"
+            || name == "ios-notes-recovered"
         let seconds = first ? 95 : 50
         let deadline = ContinuousClock.now + .seconds(seconds)
         while ContinuousClock.now < deadline {

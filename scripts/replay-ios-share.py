@@ -280,6 +280,12 @@ def run_xctest(arguments, device, deadline, **options):
     resumed = recovery + "/testAccessRetryThenSwitchMacAndChooseADifferentDestinationForTheDraft"
     if journey == "host-access" and (recovery in arguments or resumed in arguments):
         groups.append(ACCESS_RECOVERY_FRAMES)
+    draft = "-only-testing:VaporIOSUITests/PromptDraftRecoveryTests"
+    meeting = draft + "/testInterruptedMeetingSaveOpensTheReviewedTranscriptAndPreservesPrompt"
+    if journey == "draft-recovery" and (draft in arguments or meeting in arguments):
+        # Only the interrupted meeting method holds its screens for simctl.
+        names = dict(selected)["PromptDraftRecoveryTests"]
+        groups.append(tuple(name for name in names if name.startswith("ios-notes-")))
     # Only the shared-tab replay in this class drives the viewer. A launch
     # recovery can select just that method, without the layout replay.
     tabs = "-only-testing:VaporIOSUITests/IOSTabScreenTests"
