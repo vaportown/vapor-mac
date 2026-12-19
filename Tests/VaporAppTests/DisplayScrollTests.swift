@@ -103,11 +103,88 @@ private struct AppKitWork {
 }
 
 #if DEBUG
+/// The display link can fire inside an AppKit call. Split the run loop
+/// timeline at the same instants as the display samples, independently of
+/// whether the enclosing call has returned.
+@MainActor
+private final class ScrollRunLoop {
+    enum Phase { case awake, observers, waiting }
+    typealias Stamp = (cpu: UInt64, wall: Double)
+    private struct Interval {
+        var observerMs = 0.0, observerCPU = 0.0
+        var waitMs = 0.0, waitCPU = 0.0
+    }
+
+    private var previous: Stamp?
+    private var phase = Phase.awake
+    private var interval = Interval()
+    private var samples: [Interval] = []
+
+    private var observers: [CFRunLoopObserver] = []
+
+    func start() {
+        precondition(observers.isEmpty)
+        let before = CFRunLoopActivity.beforeWaiting.rawValue
+        let wake = CFRunLoopActivity.afterWaiting.rawValue
+        let boundary = CFRunLoopActivity.entry.rawValue | CFRunLoopActivity.exit.rawValue
+        func observer(_ mask: CFOptionFlags, order: CFIndex) -> CFRunLoopObserver {
+            CFRunLoopObserverCreateWithHandler(nil, mask, true, order) { [weak self] _, activity in
+                MainActor.assumeIsolated {
+                    let next: Phase = activity == .beforeWaiting ? (order < 0 ? .observers : .waiting) : .awake
+                    self?.mark(next, at: (clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), CACurrentMediaTime()))
+                }
+            }
+        }
+        // Bracket other before-wait observers. Timing the entire span
+        // through wake-up as sleep would include their main-thread work.
+        observers = [observer(before | wake | boundary, order: -100_000_000),
+                     observer(before, order: 100_000_000)]
+        for observer in observers { CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes) }
+    }
+
+    func stop() {
+        for observer in observers { CFRunLoopObserverInvalidate(observer) }
+        observers.removeAll()
+    }
+
+    func mark(_ next: Phase, at stamp: Stamp) {
+        defer { phase = next }
+        guard let previous else { return }
+        self.previous = stamp
+        let cpu = (Double(stamp.cpu) - Double(previous.cpu)) / 1_000_000
+        let wall = (stamp.wall - previous.wall) * 1_000
+        switch phase {
+        case .awake: break
+        case .observers:
+            interval.observerMs += wall
+            interval.observerCPU += cpu
+        case .waiting:
+            interval.waitMs += wall
+            interval.waitCPU += cpu
+        }
+    }
+
+    func tick(at stamp: Stamp) {
+        if previous != nil {
+            mark(phase, at: stamp)
+            samples.append(interval)
+            interval = Interval()
+        }
+        previous = stamp
+    }
+
+    func report() -> [String: [Double]] {
+        ["observerMs": samples.map(\.observerMs), "observerCPU": samples.map(\.observerCPU),
+         "waitMs": samples.map(\.waitMs), "waitCPU": samples.map(\.waitCPU)]
+    }
+}
+
 /// Keep the first traversal separate from the later edit trials. A move can
 /// return before SwiftUI paints. Leave its counters attached until the next
 /// callback, including the one that starts the return trip.
 @MainActor
 private final class FirstScrollWork {
+    let loop = ScrollRunLoop()
     private let steps: [SessionGridMeasurement]
     private var appKit: [AppKitWork]
     private var current: Int?
@@ -413,6 +490,29 @@ final class DisplayScrollTests: XCTestCase {
         XCTAssertEqual(report["eventsAcrossMoves"] as? [Int], [1, 0])
     }
 
+    func testRunLoopSplitsWaitAndObserverWorkAtTheDisplayCallback() throws {
+        let loop = ScrollRunLoop()
+        loop.mark(.observers, at: (0, 0))
+        loop.mark(.waiting, at: (100, 0.5))
+        loop.tick(at: (1_000_000, 1))
+        loop.mark(.awake, at: (1_250_000, 1.25))
+        loop.mark(.observers, at: (2_000_000, 1.5))
+        loop.tick(at: (3_000_000, 2))
+        loop.mark(.waiting, at: (4_000_000, 2.25))
+        loop.mark(.awake, at: (4_250_000, 2.5))
+        loop.mark(.observers, at: (4_500_000, 2.625))
+        loop.mark(.waiting, at: (5_000_000, 2.75))
+        loop.mark(.awake, at: (5_500_000, 2.875))
+        loop.tick(at: (6_000_000, 3))
+        loop.tick(at: (7_000_000, 4))
+        loop.mark(.observers, at: (7_500_000, 4.25))
+        let report = loop.report()
+        XCTAssertEqual(report["observerMs"], [500, 375, 0])
+        XCTAssertEqual(report["observerCPU"], [1, 1.5, 0])
+        XCTAssertEqual(report["waitMs"], [250, 375, 0])
+        XCTAssertEqual(report["waitCPU"], [0.25, 0.75, 0])
+    }
+
     func testPairedScrollSamplesThePreviousMoveAndExcludesWarmup() throws {
         let trace = ScrollTrace(frames: 120, shift: 0)
         let shifted = ScrollTrace(frames: 120, shift: 1)
@@ -570,7 +670,11 @@ final class DisplayScrollTests: XCTestCase {
         }
 #if DEBUG
         probe.firstPass = first
-        defer { SessionGridMeasurement.active = nil }
+        first.loop.start()
+        defer {
+            first.loop.stop()
+            SessionGridMeasurement.active = nil
+        }
 #endif
         let link = host.displayLink(target: probe, selector: #selector(ScrollDisplayProbe.tick))
         let hz = Float(cadence.hz)
@@ -602,6 +706,9 @@ final class DisplayScrollTests: XCTestCase {
 #if DEBUG
         receipt["firstPass"] = first.report()
         XCTAssertNotNil(receipt["firstPass"])
+        let loop = first.loop.report()
+        XCTAssertTrue(loop.values.allSatisfy { $0.count == cadence.framesPerPass })
+        receipt["firstRunLoop"] = loop
 #endif
         receipt["steady"] = cadence.stats(Array(samples.prefix(cadence.framesPerPass)))
         receipt["returning"] = cadence.stats(Array(samples.dropFirst(cadence.framesPerPass).prefix(cadence.framesPerPass)))
@@ -840,9 +947,16 @@ private final class ScrollDisplayProbe: NSObject {
         guard warmup == 0 else { warmup -= 1; return }
         visible = visible && scroll.window?.occlusionState.contains(.visible) == true
         let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-        guard let move = run.advance(at: CACurrentMediaTime(), cpu: cpu) else { return }
+        let time = CACurrentMediaTime()
+        guard let move = run.advance(at: time, cpu: cpu) else { return }
 #if DEBUG
-        if let firstPass, !firstPass.begin(run.intervals.count) { self.firstPass = nil }
+        if let firstPass {
+            firstPass.loop.tick(at: (cpu, time))
+            if !firstPass.begin(run.intervals.count) {
+                firstPass.loop.stop()
+                self.firstPass = nil
+            }
+        }
         if let trace, !trace.sample(cpu: cpu) {
             link.invalidate()
             return
