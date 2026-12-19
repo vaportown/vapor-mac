@@ -1564,7 +1564,7 @@
     },
     "replay.ios-access-note": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-access-and-hosts/steps/6",
+      "pointer": "/journeys/ios-access-and-hosts/steps/10",
       "value": {"action": "Reconnect with a saved list of computers.", "expect": "Saved computers remain available to browse. Sending waits for the current list.", "image": "ios-saved-macs.png", "note": "Simulated connection"},
       "expect": [],
       "expectBroken": []
@@ -1599,7 +1599,7 @@
     },
     "replay.ios-access-action": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-access-and-hosts/steps/7/action",
+      "pointer": "/journeys/ios-access-and-hosts/steps/11/action",
       "value": "Open Logins and choose Mac Studio.",
       "expect": ["journeys.replay"],
       "expectBroken": []
@@ -1613,21 +1613,21 @@
     },
     "replay.ios-forum-return": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-access-and-hosts/steps/10/image",
+      "pointer": "/journeys/ios-access-and-hosts/steps/14/image",
       "value": "ios-forum-later.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.ios-apps-return": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-access-and-hosts/steps/16/image",
+      "pointer": "/journeys/ios-access-and-hosts/steps/20/image",
       "value": "ios-apps-later.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.ios-apps-layout": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-access-and-hosts/steps/13/image",
+      "pointer": "/journeys/ios-access-and-hosts/steps/17/image",
       "value": "ios-apps-library.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -1662,21 +1662,21 @@
     },
     "replay.ios-notifications-off": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-access-and-hosts/steps/17/image",
+      "pointer": "/journeys/ios-access-and-hosts/steps/21/image",
       "value": "ios-notifications-restored.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.ios-notifications-restored": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-access-and-hosts/steps/18/image",
+      "pointer": "/journeys/ios-access-and-hosts/steps/22/image",
       "value": "ios-notifications-off.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
     "replay.ios-microphone-revoked": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-access-and-hosts/steps/23/image",
+      "pointer": "/journeys/ios-access-and-hosts/steps/27/image",
       "value": "ios-microphone-ready.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]

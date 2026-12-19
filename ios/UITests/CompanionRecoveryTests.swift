@@ -13,18 +13,31 @@ final class CompanionRecoveryTests: XCTestCase {
         app.launch()
     }
 
-    private func capture(_ name: String) {
-        // A transition can stall XCTest while it snapshots the application
-        // element. Capture the simulator screen after verifying its owner.
+    private func capture(_ name: String, check: (() -> Bool)? = nil) {
         guard app.state == .runningForeground || app.wait(for: .runningForeground, timeout: 5) else {
             return XCTFail("Vapor left the foreground before \(name).")
         }
-        let attachment = XCTAttachment(data: XCUIScreen.main.screenshot().pngRepresentation,
-                                       uniformTypeIdentifier: "public.png")
-        XCTAssertEqual(app.state, .runningForeground, "Vapor left the foreground during \(name).")
+        if let check, !check() {
+            return XCTFail("Lost the expected screen before \(name).")
+        }
+        // Only the ordered access and model checks use the simulator handoff.
+        // Local runs and failure diagnostics still capture the screen directly.
+        let png: Data
+        do {
+            if check != nil, let frame = try QuestionFrame.request(name) {
+                png = frame
+            } else {
+                png = XCUIScreen.main.screenshot().pngRepresentation
+            }
+        } catch {
+            return XCTFail("Could not capture \(name). \(error)")
+        }
+        let attachment = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
         attachment.name = name
         attachment.lifetime = .keepAlways
         add(attachment)
+        XCTAssertEqual(app.state, .runningForeground, "Vapor left the foreground during \(name).")
+        if let check { XCTAssertTrue(check(), "Lost the expected screen during \(name).") }
     }
 
     @discardableResult
@@ -496,20 +509,22 @@ final class CompanionRecoveryTests: XCTestCase {
         button("ios.access.refresh").tap()
         XCTAssertTrue(app.descendants(matching: .any)["ios.access.unavailable"].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["vapor.sessions.row.studio:studio-review"].exists)
-        capture("ios-access-retry")
+        capture("ios-access-retry") { self.app.descendants(matching: .any)["ios.access.unavailable"].exists }
 
         button("ios.access.settings").tap()
         let plan = app.descendants(matching: .any)["ios.settings.planStatus"]
         XCTAssertTrue(plan.waitForExistence(timeout: 5))
         XCTAssertEqual(plan.value as? String, "Unavailable")
         XCTAssertTrue(app.staticTexts["Vapor couldn't check Cloud Relay access. Check your connection and try again."].exists)
-        capture("ios-settings-retry")
+        capture("ios-settings-retry") { plan.value as? String == "Unavailable" }
         button("ios.settings.refresh").tap()
         let approved = NSPredicate(format: "value == %@", "Vapor Pro")
         let changed = expectation(for: approved, evaluatedWith: plan)
         wait(for: [changed], timeout: 5)
         XCTAssertFalse(app.buttons["ios.settings.refresh"].exists)
-        capture("ios-harness-settings")
+        capture("ios-harness-settings") {
+            plan.value as? String == "Vapor Pro" && !self.app.buttons["ios.settings.refresh"].exists
+        }
 
         let computers = button("ios.settings.macs")
         XCTAssertEqual(computers.label, "Computers")
@@ -521,13 +536,17 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertTrue(laptop.label.contains("Linux PC"))
         XCTAssertTrue(laptop.label.contains("Offline"))
         XCTAssertFalse(laptop.isSelected)
-        capture("ios-connected-macs")
+        capture("ios-connected-macs") {
+            self.app.buttons["ios.host.studio"].isSelected && laptop.label.contains("Offline")
+        }
         laptop.tap()
         button("vapor.sessions.row.laptop:laptop-docs")
         XCTAssertFalse(app.buttons["vapor.sessions.row.studio:studio-review"].exists)
         XCTAssertTrue(button("Linux PC").isSelected)
         XCTAssertTrue(app.descendants(matching: .any)["Connection: Offline"].exists)
-        capture("ios-switched-sessions")
+        capture("ios-switched-sessions") {
+            self.app.buttons["Linux PC"].isSelected && self.app.descendants(matching: .any)["Connection: Offline"].exists
+        }
 
         button("New session").tap()
         let send = button("ios.prompt.send")
@@ -552,7 +571,9 @@ final class CompanionRecoveryTests: XCTestCase {
         let studio = button("ios.target.host.studio")
         assertTapTarget(studio)
         XCTAssertTrue(button("ios.target.host.laptop").isSelected)
-        capture("ios-session-mac-picker")
+        capture("ios-session-mac-picker") {
+            studio.isHittable && self.app.buttons["ios.target.host.laptop"].isSelected
+        }
         studio.tap()
         XCTAssertTrue(send.isEnabled, "An approved, online Mac can receive the unchanged draft.")
         chooser.tap()
@@ -564,7 +585,7 @@ final class CompanionRecoveryTests: XCTestCase {
         assertTapTarget(model)
         XCTAssertEqual(model.label, "Model")
         XCTAssertEqual(model.value as? String, "Auto")
-        capture("ios-model-closed")
+        capture("ios-model-closed") { model.isHittable && model.value as? String == "Auto" }
         func modelButton(_ id: String) -> XCUIElement {
             XCTAssertEqual(app.state, .runningForeground, "Vapor left the foreground before showing \(id).")
             let control = button("vapor.model." + id)
@@ -576,11 +597,12 @@ final class CompanionRecoveryTests: XCTestCase {
         let expand = modelButton("expand.frontier")
         let frontier = modelButton("frontier")
         XCTAssertLessThanOrEqual(frontier.frame.maxX, expand.frame.minX + 0.5)
-        capture("ios-model-tiers")
+        capture("ios-model-tiers") { frontier.isHittable && expand.isHittable }
         expand.tap()
         let back = modelButton("back")
-        XCTAssertTrue(modelButton("fable").isEnabled, "Expanding Frontier must expose a selectable model.")
-        capture("ios-model-frontier")
+        let fable = modelButton("fable")
+        XCTAssertTrue(fable.isEnabled, "Expanding Frontier must expose a selectable model.")
+        capture("ios-model-frontier") { back.isHittable && fable.isEnabled }
         back.tap()
         XCTAssertTrue(frontier.wait(for: \.isHittable, toEqual: true, timeout: 5), "Back did not restore the model tiers.")
         XCTAssertTrue(modelButton("auto").isSelected, "Browsing the models changed the draft's selection.")
@@ -588,7 +610,9 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertTrue(frontier.waitForNonExistence(timeout: 5), "Selecting Frontier did not close the picker.")
         XCTAssertEqual(model.value as? String, "Frontier")
         XCTAssertFalse(send.isEnabled, "A model tier needs a specific Mac.")
-        capture("ios-model-selected")
+        capture("ios-model-selected") {
+            !frontier.exists && model.value as? String == "Frontier" && !send.isEnabled
+        }
         chooser.tap()
         studio.tap()
         XCTAssertTrue(send.isEnabled)

@@ -73,9 +73,9 @@
   },
   "journeys.replay": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "On ef5787c0 with Intelligence, vlint v0.9.3 mapped 91 journeys, 41 commands, 403 source files, and 637 image steps. It rejected version 2 and a missing action, accepted a note, and counted an extra step. Replayed 30 Mac Home journeys and four covering session windows, history, detail scrolling, and older previews. Verified 234 distinct PNG files. Traced VLINT_WALK_DIR through the window, compact prompt, iOS, and share replays. The simulator and display tests run on dedicated machines.",
-    "fingerprint": "04842e556ea01c36d9d336f9cdd59536fc73fe034d48acd5f1e557d0a73eb964"
+    "date": "2026-12-19",
+    "evidence": "On 0f65fcd5 with the four model checkpoints, vlint v0.9.3 mapped 91 journeys, 41 commands and 403 files. It counted 641 image steps, rejected version 2 and a missing action, accepted a note and counted an extra step. Traced VLINT_WALK_DIR through the session window, compact prompt, iOS access and share replays. Matched the ten access screenshots to the Swift controls and the simulator capture order. Offscreen and iPhone replays use dedicated runners.",
+    "fingerprint": "abf1746f46abacd4cab6345af8b53568342bda983da6de06a7c112ad37e7d7f6"
   },
   "mac.minimum": {
     "assessment": "supported",

@@ -438,14 +438,35 @@ final class ComposerHistoryTests: XCTestCase {
                   host.wait(for: \.isHittable, toEqual: true, timeout: 5)
             else { return failed("Expected the \(name) choice from \(previous)") }
             tapSheetTarget(host, in: app, name)
-            let selected = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", name), object: chooser)
+            // On a loaded simulator the first snapshot after the menu
+            // closes can consume the entire five-second predicate wait.
             guard host.waitForNonExistence(timeout: 5), !menu.exists,
-                  XCTWaiter.wait(for: [selected], timeout: 5) == .completed
+                  waitForSheetValue(name, now: { ProcessInfo.processInfo.systemUptime },
+                                    pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: $0)) },
+                                    read: { chooser.value as? String })
             else { return failed("Expected the menu to close and Computer to show \(name)") }
             previous = name
             XCTAssertTrue(remove.waitForNonExistence(timeout: 5))
             XCTAssertFalse(app.staticTexts["Time zone UTC"].exists)
             XCTAssertEqual(editor.value as? String, "Keep my draft")
         }
+    }
+
+    func testComputerSelectionRequiresTheExactDestinationAfterASlowRead() {
+        func selected(_ value: String?) -> Bool {
+            var clock: TimeInterval = 0
+            var reads = 0
+            let changed = waitForSheetValue("MacBook", now: { clock }, pause: { clock += $0 }) {
+                reads += 1
+                clock += 5.2
+                return reads == 1 ? "Mac Studio" : value
+            }
+            XCTAssertTrue((2...3).contains(reads))
+            return changed
+        }
+        XCTAssertTrue(selected("MacBook"))
+        XCTAssertFalse(selected("Mac Studio"))
+        XCTAssertFalse(selected("MacBook Pro"))
+        XCTAssertFalse(selected(nil))
     }
 }

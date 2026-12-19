@@ -113,23 +113,40 @@ func sheetSwitchCenter(_ frame: CGRect, in bounds: CGRect) -> CGVector? {
                     dy: (center.y - bounds.minY) / bounds.height)
 }
 
-// XCTest can take longer than the polling window to return a single accessibility
-// snapshot. Check the value it returned before deciding whether to request another.
-func waitForSheetSwitchOn(now: () -> TimeInterval, pause: () -> Void, read: () -> String?) -> Bool {
-    let deadline = now() + 5
+// Every frame or value query can copy the simulator's accessibility tree.
+// Check quick transitions promptly, then allow up to a second between reads.
+struct SheetTransitionPoll {
+    let deadline: TimeInterval
+    private var interval: TimeInterval = 0.1
+
+    init(deadline: TimeInterval) { self.deadline = deadline }
+
+    mutating func nextDelay(at time: TimeInterval) -> TimeInterval? {
+        guard time < deadline else { return nil }
+        defer { interval = min(1, interval * 2) }
+        return min(interval, deadline - time)
+    }
+}
+
+// A single snapshot can take longer than the deadline. Inspect it before
+// deciding whether to request another. Never repeat the touch.
+func waitForSheetValue(_ expected: String, timeout: TimeInterval = 12,
+                       now: () -> TimeInterval, pause: (TimeInterval) -> Void,
+                       read: () -> String?) -> Bool {
+    var poll = SheetTransitionPoll(deadline: now() + timeout)
     repeat {
-        if read() == "1" { return true }
-        guard now() < deadline else { return false }
-        pause()
-    } while now() < deadline
+        if read() == expected { return true }
+        guard let delay = poll.nextDelay(at: now()) else { return false }
+        pause(delay)
+    } while now() < poll.deadline
     return false
 }
 
 // A slow simulator can finish the first touch while saving the setup
 // image. Check the switch once more in that case. Never tap it again.
-func confirmSheetSwitchOn(now: () -> TimeInterval, pause: () -> Void,
+func confirmSheetSwitchOn(now: () -> TimeInterval, pause: (TimeInterval) -> Void,
                           checkpoint: () -> Void, read: () -> String?) -> Bool {
-    let observed = waitForSheetSwitchOn(now: now, pause: pause, read: read)
+    let observed = waitForSheetValue("1", now: now, pause: pause, read: read)
     checkpoint()
     return observed || read() == "1"
 }

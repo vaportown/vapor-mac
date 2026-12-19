@@ -206,6 +206,14 @@ def prelaunch_cases(log, cmd, *, recovery=False):
 # Keep the same single request and the original enclosing replay deadline.
 FIRST_FRAME_SECONDS = 90
 
+# The access shard selects the whole class. Only its access recovery method
+# holds these ten screens for simctl. Other tests can run before or after it.
+ACCESS_RECOVERY_FRAMES = (
+    "ios-access-retry", "ios-settings-retry", "ios-harness-settings", "ios-connected-macs",
+    "ios-switched-sessions", "ios-session-mac-picker", "ios-model-closed", "ios-model-tiers",
+    "ios-model-frontier", "ios-model-selected",
+)
+
 
 def capture_checkpoints(frames, device, groups, stop, deadline, saved):
     # A cold XCUIScreen query can fail an otherwise healthy test in XCTest.
@@ -265,6 +273,10 @@ def run_xctest(arguments, device, deadline, **options):
         "session-media": ("SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage",),
     }.get(journey, ())
     groups = [names for case, names in selected if case in cases and "-only-testing:VaporIOSUITests/" + case in arguments]
+    recovery = "-only-testing:VaporIOSUITests/CompanionRecoveryTests"
+    resumed = recovery + "/testAccessRetryThenSwitchMacAndChooseADifferentDestinationForTheDraft"
+    if journey == "host-access" and (recovery in arguments or resumed in arguments):
+        groups.append(ACCESS_RECOVERY_FRAMES)
     if not groups:
         return subprocess.run(arguments, **options)
     record = json.loads((output / "runner.json").read_bytes())
@@ -364,8 +376,7 @@ journey = sys.argv[3] if len(sys.argv) > 3 else "share"
 journeys = {
     "writing": ("ComposerHistoryTests", ("ios-recent-search", "ios-recent-preview", "ios-attach-hint", "ios-session-actions", "ios-prompt-unfocused", "ios-prompt-large-text")),
     "access": ("CompanionRecoveryTests", (
-        "ios-access-retry", "ios-settings-retry", "ios-harness-settings", "ios-connected-macs",
-        "ios-switched-sessions", "ios-session-mac-picker", "ios-saved-macs", "ios-pool-owners",
+        *ACCESS_RECOVERY_FRAMES, "ios-saved-macs", "ios-pool-owners",
         "ios-notifications-off", "ios-notifications-restored",
         "ios-microphone-off", "ios-microphone-allowed", "ios-microphone-blocked",
         "ios-microphone-ready", "ios-microphone-revoked",
