@@ -56,4 +56,28 @@ for suite, cmd, code, out in results:
         raise subprocess.CalledProcessError(code, cmd)
 PY
   xcrun xctest "$products/VaporAppTests.xctest"
+  # Keep the full-suite timing. Compare its first scroll with the same
+  # window in a new process, away from views retained by earlier tests.
+  if [[ "$configuration" == debug && "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == macOS && -n "${VAPOR_SCROLL_RECEIPT:-}" ]]; then
+    python3 -IB - "$products/VaporAppTests.xctest" <<'PY'
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+
+target = Path(os.environ["VAPOR_SCROLL_RECEIPT"])
+suite = json.loads(target.read_bytes())
+if suite["eligible"]:
+    with tempfile.TemporaryDirectory(dir=target.parent) as scratch:
+        result = Path(scratch) / "scroll.json"
+        test = "VaporAppTests.DisplayScrollTests/testVisibleSessionListAtDisplayRate"
+        subprocess.run(["xcrun", "xctest", "-XCTest", test, sys.argv[1]], check=True, timeout=150,
+                       env=dict(os.environ, VAPOR_SCROLL_RECEIPT=str(result)))
+        suite["freshProcess"] = json.loads(result.read_bytes())
+        result.write_text(json.dumps(suite, indent=2, sort_keys=True) + "\n")
+        result.replace(target)
+PY
+  fi
 fi
