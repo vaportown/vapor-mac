@@ -615,10 +615,13 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(test.count("tapSheetTarget(chooser,"), 1)
         self.assertEqual(test.count("tapSheetTarget(host,"), 1)
         self.assertNotRegex(test, r"\b(?:chooser|mac|host)\.tap\(")
-        self.assertIn("host.waitForNonExistence(timeout: 5)", test)
-        self.assertIn('NSPredicate(format: "value == %@", name)', test)
         self.assertIn("XCUIScreen.main.screenshot()", test)
         after = test.split("tapSheetTarget(host,", 1)[1]
+        self.assertLess(after.index("host.waitForNonExistence(timeout: 5), !menu.exists"), after.index("waitForSheetValue(name,"))
+        self.assertIn("read: { chooser.value as? String }", after)
+        helper = (ROOT / "ios/UITests/TapTarget.swift").read_text().split("func waitForSheetValue(", 1)[1].split("\n}", 1)[0]
+        self.assertLess(helper.index("if read() == expected { return true }"), helper.index("poll.nextDelay("))
+        self.assertNotIn(".tap(", helper)
         self.assertIn("remove.waitForNonExistence", after)
         self.assertIn('XCTAssertFalse(app.staticTexts["Time zone UTC"].exists)', after)
         self.assertIn('XCTAssertEqual(editor.value as? String, "Keep my draft")', after)

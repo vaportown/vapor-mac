@@ -550,7 +550,7 @@ private final class IOSTabStub: URLProtocol {
         func observe(_ values: [String?], cost: TimeInterval) -> (on: Bool, reads: Int) {
             var clock: TimeInterval = 0
             var reads = 0
-            let on = waitForSheetSwitchOn(now: { clock }, pause: { clock += 0.1 }) {
+            let on = waitForSheetValue("1", timeout: 5, now: { clock }, pause: { clock += $0 }) {
                 clock += cost
                 defer { reads += 1 }
                 return reads < values.count ? values[reads] : nil
@@ -574,8 +574,8 @@ private final class IOSTabStub: URLProtocol {
             var clock: TimeInterval = 0
             var checkpoints = 0
             var readsAfterSaving = 0
-            let on = confirmSheetSwitchOn(now: { clock }, pause: { clock += 0.1 }, checkpoint: {
-                if initial == "0" { XCTAssertGreaterThanOrEqual(clock, 5) }
+            let on = confirmSheetSwitchOn(now: { clock }, pause: { clock += $0 }, checkpoint: {
+                if initial == "0" { XCTAssertEqual(clock, 12) }
                 checkpoints += 1
             }) {
                 guard checkpoints > 0 else { return initial }
@@ -590,6 +590,40 @@ private final class IOSTabStub: URLProtocol {
         XCTAssertTrue(confirm(initial: "0", after: "1"))
         XCTAssertFalse(confirm(initial: "0", after: "0"))
         XCTAssertFalse(confirm(initial: "0", after: nil))
+    }
+
+    func testLocalSwitchCanSettleLateWithoutBusyPolling() {
+        var clock: TimeInterval = 0
+        var reads = 0
+        var checkpoints = 0
+        let on = confirmSheetSwitchOn(now: { clock }, pause: { clock += $0 }, checkpoint: {
+            checkpoints += 1
+        }) {
+            reads += 1
+            return clock >= 8 ? "1" : "0"
+        }
+        XCTAssertTrue(on)
+        XCTAssertEqual(checkpoints, 1)
+        XCTAssertLessThanOrEqual(reads, 13)
+        XCTAssertLessThan(clock, 9)
+    }
+
+    func testSlowRotationLeavesTimeBetweenSnapshotsAndStillExpires() throws {
+        var clock: TimeInterval = 0
+        var poll = SheetTransitionPoll(deadline: 60)
+        XCTAssertEqual(try XCTUnwrap(poll.nextDelay(at: clock)), 0.1)
+        clock += 0.1
+        for _ in 1..<55 {
+            if clock >= 50 { break }
+            let pause = try XCTUnwrap(poll.nextDelay(at: clock))
+            XCTAssertGreaterThan(pause, 0)
+            XCTAssertLessThanOrEqual(pause, 1)
+            clock += pause
+        }
+        XCTAssertGreaterThanOrEqual(clock, 50)
+        XCTAssertEqual(poll.nextDelay(at: 59.75), 0.25)
+        XCTAssertNil(poll.nextDelay(at: 60))
+        XCTAssertNil(poll.nextDelay(at: 61))
     }
 
     func testLocalSwitchNeedsAVisibleFullSizeTarget() throws {
@@ -610,12 +644,15 @@ private final class IOSTabStub: URLProtocol {
         // The device acknowledges the change before the app rotates. A control
         // can exist in both layouts and move while XCTest dispatches a tap.
         let window = app.windows.firstMatch
-        let deadline = ContinuousClock.now + .seconds(25)
+        // A loaded simulator took 50 seconds to deliver the orientation
+        // change. Set it once and wait for the window itself to turn.
+        var poll = SheetTransitionPoll(deadline: ProcessInfo.processInfo.systemUptime + 60)
         repeat {
             let bounds = window.frame
             if !bounds.isEmpty, landscape ? bounds.width > bounds.height : bounds.height > bounds.width { return }
-            try await Task.sleep(for: .milliseconds(100))
-        } while ContinuousClock.now < deadline
+            guard let delay = poll.nextDelay(at: ProcessInfo.processInfo.systemUptime) else { break }
+            try await Task.sleep(for: .seconds(delay))
+        } while ProcessInfo.processInfo.systemUptime < poll.deadline
         XCTFail("The shared tab window did not rotate.", line: line)
     }
 
@@ -671,7 +708,7 @@ private final class IOSTabStub: URLProtocol {
         tapSheetSwitch(local, in: app, "Local screen updates")
         guard confirmSheetSwitchOn(
             now: { ProcessInfo.processInfo.systemUptime },
-            pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) },
+            pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: $0)) },
             checkpoint: { capture("Shared tab local setup") },
             read: { local.value as? String }
         ) else {
