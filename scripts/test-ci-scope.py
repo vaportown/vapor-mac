@@ -1441,7 +1441,7 @@ class CIScopeTests(unittest.TestCase):
         phone = "12345678-90AB-4CDE-8123-0123456789AB"
         case = "SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse"
         forum = "SessionRowActionTests/testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal"
-        errors = ("", "owner", "device", "unexpected", "stale", "timeout", "empty", "missing", "assertion")
+        errors = ("", "owner", "device", "unexpected", "stale", "stale-receipt", "timeout", "empty", "missing", "assertion")
         checks = [((case,), failure) for failure in errors]
         checks += [((forum,), failure) for failure in errors]
         image = "SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage"
@@ -1517,7 +1517,9 @@ class CIScopeTests(unittest.TestCase):
                         if failure == "missing": break
                         nonce = f'12345678-90AB-4CDE-8123-{i:012X}'
                         response = frames / (nonce + ".png")
+                        receipt = frames / (nonce + ".accepted")
                         if failure == "stale": response.write_bytes(b"\x89PNG\r\n\x1a\nold")
+                        if failure == "stale-receipt": receipt.write_bytes(b"old")
                         data = {"device": phone if failure != "device" else "booted",
                                 "name": name if failure != "unexpected" else names[-1], "nonce": nonce}
                         request = frames / "writing"
@@ -1529,6 +1531,12 @@ class CIScopeTests(unittest.TestCase):
                         while not (frames / "failed").exists() and not (response.exists() and failure != "stale"):
                             self.assertLess(time.monotonic(), limit, f"No worker response for {name}")
                             time.sleep(0.01)
+                        if failure == "stale-receipt":
+                            self.assertEqual(receipt.read_bytes(), b"old")
+                        elif failure in ("unexpected", "device", "stale") or (failure == "interleave" and i == 1):
+                            self.assertFalse(receipt.exists())
+                        else:
+                            self.assertEqual(receipt.read_text(), json.dumps(data))
                         if failure and failure != "assertion" and (failure != "interleave" or i == 1): break
                         self.assertEqual(response.read_bytes(), b"\x89PNG\r\n\x1a\nframe")
                     return subprocess.CompletedProcess(args, 65 if failure == "assertion" else 0, "", "")
@@ -1539,7 +1547,7 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 65)
                 else:
                     self.assertEqual(result.returncode == 0, not failure)
-                calls = 0 if failure in ("owner", "device", "unexpected", "stale", "missing") else (
+                calls = 0 if failure in ("owner", "device", "unexpected", "stale", "stale-receipt", "missing") else (
                     1 if failure in ("timeout", "empty", "interleave") else len(names))
                 self.assertEqual(actions, ([] if failure == "owner" else ["xcodebuild"]) + ["xcrun"] * calls)
 
@@ -1570,8 +1578,9 @@ class CIScopeTests(unittest.TestCase):
         plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
         phone = "12345678-90AB-4CDE-8123-0123456789AB"
         names = ("ios-question-review", "ios-question-check")
-        for duration, remaining, accepted in ((54, 150, True), (91, 150, False), (54, 46, False)):
-            with self.subTest(duration=duration, remaining=remaining), tempfile.TemporaryDirectory() as folder:
+        for duration, second, remaining, count in ((54, 29.7, 150, 2), (91, 0, 150, 0), (54, 0, 46, 0),
+                                                  (54, 46, 150, 1), (54, 30, 80, 1)):
+            with self.subTest(duration=duration, second=second, remaining=remaining), tempfile.TemporaryDirectory() as folder:
                 frames = Path(folder)
                 scope = {"__file__": str(script)}
                 with patch("sys.argv", [str(script), phone, folder, "session-details"]):
@@ -1587,19 +1596,26 @@ class CIScopeTests(unittest.TestCase):
                     nonlocal now
                     self.assertEqual(args[:-1], ["xcrun", "simctl", "io", phone, "screenshot"])
                     self.assertTrue(check)
+                    nonce = phone[:-1] + str(len(limits))
+                    self.assertFalse((frames / "request").exists())
+                    self.assertEqual(json.loads((frames / (nonce + ".accepted")).read_bytes()),
+                                     {"device": phone, "name": names[len(limits)], "nonce": nonce})
                     limits.append(timeout)
                     if len(limits) == 1:
                         now += duration
                         request(1)
+                    else:
+                        now += second
                     Path(args[-1]).write_bytes(b"\x89PNG\r\n\x1a\nframe")
 
                 request(0)
                 with patch("time.monotonic", lambda: now), patch("subprocess.run", capture):
                     scope["capture_checkpoints"](frames, phone, (names,), threading.Event(), remaining, saved)
-                self.assertEqual(limits, [90, 45] if accepted else [min(remaining, 90)])
-                self.assertEqual(saved, list(names) if accepted else [])
-                self.assertEqual((frames / "failed").exists(), not accepted)
-                self.assertEqual((frames / (phone[:-1] + "0.png")).exists(), accepted)
+                self.assertEqual(limits, [min(remaining, 90)] + ([min(45, remaining - duration)] if count else []))
+                self.assertEqual(saved, list(names[:count]))
+                self.assertEqual((frames / "failed").exists(), count < len(names))
+                for index in range(len(names)):
+                    self.assertEqual((frames / (phone[:-1] + str(index) + ".png")).exists(), index < count)
 
     def test_first_launch_proves_offline_readiness_before_xctest_without_retrying(self):
         import json
