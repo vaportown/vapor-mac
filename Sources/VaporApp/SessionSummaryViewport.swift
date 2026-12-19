@@ -15,6 +15,7 @@ final class SessionRenderWindow {
     // History can grow with every page. Keep its geometry separate from
     // the tracked sessions that drive live summary requests.
     @ObservationIgnored private let history = NSHashTable<OlderSessionBand>.weakObjects()
+    @ObservationIgnored private var lastList: SessionListRevision?
     @ObservationIgnored private var historyClip = CGRect.zero
     @ObservationIgnored private var coverage = CGRect.zero
     @ObservationIgnored private var heights: [String: CGFloat] = [:]
@@ -74,13 +75,15 @@ final class SessionRenderWindow {
     /// Each grid section already bounds its own views. A section through one
     /// page is fixed. Longer sections recycle a band of cells. Applying menu
     /// placeholders here would rebuild a group of fixed cards on one scroll.
-    func updateGrid(frames: [String: CGRect], clip: CGRect) {
+    func updateGrid(frames: [String: CGRect], clip: CGRect, revision: SessionListRevision? = nil) {
+        let edited = lastList != nil && revision != nil && lastList !== revision
+        lastList = clip.isEmpty ? nil : revision
         if !clip.isEmpty { historyClip = clip }
         guard grids.count > 0 || history.count > 0 else { return }
         let keyboard = keyboardNavigation()
         let pressed = NSEvent.pressedMouseButtons & 1 != 0
         for grid in grids.allObjects {
-            grid.report(frames: frames, clip: clip, keyboard: keyboard, pressed: pressed)
+            grid.report(frames: frames, clip: clip, keyboard: keyboard, pressed: pressed, edited: edited)
         }
         for band in history.allObjects {
             band.update(clip: historyClip, keyboard: keyboard, pressed: pressed)
@@ -235,7 +238,7 @@ private struct SessionSummaryViewport: NSViewRepresentable {
             let clip = window?.occlusionState.contains(.visible) == true ? visibleRect : .zero
             // Only the actual clip below can request summaries.
             if grid != nil {
-                renderWindow?.updateGrid(frames: frames, clip: clip)
+                renderWindow?.updateGrid(frames: frames, clip: clip, revision: store.state.sessionListRevision)
             } else {
                 let renderClip = SessionRenderWindow.menuClip(clip, in: bounds)
                 renderWindow?.update(frames: frames, clip: renderClip, changed: changedGeometry)
@@ -400,21 +403,21 @@ final class SessionGridBand {
         update(clip: lastClip, keyboard: keyboard ?? self.keyboard, pressed: pressed, refresh: true)
     }
 
-    func report(frames: [String: CGRect], clip: CGRect, keyboard: Bool, pressed: Bool) {
+    func report(frames: [String: CGRect], clip: CGRect, keyboard: Bool, pressed: Bool, edited: Bool = false) {
         // Focus can move between geometry reports. Restore Tab targets at
         // once and keep the last visible rows when navigation switches back.
         guard !clip.isEmpty, let id = document?.ids.first, let origin = frames[id]?.origin else {
             if self.keyboard != keyboard { update(clip: lastClip, keyboard: keyboard, pressed: pressed) }
             return
         }
-        update(clip: clip.offsetBy(dx: -origin.x, dy: -origin.y), keyboard: keyboard, pressed: pressed)
+        update(clip: clip.offsetBy(dx: -origin.x, dy: -origin.y), keyboard: keyboard, pressed: pressed, edited: edited)
     }
 
     func finishDrag() {
         if held != nil { update(clip: lastClip, keyboard: keyboard, pressed: false) }
     }
 
-    func update(clip: CGRect, keyboard: Bool, pressed: Bool, refresh: Bool = false) {
+    func update(clip: CGRect, keyboard: Bool, pressed: Bool, refresh: Bool = false, edited: Bool = false) {
         guard let d = document else { return }
         let oldClip = lastClip
         lastClip = clip
@@ -479,6 +482,17 @@ final class SessionGridBand {
         }
         let range = first..<(first + length)
         guard refresh || released || range != previous else { return }
+        // spec[impl session.grid.activity] spec[impl session.grid.layout]
+        // Paint the edit immediately. If the mounted cards cover both
+        // edges plus half a row, the next clip change can recycle this
+        // spare position. A faster scroll needs its full lead.
+        if edited, !refresh, !pressed, !released, !keepEnds, let previous,
+           clip.size == oldClip.size, abs(range.lowerBound - previous.lowerBound) == 1,
+           abs(clip.minY - oldClip.minY) * CGFloat(per) <= d.step / 2 {
+            let firstNeeded = max(0, Int(floor(clip.minY / d.step - 0.5)) * per)
+            let endNeeded = min(count, Int(ceil(clip.maxY / d.step + 0.5)) * per)
+            if previous.lowerBound <= firstNeeded, previous.upperBound >= endNeeded { return }
+        }
         previous = range
         var ids = Array(d.ids[max(0, first)..<min(count, range.upperBound)])
         if first < 0 { ids += d.ids.suffix(-first) }
