@@ -294,6 +294,16 @@ public struct SessionChapterDisplay: Sendable {
     public let latest: SessionChapters.Turn?
     public let preview: SessionChapters.PendingTurn?
 
+    // spec[impl session.title.generated+2] spec[impl session.title.regenerated]
+    /// Keep the verified generated title with its chapter, independent of
+    /// the public session name. A withdrawn chapter has no title to show.
+    public func currentTitle(excluding session: String?) -> String? {
+        let current = history?.source == .summaries ? history?.current : chapter
+        guard let title = current?.title.map(TaskPresentation.oneLine),
+              !title.isEmpty, title != "Summary unavailable", title != session.map(TaskPresentation.oneLine) else { return nil }
+        return title
+    }
+
     public init(summary: SessionSummary?, history: SessionChapters? = nil, displayedHead: SessionSummary.Head? = nil,
                 request: SessionChapterRequest? = nil) {
         // Two missing heads do not authorize a delayed digest after an empty
@@ -384,17 +394,9 @@ public struct SessionDisplay: Equatable, Sendable {
     public init(_ task: TaskRecord, summary: SessionSummary? = nil, current: Bool = true) {
         let row = summary.flatMap { $0.matches(task) ? $0.row : nil }
         let summarized = row?.source == .summaries
-        // spec[impl session.title.generated+2] spec[impl session.title.regenerated]
-        // A chapter can be replaced or withdrawn while the same session
-        // stays open. Use its title only if the session has no name.
-        let unnamed = task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let generated = summarized && unnamed ? row?.chapter.title.map(TaskPresentation.oneLine) : nil
-        if let generated {
-            title = generated
-            titleSource = generated
-        } else {
-            (title, titleSource) = TaskPresentation.sessionTitle(task.title, prompt: task.prompt, project: task.project, cwd: task.cwd)
-        }
+        // Legacy sessions can have an empty name. Keep the same fallback
+        // while the private chapter arrives, changes or is withdrawn.
+        (title, titleSource) = TaskPresentation.sessionTitle(task.title, prompt: task.prompt, project: task.project, cwd: task.cwd)
         latestTurn = summarized && row?.replyExcerpt == nil ? row?.latest.summary : nil
         replyExcerpt = row?.replyExcerpt?.summary
         pending = row?.pendingTurn

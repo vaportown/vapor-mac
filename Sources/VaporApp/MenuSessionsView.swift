@@ -96,7 +96,10 @@ struct MenuSessionsView: View {
         }
 
         func canRefresh(_ task: TaskRecord) -> Bool {
-            guard let previous = row(task.hostIdentity), previous.hasSameArchiveBinding(as: task),
+            // The key handler retains the menu's targets. Rebuild them when
+            // a wrapper acquires a native session, account or provider.
+            guard let previous = row(task.hostIdentity),
+                  GridMenu.Target(task: previous).sameSession(as: .init(task: task)),
                   previous.browserNeed == task.browserNeed, previous.holdsWorking == task.holdsWorking,
                   SessionIdentity.same(previous.hostId, task.hostId), SessionIdentity.same(previous.id, task.id),
                   let slot = slots[task.hostIdentity] else { return false }

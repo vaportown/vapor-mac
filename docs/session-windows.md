@@ -2,7 +2,7 @@
 
 ## Find an open session
 
-Vapor opens **Projects** first. Sessions in the same project sit together. As a session works, the card keeps its name and place. The summary describes the latest work. With only two movable sessions, **Started** shows their start order.
+Vapor opens **Projects** first. Sessions in the same project sit together. As a session works, the card keeps its name and place. The summary describes the latest work. When only two sessions remain, they keep their relative order.
 
 Choose **Topics** to group sessions by subject on this Mac. When the groups are ready, outlines and avatars share the topic colors. Choose a topic in the key below the grid to find its cards. In a narrow window, open the topics menu for names and counts. A question keeps its amber border.
 

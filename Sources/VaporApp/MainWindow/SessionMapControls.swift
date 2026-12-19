@@ -19,8 +19,8 @@ struct SessionMapLegend {
             label = "Topics"
             hint = "EmbeddingGemma 2 grouped \(map.embeddingCount) sessions on this Mac. Outlines match the topics below. Choose a name to find its sessions."
         } else if count < 3 {
-            label = "Started"
-            hint = "Started shows sessions in start order. Latest shows the most recent activity first."
+            label = "Projects"
+            hint = "Projects keeps sessions in place. Latest shows the most recent activity first."
         } else {
             label = "Projects"
             let base = "Projects keeps related sessions together as names and activity change."
@@ -116,7 +116,8 @@ struct SessionMapControls: View {
             if width >= 480 {
                 VaporMiniSegmented(
                     selection: Binding(get: { selected }, set: { model.chooseGrouping($0) }),
-                    options: options.map { .init(id: $0.id, label: $0.label, accessibilityId: "vapor.grid.order." + $0.key) }
+                    options: options.map { .init(id: $0.id, label: $0.label, accessibilityId: "vapor.grid.order." + $0.key) },
+                    navigationSelection: model.sessionMap.choice
                 )
             } else {
                 VaporMenuTrigger(id: "session-grid-order", coordinator: overlay, minWidth: 156, alignment: .trailing,
@@ -146,7 +147,7 @@ struct SessionMapControls: View {
     }
 
     private func orderOptions(_ basis: SessionMapController.Basis, mapped: Bool) -> [(id: Choice, label: String, key: String)] {
-        var options: [(Choice, String, String)] = [(.projects, movable < 3 ? "Started" : "Projects", "map")]
+        var options: [(Choice, String, String)] = [(.projects, "Projects", "map")]
         if mapped || ((3...SessionMap.embeddingLimit).contains(movable) && !store.connectionMode.isCloudRelay) {
             options.append((.topics, basis == .loading ? "Topics…" : "Topics", "topics"))
         }

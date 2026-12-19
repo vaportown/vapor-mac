@@ -86,8 +86,8 @@
   "panel.controls": {
     "assessment": "supported",
     "date": "2026-12-19",
-    "evidence": "Replayed Home, menu window opening, attention, offline recovery and session selection offscreen on Mac 2052fd1e. Checked compact and wide controls, separate Start Daemon and Retry actions versus missing CLI setup, the keyboard route into the selected host and the window handler. PanelShortcutTests and MainWindowKeysTests passed, including selection and typing. Checked row actions, pending questions, and clock behavior through scrolling.",
-    "fingerprint": "ef564d46f04e0e95424d2637dfd315df22fd3661b502f788b3a0b137a60ecf0a"
+    "evidence": "Checked Home, attention and offline recovery with the original twelve offscreen journeys. Replayed the four affected menu, grid, main window and chapter journeys after the review fixes and inspected the 64 checkpoints. Verified Projects stays named with only two sessions, keyboard focus skips unavailable Topics, and attaching Rex refreshes the target. MenuKeyboardTests and map navigation tests passed. Confirmed distinct missing CLI, Start Daemon and Retry actions and the selected host window route.",
+    "fingerprint": "f44ff920187791c566cb8eb18b88e6ebeb87ba4c1af8edd712406c2edc9efde0"
   },
   "reset.recovery": {
     "assessment": "supported",

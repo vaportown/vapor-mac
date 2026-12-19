@@ -77,12 +77,13 @@ struct SessionDetailView: View {
                         .map { NearbyChapterSelection(store: store, model: model, scope: $0, request: scope,
                                                       current: { showingSession }) }
                     SessionChapterPanel(request: scope, updatedAt: revision, summary: summary, check: check,
-                                        fallbackTitle: scope.tracksSummary ? nil : TaskPresentation.title(task))
+                                        fallbackTitle: TaskPresentation.title(task))
                         .environment(\.nearbyChapterSelection, nearby)
                         .id(scope)
                     if let nearby { ShareChapterHistory(selection: nearby).id(scope) }
                 } else if let summary {
-                    CurrentChapterText(display: SessionChapterDisplay(summary: summary), reply: LastReply(summary, request: nil))
+                    CurrentChapterText(display: SessionChapterDisplay(summary: summary), fallbackTitle: TaskPresentation.title(task),
+                                       reply: LastReply(summary, request: nil))
                 }
                 if active, SessionSummarySetup.offered(provider: task.provider, host: task.hostId,
                                                        localHost: store.confirmedApprovalHost, summary: summary) {

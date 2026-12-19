@@ -349,6 +349,22 @@ final class SessionActivityProjectionTests: XCTestCase {
         XCTAssertEqual(first, .task(next, key: a.hostIdentity))
     }
 
+    func testMenuRefreshesKeyboardTargetsWhenTheSameWrapperAttaches() throws {
+        let task = row("one", wrapper: "wrapper")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [task])
+        nonisolated(unsafe) var documents = 0
+        let before = withObservationTracking {
+            MenuSessionTarget.visible(MenuSessionsView.sections(in: store).active, recentLimit: 0)
+        } onChange: { documents += 1 }
+        var attached = task
+        attached.facets["vapor.native_session"] = .object(["id": .string("document")])
+        _ = PoolReducer.reduce(state: &store.state, event: .taskUpdated(attached), nowSecs: now)
+        XCTAssertEqual(documents, 1)
+        let after = MenuSessionTarget.visible(MenuSessionsView.sections(in: store).active, recentLimit: 0)
+        XCTAssertNotEqual(before, after)
+        XCTAssertEqual(MenuSessionTarget.move(.downArrow, from: nil, in: after), .task(.init(task: attached)))
+    }
+
     func testMenuUpdatesOneWorkingRowWithoutMovingTheOthers() throws {
         let first = row("active", host: "café", updated: 241)
         let second = row("active", host: "cafe\u{301}", updated: 200)

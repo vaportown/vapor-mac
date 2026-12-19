@@ -142,6 +142,18 @@ final class MenuKeyboardTests: XCTestCase {
         XCTAssertEqual(preference, SessionModelPreference())
     }
 
+    func testKeyboardCanLeaveTopicsWhileTheGridStillShowsProjects() {
+        let choices = ["Projects", "Topics", "Latest"].map { VaporMiniSegmentedOption(id: $0, label: $0) }
+        let loading = VaporMiniSegmented(selection: .constant("Projects"), options: choices, navigationSelection: "Topics")
+        XCTAssertEqual(loading.navigationIndex, 1)
+        for (key, expected) in [(KeyEquivalent.rightArrow, 2), (.leftArrow, 0), (.home, 0), (.end, 2)] {
+            XCTAssertEqual(VaporSelectorKeys.index(key, from: loading.navigationIndex, count: 3, rtl: false), expected)
+        }
+        let smaller = VaporMiniSegmented(selection: .constant("Projects"), options: [choices[0], choices[2]],
+                                         navigationSelection: "Topics")
+        XCTAssertEqual(smaller.navigationIndex, 0)
+    }
+
     func testSegmentsMoveByPhysicalDirectionWithoutWrapping() {
         for rtl in [false, true] {
             let forward: KeyEquivalent = rtl ? .leftArrow : .rightArrow
