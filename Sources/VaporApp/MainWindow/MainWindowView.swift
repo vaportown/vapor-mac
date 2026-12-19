@@ -918,12 +918,13 @@ struct MainFlowLayout: Layout {
 }
 
 
-private struct SessionUpdates: ViewModifier {
+struct SessionUpdates: ViewModifier {
     let store: PoolStore
+    var menu = false
 
     func body(content: Content) -> some View {
         content
             .vaporSessionSlots(pool: store.state, client: store.allowConnections ? store.client : nil,
-                               visible: store.isMainWindowOpen)
+                               visible: menu ? store.isPopoverOpen : store.isMainWindowOpen)
     }
 }

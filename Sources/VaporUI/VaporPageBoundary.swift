@@ -60,14 +60,17 @@ public struct VaporPageFooter: View {
     private let loading: Bool
     private let error: String?
     private let action: @MainActor () -> Void
+    private let onApproach: @MainActor () -> Void
     @State private var restingHeight: CGFloat = 0
 
     public init(_ title: String, id: AnyHashable?, loading: Bool = false, error: String? = nil,
+                onApproach: (@MainActor () -> Void)? = nil,
                 action: @escaping @MainActor () -> Void) {
         self.title = title
         self.id = id
         self.loading = loading
         self.error = error
+        self.onApproach = onApproach ?? action
         self.action = action
     }
 
@@ -85,7 +88,7 @@ public struct VaporPageFooter: View {
                 Button(error == nil ? title : "Retry", action: action)
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                     .accessibilityHint(error == nil ? "Loads more as you scroll" : title)
-                    .vaporLoadMore(id: error == nil ? id : nil, action: action)
+                    .vaporLoadMore(id: error == nil ? id : nil, action: onApproach)
             }
         }
         // A retry replaces a two-line error and button with one short

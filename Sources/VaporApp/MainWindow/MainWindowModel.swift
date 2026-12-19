@@ -299,12 +299,17 @@ final class MainWindowModel {
     }
 
     func chooseOrder(_ order: SessionMap.Order) {
-        guard sessionMap.order != order else {
-            if order == .map { sessionMap.retryIfUnavailable() }
+        chooseGrouping(order == .latest ? .latest : .projects)
+    }
+
+    func chooseGrouping(_ choice: SessionMapController.Choice) {
+        guard sessionMap.choice != choice else {
+            if choice == .topics { sessionMap.retryIfUnavailable() }
             return
         }
         preferredColumn = nil
-        sessionMap.order = order
+        if choice == .projects { sessionMap.clear() }
+        sessionMap.choice = choice
         if selection != nil || missionCursor != nil { revealsSelection = true }
     }
     /// Columns the grid drew last, so up and down move a row.
@@ -797,6 +802,36 @@ final class MainWindowModel {
         arrangement(store, state: store.gridPresentation)
     }
 
+    // Retain only the order of public identities. A late name, a search or
+    // a chapter publication cannot move an existing group. Pins and saved
+    // positions stay outside this permutation.
+    @ObservationIgnored private var projectOrder: (host: Data?, members: Set<String>, order: SessionMap)?
+
+    private func projects(_ rows: [TaskRecord], members: Set<String>, host: Data?) -> SessionMap {
+        let prior = projectOrder.flatMap { $0.host == host ? $0 : nil }
+        if let prior, prior.members == members { return prior.order }
+        let order: SessionMap
+        if let prior, !prior.members.isDisjoint(with: members) {
+            // Keep surviving sessions in reading order. Insert newcomers
+            // beside their project without re-ranking the other projects.
+            let existing = rows.filter { prior.members.contains($0.hostIdentity) }
+            let fresh = rows.filter { !prior.members.contains($0.hostIdentity) }
+            let added = SessionMap(order: SessionMap.localOrder(fresh)).applying(to: fresh)
+            let all = prior.order.applying(to: existing) + added
+            let groups = Dictionary(grouping: all, by: \.project)
+            var seen: Set<String> = []
+            var ids: [String] = []
+            for row in all where seen.insert(row.project).inserted {
+                ids.append(contentsOf: (groups[row.project] ?? []).map(\.hostIdentity))
+            }
+            order = SessionMap(order: ids)
+        } else {
+            order = SessionMap(order: SessionMap.localOrder(rows))
+        }
+        projectOrder = (host, members, order)
+        return order
+    }
+
     private func arrangement(_ store: PoolStore, state: PoolState) -> GridArrangement {
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
         let inputs = GridInputs(revision: state.sessionListRevision, order: sessionMap.order,
@@ -821,8 +856,8 @@ final class MainWindowModel {
         // preserve Map's groups before a filter or Mission removes rows:
         // which cards disappear on either side of a fixed slot matters.
         let groupsBySubject = inputs.order == .map || floating.count != layout.sessions.count
-        if groupsBySubject, floating.count > 2 {
-            let fallback = SessionMap(order: SessionMap.localOrder(floating))
+        if groupsBySubject, !showsArchive {
+            let fallback = projects(floating, members: unplaced, host: inputs.host)
             layout.sessions = fallback.applying(to: layout.sessions)
         }
         if !query.isEmpty {

@@ -9,9 +9,11 @@ import SwiftUI
 struct LiveClock<Content: View>: View {
     @Environment(\.sessionScroll) private var sessionScroll
     let store: PoolStore
+    // Supply the reference only for a relative time label.
+    var relativeTo: UInt64?
     @ViewBuilder let content: (UInt64) -> Content
 
     var body: some View {
-        content(sessionScroll?.displayTime ?? store.nowSecs)
+        content(sessionScroll?.displayTime(relativeTo: relativeTo) ?? store.nowSecs)
     }
 }

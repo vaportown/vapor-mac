@@ -240,6 +240,13 @@ private protocol VaporDocumentLayout: AnyObject {
     var pendingReveal: (bottom: CGFloat, origin: CGPoint)? { get set }
 }
 
+/// Keep AppKit's scroll view, clip and document eligible for responsive
+/// scrolling. SwiftUI measures and draws the contents of this flipped plane.
+/// The system retains the original wheel events, momentum and elastic edges.
+private final class VaporScrollPage: NSView {
+    override var isFlipped: Bool { true }
+}
+
 final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, VaporDocumentLayout {
     fileprivate weak var motion: VaporScrollController?
     fileprivate var initialOffsetY: CGFloat = 0
@@ -281,9 +288,11 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
         hostingView.wantsLayer = true
         hostingView.layerContentsRedrawPolicy = .onSetNeedsDisplay
         hostingView.translatesAutoresizingMaskIntoConstraints = true
-        hostingView.autoresizingMask = [.width]
-
-        documentView = hostingView
+        let page = VaporScrollPage(frame: .zero)
+        page.wantsLayer = true
+        page.layerContentsRedrawPolicy = .onSetNeedsDisplay
+        page.addSubview(hostingView)
+        documentView = page
     }
 
     @available(*, unavailable)
@@ -363,7 +372,9 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
             || abs(hostingView.frame.width - newSize.width) > 0.5
             || abs(hostingView.frame.height - newSize.height) > 0.5
         {
-            hostingView.frame = NSRect(origin: .zero, size: newSize)
+            let frame = NSRect(origin: .zero, size: newSize)
+            documentView?.frame = frame
+            hostingView.frame = frame
         }
         hostingView.layoutSubtreeIfNeeded()
     }
@@ -548,11 +559,22 @@ public final class VaporScrollController {
         let previous = lastY
         lastY = y
         guard !revealing, y != previous else { return }
+        #if os(macOS)
+        movement &+= 1
+        onMovement?()
+        #endif
         onScroll?(bounds, height, y > previous)
     }
 
     #if os(macOS)
     package private(set) weak var scrollView: NSScrollView?
+
+    /// A pending page can check whether the viewport moved without
+    /// publishing offsets or scheduling a timer for every wheel event.
+    package private(set) var movement: UInt64 = 0
+    /// Includes wheels without a trackpad gesture. Keep this independent
+    /// of the document's paging callback and never publish raw offsets.
+    package var onMovement: (() -> Void)?
     var verticalOffset: CGFloat { lastY }
     private let wheelTargetsViewport: Bool
 

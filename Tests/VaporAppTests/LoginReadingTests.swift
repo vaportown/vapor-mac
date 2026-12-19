@@ -13,6 +13,24 @@ final class LoginReadingTests: XCTestCase {
     private let now = UInt64(Calendar.current.date(bySettingHour: 10, minute: 0, second: 0,
         of: Date(timeIntervalSince1970: 1_799_222_400))!.timeIntervalSince1970)
 
+    func testACompactLoginRefreshesAtResetAndStalenessBoundaries() {
+        let account = AccountRecord(id: "work", label: "Work", provider: .codex, readiness: .ready,
+            usage: UsageSnapshot(observedAtSecs: now,
+                fiveHour: QuotaWindow(used: 3_400, resetsAtSecs: now + 300, windowSecs: 18_000)))
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
+        store.state.accounts = [account]
+        func at(_ offset: UInt64, detailed: Bool = false) -> LoginReading {
+            LoginReading(account, store: store, detailed: detailed, now: now + offset)
+        }
+        XCTAssertEqual(at(0), at(1))
+        XCTAssertEqual(at(1), at(299))
+        XCTAssertNotEqual(at(299), at(300))
+        XCTAssertNotEqual(at(900), at(901))
+        XCTAssertNil(at(900).age)
+        XCTAssertNotNil(at(901).age)
+        XCTAssertNotEqual(at(1, detailed: true), at(2, detailed: true))
+    }
+
     private func screen(_ store: PoolStore, width: CGFloat, detailed: Bool) -> String {
         labels(ProviderLoginsSection(store: store, overlayCoordinator: VaporOverlayCoordinator(),
                                detailed: detailed, openBrowserSettings: {}), width: width)

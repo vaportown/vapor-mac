@@ -78,8 +78,8 @@ class SessionSummaryFixture: XCTestCase {
     fileprivate let features = DaemonFeatures(version: nil, features: ["history-session-summaries-v2", "history-chapters-v1"], host: "studio")
     fileprivate func task(_ id: String = "build", host: String? = nil, session: String? = "wrapper",
                           headline: String = "Reading files", provider: ProviderKind = .codex,
-                          account: String? = nil, created: UInt64 = 1, attention: TaskAttention? = nil) -> TaskRecord {
-        bound(TaskRecord(id: id, prompt: "Build the editor", title: "", provider: provider, cwd: "/example",
+                          account: String? = nil, created: UInt64 = 1, attention: TaskAttention? = nil, title: String = "") -> TaskRecord {
+        bound(TaskRecord(id: id, prompt: "Build the editor", title: title, provider: provider, cwd: "/example",
                          project: "sample", rexSession: "example", accountId: account, sessionId: session,
                          state: .working, headline: headline, createdAtSecs: created, updatedAtSecs: 2, hostId: host, attention: attention))
     }
@@ -207,7 +207,7 @@ final class SessionSummaryTests: SessionSummaryFixture {
         XCTAssertNil(SessionChapterRequest(task: current, features: full, local: false)?.originalReply(hybrid))
         XCTAssertNil(reader.originalReply(try XCTUnwrap(request.read(response([row])).first)))
         let displayAfterRetry = SessionDisplay(current, summary: hybrid)
-        XCTAssertEqual(displayAfterRetry.title, "Editor layout")
+        XCTAssertEqual(displayAfterRetry.title, "Build the editor")
         XCTAssertEqual(displayAfterRetry.status, "Reply · The retry passed.")
         XCTAssertEqual(hybrid.latest.summary, "The resize tests passed.")
         XCTAssertNil(displayAfterRetry.latestTurn)
@@ -591,11 +591,38 @@ final class SessionSummaryWireTests: SessionSummaryFixture {
         XCTAssertEqual(valid.pendingTurn?.response, "Test run")
     }
 
+    // spec[verify session.grid.identity] spec[verify session.summary.one]
+    func testNewChaptersUpdateTheSummaryWithoutRenamingTheSession() throws {
+        let current = task(title: "Repair scrolling")
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [current], features: features, local: true))
+        let summary = try XCTUnwrap(request.read(response([row])).first)
+        XCTAssertEqual(SessionDisplay(current).title, current.title)
+        let display = SessionDisplay(current, summary: summary)
+        XCTAssertEqual(display.title, current.title)
+        XCTAssertEqual(display.titleSource, current.title)
+        XCTAssertEqual(display.latestTurn, "The resize tests passed.")
+        XCTAssertEqual(summary.chapter.title, "Editor layout")
+        XCTAssertEqual(SessionDisplay(current, summary: nil).title, current.title)
+    }
+
+    func testLegacySessionKeepsItsFallbackWhileTheChapterAppearsAndDisappears() throws {
+        let current = task(title: "  ")
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [current], features: features, local: true))
+        let summary = try XCTUnwrap(request.read(response([row])).first)
+        for batch in [nil, summary, nil] {
+            let display = SessionDisplay(current, summary: batch)
+            XCTAssertEqual(display.title, "Build the editor")
+            let chapter = SessionChapterDisplay(summary: batch)
+            XCTAssertEqual(chapter.currentTitle(excluding: display.title), batch == nil ? nil : "Editor layout")
+            XCTAssertNil(chapter.currentTitle(excluding: "Editor layout"))
+        }
+    }
+
     func testAccessCheckedPreviewIsBoundedAndDoesNotReplaceTheLastSummary() throws {
         let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task()], features: features, local: true))
         let summary = try XCTUnwrap(request.read(response([row])).first)
         let display = SessionDisplay(task(), summary: summary)
-        XCTAssertEqual(display.title, "Editor layout")
+        XCTAssertEqual(display.title, "Build the editor")
         XCTAssertEqual(display.latestTurn, "The resize tests passed.")
         XCTAssertEqual(display.activity, "Reading files")
         XCTAssertEqual(display.pending?.request, "Try again")

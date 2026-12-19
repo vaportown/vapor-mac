@@ -240,14 +240,71 @@ struct ProviderLoginsSection: View {
     var openBrowserSettings: (() -> Void)?
 
     var setupOffersFirstHarness: Bool {
-        guard !detailed, !store.isInlineAddExpanded, store.showsSetup,
-              let checklist = store.setupChecklist else { return false }
+        guard !detailed, !store.isInlineAddExpanded, store.accountPresentation.filteredAccounts.isEmpty,
+              let checklist = store.setupChecklist, store.showsSetup(checklist) else { return false }
         return checklist.next == .harness && checklist.harnesses == .observed(enrolled: 0, ready: 0)
     }
 
     var body: some View {
         ProviderLoginRows(store: store, overlayCoordinator: overlayCoordinator, detailed: detailed,
                           openBrowserSettings: openBrowserSettings, setupOffersFirstHarness: setupOffersFirstHarness)
+    }
+}
+
+/// Compute the time-dependent text and meters before building the login's
+/// controls. Fresh, compact rows omit reading age. A reset, loss of freshness
+/// or expiring sign-in can still change the row at the exact second.
+struct LoginReading: Equatable {
+    let reading: AccountReading
+    let title: String
+    let plan: String?
+    let expiryLabel: String?
+    let detailTime: UInt64?
+
+    @MainActor init(_ account: AccountRecord, store: PoolStore, detailed: Bool, now: UInt64) {
+        let state = store.accountPresentation
+        let target = AccountActionTarget(row: account, origin: store.connectionMode, hosts: state.hosts)
+        reading = AccountReading(account, now: now, unavailable: target.unavailableReason(in: state))
+        title = store.accountTitle(account, at: now)
+        plan = target.isLocal ? store.trailRunways.nativeLogin(for: account, at: now)?.plan : nil
+        detailTime = detailed ? now : nil
+        expiryLabel = {
+            guard account.provider == .claude, let expires = account.claudeLoginExpiresAtSecs else { return nil }
+            if expires <= now { return "Sign-in expired" }
+            let remaining = expires - now
+            guard account.needsClaudeRenewal(at: now) else { return nil }
+            let days = 1 + (remaining - 1) / 86_400
+            return "Sign-in expires in \(days)d"
+        }()
+    }
+
+    var age: String? { detailTime != nil || !reading.fresh ? reading.age : nil }
+
+    static func == (left: Self, right: Self) -> Bool {
+        left.reading.status == right.reading.status && left.reading.fresh == right.reading.fresh
+            && left.age == right.age && left.reading.meters == right.reading.meters
+            && left.title == right.title && left.plan == right.plan && left.expiryLabel == right.expiryLabel
+            && left.detailTime == right.detailTime
+    }
+}
+
+private struct LoginClock<Content: View>: View {
+    let account: AccountRecord
+    let store: PoolStore
+    let detailed: Bool
+    let render: (LoginReading) -> Content
+
+    private struct Row: View {
+        let value: LoginReading
+        let render: (LoginReading) -> Content
+
+        var body: some View { render(value) }
+    }
+
+    var body: some View {
+        LiveClock(store: store) { now in
+            Row(value: LoginReading(account, store: store, detailed: detailed, now: now), render: render)
+        }
     }
 }
 
@@ -310,8 +367,8 @@ private struct ProviderLoginRows: View {
                         // The last rows prefer to open their card upwards; the overlay layer
                         // flips it if it would not fit.
                         VaporHairline()
-                        LiveClock(store: store) { now in
-                            accountRow(account, now: now, detailAbove: index >= 3 && index >= accounts.count - 3)
+                        LoginClock(account: account, store: store, detailed: detailed) { timed in
+                            accountRow(account, timed: timed, detailAbove: index >= 3 && index >= accounts.count - 3)
                         }
                     }
                     if !setupOffersFirstHarness {
@@ -365,16 +422,15 @@ private struct ProviderLoginRows: View {
         }
     }
 
-    private func accountRow(_ account: AccountRecord, now: UInt64, detailAbove: Bool) -> some View {
+    private func accountRow(_ account: AccountRecord, timed: LoginReading, detailAbove: Bool) -> some View {
         let state = store.accountPresentation
         let target = AccountActionTarget(row: account, origin: store.connectionMode, hosts: state.hosts)
         let host = target.isLocal ? "This Mac" : state.uniqueHost(target.hostID)?.name ?? "Remote Mac"
         let unavailable = target.unavailableReason(in: state)
         let available = unavailable == nil && !account.isPreviousLogin
-        let reading = AccountReading(account, now: now, unavailable: unavailable)
-        let title = store.accountTitle(account, at: now)
+        let reading = timed.reading
+        let title = timed.title
         let displayTitle = title != account.provider.displayName && !title.isEmpty ? title : nil
-        let login = target.isLocal ? store.trailRunways.nativeLogin(for: account, at: now) : nil
         let verify = available && store.canQualifyAccount(account)
 
         return VStack(alignment: .leading, spacing: detailed ? 6 : 4) {
@@ -413,16 +469,8 @@ private struct ProviderLoginRows: View {
             case .switching: "Switching"
             case nil: nil
             }
-            let expiryLabel: String? = {
-                guard account.provider == .claude, let expires = account.claudeLoginExpiresAtSecs else { return nil }
-                if expires <= now { return "Sign-in expired" }
-                let remaining = expires - now
-                guard account.needsClaudeRenewal(at: now) else { return nil }
-                let days = 1 + (remaining - 1) / 86_400
-                return "Sign-in expires in \(days)d"
-            }()
-            let origin = [slotLabel, expiryLabel, login?.plan, groupLabel, target.isLocal ? nil : host,
-                          detailed || !reading.fresh ? reading.age : nil].compactMap { $0 }.joined(separator: " · ")
+            let origin = [slotLabel, timed.expiryLabel, timed.plan, groupLabel, target.isLocal ? nil : host,
+                          timed.age].compactMap { $0 }.joined(separator: " · ")
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: 6) {
                     Text(reading.status).foregroundStyle(VaporTheme.ink).fixedSize()
@@ -454,18 +502,18 @@ private struct ProviderLoginRows: View {
                     // login and availability when the host publishes a new snapshot.
                     LiveClock(store: store) { tick in
                         if let row = target.current(in: store.state, mode: store.connectionMode) {
-                            AccountHoverCard(account: row, title: store.accountTitle(row, at: tick), plan: login?.plan, now: tick,
+                            AccountHoverCard(account: row, title: store.accountTitle(row, at: tick), plan: timed.plan, now: tick,
                                              unavailable: target.unavailableReason(in: store.state))
                         }
                     }
                 }
 
-            if detailed, target.isLocal, reading.fresh,
+            if let now = timed.detailTime, target.isLocal, reading.fresh,
                let estimate = store.trailRunways.description(for: account, at: now) {
                 Text("Trail estimate · \(estimate)")
                     .help("Trail estimates time left from recent usage readings on this Mac.")
             }
-            if detailed && available && !verify && !account.readiness.isReady && !account.readiness.isHeld,
+            if let now = timed.detailTime, available, !verify, !account.readiness.isReady, !account.readiness.isHeld,
                !AccountAvailability.ordinaryQuotaExhausted(account, now: now),
                let guidance = AccountAvailability.recovery(for: account, now: now) {
                 Text(guidance).font(VaporFont.reading(11.5))

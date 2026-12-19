@@ -10,7 +10,9 @@ import VaporML
 @MainActor @Observable
 final class SessionMapController {
     enum Basis: Equatable { case local, loading, busy, unavailable, learned, latest }
-    var order: SessionMap.Order = .map
+    enum Choice { case projects, topics, latest }
+    var choice: Choice = .projects
+    var order: SessionMap.Order { choice == .latest ? .latest : .map }
     private(set) var foreground = false
     private var retry = 0
 
@@ -153,7 +155,7 @@ final class SessionMapController {
 
     func request(store: PoolStore, sessions: [TaskRecord], rows: MainWindowModel.GridArrangement,
                  model: MainWindowModel) -> Request? {
-        guard foreground, order == .map, !model.showsArchive,
+        guard foreground, choice == .topics, !model.showsArchive,
               model.filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return Request(store, sessions: sessions, rows: rows, replay: isReplay(store), retry: retry)
     }
@@ -187,7 +189,7 @@ final class SessionMapController {
     func projection(store: PoolStore, rows: MainWindowModel.GridArrangement) -> SessionMap? {
         guard rows.unplaced.count > 1 else { return nil }
         if order == .latest { return rows.latestOrder }
-        guard let result, matches(result.request, store: store, rows: rows) else { return nil }
+        guard choice == .topics, let result, matches(result.request, store: store, rows: rows) else { return nil }
         return result.map
     }
 
@@ -213,7 +215,7 @@ final class SessionMapController {
     // Follow the displayed order, including mission membership and search.
     // Do not give a hidden, manually placed or unembedded row a topic.
     func key(store: PoolStore, model: MainWindowModel) -> Key? {
-        guard order == .map, let result, !model.showsArchive else { return nil }
+        guard choice == .topics, let result, !model.showsArchive else { return nil }
         let sections = model.gridSections(store, rows: model.gridDocument(store))
         guard let map = sections.sessionMap else { return nil }
         var entries: [Key.Entry] = []
@@ -240,7 +242,7 @@ final class SessionMapController {
     // Only the key follows the pointer. Recycled cells can receive an exit
     // after a new cell has already reported its entry.
     func point(at id: String, topic: Int) {
-        guard order == .map, result?.map.topic(for: id) == topic else { return }
+        guard choice == .topics, result?.map.topic(for: id) == topic else { return }
         pointedSession = id
         if pointedTopic != topic { pointedTopic = topic }
     }
@@ -258,7 +260,7 @@ final class SessionMapController {
     }
 
     func subject(for task: TaskRecord, store: PoolStore, model: MainWindowModel) -> SessionMap.Topic? {
-        guard order == .map, !model.showsArchive, let result,
+        guard choice == .topics, !model.showsArchive, let result,
               let topic = result.map.subject(for: task.hostIdentity),
               let host = store.daemonFeatures?.host, let member = Member(task, host: host),
               member == result.request.members[task.hostIdentity],
@@ -270,7 +272,7 @@ final class SessionMapController {
     func basis(store: PoolStore, rows: MainWindowModel.GridArrangement) -> Basis {
         if order == .latest { return .latest }
         if projection(store: store, rows: rows) != nil { return .learned }
-        guard foreground, let progress, matches(progress.request, store: store, rows: rows) else { return .local }
+        guard choice == .topics, foreground, let progress, matches(progress.request, store: store, rows: rows) else { return .local }
         return progress.basis
     }
 
@@ -323,8 +325,8 @@ final class SessionMapController {
     func resolve(_ request: Request?, store: PoolStore, model: MainWindowModel) async {
         guard !Task.isCancelled else { return }
         guard let request else {
-            if accessToken(store: store) != visit || model.showsArchive ||
-                (foreground && order == .map && model.filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
+            if choice == .projects || accessToken(store: store) != visit || model.showsArchive ||
+                (foreground && choice == .topics && model.filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) {
                 clear()
             } else {
                 revision &+= 1
@@ -332,7 +334,7 @@ final class SessionMapController {
             }
             return
         }
-        guard request.access == accessToken(store: store), foreground, order == .map else { return }
+        guard request.access == accessToken(store: store), foreground, choice == .topics else { return }
         if request.access != visit { clear() }
         visit = request.access
         let reuse = result?.request == request
@@ -340,7 +342,7 @@ final class SessionMapController {
         revision &+= 1
         let started = revision
         let current: @MainActor @Sendable () -> Bool = {
-            guard started == self.revision, !Task.isCancelled, self.foreground, self.order == .map,
+            guard started == self.revision, !Task.isCancelled, self.foreground, self.choice == .topics,
                   self.isReplay(store) || NSApp?.isActive == true, !model.showsArchive,
                   model.filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
             return self.matches(request, store: store, rows: model.gridDocument(store))

@@ -4,8 +4,8 @@
 import SwiftUI
 import VaporMacCore
 
-/// Follow the same unfiltered projection that keyboard navigation uses. The
-/// task observes changes to pane bindings independently of scroll and activity.
+/// Only Projects arranges the desktop. Browsing local topics or sorting by
+/// the latest activity must not move panes in another app.
 struct RexGridRefresh: View {
     let store: PoolStore
     let model: MainWindowModel
@@ -33,7 +33,7 @@ struct RexGridRefresh: View {
             }
     }
 
-    // Settle a burst of drags or Latest updates before touching Rex. A newer
+    // Settle a burst of drags or new registrations before touching Rex. A newer
     // projection, a reconnect or a search withdraws the old request.
     @MainActor static func send(_ selected: Request, current: () -> Request?,
                                 wait: (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
@@ -61,10 +61,11 @@ struct RexGridRefresh: View {
 extension MainWindowModel {
     // spec[impl session.grid.semantic] spec[impl session.grid.pin] spec[impl session.grid.recent]
     func rexGrid(_ store: PoolStore, rows: GridArrangement, features: DaemonFeatures) -> RexSessionGrid? {
-        guard !sessionsCovered, !showsArchive, filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        guard sessionMap.choice == .projects, !sessionsCovered, !showsArchive,
+              filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else { return nil }
         _ = rows.rexRevision
-        let ordered = drawn(gridSections(store, rows: rows))
+        let ordered = drawn(gridMembers(store, rows: rows))
         return RexSessionGrid(features: features, ordered: ordered)
     }
 }
