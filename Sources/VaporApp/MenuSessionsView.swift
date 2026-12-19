@@ -23,13 +23,130 @@ struct MenuSessionsView: View {
 
     typealias Sections = (active: [SessionListSection], closed: [SessionListSection])
 
+    /// Keep existing rows in their initial sequence within Working and
+    /// Ready. A pending prompt stays first and keeps its key at handoff.
+    /// Requests for attention and closed history retain presenter order.
+    struct Positions {
+        private var host: String?
+        private var positions: [String: (section: TaskSection?, index: Int)] = [:]
+
+        mutating func arrange(_ groups: inout [SessionListSection], host: String?) {
+            if !SessionIdentity.same(self.host, host) {
+                self.host = host
+                positions.removeAll()
+            }
+            var next: [String: (section: TaskSection?, index: Int)] = [:]
+            for index in groups.indices where groups[index].section == .working || groups[index].section == .ready {
+                let section = groups[index].section
+                if !positions.isEmpty {
+                    // Swift's stable sort preserves the order of new arrivals.
+                    groups[index].items.sort { rank($0, in: section) < rank($1, in: section) }
+                }
+                for (offset, item) in groups[index].items.enumerated() {
+                    next[item.id] = (section, offset)
+                }
+            }
+            positions = next
+        }
+
+        private func rank(_ item: SessionListItem, in section: TaskSection?) -> Int {
+            if case .queued = item { return -1 }
+            guard let position = positions[item.id], position.section == section else { return Int.max }
+            return position.index
+        }
+    }
+
     /// Keep one set of rows while the store owns the same records. Activity,
     /// including an edit inside a record, advances the list revision.
     struct CachedSections {
-        let revision: SessionListRevision
+        private(set) var revision: SessionListRevision
         let host: String?
         let marksRevision: UUID
-        let rows: Sections
+        private(set) var rows: Sections
+        private var slots: [String: (section: Int, index: Int)] = [:]
+        private var closed: [String: Int] = [:]
+
+        init(revision: SessionListRevision, host: String?, marksRevision: UUID, rows: Sections) {
+            self.revision = revision
+            self.host = host
+            self.marksRevision = marksRevision
+            self.rows = rows
+            if let history = rows.closed.first {
+                for (index, item) in history.items.enumerated() {
+                    guard case .task(let task, let key) = item, key == task.hostIdentity,
+                          closed.updateValue(index, forKey: key) == nil else { return }
+                }
+            }
+            for (section, group) in rows.active.enumerated() {
+                for (index, item) in group.items.enumerated() {
+                    guard case .task(let task, let key) = item, key == task.hostIdentity,
+                          closed[key] == nil, slots.updateValue((section, index), forKey: key) == nil else {
+                        // A queued prompt or an ambiguous identity needs the full presenter.
+                        slots.removeAll()
+                        return
+                    }
+                }
+            }
+        }
+
+        func row(_ id: String) -> TaskRecord? {
+            guard let slot = slots[id],
+                  case .task(let task, _) = rows.active[slot.section].items[slot.index] else { return nil }
+            return task
+        }
+
+        func canRefresh(_ task: TaskRecord) -> Bool {
+            // The key handler retains the menu's targets. Rebuild them when
+            // a wrapper acquires a native session, account or provider.
+            guard let previous = row(task.hostIdentity),
+                  GridMenu.Target(task: previous).sameSession(as: .init(task: task)),
+                  previous.browserNeed == task.browserNeed, previous.holdsWorking == task.holdsWorking,
+                  SessionIdentity.same(previous.hostId, task.hostId), SessionIdentity.same(previous.id, task.id),
+                  let slot = slots[task.hostIdentity] else { return false }
+            let section = TaskPresentation.section(for: task)
+            guard section == rows.active[slot.section].section else { return false }
+            if section == .needsYou {
+                // A repeated progress report may carry the same question.
+                // A new question or a changed action must be visible at once.
+                return task.attention?.kind == .question && task.state == previous.state
+                    && task.attention == previous.attention && task.facets == previous.facets
+                    && SessionIdentity.same(task.attention?.message, previous.attention?.message)
+            }
+            return section == .working || section == .ready
+        }
+
+        // A snapshot or the first update after a direct edit has no single
+        // replacement hint. Check membership before accepting any patches.
+        func replacements(in state: PoolState) -> [TaskRecord]? {
+            if let changed = state.changedSession(since: revision) {
+                return canRefresh(changed) ? [changed] : nil
+            }
+            guard !slots.isEmpty, slots.count + closed.count == state.tasks.count else { return nil }
+            var changes: [TaskRecord] = []
+            var seen = Set<String>()
+            for task in state.tasks {
+                let key = task.hostIdentity
+                guard seen.insert(key).inserted else { return nil }
+                if let old = row(key) {
+                    if old.sameSurfaceRecord(as: task) { continue }
+                    guard canRefresh(task) else { return nil }
+                    changes.append(task)
+                } else {
+                    guard let index = closed[key], case .task(let old, _) = rows.closed[0].items[index],
+                          old.sameSurfaceRecord(as: task) else { return nil }
+                }
+            }
+            return changes
+        }
+
+        mutating func replace(_ changes: [TaskRecord], revision: SessionListRevision) {
+            self.revision = revision
+            for task in changes {
+                let key = task.hostIdentity
+                guard let slot = slots[key] else { continue }
+                rows.active[slot.section].items[slot.index] = .task(task, key: key)
+            }
+        }
 
         func matches(_ state: PoolState) -> Bool {
             !state.subscriptionRequired && revision == state.sessionListRevision
@@ -42,7 +159,7 @@ struct MenuSessionsView: View {
     static func sections(in store: PoolStore) -> Sections {
         // Read each observable input on a hit too. The store invalidates rows
         // when the ledger changes. Never cache a queued or failed prompt.
-        let state = store.state
+        let state = store.menuPresentation
         let marksRevision = store.marks.revision
         let ledger = store.pendingDispatches
         let pending = ledger.isEmpty ? [] : store.visiblePendingDispatches
@@ -55,8 +172,11 @@ struct MenuSessionsView: View {
         }
         // Both sides of the login list use the same session order and dispatch ledger.
         let groups = VaporAppCoreBridge.shared.sessionGroups(tasks, query: "", width: 360)
-        let rows = SessionListSection.visible([.needsYou, .working, .ready, .done], groups: groups,
+        var rows = SessionListSection.visible([.needsYou, .working, .ready, .done], groups: groups,
                                               pending: pending, ledger: ledger)
+        if !state.subscriptionRequired, state.tasks.count <= PoolState.maxTrackedTasks {
+            store.menuPositions.arrange(&rows, host: state.selectedHostId)
+        }
         let sections = (rows.filter { $0.section != .done }, rows.filter { $0.section == .done })
         if pending.isEmpty, !state.subscriptionRequired, !state.tasks.isEmpty, state.tasks.count <= PoolState.maxTrackedTasks {
             store.menuSections = CachedSections(revision: state.sessionListRevision, host: state.selectedHostId,
@@ -66,20 +186,6 @@ struct MenuSessionsView: View {
     }
 
     // spec[impl session.menu-bar.summaries]
-    // The footer starts prefetching half a viewport before it comes into
-    // view. Grow in smaller groups while there is space to keep scrolling.
-    // An edge jump, the button, and keyboard navigation use a full page.
-    private var closedStep: Int {
-        guard let scroll = sessionScroll?.controller.scrollView, let document = scroll.documentView else {
-            return MenuSessionTarget.pageSize
-        }
-        let visible = scroll.contentView.bounds
-        guard !visible.isEmpty, document.bounds.maxY - visible.maxY > visible.height / 2 else {
-            return MenuSessionTarget.pageSize
-        }
-        return 3
-    }
-
     /// Rows name their Mac only when there is more than one to tell apart.
     private var showHostBadges: Bool {
         store.accountPresentation.showsSessionHost
@@ -136,7 +242,8 @@ struct MenuSessionsView: View {
                                           keep: selection == MenuSessionTarget(item)
                                               || overlayCoordinator.keyboardContextMenuID == "task." + task.hostIdentity
                                               || store.sessionInputs.expanded?.subject.taskID == task.id) {
-                            TaskRowView(task: task, store: store, showHostBadge: showHostBadges, overlayCoordinator: overlayCoordinator)
+                            TaskRowView(task: store.menuRow(task), store: store, showHostBadge: showHostBadges,
+                                        overlayCoordinator: overlayCoordinator)
                                 .matchedGeometryEffect(id: item.id, in: rowSpace)
                         }
                         .summaryRow(task)
@@ -150,13 +257,49 @@ struct MenuSessionsView: View {
             }
             if folds, !foldedRecent, shownRecent < items.count {
                 let cursor = shownRecent
-                VaporPageFooter("More closed sessions", id: cursor) {
+                MoreClosedSessions(controller: sessionScroll?.controller) { step in
                     guard !foldedRecent, shownRecent == cursor else { return }
-                    shownRecent += closedStep
+                    shownRecent += step
                 }
+                .id(cursor)
             }
         }
         .padding(.horizontal, 6)
+    }
+}
+
+/// The button and keyboard page immediately. An approach can precede many
+/// more wheel events, including a reversal. Keep this wait in the footer so
+/// it neither lays out the menu on each event nor outlives this cursor.
+private struct MoreClosedSessions: View {
+    let controller: VaporScrollController?
+    let append: (Int) -> Void
+    @State private var generation = UUID()
+    @State private var pending = false
+
+    var body: some View {
+        VaporPageFooter("More closed sessions", id: generation, onApproach: { pending = true }) {
+            append(MenuSessionTarget.pageSize)
+        }
+        .task(id: pending) {
+            guard pending, let controller, let scroll = controller.scrollView else { return }
+            repeat {
+                let before = controller.movement
+                do { try await Task.sleep(for: .milliseconds(110)) } catch { return }
+                guard !Task.isCancelled, scroll === controller.scrollView else { return }
+                if before == controller.movement { break }
+            } while true
+            guard let document = scroll.documentView else { return }
+            let visible = scroll.contentView.bounds
+            let remaining = document.bounds.maxY - visible.maxY
+            if remaining > max(visible.height, 120) {
+                // A reversal withdrew the request. Re-arm the same cursor.
+                pending = false
+                generation = UUID()
+            } else {
+                append(remaining > visible.height / 2 ? 3 : MenuSessionTarget.pageSize)
+            }
+        }
     }
 }
 

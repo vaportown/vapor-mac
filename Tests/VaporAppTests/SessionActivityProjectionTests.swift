@@ -296,6 +296,141 @@ final class SessionActivityProjectionTests: XCTestCase {
         XCTAssertEqual(warm, fresh(model, store))
     }
 
+    func testComposerTracksDestinationAndConnectionWithoutSubscribingToGridActivity() {
+        let task = row("one")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [task])
+        let desk = HostSummary(hostId: "desk", name: "Desk", online: true, lastSeenSecs: 0,
+                               projectCount: 0, activeTasks: 1)
+        store.state = PoolState(connection: .connected(hasInitialSnapshot: true), tasks: [task], hosts: [desk])
+        nonisolated(unsafe) var changes = 0
+        func observe() -> PoolStore.PromptRoute {
+            withObservationTracking {
+                let route = store.promptRoute
+                _ = store.destinationProblem(for: route)
+                _ = store.attachmentTarget(for: route)
+                return route
+            } onChange: { changes += 1 }
+        }
+        XCTAssertEqual(observe().host, Data("desk".utf8))
+        store.state.tasks[0] = row("one", headline: "Reading files")
+        store.state.tasks.append(row("new"))
+        XCTAssertEqual(changes, 0)
+        store.state.hosts.append(.init(hostId: "other", name: "Other", online: true, lastSeenSecs: 0,
+                                       projectCount: 0, activeTasks: 0))
+        XCTAssertEqual(changes, 1)
+        XCTAssertNil(observe().host)
+        store.state.selectedHostId = "other"
+        XCTAssertEqual(changes, 2)
+        XCTAssertEqual(observe().host, Data("other".utf8))
+        store.state.connection = .disconnected
+        XCTAssertEqual(changes, 3)
+        XCTAssertFalse(store.promptRoute.connected)
+    }
+
+    func testMenuPublishesANewQuestionEvenDuringAnUnphasedScroll() {
+        let request = TaskAttention(kind: .question, message: "Read https://example.invalid/build", sinceSecs: 200)
+        let a = row("one", state: .waiting, attention: request)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [a])
+        let scroll = SessionScrollActivity()
+        scroll.observe(menu: store, grid: nil)
+        scroll.begin()
+        defer { scroll.finish() }
+        nonisolated(unsafe) var documents = 0
+        withObservationTracking { _ = MenuSessionsView.sections(in: store) } onChange: { documents += 1 }
+        let update = row(a.id, state: .waiting, updated: 201, headline: "Working", attention: request)
+        _ = PoolReducer.reduce(state: &store.state, event: .taskUpdated(update), nowSecs: now)
+        XCTAssertEqual(documents, 0)
+        XCTAssertEqual(store.menuRow(a), update)
+        let next = row(a.id, state: .waiting, updated: 202,
+                       attention: TaskAttention(kind: .question, message: "Allow?", sinceSecs: 202))
+        _ = PoolReducer.reduce(state: &store.state, event: .taskUpdated(next), nowSecs: now)
+        XCTAssertEqual(documents, 1)
+        let first = MenuSessionsView.sections(in: store).active.first?.items.first
+        XCTAssertEqual(first, .task(next, key: a.hostIdentity))
+    }
+
+    func testMenuRefreshesKeyboardTargetsWhenTheSameWrapperAttaches() throws {
+        let task = row("one", wrapper: "wrapper")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [task])
+        nonisolated(unsafe) var documents = 0
+        let before = withObservationTracking {
+            MenuSessionTarget.visible(MenuSessionsView.sections(in: store).active, recentLimit: 0)
+        } onChange: { documents += 1 }
+        var attached = task
+        attached.facets["vapor.native_session"] = .object(["id": .string("document")])
+        _ = PoolReducer.reduce(state: &store.state, event: .taskUpdated(attached), nowSecs: now)
+        XCTAssertEqual(documents, 1)
+        let after = MenuSessionTarget.visible(MenuSessionsView.sections(in: store).active, recentLimit: 0)
+        XCTAssertNotEqual(before, after)
+        XCTAssertEqual(MenuSessionTarget.move(.downArrow, from: nil, in: after), .task(.init(task: attached)))
+    }
+
+    func testMenuUpdatesOneWorkingRowWithoutMovingTheOthers() throws {
+        let first = row("active", host: "café", updated: 241)
+        let second = row("active", host: "cafe\u{301}", updated: 200)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [first, second, row("closed", state: .exited)])
+        func menu() -> MenuSessionsView.Sections { MenuSessionsView.sections(in: store) }
+        func working() -> [SessionListItem] {
+            menu().active.first(where: { $0.section == .working })?.items ?? []
+        }
+        let firstItem = SessionListItem.task(first, key: first.hostIdentity)
+        XCTAssertEqual(working(), [firstItem, .task(second, key: second.hostIdentity)])
+        nonisolated(unsafe) var documents = 0
+        withObservationTracking { _ = menu() } onChange: { documents += 1 }
+        let changed = row("active", host: second.hostId, updated: 350, headline: "Running the build")
+        _ = PoolReducer.reduce(state: &store.state, event: .taskUpdated(changed), nowSecs: now)
+        XCTAssertEqual(documents, 0)
+        XCTAssertEqual(working(), [firstItem, .task(changed, key: second.hostIdentity)])
+        XCTAssertEqual(menu().closed.first?.items.count, 1)
+        let question = row("active", host: changed.hostId, state: .waiting, updated: 390,
+                           attention: .init(kind: .question, message: "Ready?", sinceSecs: 385))
+        _ = PoolReducer.reduce(state: &store.state, event: .taskUpdated(question), nowSecs: now)
+        XCTAssertEqual(documents, 1)
+        XCTAssertEqual(working(), [firstItem])
+        XCTAssertEqual(menu().active.first?.items, [.task(question, key: second.hostIdentity)])
+    }
+
+    func testMenuCoalescesProgressAcrossRefreshesButPresentsRequestsImmediately() throws {
+        let a = row("one", updated: 200)
+        let b = row("two", updated: 140)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [a, b])
+        func active() -> [String] {
+            MenuSessionsView.sections(in: store).active.flatMap { $0.items.map(\.id) }
+        }
+        XCTAssertEqual(active(), [a.hostIdentity, b.hostIdentity])
+        let menu = SessionScrollActivity()
+        menu.observe(menu: store, grid: nil)
+        menu.begin()
+        nonisolated(unsafe) var painted = 0, documents = 0, unrelated = 0
+        withObservationTracking { _ = store.menuRow(b) } onChange: { painted += 1 }
+        withObservationTracking { _ = store.menuRow(a) } onChange: { unrelated += 1 }
+        withObservationTracking { _ = active() } onChange: { documents += 1 }
+        for n in 201...212 {
+            let progress = row(b.id, updated: UInt64(n), headline: "Build \(n)")
+            store.state.tasks = [progress, a]
+            XCTAssertEqual(store.menuRow(b), progress)
+            XCTAssertEqual(active(), [a.hostIdentity, b.hostIdentity])
+        }
+        XCTAssertEqual(painted, 0)
+        SessionScrollActivity().finish()
+        XCTAssertEqual(painted, 0)
+        menu.finish()
+        XCTAssertEqual(painted, 1)
+        XCTAssertEqual(unrelated, 0)
+        XCTAssertEqual(documents, 0)
+        let new = row("new", updated: 400)
+        store.state.tasks.insert(new, at: 0)
+        XCTAssertEqual(active(), [a.hostIdentity, b.hostIdentity, new.hostIdentity])
+        XCTAssertEqual(documents, 1)
+        menu.begin()
+        withObservationTracking { _ = active() } onChange: { documents += 1 }
+        store.state.tasks[1] = row(b.id, state: .waiting, updated: 430,
+                                  attention: .init(kind: .question, message: "Proceed?", sinceSecs: 430))
+        XCTAssertEqual(documents, 2)
+        XCTAssertEqual(active(), [b.hostIdentity, a.hostIdentity, new.hostIdentity])
+        menu.finish(cancelled: true)
+    }
+
     // spec[verify session.archive.still-notifies+2]
     func testMenuReusesSectionsUntilARecordHostMarkOrDispatchChanges() throws {
         let a = row("shared", host: "café")
@@ -358,7 +493,7 @@ final class SessionActivityProjectionTests: XCTestCase {
     }
 
     // spec[verify session.grid.stable-order] spec[verify session.grid.pin]
-    func testRelayEventReordersTheMenuButKeepsMovedPinnedAndTiedCellsInPlace() throws {
+    func testRelayEventReordersTheFeedButKeepsMovedPinnedAndTiedCellsInPlace() throws {
         let a = row("shared", host: "café", updated: 241)
         let b = row("shared", host: "cafe\u{301}", wrapper: "old")
         let waiting = row("ask", state: .waiting, attention: .init(kind: .question, message: "Ready?", sinceSecs: 170))

@@ -72,7 +72,7 @@ struct PoolView: View {
                     }
                 }
 
-                if store.state.subscriptionRequired {
+                if store.accountPresentation.subscriptionRequired {
                     VaporUpgradeBanner(
                         message: CloudBillingStatus.upgradeMessage(for: store.cloudBilling),
                         upgradeURL: CloudBillingStatus.portalURL,
@@ -251,105 +251,8 @@ struct PoolView: View {
         } else if !isConnected {
             DaemonRecoveryView(store: store)
         } else {
-            homeContent
+            MenuHome(store: store, overlayCoordinator: overlayCoordinator, homeScroll: homeScroll)
         }
-    }
-
-    // MARK: - Unified Home View (Work Summary -> Accounts & Usage -> Task Details -> Browser)
-
-    private var homeContent: some View {
-        let sessions = MenuSessionsView.sections(in: store)
-
-        return VaporSmoothScrollView(controller: homeScroll.controller) {
-            VStack(alignment: .leading, spacing: 0) {
-                let filter = MacHostFilter(store.state)
-                if filter.showsFilter { hostFilterBar(filter) }
-                // A new Mac's first steps: the service, Rex, then a harness.
-                SetupSection(store: store)
-                // Sessions come first: what needs the person, then what is running.
-                MenuSessionsView(store: store, overlayCoordinator: overlayCoordinator, rows: sessions.active)
-
-                if !sessions.active.isEmpty {
-                    VaporHairline()
-                        .padding(.horizontal, VaporTheme.horizontalMargin)
-                        .padding(.top, 8)
-                }
-
-                ProviderLoginsSection(store: store, overlayCoordinator: overlayCoordinator)
-
-                if case .running(_, let tabs, _) = store.browserStatus, !tabs.isEmpty {
-                    // Linked requests already have one action in Needs you.
-                    // Keep unrelated tabs available without a second request.
-                    let waiting = store.sessionBrowser.tabIDsWithActions(
-                        in: store.state.filteredTasks, hiding: store.pendingDispatches.hides
-                    )
-                    if tabs.contains(where: { !waiting.contains($0.tabId) }) {
-                        VaporHairline()
-                            .padding(.horizontal, VaporTheme.horizontalMargin)
-                            .padding(.top, 8)
-                        BrowserSection(store: store, excluding: waiting)
-                    }
-                }
-
-                if !sessions.closed.isEmpty {
-                    VaporHairline()
-                        .padding(.horizontal, VaporTheme.horizontalMargin)
-                        .padding(.top, 8)
-                    MenuSessionsView(store: store, overlayCoordinator: overlayCoordinator, rows: sessions.closed)
-                }
-            }
-            .padding(.top, 2)
-            .padding(.bottom, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .fixedSize(horizontal: false, vertical: true)
-            .coordinateSpace(name: "menuDocument")
-            .loginViewport(homeScroll.controller)
-            .environment(\.sessionScroll, homeScroll)
-        }
-        .background { SessionScrollObserver(store: store, activity: homeScroll, isOpen: store.isPopoverOpen) }
-        .sessionRequestUpdates(store, visible: store.isPopoverOpen)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .task {
-            // The prompt and list settle at different heights on first presentation.
-            await Task.yield()
-            if !Task.isCancelled, !store.isInlineAddExpanded { homeScroll.controller.scrollToTop(animated: false) }
-        }
-    }
-
-    // MARK: - Compact Swiss-Grid Account Row
-
-    private func hostFilterBar(_ filter: MacHostFilter) -> some View {
-        HStack {
-            VaporMenuTrigger(id: "hosts", coordinator: overlayCoordinator, minWidth: 180, maxWidth: 280,
-                             alignment: .leading, accessibilityId: "vapor.hosts.select",
-                             items: { filter.items(in: store) }) { _, _ in
-                HStack(spacing: 6) {
-                    Image(systemName: "desktopcomputer")
-                    Text(filter.title)
-                        .lineLimit(1)
-                    VaporGlyphIcon(glyph: .chevronDown, size: 10)
-                        .foregroundStyle(VaporTheme.inkMuted)
-                }
-                .font(VaporFont.regular(11.5))
-                .foregroundStyle(VaporTheme.ink)
-                .padding(.vertical, 7)
-                .contentShape(Rectangle())
-            }
-            .disabled(!filter.canChange)
-            .accessibilityLabel("Filter by Mac")
-            .accessibilityValue(filter.title)
-            Spacer(minLength: 8)
-            Text(filter.status)
-                .font(VaporFont.regular(11.5))
-                .foregroundStyle(VaporTheme.inkMuted)
-        }
-        .padding(.horizontal, VaporTheme.horizontalMargin)
-        .onChange(of: filter) { _, _ in closeHostMenu() }
-        .onDisappear { closeHostMenu() }
-    }
-
-    private func closeHostMenu() {
-        if overlayCoordinator.activeMenu?.id == "hosts" { overlayCoordinator.dismiss() }
     }
 
     private func glyphForNotice(_ tone: VaporNoticeTone) -> VaporGlyph {
@@ -446,5 +349,106 @@ struct MenuPromptHistoryChanges: ViewModifier {
             .onChange(of: store.dispatchPrompt) { _, text in
                 if !text.isEmpty { store.browsingPromptHistory = true }
             }
+    }
+}
+
+/// Isolate the scroll document from notices, composer focus and the footer.
+/// Session activity updates a row without replacing the hosted document.
+private struct MenuHome: View {
+    let store: PoolStore
+    let overlayCoordinator: VaporOverlayCoordinator
+    let homeScroll: SessionScrollActivity
+
+    var body: some View {
+        let sessions = MenuSessionsView.sections(in: store)
+
+        return VaporSmoothScrollView(controller: homeScroll.controller) {
+            VStack(alignment: .leading, spacing: 0) {
+                let filter = MacHostFilter(store.accountPresentation)
+                if filter.showsFilter { hostFilterBar(filter) }
+                // A new Mac's first steps: the service, Rex, then a harness.
+                SetupSection(store: store)
+                // Sessions come first: what needs the person, then what is running.
+                MenuSessionsView(store: store, overlayCoordinator: overlayCoordinator, rows: sessions.active)
+
+                if !sessions.active.isEmpty {
+                    VaporHairline()
+                        .padding(.horizontal, VaporTheme.horizontalMargin)
+                        .padding(.top, 8)
+                }
+
+                ProviderLoginsSection(store: store, overlayCoordinator: overlayCoordinator)
+
+                if case .running(_, let tabs, _) = store.browserStatus, !tabs.isEmpty {
+                    // Linked requests already have one action in Needs you.
+                    // Keep unrelated tabs available without a second request.
+                    let waiting = store.sessionBrowser.tabIDsWithActions(
+                        in: store.menuPresentation.filteredTasks, hiding: store.pendingDispatches.hides
+                    )
+                    if tabs.contains(where: { !waiting.contains($0.tabId) }) {
+                        VaporHairline()
+                            .padding(.horizontal, VaporTheme.horizontalMargin)
+                            .padding(.top, 8)
+                        BrowserSection(store: store, excluding: waiting)
+                    }
+                }
+
+                if !sessions.closed.isEmpty {
+                    VaporHairline()
+                        .padding(.horizontal, VaporTheme.horizontalMargin)
+                        .padding(.top, 8)
+                    MenuSessionsView(store: store, overlayCoordinator: overlayCoordinator, rows: sessions.closed)
+                }
+            }
+            .padding(.top, 2)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .coordinateSpace(name: "menuDocument")
+            .loginViewport(homeScroll.controller)
+            .environment(\.sessionScroll, homeScroll)
+        }
+        .background { SessionScrollObserver(store: store, activity: homeScroll, isOpen: store.isPopoverOpen, menu: true) }
+        .sessionRequestUpdates(store, visible: store.isPopoverOpen)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .task {
+            // The prompt and list settle at different heights on first presentation.
+            await Task.yield()
+            if !Task.isCancelled, !store.isInlineAddExpanded { homeScroll.controller.scrollToTop(animated: false) }
+        }
+    }
+
+    private func hostFilterBar(_ filter: MacHostFilter) -> some View {
+        HStack {
+            VaporMenuTrigger(id: "hosts", coordinator: overlayCoordinator, minWidth: 180, maxWidth: 280,
+                             alignment: .leading, accessibilityId: "vapor.hosts.select",
+                             items: { filter.items(in: store) }) { _, _ in
+                HStack(spacing: 6) {
+                    Image(systemName: "desktopcomputer")
+                    Text(filter.title)
+                        .lineLimit(1)
+                    VaporGlyphIcon(glyph: .chevronDown, size: 10)
+                        .foregroundStyle(VaporTheme.inkMuted)
+                }
+                .font(VaporFont.regular(11.5))
+                .foregroundStyle(VaporTheme.ink)
+                .padding(.vertical, 7)
+                .contentShape(Rectangle())
+            }
+            .disabled(!filter.canChange)
+            .accessibilityLabel("Filter by Mac")
+            .accessibilityValue(filter.title)
+            Spacer(minLength: 8)
+            Text(filter.status)
+                .font(VaporFont.regular(11.5))
+                .foregroundStyle(VaporTheme.inkMuted)
+        }
+        .padding(.horizontal, VaporTheme.horizontalMargin)
+        .onChange(of: filter) { _, _ in closeHostMenu() }
+        .onDisappear { closeHostMenu() }
+    }
+
+    private func closeHostMenu() {
+        if overlayCoordinator.activeMenu?.id == "hosts" { overlayCoordinator.dismiss() }
     }
 }

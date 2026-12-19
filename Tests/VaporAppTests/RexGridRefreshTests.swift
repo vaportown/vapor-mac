@@ -18,7 +18,7 @@ final class RexGridRefreshTests: XCTestCase {
     }
 
     // spec[verify session.grid.pin] spec[verify session.grid.semantic] spec[verify session.grid.recent]
-    func testRexFollowsTheKeyboardThroughMapPinsAndLatestButNeverSearchOrArchive() throws {
+    func testRexFollowsProjectOrderAndPinsButNeverTemporaryViews() throws {
         let a = task("a", 30, 50, "Repair bridges"), b = task("b", 20, 70, "Paint signs")
         let c = task("c", 10, 60, "Plan bridges")
         let store = SnapshotRenderer.makeStore(nowSecs: 100, tasks: [a, b, c])
@@ -31,17 +31,53 @@ final class RexGridRefreshTests: XCTestCase {
         assertOrder([a, c, b])
         model.togglePin(c, store: store)
         assertOrder([c, a, b])
+        model.chooseGrouping(.topics)
+        XCTAssertNil(grid())
         model.chooseOrder(.latest)
-        assertOrder([c, b, a])
+        XCTAssertEqual(model.drawn(store).map(\.id), ["c", "b", "a"])
+        XCTAssertNil(grid())
+        model.chooseOrder(.map)
         model.filter = "bridges"
         XCTAssertNil(grid())
         model.filter = ""
         model.showsArchive = true
         XCTAssertNil(grid())
         model.showsArchive = false
-        assertOrder([c, b, a])
+        assertOrder([c, a, b])
         // Renders and offline journeys can exercise the projection but cannot send it.
         XCTAssertNil(RexGridRefresh(store: store, model: model, rows: model.gridDocument(store)).request)
+    }
+
+    // spec[verify session.grid.stable-order]
+    func testAChangedTitleDoesNotMoveCellsAndLiveActivityNeverRearrangesRex() throws {
+        let a = task("a", 30, 30, "Repair bridges")
+        let b = task("b", 20, 20, "Paint signs")
+        let c = task("c", 10, 10, "Draw a map")
+        let store = SnapshotRenderer.makeStore(nowSecs: 100, tasks: [a, b, c])
+        let model = MainWindowModel(defaults: nil)
+        func grid() -> RexSessionGrid? { model.rexGrid(store, rows: model.gridDocument(store), features: features) }
+        let initial = try XCTUnwrap(grid())
+        XCTAssertEqual(model.drawn(store).map(\.id), ["a", "b", "c"])
+        store.state.tasks[2] = task("c", 10, 40, "Repaint bridges")
+        XCTAssertEqual(model.drawn(store).map(\.id), ["a", "b", "c"])
+        XCTAssertEqual(grid(), initial)
+        model.filter = "bridge"
+        XCTAssertEqual(model.drawn(store).map(\.id), ["a", "c"])
+        model.filter = ""
+        XCTAssertEqual(grid(), initial)
+        model.chooseOrder(.latest)
+        XCTAssertEqual(model.drawn(store).map(\.id), ["c", "a", "b"])
+        XCTAssertNil(grid())
+        model.chooseGrouping(.projects)
+        XCTAssertEqual(grid(), initial)
+        store.state.tasks.insert(task("d", 40, 60, "More signs"), at: 0)
+        XCTAssertEqual(model.drawn(store).map(\.id), ["a", "b", "c", "d"])
+        store.state.tasks.removeAll { $0.id == "b" }
+        XCTAssertEqual(model.drawn(store).map(\.id), ["a", "c", "d"])
+        model.chooseGrouping(.topics)
+        XCTAssertNil(grid())
+        model.chooseGrouping(.projects)
+        XCTAssertEqual(model.drawn(store).map(\.id), ["a", "c", "d"])
     }
 
     func testPaneReattachmentChangesTheRequestWithoutChangingTheOrder() throws {

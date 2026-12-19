@@ -88,7 +88,7 @@ final class SessionMapNavigationTests: XCTestCase {
     }
 
     // spec[verify session.grid.recent] spec[verify session.grid.fallback]
-    func testLatestKeepsLiveTitlesWhileMapRegroupsAndSearchRechecksMembership() throws {
+    func testLatestKeepsLiveTitlesWhileProjectsStaysPutAndSearchRechecksMembership() throws {
         let a = row("a", 50, 60, "park", title: "Bridges")
         let b = row("b", 40, 50, "park", title: "Trails")
         let c = row("c", 30, 40, "park", title: "Gardens")
@@ -108,7 +108,7 @@ final class SessionMapNavigationTests: XCTestCase {
         scroll.finish()
         XCTAssertEqual(model.walkOrder(store), ["c", "a", "b"])
         model.chooseOrder(.map)
-        XCTAssertEqual(model.walkOrder(store), ["a", "c", "b"])
+        XCTAssertEqual(model.walkOrder(store), ["a", "b", "c"])
         model.chooseOrder(.latest)
         model.filter = "bridges"
         XCTAssertEqual(model.walkOrder(store), ["c", "a"])
@@ -134,13 +134,11 @@ final class SessionMapNavigationTests: XCTestCase {
         model.chooseOrder(.latest)
         XCTAssertEqual(model.walkOrder(store), ["a", "c", "m"])
         XCTAssertFalse(SessionGrid.canStep("m", by: 1, layout: model.layout(store)))
-        let previous = model.gridDocument(store)
         store.state.tasks[2] = row("b", 40, 50, "park", title: "Trails suspension")
-        // A new title on a hidden session can change which subjects group.
-        XCTAssertEqual(model.walkOrder(store), ["a", "m", "c"])
-        XCTAssertFalse(previous === model.gridDocument(store))
+        // A hidden session must not move a manual slot when its topic changes.
+        XCTAssertEqual(model.walkOrder(store), ["a", "c", "m"])
         model.chooseOrder(.map)
-        XCTAssertEqual(model.walkOrder(store), ["a", "m", "c"])
+        XCTAssertEqual(model.walkOrder(store), ["a", "c", "m"])
     }
 
     // spec[verify session.grid.recent] spec[verify session.grid.identity] spec[verify session.grid.keep-finished]
@@ -347,25 +345,40 @@ final class SessionMapNavigationTests: XCTestCase {
         XCTAssertEqual(model.chosenDensity, .tile)
     }
 
+    // spec[verify session.grid.stable-order] spec[verify session.grid.basis]
+    func testProjectsKeepsSurvivorsAndNewcomersInPlaceWithTwoCards() {
+        let first = row("a", 30, 31, "park")
+        let middle = row("b", 20, 21, "map")
+        let last = row("c", 10, 11, "park")
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [first, middle, last])
+        let model = MainWindowModel(defaults: nil)
+        XCTAssertEqual(model.walkOrder(store), ["a", "c", "b"])
+        store.state.tasks = [middle, last]
+        XCTAssertEqual(model.walkOrder(store), ["c", "b"])
+        store.state.tasks = [middle]
+        XCTAssertEqual(model.walkOrder(store), ["b"])
+        store.state.tasks = [first, middle]
+        XCTAssertEqual(model.walkOrder(store), ["b", "a"])
+        XCTAssertEqual(SessionMapLegend(.local, map: nil, count: 2).label, "Projects")
+    }
+
     // spec[verify session.grid.basis]
     func testOnlyAnAdmittedProjectionCanClaimTopicGrouping() throws {
         let x = [Float(1)] + [Float](repeating: 0, count: 255)
         let map = try XCTUnwrap(SessionMap.semanticOrder(["a", "b", "c"], vectors: ["a": x, "b": x, "c": x]))
-        for wide in [true, false] {
-            let label = SessionMapLegend(.learned, map: map, count: 4, wide: wide)
-            XCTAssertTrue(label.label.contains("Topics"))
-            XCTAssertTrue(label.hint.contains("EmbeddingGemma 2"))
-            XCTAssertTrue(label.hint.contains("3 sessions"))
-            for basis in [SessionMapController.Basis.local, .busy, .unavailable, .loading, .learned] {
-                let fallback = SessionMapLegend(basis, map: nil, count: 4, wide: wide)
-                XCTAssertTrue(fallback.label.contains("Projects"))
-                XCTAssertFalse(fallback.hint.contains("EmbeddingGemma 2"))
-            }
-            XCTAssertTrue(SessionMapLegend(.local, map: nil, count: 2, wide: wide).label.contains("Started"))
-            XCTAssertTrue(SessionMapLegend(.local, map: nil, count: 8, wide: wide, relay: true).hint.contains("Local Daemon"))
-            XCTAssertTrue(SessionMapLegend(.unavailable, map: nil, count: 5, wide: wide).hint.contains("retry"))
-            XCTAssertEqual(SessionMapLegend(.latest, map: map, count: 4, wide: wide).label, "Map")
+        let label = SessionMapLegend(.learned, map: map, count: 4)
+        XCTAssertTrue(label.label.contains("Topics"))
+        XCTAssertTrue(label.hint.contains("EmbeddingGemma 2"))
+        XCTAssertTrue(label.hint.contains("3 sessions"))
+        for basis in [SessionMapController.Basis.local, .busy, .unavailable, .loading, .learned] {
+            let fallback = SessionMapLegend(basis, map: nil, count: 4)
+            XCTAssertTrue(fallback.label.contains("Projects"))
+            XCTAssertFalse(fallback.hint.contains("EmbeddingGemma 2"))
         }
+        XCTAssertEqual(SessionMapLegend(.local, map: nil, count: 2).label, "Projects")
+        XCTAssertTrue(SessionMapLegend(.local, map: nil, count: 8, relay: true).hint.contains("Local Daemon"))
+        XCTAssertTrue(SessionMapLegend(.unavailable, map: nil, count: 5).hint.contains("retry"))
+        XCTAssertEqual(SessionMapLegend(.latest, map: map, count: 4).label, "Latest")
     }
 
     #if DEBUG

@@ -150,6 +150,93 @@ final class SessionGridWheelTests: XCTestCase {
         }
     }
 
+    // spec[verify session.grid.layout]
+    func testElapsedMinuteLabelsOnlyWakeWhenTheClockCrossesTheirSecond() {
+        let clock = SessionScrollActivity()
+        let minute: UInt64 = 1_799_222_400
+        let previous = minute - 180
+        let stamps = [previous, previous + 1, previous + 2, previous + 59, minute - 59, minute + 3]
+        func check(_ start: UInt64, _ finish: UInt64, _ expected: [Int], scrolling: Bool = false) {
+            clock.tick(start)
+            nonisolated(unsafe) var changed = Set<Int>()
+            for (i, timestamp) in stamps.enumerated() {
+                let value = withObservationTracking {
+                    clock.displayTime(relativeTo: timestamp)
+                } onChange: { changed.insert(i) }
+                XCTAssertEqual(value, start)
+            }
+            nonisolated(unsafe) var secondChanged = false
+            withObservationTracking { _ = clock.displayTime(relativeTo: nil) } onChange: { secondChanged = true }
+            if scrolling {
+                clock.begin()
+                clock.tick(start + 1)
+                clock.tick(finish)
+                XCTAssertTrue(changed.isEmpty)
+                XCTAssertFalse(secondChanged)
+                XCTAssertEqual(clock.displayTime(relativeTo: previous), start)
+                clock.finish()
+            } else {
+                clock.tick(finish)
+            }
+            XCTAssertEqual(changed, Set(expected))
+            XCTAssertEqual(secondChanged, start != finish)
+            for stamp in stamps {
+                XCTAssertEqual(clock.displayTime(relativeTo: stamp), finish)
+            }
+        }
+
+        check(minute, minute, [])
+        check(minute, minute + 1, [1, 4, 5])
+        check(minute + 1, minute + 2, [2, 5])
+        check(minute + 58, minute + 62, [0, 1, 2, 3, 4, 5], scrolling: true)
+        check(minute, minute + 4, [1, 2, 4, 5], scrolling: true)
+        check(minute, minute + 60, [0, 1, 2, 3, 4, 5], scrolling: true)
+        check(minute + 7, minute, [0, 1, 2, 3, 4, 5])
+        check(.max - 1, .max, [])
+    }
+
+#if DEBUG
+    // spec[verify session.grid.layout]
+    func testOldSessionLabelsSkipUnchangedTicksAndCatchUpAtTheMinute() async {
+        _ = NSApplication.shared
+        for density: GridDensity in [.standard, .overview] {
+            let now: UInt64 = 1_799_222_400
+            let tasks = (0..<16).map { index in
+                TaskRecord(id: "clock-\(index)", prompt: "Build", title: "Session \(index)", provider: .codex,
+                           cwd: "/work/app", project: "app", rexSession: "fixture", state: .working,
+                           headline: "Reading", createdAtSecs: now - 500, updatedAtSecs: now - 118)
+            }
+            let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
+            let model = MainWindowModel(defaults: nil)
+            model.chooseOrder(.latest)
+            model.chooseDensity(density)
+            let grid = SessionGridView(store: store, model: model, overlayCoordinator: VaporOverlayCoordinator())
+            let host = NSHostingView(rootView: grid)
+            host.sizingOptions = []
+            let window = FixtureWindow(contentRect: CGRect(x: 0, y: 0, width: 1_180, height: 680),
+                                       styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { window.close() }
+            await settle(host)
+            let previous = SessionGridMeasurement.active
+            let measurement = SessionGridMeasurement()
+            SessionGridMeasurement.active = measurement
+            defer { SessionGridMeasurement.active = previous }
+            store.nowSecs = now + 1
+            await settle(host)
+            XCTAssertNil(measurement.gridTime)
+            store.nowSecs = now + 2
+            await settle(host)
+            XCTAssertEqual(measurement.gridTime, now + 2)
+            store.nowSecs = now + 3
+            await settle(host)
+            XCTAssertEqual(measurement.gridTime, now + 2)
+            XCTAssertFalse(window.isVisible)
+        }
+    }
+#endif
+
     func testSelectionWakesOnlyTheOldAndNewHighlights() {
         let model = MainWindowModel(defaults: nil)
         let ids = ["first", "second", "third"]
@@ -449,6 +536,13 @@ final class SessionGridWheelTests: XCTestCase {
             let clip = CGRect(x: 0, y: y, width: 300, height: height)
             rows.update(frames: frames, clip: SessionRenderWindow.menuClip(clip, in: section), changed: false)
         }
+        let entering = CGRect(x: 0, y: 0, width: 300, height: 2)
+        let leaving = CGRect(x: 0, y: 1_998, width: 300, height: 2)
+        for sliver in [entering, leaving] {
+            XCTAssertEqual(SessionRenderWindow.menuClip(sliver, in: section, viewportHeight: 400), section)
+        }
+        XCTAssertEqual(SessionRenderWindow.menuClip(leaving, in: section, viewportHeight: 250),
+                       CGRect(x: 0, y: 1_750, width: 300, height: 250))
         update(y: -900, height: 400)
         XCTAssertNil(rows.placeholder("first"))
         XCTAssertNil(rows.placeholder("last"))
@@ -504,16 +598,56 @@ final class SessionGridWheelTests: XCTestCase {
         func controls() -> [NSView] {
             views(document).filter { String(describing: type(of: $0)) == "RightClickCatcherView" }
         }
+        func waitForPage(_ expected: Int) async throws {
+            let end = ContinuousClock.now + .seconds(4)
+            while controls().count < expected && ContinuousClock.now < end {
+                try await Task.sleep(for: .milliseconds(20))
+                await settle(host)
+            }
+            XCTAssertEqual(controls().count, expected)
+        }
         let first = controls()
         XCTAssertEqual(first.count, 10 + TaskPresentation.recentLimit)
+        XCTAssertTrue(type(of: scroll).isCompatibleWithResponsiveScrolling)
+        XCTAssertTrue(type(of: clip).isCompatibleWithResponsiveScrolling)
+        XCTAssertTrue(type(of: document).isCompatibleWithResponsiveScrolling)
+        let down = try event(y: -12)
+        window.input = down
+        clip.scrollWheel(with: down)
+        window.input = nil
+        XCTAssertGreaterThan(clip.bounds.minY, 0)
+        clip.scroll(to: .zero)
+        scroll.reflectScrolledClipView(clip)
+        await settle(host)
+        // Scroll past all but the bottom edge of the last open session.
+        // A partial section must keep the same controls on the return trip.
+        let bottoms = first.map { document.convert($0.bounds, from: $0).maxY }.sorted()
+        let crossing = try XCTUnwrap(bottoms.dropFirst(9).first) - 3
+        XCTAssertLessThan(crossing, document.bounds.height - clip.bounds.height * 1.5)
+        for y in [crossing, 0] {
+            clip.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(clip)
+            await settle(host)
+            XCTAssertTrue(first.allSatisfy { $0.isDescendant(of: document) })
+        }
         if approach {
             // The footer enters the prefetch margin before the clip reaches it.
             let position = document.frame.height - clip.bounds.height * 1.5 - 10
+            // Reverse before the prefetch begins. The same marker can
+            // request another page when the reader comes back.
             for y in [position, 0] {
                 clip.scroll(to: NSPoint(x: 0, y: y))
                 scroll.reflectScrolledClipView(clip)
                 await settle(host)
-                XCTAssertEqual(controls().count, first.count + 3)
+            }
+            try await Task.sleep(for: .milliseconds(270))
+            await settle(host)
+            XCTAssertEqual(controls().count, first.count)
+            for y in [position, 0] {
+                clip.scroll(to: NSPoint(x: 0, y: y))
+                scroll.reflectScrolledClipView(clip)
+                await settle(host)
+                try await waitForPage(first.count + 3)
                 XCTAssertEqual(MenuScrollFixture.linkCount(in: host), linked ? first.count + 3 : 0)
                 XCTAssertTrue(first.allSatisfy { $0.isDescendant(of: document) })
                 XCTAssertEqual(clip.bounds.minY, y, accuracy: 1)
@@ -527,8 +661,8 @@ final class SessionGridWheelTests: XCTestCase {
                 clip.scroll(to: NSPoint(x: 0, y: edge))
                 scroll.reflectScrolledClipView(clip)
                 await settle(host)
+                try await waitForPage(count)
                 XCTAssertTrue(first.allSatisfy { $0.isDescendant(of: document) })
-                XCTAssertEqual(controls().count, count)
                 XCTAssertEqual(MenuScrollFixture.linkCount(in: host), linked ? count : 0)
                 XCTAssertEqual(clip.bounds.minY, edge, accuracy: 1)
                 XCTAssertGreaterThan(document.frame.height, before)
@@ -623,6 +757,25 @@ final class SessionGridWheelTests: XCTestCase {
         let point = NSPoint(x: clip.frame.midX, y: clip.frame.midY)
         window.input = try event(y: -12)
         XCTAssertTrue(clip.hitTest(point) === clip)
+        // A plain wheel can move the clip without live-scroll notifications.
+        clip.scroll(to: NSPoint(x: 0, y: 36))
+        scroll.reflectScrolledClipView(clip)
+        menu.tick(115)
+        XCTAssertEqual(menu.displayTime, 108)
+        for _ in 0..<60 where menu.displayTime != 115 {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(menu.displayTime, 115)
+
+        // A phase-bearing gesture takes over from an unphased wheel.
+        clip.scroll(to: NSPoint(x: 0, y: 60))
+        scroll.reflectScrolledClipView(clip)
+        notifications.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        menu.tick(117)
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(menu.displayTime, 115)
+        notifications.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        XCTAssertEqual(menu.displayTime, 117)
         host.rootView = content(nested: true)
         await settle(host)
         XCTAssertFalse(clip.hitTest(point) === clip)

@@ -14,6 +14,7 @@ struct SetupSection: View {
     }
 
     @Bindable var store: PoolStore
+    @Environment(\.sessionScroll) private var sessionScroll
     var location: Location = .menubar
 
     private var inSettings: Bool {
@@ -29,7 +30,7 @@ struct SetupSection: View {
     }
 
     var body: some View {
-        if let checklist = store.setupChecklist, inSettings || store.showsSetup {
+        if let checklist = store.setupChecklist(at: sessionScroll?.displayTime), inSettings || store.showsSetup(checklist) {
             VStack(alignment: .leading, spacing: 6) {
                 let title = inSettings ? "Setup on this Mac" : "Set up"
                 VaporSectionHeader("\(title) · \(checklist.doneCount) of \(SetupStep.allCases.count)",
