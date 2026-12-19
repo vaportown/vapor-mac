@@ -955,7 +955,7 @@ class CIScopeTests(unittest.TestCase):
             if mode in ("app-design", "kept-session"):
                 binding = preview.partition("let sessionBound =")[2].partition("return TaskRecord(")[0]
                 self.assertIn(f'"{mode}"', binding, case.splitlines()[0])
-                self.assertIn('tap("open")' if mode == "kept-session" else 'tap("vapor.panel.new")', case)
+                self.assertIn('tap("open")' if mode == "kept-session" else 'openAppsFromFoldedHeader(in: app)', case)
             else:
                 self.assertIn(f'"{mode}"', modes, case.splitlines()[0])
         helper = source.split("private func openBuildSession(", 1)[1].split("\n    }", 1)[0]
@@ -963,6 +963,26 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('let destination = ["app-design", "kept-session"].contains(mode)', helper)
         self.assertIn('? app.buttons["vapor.panel.new"] : app.buttons["ios.preview.next"]', helper)
         self.assertIn(r"destination.wait(for: \.isHittable, toEqual: true", helper)
+
+    def test_new_tab_in_a_folded_session_targets_the_button_once_and_confirms_apps(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        helper = source.split("private func openAppsFromFoldedHeader(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(helper.count(".tap()"), 1)
+        self.assertNotIn("tapSheetTarget(", helper)
+        before, after = helper.split("button.tap()")
+        for check in ('identifier: "vapor.panel.new"', '"New tab"', '"Collapsed"', '!expand.exists',
+                      'assertSheetTarget(button,', 'frame.contains(frame)'):
+            self.assertIn(check, before)
+        for check in ("waitForSheetValue(", '"Collapse Apps"', '"Expanded"', "expand.isHittable",
+                      'checkpoint("ios-picker-did-not-open"', 'XCTFail('):
+            self.assertIn(check, after)
+        for name in ("testReviewSessionTabsAfterAChangeAndKeepPersonalEdits",
+                     "testReviewAnAppDesignRecoverAfterWithdrawalAndReopenThePrivateItem"):
+            case = source.split("func " + name + "()", 1)[1].split("\n    }", 1)[0]
+            self.assertEqual(case.count("openAppsFromFoldedHeader(in: app)"), 1)
+            first, later = case.split("openAppsFromFoldedHeader(in: app)")
+            self.assertNotIn('tap("vapor.panel.new")', first)
+            self.assertEqual(later.count('tap("vapor.panel.new")'), 1)
 
     def test_recovery_captures_the_foreground_simulator_without_an_app_element_snapshot(self):
         source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()

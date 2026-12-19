@@ -721,6 +721,40 @@ final class SessionRowActionTests: XCTestCase {
         }
     }
 
+    // The folded header and the open picker both have a vapor.panel.new
+    // button. Target the live New tab button once. Tapping again could
+    // close the picker that the first tap opened.
+    private func openAppsFromFoldedHeader(in app: XCUIApplication,
+                                         file: StaticString = #filePath, line: UInt = #line) {
+        let toggle = app.buttons["vapor.field.toggle"]
+        let expand = app.buttons["vapor.panel.expand"]
+        let button = app.buttons.matching(identifier: "vapor.panel.new")
+            .matching(NSPredicate(format: "label == %@", "New tab")).element
+        guard button.wait(for: \.isHittable, toEqual: true, timeout: 8),
+              toggle.exists, toggle.value as? String == "Collapsed", !expand.exists,
+              button.isEnabled,
+              let frame = assertSheetTarget(button, "New tab", file: file, line: line),
+              app.windows.firstMatch.frame.contains(frame) else {
+            checkpoint("ios-picker-missing-new-tab", in: app)
+            return XCTFail("Expected New tab in the folded session header.", file: file, line: line)
+        }
+        button.tap()
+        let opened = waitForSheetValue(
+            "Collapse Apps",
+            now: { ProcessInfo.processInfo.systemUptime },
+            pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: $0)) },
+            read: {
+                guard toggle.exists, toggle.value as? String == "Expanded",
+                      expand.exists, expand.isHittable else { return nil }
+                return toggle.label
+            }
+        )
+        if !opened {
+            checkpoint("ios-picker-did-not-open", in: app)
+            XCTFail("New tab did not open the Apps picker with Expand available.", file: file, line: line)
+        }
+    }
+
     // spec[verify field.agent.tabs+2] spec[verify field.agent.visibility+2]
     func testReviewSessionTabsAfterAChangeAndKeepPersonalEdits() {
         continueAfterFailure = false
@@ -740,8 +774,7 @@ final class SessionRowActionTests: XCTestCase {
             }
             tapSheetTarget(button, in: app, id, file: file, line: line)
         }
-        func scan() {
-            tap("vapor.panel.new")
+        func expandAndScan() {
             tap("vapor.panel.expand")
             tap("ios.layout.scan")
         }
@@ -777,7 +810,8 @@ final class SessionRowActionTests: XCTestCase {
             XCTAssertFalse(pin("Minutes").exists || use.exists)
         }
 
-        scan()
+        openAppsFromFoldedHeader(in: app)
+        expandAndScan()
         review()
         checkpoint("ios-layout-review", in: app) { scope.exists && preview[1].exists && use.isEnabled }
         tap("ios.layout.change")
@@ -805,7 +839,8 @@ final class SessionRowActionTests: XCTestCase {
         tap("vapor.panel.save")
         XCTAssertTrue(toggle.wait(for: \.label, toEqual: "Collapse Pocket", timeout: 10))
         XCTAssertTrue(pocket.isSelected && notice.exists)
-        scan()
+        tap("vapor.panel.new")
+        expandAndScan()
         review()
         apply()
         XCTAssertTrue(pocket.exists)
@@ -839,7 +874,7 @@ final class SessionRowActionTests: XCTestCase {
             }
             tapSheetTarget(control, in: app, id, file: file, line: line)
         }
-        tap("vapor.panel.new")
+        openAppsFromFoldedHeader(in: app)
         tap("vapor.panel.expand")
         tap("ios.design.scan")
         tap("ios.design.sample")

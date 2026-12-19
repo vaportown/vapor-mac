@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-19",
-    "evidence": "At edb15bef, vlint v0.9.3 mapped 92 journeys, 42 commands, 403 source files and 645 image steps. It rejected version 2 and a missing action, accepted a changed note and counted a new image. Matched move-sessions to the SessionRenderTests command and four VLINT_WALK_DIR files. Eight offscreen Mac replays passed all 74 checkpoints, including the interrupted and fresh drops. Traced the Home and iOS replay output paths without starting a simulator.",
-    "fingerprint": "399d0e4880fbcb8b4758bc74c01b90b974d9201715794b9d5ca17fa366598a8a"
+    "evidence": "Checked the map on 5cd904da with the folded header change. Pinned vlint 0.9.3 listed 92 journeys, 42 commands and 646 of 652 steps with images. It rejected version 2 and a missing action, accepted a note, and counted an extra image. Traced VLINT_WALK_DIR through the session window and compact Home runners. Matched all five ios-session-tabs and four ios-app-design images to replay-ios-share.py in order. The simulator XCTest source typechecked and all 55 scope checks passed. The full iPhone journeys run in CI.",
+    "fingerprint": "323f9ded16c304602cc68e3aaa8cc4f29fad64e16749d0daf71f55d5f18379f6"
   },
   "mac.minimum": {
     "assessment": "supported",

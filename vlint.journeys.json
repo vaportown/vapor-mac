@@ -1401,7 +1401,7 @@
       "title": "Review shared session tabs on iPhone and keep personal changes",
       "start": "Open Build iOS companion on the dedicated simulator. A synthetic Mac offers two Files tabs and an unpinned Notes tab. The existing Forum tab belongs to this iPhone.",
       "steps": [
-        {"action": "Choose New tab, expand the panel and choose Scan tabs. Use the test code.", "expect": "The review shows Release files, Examples and Minutes in order. Examples is selected. No file contents are offered.", "image": "ios-layout-review.png"},
+        {"action": "Tap New tab once. Check that Apps opens above the session, then expand the panel and choose Scan tabs. Use the test code.", "expect": "The review shows Release files, Examples and Minutes in order. Examples is selected. No file contents are offered.", "image": "ios-layout-review.png"},
         {"action": "Change the tabs on the synthetic Mac while the review is open.", "expect": "The old list and approval action disappear. The phone keeps its current tabs and offers a fresh scan.", "image": "ios-layout-changed.png"},
         {"action": "Scan a new code, compare the tabs again and choose Use these tabs.", "expect": "The folded panel keeps Forum and the two shared pins with Examples selected. Minutes stays off the pin strip.", "image": "ios-layout-pins.png"},
         {"action": "Expand Examples.", "expect": "The tab explains that it has no access to the original file. Opening Files on this iPhone requires a separate tap.", "image": "ios-layout-guide.png"},
@@ -1414,7 +1414,7 @@
       "title": "Review a suggested app and keep a private iPhone copy",
       "start": "Open Build iOS companion on the dedicated simulator. The synthetic Mac offers one app design. The iPhone uses a new temporary library.",
       "steps": [
-        {"action": "Choose New tab, expand the panel and scan the app design.", "expect": "Listening log groups items by tag. The phone shows the four fields and asks for a review before opening Apps.", "image": "ios-design-preview.png"},
+        {"action": "Tap New tab once. Check that Apps opens above the session, then expand the panel and scan the app design.", "expect": "Listening log groups items by tag. The phone shows the four fields and asks for a review before opening Apps.", "image": "ios-design-preview.png"},
         {"action": "Choose Review app.", "expect": "Create and pin explains where the private copy and its items stay.", "image": "ios-design-review.png"},
         {"action": "Withdraw the design on the Mac.", "expect": "The design and create action disappear. The phone offers a new scan.", "image": "ios-design-withdrawn.png"},
         {"action": "Scan a new code, review the app and choose Create and pin. Save River Light, close the tab and reopen Listening log from installed apps.", "expect": "One Listening log tab opens with the saved item.", "image": "ios-design-reopened.png"}
