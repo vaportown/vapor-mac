@@ -59,6 +59,7 @@ private struct PoolSimulation {
     }
 
     private(set) var failures: [Failure] = []
+    private var ids = Set<String>()
 
     private mutating func check(_ condition: Bool, _ message: @autoclosure () -> String, line: UInt = #line) {
         if !condition { failures.append(Failure(message: message(), line: line)) }
@@ -74,6 +75,15 @@ private struct PoolSimulation {
     mutating func run(seeds: Range<UInt64>) {
         let stepsPerSeed = 50
         let decoder = JSONDecoder()
+        // Reuse the fixed strings per batch. Pick a fresh index for every event
+        // and still construct each record and decode each malformed payload.
+        let tasks = (0..<120).map { index in
+            let id = "task-\(index)"
+            return (id: id, prompt: "prompt for \(id)", block: "blk-\(id)", session: "sess-\(id)")
+        }
+        let windows = (0..<4).map { "w\($0)" }
+        let malformed = ["{", "{\"type\":123}", "null", "[]", "{\"missing_type\":true}"].map { Data($0.utf8) }
+        let states: [TaskState] = [.launching, .working, .waiting, .idle, .exited, .failed]
 
         for seed in seeds {
             var rng = SeededRNG(seed: seed)
@@ -195,28 +205,25 @@ private struct PoolSimulation {
                         check(intents.isEmpty, "seed=\(seed) step=\(step)")
                     }
                     // Also feed completely malformed JSON to ensure decoder throws cleanly and never crashes.
-                    let malformedSamples = ["{", "{\"type\":123}", "null", "[]", "{\"missing_type\":true}"]
-                    let sample = malformedSamples[rng.nextInt(upperBound: malformedSamples.count)]
-                    _ = try? decoder.decode(PoolEvent.self, from: Data(sample.utf8))
+                    _ = try? decoder.decode(PoolEvent.self, from: malformed[rng.nextInt(upperBound: malformed.count)])
 
                 case 8: // task_updated burst (1..5 rapid updates)
                     let burstCount = 1 + rng.nextInt(upperBound: 5)
-                    let allStates: [TaskState] = [.launching, .working, .waiting, .idle, .exited, .failed]
                     for _ in 0..<burstCount {
-                        let taskId = "task-\(rng.nextInt(upperBound: 120))"
-                        let taskState = allStates[rng.nextInt(upperBound: allStates.count)]
+                        let item = tasks[rng.nextInt(upperBound: tasks.count)]
+                        let taskState = states[rng.nextInt(upperBound: states.count)]
                         let task = TaskRecord(
-                            id: taskId,
-                            prompt: "prompt for \(taskId)",
-                            title: taskId,
+                            id: item.id,
+                            prompt: item.prompt,
+                            title: item.id,
                             provider: rng.nextInt(upperBound: 2) == 0 ? .claude : .codex,
                             cwd: "/Users/dev/src/vapor",
                             project: "vapor",
                             rexSession: "vapor",
-                            rexWindow: "w\(rng.nextInt(upperBound: 4))",
-                            rexBlock: "blk-\(taskId)",
+                            rexWindow: windows[rng.nextInt(upperBound: windows.count)],
+                            rexBlock: item.block,
                             accountId: "claude:work",
-                            sessionId: "sess-\(taskId)",
+                            sessionId: item.session,
                             pid: UInt32(1000 + rng.nextInt(upperBound: 9000)),
                             state: taskState,
                             headline: "State \(taskState.rawValue)",
@@ -231,7 +238,7 @@ private struct PoolSimulation {
                 case 9: // task_removed burst
                     let burstCount = 1 + rng.nextInt(upperBound: 3)
                     for _ in 0..<burstCount {
-                        let taskId = "task-\(rng.nextInt(upperBound: 120))"
+                        let taskId = tasks[rng.nextInt(upperBound: tasks.count)].id
                         let intents = PoolReducer.reduce(state: &state, event: .taskRemoved(taskId: taskId), nowSecs: nowSecs)
                         check(intents.isEmpty, "Task removals must not emit notifications at seed=\(seed) step=\(step)")
                         verifyTaskInvariants(tasks: state.tasks, seed: seed, step: step)
@@ -289,6 +296,11 @@ private struct PoolSimulation {
         }
     }
 
+    // Only the ID and ordering keys are needed from each record.
+    private func keys(of row: borrowing TaskRecord) -> (id: String, active: Bool, updatedAtSecs: UInt64) {
+        (row.id, row.state.isActive, row.updatedAtSecs)
+    }
+
     private mutating func verifyTaskInvariants(tasks: [TaskRecord], seed: UInt64, step: Int) {
         check(
             tasks.count <= PoolState.maxTrackedTasks,
@@ -296,12 +308,13 @@ private struct PoolSimulation {
         )
         // Collect IDs while checking the order. Only the previous row's
         // sort keys need to survive each iteration.
-        var ids = Set<String>(minimumCapacity: tasks.count)
+        ids.removeAll(keepingCapacity: true)
         var seenInactive = false
         var previous: (active: Bool, updatedAtSecs: UInt64)?
-        for task in tasks {
+        for index in tasks.indices {
+            let task = keys(of: tasks[index])
             ids.insert(task.id)
-            let active = task.state.isActive
+            let active = task.active
             if !active {
                 seenInactive = true
             } else {
