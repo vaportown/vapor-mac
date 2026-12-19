@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-19",
-    "evidence": "Checked the map on 5cd904da with the folded header change. Pinned vlint 0.9.3 listed 92 journeys, 42 commands and 646 of 652 steps with images. It rejected version 2 and a missing action, accepted a note, and counted an extra image. Traced VLINT_WALK_DIR through the session window and compact Home runners. Matched all five ios-session-tabs and four ios-app-design images to replay-ios-share.py in order. The simulator XCTest source typechecked and all 55 scope checks passed. The full iPhone journeys run in CI.",
-    "fingerprint": "323f9ded16c304602cc68e3aaa8cc4f29fad64e16749d0daf71f55d5f18379f6"
+    "evidence": "Rechecked the combined cf1613d0 and d57e75a8 journeys. Pinned vlint 0.9.3 mapped 92 journeys, 42 commands and 646 of 652 steps with images. Version 2 and a missing action failed, an attached note left counts unchanged and a new step added one image. Traced VLINT_WALK_DIR through session windows, Home, menu and iPhone output. Matched ordered capture names for tab layout, app design, the lost schedule reply and meeting recovery. Typechecked all 21 simulator UI test sources and passed 56 CI scope tests, 653 Cumulus cases, 18 iPhone and 7 document probes. Device journeys run in CI.",
+    "fingerprint": "372e4cdab5513a6fd518d3f5d1ebbbda22af71146c57f0d477897f31c344916d"
   },
   "mac.minimum": {
     "assessment": "supported",
