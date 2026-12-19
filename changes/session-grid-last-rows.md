@@ -1,1 +1,0 @@
-- Scroll back and forth more smoothly when Vapor can keep the last row or two of session cards ready.
