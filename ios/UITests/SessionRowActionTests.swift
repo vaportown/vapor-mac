@@ -5,14 +5,20 @@ import XCTest
 
 @MainActor
 final class SessionRowActionTests: XCTestCase {
-    private func checkpoint(_ name: String, in app: XCUIApplication, check: (() -> Bool)? = nil) {
+    private func checkpoint(_ name: String, in app: XCUIApplication, landscapeLeft: Bool = false,
+                            check: (() -> Bool)? = nil) {
         let image: XCTAttachment
         if let check {
             guard app.state == .runningForeground, check() else {
                 return XCTFail("Lost the expected screen before \(name).")
             }
             do {
-                let png = try QuestionFrame.request(name) ?? XCUIScreen.main.screenshot().pngRepresentation
+                let png: Data
+                if let frame = try QuestionFrame.request(name) {
+                    png = landscapeLeft ? try QuestionFrame.landscapeLeft(frame) : frame
+                } else {
+                    png = XCUIScreen.main.screenshot().pngRepresentation
+                }
                 image = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
             } catch {
                 return XCTFail("Could not capture \(name). \(error)")
@@ -1349,11 +1355,11 @@ final class SessionRowActionTests: XCTestCase {
         try await rotate(wide: true)
         XCTAssertGreaterThan(window.frame.width, portraitWidth)
         verifyImage()
-        checkpoint("ios-turn-image-wide", in: app) { image.isHittable && image.frame.minX > title.frame.maxX }
+        checkpoint("ios-turn-image-wide", in: app, landscapeLeft: true) { image.isHittable && image.frame.minX > title.frame.maxX }
         tap("withdraw")
         let ended = "Image sharing ended. Share the image again on your Mac to get a new code."
         verifyRetired(ended)
-        checkpoint("ios-turn-image-withdrawn", in: app) { problem.label == ended && !image.exists }
+        checkpoint("ios-turn-image-withdrawn", in: app, landscapeLeft: true) { problem.label == ended && !image.exists }
         try await rotate(wide: false)
         tap("retry")
         review("damaged")

@@ -487,6 +487,26 @@ class CIScopeTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 match(invalid, page)
 
+    def test_media_replay_rejects_sideways_turn_image_attachments(self):
+        import struct
+        import sys
+        script = ROOT / "scripts/replay-ios-share.py"
+        source = script.read_text(encoding="utf-8")
+        segment = source[source.index("def checkpoint_attachment("):source.index("def validate_attachment(")]
+        context = {"sys": sys}
+        exec(compile(segment, str(script), "exec"), context)
+        check = context["check_png"]
+        prefix = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"
+        portrait = prefix + struct.pack(">II", 1179, 2556)
+        wide = prefix + struct.pack(">II", 2556, 1179)
+        for name in ("ios-turn-image-wide", "ios-turn-image-withdrawn"):
+            check(wide, name, media_replay=True)
+            check(portrait, name, media_replay=False)  # XCUIScreen can store an orientation tag.
+            for invalid in (portrait, prefix, wide[:22], b""):
+                with self.assertRaises(SystemExit):
+                    check(invalid, name, media_replay=True)
+        check(portrait, "ios-turn-image-page", media_replay=True)
+
     def test_access_shards_cover_the_full_journey_once_on_each_runtime(self):
         import json
         from unittest.mock import patch
@@ -1328,7 +1348,9 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(body.count("XCUIScreen.main.screenshot()"), 1)
         self.assertIn('failure.name = "Turn image rotation failed"', body)
         for step in ("confirm", "open", "wide", "withdrawn", "unavailable", "recovered", "page-review", "page"):
-            self.assertEqual(body.count('checkpoint("ios-turn-image-' + step + '", in: app) {'), 1)
+            rotation = ", landscapeLeft: true" if step in ("wide", "withdrawn") else ""
+            self.assertEqual(body.count('checkpoint("ios-turn-image-' + step + '", in: app' + rotation + ') {'), 1)
+        self.assertIn('landscapeLeft ? try QuestionFrame.landscapeLeft(', source)
         helper = (ROOT / "ios/UITests/QuestionFrame.swift").read_text()
         self.assertIn('name == "ios-turn-image-confirm"', helper)
 

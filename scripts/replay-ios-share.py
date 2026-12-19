@@ -539,6 +539,17 @@ def checkpoint_attachment(records, name):
     return matches[0]["exportedFileName"]
 
 
+def check_png(header, name, *, media_replay):
+    if header[:8] != b"\x89PNG\r\n\x1a\n":
+        sys.exit("Expected a PNG screenshot for " + name)
+    # Only prebuilt media captures lack XCUIScreen's orientation metadata.
+    if media_replay and name in ("ios-turn-image-wide", "ios-turn-image-withdrawn"):
+        width = int.from_bytes(header[16:20], "big")
+        height = int.from_bytes(header[20:24], "big")
+        if len(header) < 24 or header[12:16] != b"IHDR" or not width > height > 0:
+            sys.exit("Expected an upright landscape PNG for " + name)
+
+
 def validate_attachment(path, name):
     # XCTest already performed the user action. On decoder timeout only,
     # reopen the same saved screenshot at byte zero for one bounded retry.
@@ -622,6 +633,5 @@ with tempfile.TemporaryDirectory() as temp:
     for name in checkpoints:
         source = images / checkpoint_attachment(records, name)
         with source.open("rb") as f:
-            if f.read(8) != b"\x89PNG\r\n\x1a\n":
-                sys.exit("Expected a PNG screenshot for " + name)
+            check_png(f.read(24), name, media_replay=journey == "session-media" and os.environ.get("VAPOR_IOS_PREBUILT") == "1")
         save_attachment(source, name)
