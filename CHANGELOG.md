@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.100
+
+Moving the highlight between Mission cards with the arrow keys takes less work on large grids.
+
 ## 0.14.99
 
 - Scroll through sessions with fewer repeat reads of idle replies. When a turn ends, Vapor can pick up its summary while you keep reading the reply.
