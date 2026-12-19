@@ -78,8 +78,8 @@ class SessionSummaryFixture: XCTestCase {
     fileprivate let features = DaemonFeatures(version: nil, features: ["history-session-summaries-v2", "history-chapters-v1"], host: "studio")
     fileprivate func task(_ id: String = "build", host: String? = nil, session: String? = "wrapper",
                           headline: String = "Reading files", provider: ProviderKind = .codex,
-                          account: String? = nil, created: UInt64 = 1, attention: TaskAttention? = nil) -> TaskRecord {
-        bound(TaskRecord(id: id, prompt: "Build the editor", title: "", provider: provider, cwd: "/example",
+                          account: String? = nil, created: UInt64 = 1, attention: TaskAttention? = nil, title: String = "") -> TaskRecord {
+        bound(TaskRecord(id: id, prompt: "Build the editor", title: title, provider: provider, cwd: "/example",
                          project: "sample", rexSession: "example", accountId: account, sessionId: session,
                          state: .working, headline: headline, createdAtSecs: created, updatedAtSecs: 2, hostId: host, attention: attention))
     }
@@ -589,6 +589,20 @@ final class SessionSummaryWireTests: SessionSummaryFixture {
         let valid = try XCTUnwrap(chapter.read(JSONSerialization.data(withJSONObject: details)))
         XCTAssertEqual(valid.chapters.first?.title, "Editor layout")
         XCTAssertEqual(valid.pendingTurn?.response, "Test run")
+    }
+
+    // spec[verify session.grid.identity] spec[verify session.summary.one]
+    func testNewChaptersUpdateTheSummaryWithoutRenamingTheSession() throws {
+        let current = task(title: "Repair scrolling")
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [current], features: features, local: true))
+        let summary = try XCTUnwrap(request.read(response([row])).first)
+        XCTAssertEqual(SessionDisplay(current).title, current.title)
+        let display = SessionDisplay(current, summary: summary)
+        XCTAssertEqual(display.title, current.title)
+        XCTAssertEqual(display.titleSource, current.title)
+        XCTAssertEqual(display.latestTurn, "The resize tests passed.")
+        XCTAssertEqual(summary.chapter.title, "Editor layout")
+        XCTAssertEqual(SessionDisplay(current, summary: nil).title, current.title)
     }
 
     func testAccessCheckedPreviewIsBoundedAndDoesNotReplaceTheLastSummary() throws {

@@ -2,13 +2,13 @@
 
 ## Find an open session
 
-In Vapor for Mac, use **Map** when you remember the subject. **Topics** means EmbeddingGemma 2 grouped open sessions on this Mac. Choose a name in the key below the grid to bring those sessions into view. In a narrow window, open the topics menu for names and counts. The matching outlines briefly thicken. Your filter, draft, and selection stay in place.
+Vapor opens **Projects** first. Sessions in the same project sit together. As a session works, the card keeps its name and place. The summary describes the latest work. With only two movable sessions, **Started** shows their start order.
 
-The outline and avatar share the topic color. Each avatar keeps its own pixel pattern and a dot shows its state. Hover over a card to see its topic in the key. Hover over a tile to read its longer report. A question keeps its amber border.
+Choose **Topics** to group sessions by subject on this Mac. When the groups are ready, outlines and avatars share the topic colors. Choose a topic in the key below the grid to find its cards. In a narrow window, open the topics menu for names and counts. A question keeps its amber border.
 
-**Projects** groups by project and title words. Hover over the order control to see why the model is unavailable or busy. With two movable sessions, **Started** shows start order. **Recent** lists ended sessions by day. Outside a topic, the default avatar takes its color from the project when available.
+If the model is busy or unavailable, the cards keep their project colors. Hover over the order control for details. Choose **Topics** to try again.
 
-Choose **Latest** when you remember when something happened. Pins and positions you chose stay in place in either view. Choosing a session opens its current reader.
+Choose **Latest** to follow activity. Both Topics and Latest leave the panes in Rex in place. Return to **Projects** to see the order you left. Pins and positions you chose stay in place in every view. **Recent** lists ended sessions by day.
 
 Pinch over the grid, use the minus and plus buttons, or press Command-Minus and Command-Plus. **Overview** fits the most sessions. **Tiles** gives titles another line. **Fit to window** (Command-0) chooses a size from the open count and space available. A manual size stays on this Mac. A filter narrows the same map without changing its size.
 

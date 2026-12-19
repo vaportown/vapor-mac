@@ -1174,8 +1174,7 @@ struct RootPopoverView: View {
                 .frame(width: VaporTheme.panelWidth, height: VaporTheme.panelHeight, alignment: .topLeading)
         }
         .coordinateSpace(name: "vaporPanel")
-        .vaporSessionSlots(pool: store.state, client: store.allowConnections ? store.client : nil,
-                           visible: store.isPopoverOpen)
+        .modifier(SessionUpdates(store: store, menu: true))
         .frame(width: VaporTheme.panelWidth, height: VaporTheme.panelHeight, alignment: .top)
         .clipped()
         .background(VaporTheme.panelBg)

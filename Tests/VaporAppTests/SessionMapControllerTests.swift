@@ -38,7 +38,7 @@ final class SessionMapControllerTests: XCTestCase {
         var onEmbed: (() -> Void)?
         var errors: [URLError.Code] = []
 
-        init(lowPower: Bool = false, titles: [String: String] = [:]) {
+        init(lowPower: Bool = false, titles: [String: String] = [:], topics: Bool = true) {
             let tasks = ["a", "b", "c", "d", "e", "f"].enumerated().map { i, id in
                 let native = String(format: "11111111-1111-1111-1111-%012d", i)
                 return TaskRecord(id: id, prompt: "Private prompt", title: titles[id] ?? "Draft \(id)", provider: .codex,
@@ -49,6 +49,7 @@ final class SessionMapControllerTests: XCTestCase {
             store = SnapshotRenderer.makeStore(nowSecs: 200, tasks: tasks)
             store.daemonFeatures = DaemonFeatures(version: nil, features: ["history-session-summaries-v2", "history-reply-excerpt-v1"],
                                                   host: "demo")
+            if topics { model.chooseGrouping(.topics) }
             controller.replay = .init(store: ObjectIdentifier(store), lowPower: lowPower, wait: { [unowned self] delay in
                 self.delays.append(delay)
                 self.statuses.append(self.basis)
@@ -118,6 +119,22 @@ final class SessionMapControllerTests: XCTestCase {
     }
 
     // spec[verify session.grid.embeddings] spec[verify session.grid.foreground]
+    // spec[verify session.grid.basis]
+    func testProjectsDoesNotAskForTopicsOnFirstDisplayOrAfterReactivation() async {
+        let window = Window(topics: false)
+        for _ in 0..<2 {
+            window.controller.setForeground(true)
+            await window.refresh()
+            XCTAssertNil(window.request)
+            XCTAssertNil(window.map)
+            XCTAssertEqual(window.order, ["a", "b", "c", "d", "e", "f"])
+            window.controller.suspend()
+        }
+        XCTAssertEqual(window.lookups, 0)
+        XCTAssertTrue(window.reads.isEmpty)
+    }
+
+    // spec[verify session.grid.embeddings] spec[verify session.grid.foreground]
     // spec[verify session.grid.avatar] spec[verify session.grid.basis]
     func testForegroundMapUsesTheReaderInBothPowerModesAndKeepsSelectionAcrossFocusChanges() async throws {
         for saving in [false, true] {
@@ -160,7 +177,7 @@ final class SessionMapControllerTests: XCTestCase {
             await window.refresh()
             XCTAssertEqual(window.basis, .latest)
             XCTAssertEqual(window.order.first, "f")
-            window.model.chooseOrder(.map)
+            window.model.chooseGrouping(.topics)
             await window.refresh()
             XCTAssertEqual(window.map, map)
             XCTAssertEqual(window.lookups, 3)
@@ -275,7 +292,7 @@ final class SessionMapControllerTests: XCTestCase {
             window.store.state.subscriptionRequired = false
             XCTAssertNotEqual(controller.accessToken(store: window.store), allowed)
             window.model.filter = ""
-            window.model.chooseOrder(.map)
+            window.model.chooseGrouping(.topics)
             controller.setForeground(true)
             XCTAssertNil(window.map, paused)
             XCTAssertNil(window.store.summaries.mapWatch, paused)
@@ -337,7 +354,7 @@ final class SessionMapControllerTests: XCTestCase {
         XCTAssertEqual(readerTopic(), first.topic(for: task.hostIdentity))
         window.model.chooseOrder(.latest)
         XCTAssertNil(readerTopic())
-        window.model.chooseOrder(.map)
+        window.model.chooseGrouping(.topics)
         window.model.filter = "Draft a"
         XCTAssertEqual(window.map, first)
         window.store.state.tasks[1].facets["vapor.native_session"] = nil
@@ -396,7 +413,7 @@ final class SessionMapControllerTests: XCTestCase {
         model.filter = ""
         model.chooseOrder(.latest)
         XCTAssertNil(key())
-        model.chooseOrder(.map)
+        model.chooseGrouping(.topics)
         XCTAssertEqual(key(), first)
         model.showForum()
         XCTAssertEqual(key(), first, "The grid stays beside Forum in a wide window")
@@ -434,13 +451,13 @@ final class SessionMapControllerTests: XCTestCase {
             settle(.unavailable)
             XCTAssertTrue(window.batches.isEmpty)
             let fallback = window.order
-            let button = try SnapshotRenderer.element(in: host, id: "vapor.grid.order.map", enabled: true)
-            XCTAssertTrue(button.accessibilityLabel?()?.contains("Projects") == true)
+            let button = try SnapshotRenderer.element(in: host, id: "vapor.grid.order.topics", enabled: true)
+            XCTAssertTrue(button.accessibilityLabel?()?.contains("Topics") == true)
             window.installed = true
             window.busy = 1
             XCTAssertEqual(button.accessibilityPerformPress?(), true)
             settle(.learned)
-            let refreshed = try SnapshotRenderer.element(in: host, id: "vapor.grid.order.map")
+            let refreshed = try SnapshotRenderer.element(in: host, id: "vapor.grid.order.topics")
             XCTAssertTrue(refreshed.accessibilityLabel?()?.contains("Topics") == true)
             XCTAssertNotEqual(window.order, fallback)
             let map = try XCTUnwrap(window.map)
@@ -529,7 +546,7 @@ final class SessionMapControllerTests: XCTestCase {
         await unavailable.refresh()
         unavailable.installed = true
         unavailable.busy = 100
-        unavailable.model.chooseOrder(.map)
+        unavailable.model.chooseGrouping(.topics)
         await unavailable.refresh()
         XCTAssertEqual(unavailable.basis, .busy)
         XCTAssertEqual(unavailable.lookups, 7)

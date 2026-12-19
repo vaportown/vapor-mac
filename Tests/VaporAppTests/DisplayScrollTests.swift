@@ -1000,6 +1000,7 @@ final class DisplayScrollTests: XCTestCase {
             }
             var result = cadence.stats(pass.intervals)
             result["positions"] = pass.positions
+            result["afterInput"] = pass.afterInput
             result["documentHeights"] = pass.documentHeights
             result["scrollPointsTraversed"] = zip(pass.positions, pass.positions.dropFirst()).reduce(CGFloat.zero) {
                 $0 + abs($1.1 - $1.0)
@@ -1014,15 +1015,30 @@ final class DisplayScrollTests: XCTestCase {
             XCTAssertEqual(pass.intervals.count, 2 * cadence.hz)
             XCTAssertTrue(pass.visible)
             // spec[verify session.menu-bar.summaries]
-            // A prefetch can extend the document between two callbacks.
-            // Compare both heights of the interval with its scroll position.
+            // The first input moves the clip immediately. A continuous
+            // down-and-back sweep must not grow the document mid-gesture.
             XCTAssertEqual(pass.documentHeights.count, pass.intervals.count + 1)
             let initial = try XCTUnwrap(pass.documentHeights.first)
             XCTAssertGreaterThan(initial, 0)
-            XCTAssertGreaterThan(try XCTUnwrap(pass.documentHeights.last), initial)
+            XCTAssertEqual(pass.afterInput.count, pass.intervals.count)
+            XCTAssertGreaterThan(try XCTUnwrap(pass.afterInput.first), try XCTUnwrap(pass.positions.first))
+            XCTAssertTrue(pass.documentHeights.allSatisfy { $0 == initial })
             let peak = try XCTUnwrap(pass.positions.max())
             XCTAssertGreaterThan(peak, list.contentView.bounds.height / 2)
             XCTAssertLessThan(try XCTUnwrap(pass.positions.last), peak / 2)
+
+            // Stop at the end. The first page stays anchored while another
+            // page loads, even in the menu with rich links.
+            let edge = initial - list.contentView.bounds.height
+            list.contentView.scroll(to: NSPoint(x: 0, y: edge))
+            list.reflectScrolledClipView(list.contentView)
+            let loaded = ContinuousClock.now + .seconds(4)
+            while (list.documentView?.bounds.height ?? 0) <= initial, ContinuousClock.now < loaded {
+                deliverAppEvents()
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertGreaterThan(list.documentView?.bounds.height ?? 0, initial)
+            XCTAssertEqual(list.contentView.bounds.minY, edge, accuracy: 1)
         }
     }
 }
@@ -1039,6 +1055,7 @@ private final class MenuWheelPass: NSObject {
     var intervals: [Double] { timings.intervals }
     private(set) var positions: [CGFloat] = []
     private(set) var documentHeights: [CGFloat] = []
+    private(set) var afterInput: [CGFloat] = []
     private(set) var visible = true
 
     init(scroll: NSScrollView, hz: Int) throws {
@@ -1063,6 +1080,7 @@ private final class MenuWheelPass: NSObject {
         documentHeights.append(scroll.documentView?.bounds.height ?? 0)
         guard intervals.count < 2 * hz else { link.invalidate(); return }
         scroll.contentView.scrollWheel(with: intervals.count < hz ? down : up)
+        afterInput.append(scroll.contentView.bounds.minY)
     }
 }
 

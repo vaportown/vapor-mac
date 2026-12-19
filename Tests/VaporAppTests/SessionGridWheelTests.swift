@@ -536,6 +536,13 @@ final class SessionGridWheelTests: XCTestCase {
             let clip = CGRect(x: 0, y: y, width: 300, height: height)
             rows.update(frames: frames, clip: SessionRenderWindow.menuClip(clip, in: section), changed: false)
         }
+        let entering = CGRect(x: 0, y: 0, width: 300, height: 2)
+        let leaving = CGRect(x: 0, y: 1_998, width: 300, height: 2)
+        for sliver in [entering, leaving] {
+            XCTAssertEqual(SessionRenderWindow.menuClip(sliver, in: section, viewportHeight: 400), section)
+        }
+        XCTAssertEqual(SessionRenderWindow.menuClip(leaving, in: section, viewportHeight: 250),
+                       CGRect(x: 0, y: 1_750, width: 300, height: 250))
         update(y: -900, height: 400)
         XCTAssertNil(rows.placeholder("first"))
         XCTAssertNil(rows.placeholder("last"))
@@ -591,16 +598,56 @@ final class SessionGridWheelTests: XCTestCase {
         func controls() -> [NSView] {
             views(document).filter { String(describing: type(of: $0)) == "RightClickCatcherView" }
         }
+        func waitForPage(_ expected: Int) async throws {
+            let end = ContinuousClock.now + .seconds(4)
+            while controls().count < expected && ContinuousClock.now < end {
+                try await Task.sleep(for: .milliseconds(20))
+                await settle(host)
+            }
+            XCTAssertEqual(controls().count, expected)
+        }
         let first = controls()
         XCTAssertEqual(first.count, 10 + TaskPresentation.recentLimit)
+        XCTAssertTrue(type(of: scroll).isCompatibleWithResponsiveScrolling)
+        XCTAssertTrue(type(of: clip).isCompatibleWithResponsiveScrolling)
+        XCTAssertTrue(type(of: document).isCompatibleWithResponsiveScrolling)
+        let down = try event(y: -12)
+        window.input = down
+        clip.scrollWheel(with: down)
+        window.input = nil
+        XCTAssertGreaterThan(clip.bounds.minY, 0)
+        clip.scroll(to: .zero)
+        scroll.reflectScrolledClipView(clip)
+        await settle(host)
+        // Scroll past all but the bottom edge of the last open session.
+        // A partial section must keep the same controls on the return trip.
+        let bottoms = first.map { document.convert($0.bounds, from: $0).maxY }.sorted()
+        let crossing = try XCTUnwrap(bottoms.dropFirst(9).first) - 3
+        XCTAssertLessThan(crossing, document.bounds.height - clip.bounds.height * 1.5)
+        for y in [crossing, 0] {
+            clip.scroll(to: NSPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(clip)
+            await settle(host)
+            XCTAssertTrue(first.allSatisfy { $0.isDescendant(of: document) })
+        }
         if approach {
             // The footer enters the prefetch margin before the clip reaches it.
             let position = document.frame.height - clip.bounds.height * 1.5 - 10
+            // Reverse before the prefetch begins. The same marker can
+            // request another page when the reader comes back.
             for y in [position, 0] {
                 clip.scroll(to: NSPoint(x: 0, y: y))
                 scroll.reflectScrolledClipView(clip)
                 await settle(host)
-                XCTAssertEqual(controls().count, first.count + 3)
+            }
+            try await Task.sleep(for: .milliseconds(270))
+            await settle(host)
+            XCTAssertEqual(controls().count, first.count)
+            for y in [position, 0] {
+                clip.scroll(to: NSPoint(x: 0, y: y))
+                scroll.reflectScrolledClipView(clip)
+                await settle(host)
+                try await waitForPage(first.count + 3)
                 XCTAssertEqual(MenuScrollFixture.linkCount(in: host), linked ? first.count + 3 : 0)
                 XCTAssertTrue(first.allSatisfy { $0.isDescendant(of: document) })
                 XCTAssertEqual(clip.bounds.minY, y, accuracy: 1)
@@ -614,8 +661,8 @@ final class SessionGridWheelTests: XCTestCase {
                 clip.scroll(to: NSPoint(x: 0, y: edge))
                 scroll.reflectScrolledClipView(clip)
                 await settle(host)
+                try await waitForPage(count)
                 XCTAssertTrue(first.allSatisfy { $0.isDescendant(of: document) })
-                XCTAssertEqual(controls().count, count)
                 XCTAssertEqual(MenuScrollFixture.linkCount(in: host), linked ? count : 0)
                 XCTAssertEqual(clip.bounds.minY, edge, accuracy: 1)
                 XCTAssertGreaterThan(document.frame.height, before)
@@ -710,6 +757,25 @@ final class SessionGridWheelTests: XCTestCase {
         let point = NSPoint(x: clip.frame.midX, y: clip.frame.midY)
         window.input = try event(y: -12)
         XCTAssertTrue(clip.hitTest(point) === clip)
+        // A plain wheel can move the clip without live-scroll notifications.
+        clip.scroll(to: NSPoint(x: 0, y: 36))
+        scroll.reflectScrolledClipView(clip)
+        menu.tick(115)
+        XCTAssertEqual(menu.displayTime, 108)
+        for _ in 0..<60 where menu.displayTime != 115 {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(menu.displayTime, 115)
+
+        // A phase-bearing gesture takes over from an unphased wheel.
+        clip.scroll(to: NSPoint(x: 0, y: 60))
+        scroll.reflectScrolledClipView(clip)
+        notifications.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        menu.tick(117)
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(menu.displayTime, 115)
+        notifications.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        XCTAssertEqual(menu.displayTime, 117)
         host.rootView = content(nested: true)
         await settle(host)
         XCTAssertFalse(clip.hitTest(point) === clip)

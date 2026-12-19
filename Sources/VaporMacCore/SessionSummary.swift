@@ -385,7 +385,10 @@ public struct SessionDisplay: Equatable, Sendable {
         let row = summary.flatMap { $0.matches(task) ? $0.row : nil }
         let summarized = row?.source == .summaries
         // spec[impl session.title.generated+2] spec[impl session.title.regenerated]
-        let generated = summarized ? row?.chapter.title.map(TaskPresentation.oneLine) : nil
+        // A chapter can be replaced or withdrawn while the same session
+        // stays open. Use its title only if the session has no name.
+        let unnamed = task.title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let generated = summarized && unnamed ? row?.chapter.title.map(TaskPresentation.oneLine) : nil
         if let generated {
             title = generated
             titleSource = generated
