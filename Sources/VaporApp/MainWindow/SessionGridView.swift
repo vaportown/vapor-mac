@@ -71,10 +71,13 @@ struct SessionGridView: View {
 
     /// Prompts own their controls. Finish their last row with ordinary
     /// session cells so the reusable grid starts on a column boundary.
-    static func fixedPrefix(count: Int, lastPrompt: Int?, columns: Int) -> Int {
+    static func fixedPrefix(count: Int, lastPrompt: Int?, columns: Int, paginated: Bool = false) -> Int {
         let width = max(1, columns)
         let prefix = lastPrompt.map { ($0 / width + 1) * width } ?? 0
-        return count - prefix > SessionGrid.recentPage ? prefix : count
+        // spec[impl session.grid.layout]
+        // A second page used to replace every visible card with a recycled
+        // one. Keep the same positions as the document grows.
+        return paginated || count - prefix > SessionGrid.recentPage ? min(prefix, count) : count
     }
 }
 
@@ -401,7 +404,8 @@ private struct SessionGridDocument: View {
                     dropAtEnd(subjects, of: section, count: shown.count)
                 }
             cells(items: pending.map(GridItem.queued) + shown.map { GridItem.task($0.hostIdentity) },
-                  section: section, edges: .init(tasks), map: map)
+                  section: section, edges: .init(tasks), map: map,
+                  paginated: section == .archived && total > SessionGrid.recentPage)
             if hidden > 0 {
                 let count = model.archiveShown
                 VaporPageFooter("More archived sessions", id: count) {
@@ -431,7 +435,8 @@ private struct SessionGridDocument: View {
                         .foregroundStyle(VaporTheme.inkSubtle)
                         .padding(.top, 2)
                         .padding(.leading, 2)
-                    cells(items: group.map { GridItem.task($0.hostIdentity) }, section: .recent)
+                    cells(items: group.map { GridItem.task($0.hostIdentity) }, section: .recent,
+                          paginated: sessions.count > SessionGrid.recentPage)
                 }
             }
             if sessions.count > model.recentShown {
@@ -469,9 +474,33 @@ private struct SessionGridDocument: View {
         }
     }
 
+    /// A queued prompt takes a place in the grid but has no summary.
+    /// Keep the positions independent of edits and scroll movement.
+    // spec[impl session.grid.layout]
+    private struct FixedSessionFrames: View, Equatable {
+        let grid: SessionGridBand.Document
+        let index: [String: Int]
+
+        init(items: ArraySlice<GridItem>, columns: Int, size: CGSize) {
+            grid = .init(ids: items.map(\.id), columns: max(1, columns), size: size, gap: CGFloat(GridDensity.gap), keep: [])
+            var positions: [String: Int] = [:]
+            for (position, item) in items.enumerated() {
+                if case .task(let id) = item { positions[id] = position }
+            }
+            index = positions
+        }
+
+        var body: some View {
+            GeometryReader { geo in
+                SessionDocumentFrames(grid: grid, index: index, origin: geo.frame(in: .named("summaryDocument")).origin)
+                    .equatable()
+            }
+        }
+    }
+
     @ViewBuilder
     private func cells(items: [GridItem], section: GridSection, edges: GridMenu.Edges? = nil,
-                       map: SessionMap? = nil) -> some View {
+                       map: SessionMap? = nil, paginated: Bool = false) -> some View {
         let size = cellSize
         let rowCount = (items.count + max(1, columns) - 1) / max(1, columns)
         let accounts = snapshot.accounts
@@ -490,11 +519,13 @@ private struct SessionGridDocument: View {
             if case .queued = item { return true }
             return false
         }
-        let fixed = SessionGridView.fixedPrefix(count: items.count, lastPrompt: lastPrompt, columns: columns)
+        let fixed = SessionGridView.fixedPrefix(count: items.count, lastPrompt: lastPrompt,
+                                                columns: columns, paginated: paginated)
         VStack(alignment: .leading, spacing: CGFloat(GridDensity.gap)) {
             if fixed > 0 {
+                let leading = items.prefix(fixed)
                 FixedCellGrid(columns: columns, cell: size, gap: CGFloat(GridDensity.gap)) {
-                    ForEach(items.prefix(fixed)) { item in
+                    ForEach(leading) { item in
                         switch item {
                         case .queued(let pending):
                             QueuedDispatchRow(pending: pending, store: store, verticalPadding: density == .overview ? 4 : density.isTile ? 6 : 8,
@@ -517,6 +548,10 @@ private struct SessionGridDocument: View {
                             SessionCellFrame(id: id, size: size) { cell($0, false) }
                         }
                     }
+                }
+                .background {
+                    FixedSessionFrames(items: leading, columns: columns, size: size)
+                        .equatable()
                 }
             }
             if fixed < items.count {
@@ -1641,13 +1676,7 @@ private struct SessionCellContent: View {
     let make: (String) -> SessionCell?
 
     var body: some View {
-        if let cell = make(id) {
-            if cell.pooled {
-                cell
-            } else {
-                cell.summaryRow(cell.task)
-            }
-        }
+        make(id)
     }
 }
 
