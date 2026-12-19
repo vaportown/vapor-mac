@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.96
+
+- Scroll back and forth more smoothly when Vapor can keep the last row or two of session cards ready.
+- See session updates as you scroll. When the rows beyond both edges are ready, Vapor can wait until the next scroll step to prepare an offscreen card.
+
 ## 0.14.95
 
 - Refresh long Mission lists faster. Pinning or moving a Mission or session also takes less time when you have many saved positions.

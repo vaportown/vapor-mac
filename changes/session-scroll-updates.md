@@ -1,1 +1,0 @@
-- See session updates as you scroll. When the rows beyond both edges are ready, Vapor can wait until the next scroll step to prepare an offscreen card.
