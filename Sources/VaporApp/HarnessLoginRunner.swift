@@ -84,8 +84,8 @@ final class HarnessLoginRunner {
     private let configuration: Configuration
     private var activeRunID: UUID?
     private var process: Process?
-    private var outPipe: Pipe?
-    private var errPipe: Pipe?
+    private var outPipe: LoginOutputPipe?
+    private var errPipe: LoginOutputPipe?
     private var privateDir: URL?
     private var urlPollTask: Task<Void, Never>?
 
@@ -170,10 +170,10 @@ final class HarnessLoginRunner {
         proc.environment = env
         proc.standardInput = FileHandle.nullDevice
 
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
-        proc.standardOutput = stdoutPipe
-        proc.standardError = stderrPipe
+        let stdoutPipe = LoginOutputPipe()
+        let stderrPipe = LoginOutputPipe()
+        proc.standardOutput = stdoutPipe.pipe
+        proc.standardError = stderrPipe.pipe
         self.outPipe = stdoutPipe
         self.errPipe = stderrPipe
 
@@ -191,26 +191,13 @@ final class HarnessLoginRunner {
             }
         }
 
-        stdoutPipe.fileHandleForReading.readabilityHandler = { handle in
-            guard let data = readAvailableBytes(from: handle) else {
-                handle.readabilityHandler = nil
-                return
-            }
-            handleChunk(data)
-        }
-        stderrPipe.fileHandleForReading.readabilityHandler = { handle in
-            guard let data = readAvailableBytes(from: handle) else {
-                handle.readabilityHandler = nil
-                return
-            }
-            handleChunk(data)
-        }
-
+        stdoutPipe.start(handleChunk)
+        stderrPipe.start(handleChunk)
         proc.terminationHandler = { [weak self] terminated in
-            stdoutPipe.fileHandleForReading.readabilityHandler = nil
-            stderrPipe.fileHandleForReading.readabilityHandler = nil
-            try? stdoutPipe.fileHandleForReading.close()
-            try? stderrPipe.fileHandleForReading.close()
+            // The final bytes are for the error message only. A process
+            // that has exited cannot continue a sign-in in the browser.
+            _ = buffer.append(stdoutPipe.finish())
+            _ = buffer.append(stderrPipe.finish())
             let status = terminated.terminationStatus
             let combinedOutput = buffer.snapshot()
             Task { @MainActor [weak self] in
@@ -241,10 +228,8 @@ final class HarnessLoginRunner {
             try proc.run()
             self.process = proc
         } catch {
-            stdoutPipe.fileHandleForReading.readabilityHandler = nil
-            stderrPipe.fileHandleForReading.readabilityHandler = nil
-            try? stdoutPipe.fileHandleForReading.close()
-            try? stderrPipe.fileHandleForReading.close()
+            stdoutPipe.cancel()
+            stderrPipe.cancel()
             self.outPipe = nil
             self.errPipe = nil
             cleanupDir(tempDir)
@@ -276,16 +261,10 @@ final class HarnessLoginRunner {
         activeRunID = nil
         urlPollTask?.cancel()
         urlPollTask = nil
-        if let pipe = outPipe {
-            pipe.fileHandleForReading.readabilityHandler = nil
-            try? pipe.fileHandleForReading.close()
-            outPipe = nil
-        }
-        if let pipe = errPipe {
-            pipe.fileHandleForReading.readabilityHandler = nil
-            try? pipe.fileHandleForReading.close()
-            errPipe = nil
-        }
+        outPipe?.cancel()
+        errPipe?.cancel()
+        outPipe = nil
+        errPipe = nil
         if let proc = process {
             if proc.isRunning {
                 proc.terminate()
@@ -300,6 +279,49 @@ final class HarnessLoginRunner {
 
     private func cleanupDir(_ dir: URL) {
         try? FileManager.default.removeItem(at: dir)
+    }
+}
+
+/// Process termination can arrive before the last readability callback.
+/// One owner serializes that callback, the final read and cancellation.
+final class LoginOutputPipe: @unchecked Sendable {
+    let pipe = Pipe()
+    private let lock = NSLock()
+    private var closed = false
+
+    func start(_ receive: @escaping @Sendable (Data) -> Void) {
+        pipe.fileHandleForReading.readabilityHandler = { [weak self] handle in
+            guard let self else { return }
+            let eof = self.lock.withLock {
+                guard !self.closed else { return false }
+                guard let bytes = readAvailableBytes(from: handle) else { return true }
+                receive(bytes)
+                return false
+            }
+            if eof { handle.readabilityHandler = nil }
+        }
+    }
+
+    func cancel() { _ = close(drain: false) }
+    func finish() -> Data { close(drain: true) }
+
+    private func close(drain: Bool) -> Data {
+        let handle = pipe.fileHandleForReading
+        handle.readabilityHandler = nil
+        return lock.withLock {
+            guard !closed else { return Data() }
+            closed = true
+            defer { try? handle.close() }
+            // A descendant may still have the write end open. Never wait
+            // for EOF or chase a writer beyond the buffered pipe capacity.
+            guard drain, fcntl(handle.fileDescriptor, F_SETFL, O_NONBLOCK) == 0 else { return Data() }
+            var tail = Data()
+            for _ in 0..<64 {
+                guard let data = readAvailableBytes(from: handle) else { break }
+                tail.append(data)
+            }
+            return tail
+        }
     }
 }
 
