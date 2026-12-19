@@ -18,6 +18,7 @@ private actor ChatFixture: LocalAgentBackend {
     private var holdNextAnswer = false
     private var failNextAnswer = false
     private var holdNextTest = false
+    private var nextTestReply: String?
     private var replies: [String] = []
 
     init(_ state: LocalAgentStatus.State = .ready, holdFirstDownload: Bool = false) {
@@ -42,6 +43,7 @@ private actor ChatFixture: LocalAgentBackend {
 
     func pause() { holdNextAnswer = true }
     func pauseTest() { holdNextTest = true }
+    func stageTest(_ reply: String) { nextTestReply = reply }
     func releaseTest() { holdNextTest = false }
     func makeReady() { state = .ready }
     func reportMemoryPressure() { state = .insufficientMemory }
@@ -55,7 +57,8 @@ private actor ChatFixture: LocalAgentBackend {
                 holdNextTest = false
                 try await Task.sleep(for: .seconds(10))
             }
-            return "Ready"
+            defer { nextTestReply = nil }
+            return nextTestReply ?? "Ready"
         }
         if failNextAnswer { failNextAnswer = false; throw AgentError.generationFailed }
         if !replies.isEmpty {
@@ -232,6 +235,41 @@ final class OnDeviceChatTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: root.appendingPathComponent("Playback.swift").path))
     }
 
+    func testAnInvalidProbeNeverIncludesTheConversationOrReplacesTheDraft() async throws {
+        let backend = ChatFixture()
+        let chat = OnDeviceChat(host: OnDeviceHost(backend: backend))
+        chat.refresh()
+        try await finish(chat)
+        chat.draft = "Check the last take."
+        chat.send()
+        try await finish(chat)
+        XCTAssertTrue(chat.tested)
+        chat.draft = "Leave my next question here."
+        let previous = try XCTUnwrap(chat.turns.first)
+        for malformed in ["call:duration", "<think><think>x</think>unfinished", "<start_of_turn>model\n<end_of_turn>"] {
+            await backend.stageTest(malformed)
+            chat.testOffline()
+            try await finish(chat)
+            XCTAssertTrue(chat.isReady)
+            XCTAssertFalse(chat.tested)
+            XCTAssertEqual(chat.feedback, "The model is installed, but the test got no usable reply. Choose Test offline to try again.")
+            XCTAssertEqual(chat.turns.count, 1)
+            XCTAssertEqual(chat.turns.first?.answer, previous.answer)
+            XCTAssertEqual(chat.draft, "Leave my next question here.")
+        }
+        await backend.stageTest("<start_of_turn>model\n¡Listo!<end_of_turn>")
+        chat.testOffline()
+        try await finish(chat)
+        XCTAssertTrue(chat.tested)
+        XCTAssertNil(chat.feedback)
+        XCTAssertEqual(chat.draft, "Leave my next question here.")
+        let probes = await backend.prompts.dropFirst()
+        XCTAssertEqual(probes.count, 4)
+        XCTAssertTrue(probes.allSatisfy { $0.user == "Say ready." && $0.maxTokens == 16 })
+        let downloads = await backend.downloads
+        XCTAssertEqual(downloads, 0)
+    }
+
     func testCancelDuringProbeKeepsTheInstallAndOversizedQuestionsStayInTheEditor() async throws {
         let backend = ChatFixture(.available)
         let chat = OnDeviceChat(host: OnDeviceHost(backend: backend))
@@ -353,15 +391,26 @@ final class OnDeviceChatTests: XCTestCase {
         try await finish(chat)
         XCTAssertNotNil(chat.feedback)
         try await checkpoint("local-retry", in: view)
+        await backend.stageTest("<start_of_turn>model\n<end_of_turn>")
         try press("vapor.local.download", in: view)
         try await finish(chat)
+        XCTAssertFalse(chat.tested)
+        XCTAssertTrue(chat.isReady)
+        XCTAssertTrue(chat.turns.isEmpty)
+        XCTAssertEqual(store.dispatchPrompt, "Keep this session draft")
+        XCTAssertEqual(chat.feedback, "The model is installed, but the test got no usable reply. Choose Test offline to try again.")
+        _ = try SnapshotRenderer.element(in: view, id: "vapor.local.feedback")
+        try await checkpoint("local-test-retry", in: view)
+        try press("vapor.local.test", in: view)
+        try await finish(chat)
+        XCTAssertNil(chat.feedback)
         XCTAssertTrue(chat.tested)
         XCTAssertTrue(chat.isReady)
         let downloads = await backend.downloads
         XCTAssertEqual(downloads, 2)
         let prompts = await backend.prompts
-        XCTAssertEqual(prompts.count, 1)
-        XCTAssertFalse(try XCTUnwrap(prompts.first).user.contains("session draft"))
+        XCTAssertEqual(prompts.count, 2)
+        XCTAssertTrue(prompts.allSatisfy { $0.user == "Say ready." && $0.maxTokens == 16 })
         try await checkpoint("local-ready", in: view)
         try press("vapor.local.example.notes", in: view)
         let field = try XCTUnwrap(editor(in: view))

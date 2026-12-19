@@ -212,7 +212,7 @@ bunx --package "$vlint_package" vlint map
 
 Replay the SwiftUI Home and main window views offscreen with synthetic data. In the same shell, pass several names to share one render. Pick the command for the views you changed.
 
-Run the offline chat replay on a Mac with full Xcode and Metal. It prohibits activation, uses a synthetic model, and needs no dedicated display. Stop a download, resume setup, and check that the reply appears in the panel and both window widths. Verify that clearing chat preserves the unsent session prompt. Set `VAPOR_TEST_BUILD_JOBS=2` when sharing a Mac with other Swift builds to limit memory pressure during tests and replays.
+Run the offline chat replay on a Mac with full Xcode and Metal. It prohibits activation, uses a synthetic model, and needs no dedicated display. Stop a download and resume setup. Check that an empty reply leaves the model installed. Choose Test offline, confirm the download count stays the same, and check that the reply appears in the panel and both window widths. Verify that clearing chat preserves the unsent session prompt. Set `VAPOR_TEST_BUILD_JOBS=2` when sharing a Mac with other Swift builds to limit memory pressure during tests and replays.
 
 <!-- watch[chat.local] -->
 ```bash
@@ -420,6 +420,8 @@ For a device check, choose a .vmusic project and its WAV from Files. Save a copy
 ## Suggested app on iPhone
 
 Use the pinned `vlint walk share-session-tabs` for the offscreen Mac approval at 320 and 720 points. Compare both Files names and the selected tab. Cancel once, then approve in a fresh review. The fixture observes the choice without starting nearby sharing.
+
+In `ios-session-tabs` and `ios-app-design`, tap New tab once in the folded header. Confirm that Apps opens and Expand becomes available before continuing. A second tap can close the picker.
 
 Run the pinned `vlint walk ios-session-tabs` on a dedicated simulator. Change the Mac tabs during review and wait for the old list to disappear. Scan again, accept the layout, rename Examples to Pocket and confirm a later review keeps the edited pin. Use `bash scripts/check-apple.sh debug VaporAppTests.NearbyPanelReviewTests` for the encrypted loopback checks.
 

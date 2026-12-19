@@ -96,6 +96,20 @@
       "expect": ["chat.local"],
       "expectBroken": ["chat.local"]
     },
+    "local.chat.test-ready": {
+      "path": "Sources/VaporApp/OnDeviceChat.swift",
+      "before": "if failed == .testing, isReady, (error as? AgentError) == .invalidResponse {",
+      "after": "if failed == .testing, !isReady, (error as? AgentError) == .invalidResponse {",
+      "expect": ["chat.local"],
+      "expectBroken": ["chat.local"]
+    },
+    "local.chat.test-retry": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/on-device-chat/steps/3/image",
+      "value": "test-missing.png",
+      "expect": ["chat.local"],
+      "expectBroken": ["chat.local"]
+    },
     "local.chat.action": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/on-device-chat/steps/1/action",
@@ -4515,15 +4529,22 @@
     },
     "share.ci-select": {
       "path": ".github/workflows/ci.yml",
-      "before": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-actions, share, share-text]",
-      "after": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-actions, share-text]",
+      "before": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-layout, session-actions, share, share-text]",
+      "after": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-layout, session-actions, share-text]",
+      "expect": ["share.draft"],
+      "expectBroken": ["share.draft"]
+    },
+    "replay.ci-select-layout": {
+      "path": ".github/workflows/ci.yml",
+      "before": "session-details, session-layout, session-actions,",
+      "after": "session-details, session-actions,",
       "expect": ["share.draft"],
       "expectBroken": ["share.draft"]
     },
     "share.ci-select-text": {
       "path": ".github/workflows/ci.yml",
-      "before": "session-details, session-actions, share, share-text]",
-      "after": "session-details, session-actions, share]",
+      "before": "session-details, session-layout, session-actions, share, share-text]",
+      "after": "session-details, session-layout, session-actions, share]",
       "expect": ["share.draft"],
       "expectBroken": ["share.draft"]
     },

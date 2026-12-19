@@ -337,7 +337,8 @@
         {"action": "Choose Open offline chat while the host is offline.", "expect": "The panel shows the download size and source before any transfer starts. No prompt is sent. The session draft stays separate.", "image": "local-offer.png"},
         {"action": "Choose Download model.", "expect": "The panel shows the transferred size, progress at 41%, and Stop.", "image": "local-progress.png"},
         {"action": "Stop the download.", "expect": "The panel explains what Vapor kept and offers another download.", "image": "local-retry.png"},
-        {"action": "Download again and wait for the local reply test.", "expect": "Ready offline appears after the test. A new message can start with Summarize notes.", "image": "local-ready.png"},
+        {"action": "Download again. The model returns an empty reply inside a model turn.", "expect": "The files stay installed. The panel offers Test offline and explains why the test failed. The session draft stays separate.", "image": "local-test-retry.png"},
+        {"action": "Choose Test offline and wait for a visible reply.", "expect": "Ready offline appears after the test. No new download starts. A new message can start with Summarize notes.", "image": "local-ready.png"},
         {"action": "Choose Summarize notes, paste the review notes, and press Send. Choose Ready offline to test again.", "expect": "The question and answer appear in the panel. The new test omits the chat. No pending session or hosted prompt was created.", "image": "local-answer.png"},
         {"action": "Read and dismiss the update reminder.", "expect": "Vapor warns that relaunching clears offline chat. Dismissing the reminder keeps the reply.", "image": "local-update.png"},
         {"action": "Open the same chat in a 320-point window.", "expect": "The local reply and Copy fit beside the message controls.", "image": "local-window-320.png"},
@@ -1400,20 +1401,20 @@
       "title": "Review shared session tabs on iPhone and keep personal changes",
       "start": "Open Build iOS companion on the dedicated simulator. A synthetic Mac offers two Files tabs and an unpinned Notes tab. The existing Forum tab belongs to this iPhone.",
       "steps": [
-        {"action": "Choose New tab, expand the panel and choose Scan tabs. Use the test code.", "expect": "The review shows Release files, Examples and Minutes in order. Examples is selected. No file contents are offered.", "image": "ios-layout-review.png"},
+        {"action": "Tap New tab once. Check that Apps opens above the session, then expand the panel and choose Scan tabs. Use the test code.", "expect": "The review shows Release files, Examples and Minutes in order. Examples is selected. No file contents are offered.", "image": "ios-layout-review.png"},
         {"action": "Change the tabs on the synthetic Mac while the review is open.", "expect": "The old list and approval action disappear. The phone keeps its current tabs and offers a fresh scan.", "image": "ios-layout-changed.png"},
         {"action": "Scan a new code, compare the tabs again and choose Use these tabs.", "expect": "The folded panel keeps Forum and the two shared pins with Examples selected. Minutes stays off the pin strip.", "image": "ios-layout-pins.png"},
         {"action": "Expand Examples.", "expect": "The tab explains that it has no access to the original file. Opening Files on this iPhone requires a separate tap.", "image": "ios-layout-guide.png"},
         {"action": "Rename Examples to Pocket, move it earlier and save. Review and accept another copy from the Mac.", "expect": "Forum and Pocket remain beside the new shared pins. Only one Release files pin appears and Examples is selected.", "image": "ios-layout-kept.png"}
       ],
-      "run": ["scripts/replay-ios.sh", "session-actions"],
+      "run": ["scripts/replay-ios.sh", "session-layout"],
       "sources": ["Sources/VaporIOS/IOSAppDesign.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporUI/NearbyPanelReview.swift", "Sources/VaporMacCore/NearbyPanelLayout.swift", "Sources/VaporMacCore/ConversationPanel.swift", "Sources/VaporUI/PhonePanel.swift", "Sources/VaporUI/PhoneTabEditor.swift", "Sources/VaporUI/ConversationPanelSource.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Tests/VaporAppTests/NearbyPanelReviewTests.swift", "Tests/VaporMacCoreTests/NearbyPanelLayoutTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
     "ios-app-design": {
       "title": "Review a suggested app and keep a private iPhone copy",
       "start": "Open Build iOS companion on the dedicated simulator. The synthetic Mac offers one app design. The iPhone uses a new temporary library.",
       "steps": [
-        {"action": "Choose New tab, expand the panel and scan the app design.", "expect": "Listening log groups items by tag. The phone shows the four fields and asks for a review before opening Apps.", "image": "ios-design-preview.png"},
+        {"action": "Tap New tab once. Check that Apps opens above the session, then expand the panel and scan the app design.", "expect": "Listening log groups items by tag. The phone shows the four fields and asks for a review before opening Apps.", "image": "ios-design-preview.png"},
         {"action": "Choose Review app.", "expect": "Create and pin explains where the private copy and its items stay.", "image": "ios-design-review.png"},
         {"action": "Withdraw the design on the Mac.", "expect": "The design and create action disappear. The phone offers a new scan.", "image": "ios-design-withdrawn.png"},
         {"action": "Scan a new code, review the app and choose Create and pin. Save River Light, close the tab and reopen Listening log from installed apps.", "expect": "One Listening log tab opens with the saved item.", "image": "ios-design-reopened.png"}

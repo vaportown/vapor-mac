@@ -1411,7 +1411,7 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 
-vapor bece5005f24348ef4605dbb76a76ba133e359d44 / LICENSE
+vapor 27a0cb0c72cbba4c08632a9fe9b8fd7d0e65a36c / LICENSE
 vapor-ui 1f0f068947f6d1f4fa4e52db8818663b2f172c4c / LICENSE
 
 # Functional Source License, Version 1.1, MIT Future License

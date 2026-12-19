@@ -269,29 +269,31 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
 
 
 def run_xctest(arguments, device, deadline, **options):
+    # Match the selected methods even when replaying several groups together.
     cases = {
-        "session-details": ("SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse",
-                            "SessionRowActionTests/testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal"),
-        "session-media": ("SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage",),
-        "session-actions": ("SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits",),
-    }.get(journey, ())
+        "SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse",
+        "SessionRowActionTests/testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal",
+        "SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage",
+        "SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits",
+    }
     groups = [names for case, names in selected if case in cases and "-only-testing:VaporIOSUITests/" + case in arguments]
+    planned = dict(selected)
     recovery = "-only-testing:VaporIOSUITests/CompanionRecoveryTests"
     resumed = recovery + "/testAccessRetryThenSwitchMacAndChooseADifferentDestinationForTheDraft"
-    if journey == "host-access" and (recovery in arguments or resumed in arguments):
+    if "CompanionRecoveryTests" in planned and (recovery in arguments or resumed in arguments):
         groups.append(ACCESS_RECOVERY_FRAMES)
     draft = "-only-testing:VaporIOSUITests/PromptDraftRecoveryTests"
     meeting = draft + "/testInterruptedMeetingSaveOpensTheReviewedTranscriptAndPreservesPrompt"
-    if journey == "draft-recovery" and (draft in arguments or meeting in arguments):
+    if "PromptDraftRecoveryTests" in planned and (draft in arguments or meeting in arguments):
         # Only the interrupted meeting method holds its screens for simctl.
-        names = dict(selected)["PromptDraftRecoveryTests"]
+        names = planned["PromptDraftRecoveryTests"]
         groups.append(tuple(name for name in names if name.startswith("ios-notes-")))
     # Only the shared-tab replay in this class drives the viewer. A launch
     # recovery can select just that method, without the layout replay.
     tabs = "-only-testing:VaporIOSUITests/IOSTabScreenTests"
     viewer = tabs + "/testSharedMacTabInPortraitAndLandscape"
-    if journey == "session-actions" and (tabs in arguments or viewer in arguments):
-        groups.append(dict(selected)["IOSTabScreenTests"])
+    if "IOSTabScreenTests" in planned and (tabs in arguments or viewer in arguments):
+        groups.append(planned["IOSTabScreenTests"])
     if not groups:
         return subprocess.run(arguments, **options)
     record = json.loads((output / "runner.json").read_bytes())
@@ -424,7 +426,7 @@ elif journey == "share" and os.environ.get("VAPOR_IOS_PREBUILT") == "1":
 elif journey == "share-text":
     selected = [("PromptShareTests/testTextShareCanBeCancelledAndThenAddedUsingTheNormalSessionsEntry",
                  ("ios-share-note",))]
-elif journey in ("session-media", "session-details", "session-actions"):
+elif journey in ("session-media", "session-details", "session-layout", "session-actions"):
     selected = []
 else:
     selected = list(journeys.values()) if journey == "ci" else [journeys[journey]]
@@ -500,6 +502,13 @@ if journey in ("ci", "access", "session-details"):
         "SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse",
         ("ios-question-review", "ios-question-check", "ios-question-reopened", "ios-question-received"),
     ))
+if journey in ("ci", "access", "session-layout"):
+    # The keyboard and repeated scans can consume most of the XCTest deadline
+    # when iOS waits for animations. Give this review a fresh device in CI.
+    selected.append((
+        "SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits",
+        ("ios-layout-review", "ios-layout-changed", "ios-layout-pins", "ios-layout-guide", "ios-layout-kept"),
+    ))
 if journey in ("ci", "access", "session-actions"):
     # Leave room for the PDF and image replays in the media job.
     selected.append(("SessionRowActionTests/testReadOneOriginalReplyFoldAndRecoverAfterWithdrawal",
@@ -508,10 +517,6 @@ if journey in ("ci", "access", "session-actions"):
     selected.append(("PhonePanelTests", (
         "ios-tabs-sized", "ios-tabs-edit", "ios-tabs-pins", "ios-tabs-empty", "ios-tabs-refilled", "ios-tabs-unpinned",
     )))
-    selected.append((
-        "SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits",
-        ("ios-layout-review", "ios-layout-changed", "ios-layout-pins", "ios-layout-guide", "ios-layout-kept"),
-    ))
     selected.append((
         "SessionRowActionTests/testReviewAnAppDesignRecoverAfterWithdrawalAndReopenThePrivateItem",
         ("ios-design-preview", "ios-design-review", "ios-design-withdrawn", "ios-design-reopened"),
@@ -660,7 +665,7 @@ with tempfile.TemporaryDirectory() as temp:
             label = f"ios-{field}-first-read"
             delayed = sum(a["suggestedHumanReadableName"].startswith(label) for a in records)
             print(f"Draft recovery: {delayed} delayed {field} readings")
-    host_capture = journey in ("session-media", "session-actions") and os.environ.get("VAPOR_IOS_PREBUILT") == "1"
+    host_capture = os.environ.get("VAPOR_IOS_PREBUILT") == "1"
     for name in checkpoints:
         source = images / checkpoint_attachment(records, name)
         with source.open("rb") as f:

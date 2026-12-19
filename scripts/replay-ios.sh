@@ -192,7 +192,7 @@ control('status_bar', 'override', '--time', '9:41', '--batteryState', 'charged',
 # Mark the slide-to-type introduction seen before the first editor appears.
 control('spawn', 'defaults', 'write', 'com.apple.keyboard.preferences', 'DidShowContinuousPathIntroduction', '-bool', 'true')
 PY
-if [[ "${1:-}" == "writing" || "${1:-}" == "composer-history" || "${1:-}" == "draft-recovery" || "${1:-}" == "share" || "${1:-}" == "share-text" || "${1:-}" == "access" || "${1:-}" == "host-access" || "${1:-}" == "session-media" || "${1:-}" == "session-details" || "${1:-}" == "session-actions" ]]; then
+if [[ "${1:-}" == "writing" || "${1:-}" == "composer-history" || "${1:-}" == "draft-recovery" || "${1:-}" == "share" || "${1:-}" == "share-text" || "${1:-}" == "access" || "${1:-}" == "host-access" || "${1:-}" == "session-media" || "${1:-}" == "session-details" || "${1:-}" == "session-layout" || "${1:-}" == "session-actions" ]]; then
     run_ios_tests "$1"
     exit 0
 fi
@@ -213,15 +213,16 @@ if arguments[0] == "terminate":
 try:
     subprocess.run(command, timeout=int(timeout), check=True)
 except subprocess.TimeoutExpired:
-    # A busy simctl timed out between two previews, then closed the same
-    # app in 11s during cleanup. Retry only that close on the owned device.
+    # The simulator may still be processing the first close after 45s.
+    # Give the one retry the same time as a container lookup. Never
+    # relaunch the app or address another device on this path.
     if arguments[0] != "terminate":
         sys.exit(f"Simulator preview {arguments[0]} timed out after {timeout}s.")
     print("::warning::Simulator preview close timed out. Retrying once.", file=sys.stderr, flush=True)
     try:
-        subprocess.run(command, timeout=15, check=True)
+        subprocess.run(command, timeout=60, check=True)
     except subprocess.TimeoutExpired:
-        sys.exit("Simulator preview terminate timed out again after 15s.")
+        sys.exit("Simulator preview terminate timed out again after 60s.")
 PY
 }
 preview_control 120 install "$TASK_DEVICE" "$APP_PATH"

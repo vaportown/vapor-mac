@@ -31,9 +31,9 @@
   },
   "chat.local": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "On Mac tree 0e522b41 with VaporAgents bece5005, 49 selected XCTest cases passed. Inspected all 29 images from on-device-chat, on-device-folder, and on-device-new-file. Synthetic checks covered setup, download interruption, draft isolation, a read-only folder, and help for an unsupported test run. Apply and Undo each led to a fresh read, including after declining a second edit. New files required review and removal required confirmation. Undo worked at low memory without a prompt or download. Occupied names and external edits survived. A separate in-process Gemma 4 E2B trial with networking blocked read 120 after Apply and 32 after Undo. The trial did not use the signed app service or hosted providers.",
-    "fingerprint": "c9fa0097a28360b388b50f213d96c7eec1515cd90e9a59e6ab633653c4b5ef2a"
+    "date": "2026-12-19",
+    "evidence": "Tested with Vapor SDK 27a0cb0c. OnDeviceChatTests verifies setup cancellation, an installed model with malformed replies, draft and history retention, then a clean retry without a download. Reviewed 30 captures from on-device-chat, on-device-folder and on-device-new-file, including both window widths and review, apply, conflict and undo. The four focused XCTest suites passed all 37 tests with synthetic inputs. SharedModelCacheTests covers artifact reuse. NativeToolTurnTests and VaporLocalAgentTests cover local tools and limits.",
+    "fingerprint": "120c799c1bbd83de740172e1dcbcad362ea5718ca498cdbf44f6a5f7852895dd"
   },
   "dispatch.diagram": {
     "assessment": "supported",
@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-19",
-    "evidence": "At cd88348c, vlint v0.9.3 mapped 92 journeys and 645 images. Matched the six panel and five layout steps to their tests. Traced VLINT_WALK_DIR through replay-ios.sh to each saved PNG. All 54 CI scope tests passed, including 13 shared-tab screenshots, either test order, missing frames, rotation and launch recovery. Type-checked all simulator UI tests with Swift 6. Device replay runs in CI.",
-    "fingerprint": "83f81a1e81ea7c001e31946fc4b3b06b58b2d0ec706b77a9b3f06f35ecf3e59f"
+    "evidence": "At a02d80a3 with runner 64d03df4 and map c39bd2fd, vlint 0.9.3 reports 92 journeys and 43 commands with images on 646 of 652 steps. Version 2 and a missing action failed. A note preserved the counts and an extra step added one image. Traced VLINT_WALK_DIR through the Mac and iPhone runners. The new session-layout job keeps all five tab review images. Compared every prebuilt selector and ordered checkpoint with the previous matrix on simulated iOS 17, 25, 26 and 27 plans. Combined access and ci matched every separate host capture group. All 56 CI scope tests passed, including rejection of interleaved images. Device replays run in CI.",
+    "fingerprint": "7ee5e230bd7bd3a48f5f4eee3d6444a5e1ed5d48ac4e0f5decf66a5a787ddb21"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -140,8 +140,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-19",
-    "evidence": "At 14d05024, finishShare taps Save once and checks dismissal before it checks the editor. In run 50455731294, the link, review, and restored prompt captures show one link after the original text. Their order matches the runner and journey. ShareViewController stages the selection. IOSSessionsView places IOSSharedPromptReview above the editor. Add to draft calls PromptShareTransfer.append. All 38 Mac inbox and draft tests passed on the same core sources, including interruption before and after writing, failed saves, retries, and a different pairing. Eleven simulated return cases passed. The dedicated simulator checks the revised wait.",
-    "fingerprint": "21baf21ba5fcfbb23126253b3924d30a6ef4cac3985592adee318a4acf1cebeb"
+    "evidence": "At a02d80a3 with CI matrix dff68361 and runner 64d03df4, share and share-text still run separately. The three PromptShareTests link checkpoints match the map and runner in order. ShareViewController stages the link, IOSSessionsView shows the review above the editor and Add to draft calls PromptShareTransfer.append. The relaunch assertion checks the original text and one link. All 38 Mac inbox and draft tests passed, including interruptions before and after writing, failed saves, retries and another pairing. The earlier run 50455731294 supplied the simulator captures. The share views and tests are unchanged by this split.",
+    "fingerprint": "caefca3ea984ba04e6fcfd96d051ca64985c288956729a61635c01b61f374ceb"
   },
   "shortcut.notation": {
     "assessment": "supported",

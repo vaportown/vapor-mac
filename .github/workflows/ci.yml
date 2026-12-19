@@ -336,7 +336,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-actions, share, share-text]
+        journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-layout, session-actions, share, share-text]
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
