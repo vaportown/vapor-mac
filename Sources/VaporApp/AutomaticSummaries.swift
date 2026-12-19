@@ -70,7 +70,7 @@ final class AutomaticSummaries {
             guard hasRoomForTurn else { return "Waiting for fuel. The remaining daily allowance won’t cover a turn." }
             if lastIssue == "model" { return "Waiting for the selected model and reasoning effort. Review Intelligence in Settings." }
             if lastIssue == "capacity" { return "The last summary is waiting for a signed-in Claude login with available capacity." }
-            return "On for new conversations. Earlier conversations keep their original activity."
+            return "On for new conversations. Earlier conversations show a short reply when available."
         }
         var fraction: Double { daily > 0 ? min(1, Double(used) / Double(daily)) : 0 }
 
