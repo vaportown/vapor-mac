@@ -672,7 +672,7 @@ class CIScopeTests(unittest.TestCase):
             'app.textViews["vapor.compose.prompt"]', 'enterText("Unsent rehearsal note", in: editor)',
             "hideKeyboard.tap()", "hideKeyboard.waitForNonExistence(", "keyboard.waitForNonExistence(",
             'app.textFields["vapor.composer.history.search"]', "openHistory(in: app)",
-            "assertVisible(search, in: app)", "tapSheetTarget(search,", "guard keyboard.waitForExistence(",
+            "assertVisible(search, in: app)", "tapHistorySearch(search,", "guard keyboard.waitForExistence(",
             "!hideKeyboard.exists", r"search.wait(for: \.isHittable", "search.isEnabled",
             'capture("failed-history-search-focus"', "return XCTFail(", "assertVisible(search, in: app, typing: true)",
             'enterText("realy", in: search)', "assertVisible(match, in: app, typing: true)",
@@ -680,7 +680,13 @@ class CIScopeTests(unittest.TestCase):
         ]
         positions = [test.index(step) for step in steps]
         self.assertEqual(positions, sorted(positions))
-        self.assertEqual(test.count("tapSheetTarget(search,"), 1)
+        self.assertEqual(test.count("tapHistorySearch(search,"), 1)
+        focus = source.split("private func tapHistorySearch(", 1)[1].split("\n    }", 1)[0]
+        for check in ("measureSheetTarget(", "field.isEnabled", "field.isHittable", "result.stable",
+                      "app.state == .runningForeground", "bounds.contains(frame)", "frame.midX", "frame.midY"):
+            self.assertIn(check, focus)
+        self.assertEqual(focus.count(".tap()"), 1)
+        self.assertNotRegex(focus, r"assertTapSize|assertSheetTarget|tapSheetTarget")
         self.assertEqual(test.count("enterText("), 2)
         self.assertNotRegex(test, r"search\.tap\(|\.typeText\(|\.swipe|\b(?:while|repeat)\b")
         self.assertEqual(test.count('XCTAssertEqual(editor.value as? String, "Unsent rehearsal note")'), 2)

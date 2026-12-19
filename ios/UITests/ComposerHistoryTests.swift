@@ -210,6 +210,26 @@ final class ComposerHistoryTests: XCTestCase {
         XCTAssertEqual(editor.value as? String, text, file: file, line: line)
     }
 
+    // A single-line field may expose just the text rect. Use its settled
+    // center for focus without treating that rect as a button hit area.
+    private func tapHistorySearch(_ field: XCUIElement, in app: XCUIApplication,
+                                  file: StaticString = #filePath, line: UInt = #line) {
+        let result = measureSheetTarget(
+            now: { ProcessInfo.processInfo.systemUptime },
+            pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) },
+            read: { field.exists && field.isEnabled && field.isHittable ? field.frame : nil }
+        )
+        let window = app.windows.firstMatch
+        let bounds = window.frame
+        guard result.stable, let frame = result.frame, app.state == .runningForeground,
+              !bounds.isEmpty, bounds.contains(frame) else {
+            return XCTFail("Search prompts did not settle inside the window.", file: file, line: line)
+        }
+        let offset = CGVector(dx: (frame.midX - bounds.minX) / bounds.width,
+                              dy: (frame.midY - bounds.minY) / bounds.height)
+        window.coordinate(withNormalizedOffset: offset).tap()
+    }
+
     func testSearchingPastPromptsPreservesTheNewDraft() {
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
@@ -234,7 +254,7 @@ final class ComposerHistoryTests: XCTestCase {
         assertVisible(search, in: app)
         // Opening history scrolls the field into view. Tap its settled center
         // once and require a fresh keyboard without the prompt accessory.
-        tapSheetTarget(search, in: app, "Search prompts")
+        tapHistorySearch(search, in: app)
         guard keyboard.waitForExistence(timeout: 10), !hideKeyboard.exists,
               search.wait(for: \.isHittable, toEqual: true, timeout: 5), search.isEnabled else {
             capture("failed-history-search-focus", in: app)
