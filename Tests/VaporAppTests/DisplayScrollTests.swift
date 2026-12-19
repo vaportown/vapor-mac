@@ -94,6 +94,44 @@ private func visibleRow(in clip: CGRect, documentHeight: CGFloat, count: Int) ->
 }
 
 #if DEBUG
+/// Keep the first traversal separate from the later edit trials. A move can
+/// return before SwiftUI paints. Leave its counters attached until the next
+/// callback, including the one that starts the return trip.
+@MainActor
+private final class FirstScrollWork {
+    private let steps: [SessionGridMeasurement]
+    private var moveMs: [Double] = []
+    private var complete = false
+
+    init(frames: Int) {
+        steps = (0..<frames).map { _ in SessionGridMeasurement() }
+        moveMs.reserveCapacity(frames)
+    }
+
+    func begin(_ index: Int) -> Bool {
+        guard steps.indices.contains(index), index == moveMs.count else {
+            SessionGridMeasurement.active = nil
+            complete = index == steps.count && moveMs.count == steps.count
+            return false
+        }
+        SessionGridMeasurement.active = steps[index]
+        return true
+    }
+
+    func moved(from start: UInt64, to end: UInt64) {
+        guard end >= start else { return }
+        moveMs.append(Double(end - start) / 1_000_000)
+    }
+
+    func report() -> [String: Any]? {
+        guard complete else { return nil }
+        return ["moveMs": moveMs, "rebinds": steps.map(\.rebinds), "cellBodies": steps.map(\.cellBodies),
+                "mappedFrames": steps.map(\.mappedFrames), "placements": steps.map(\.placements),
+                "avatarMounts": steps.map(\.avatarMounts), "composerBodies": steps.map(\.composerBodies),
+                "mapControlsBodies": steps.map(\.mapControlsBodies), "harnessStatusBodies": steps.map(\.harnessStatusBodies)]
+    }
+}
+
 /// Index work by the move that caused it, including the last one. Only the
 /// display-link callback consumes counters. Exclude the warmup and stop at n.
 @MainActor
@@ -274,6 +312,39 @@ final class DisplayScrollTests: XCTestCase {
         }
     }
 
+    // spec[verify session.grid.layout] spec[verify session.grid.activity]
+    func testFirstPassMeasuresTheMoveAndTheWorkBeforeTheNextCallback() throws {
+        let trace = FirstScrollWork(frames: 2)
+        XCTAssertNil(SessionGridMeasurement.active)
+        defer { SessionGridMeasurement.active = nil }
+        XCTAssertTrue(trace.begin(0))
+        trace.moved(from: 1_000_000, to: 1_250_000)
+        SessionGridMeasurement.active?.recordBody("row")
+        SessionGridMeasurement.active?.recordPlacement()
+        XCTAssertNil(trace.report())
+        XCTAssertTrue(trace.begin(1))
+        SessionGridMeasurement.active?.rebinds += 1
+        trace.moved(from: 9_000_000, to: 9_500_000)
+        SessionGridMeasurement.active?.recordFrames(100)
+        XCTAssertNil(trace.report())
+        XCTAssertFalse(trace.begin(2))
+        XCTAssertNil(SessionGridMeasurement.active)
+        let report = try XCTUnwrap(trace.report())
+        XCTAssertEqual(report["moveMs"] as? [Double], [0.25, 0.5])
+        XCTAssertEqual(report["cellBodies"] as? [Int], [1, 0])
+        XCTAssertEqual(report["placements"] as? [Int], [1, 0])
+        XCTAssertEqual(report["rebinds"] as? [Int], [0, 1])
+        XCTAssertEqual(report["mappedFrames"] as? [Int], [0, 100])
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(report))
+
+        let interrupted = FirstScrollWork(frames: 2)
+        XCTAssertTrue(interrupted.begin(0))
+        interrupted.moved(from: 100, to: 99)
+        XCTAssertFalse(interrupted.begin(1))
+        XCTAssertNil(SessionGridMeasurement.active)
+        XCTAssertNil(interrupted.report())
+    }
+
     func testPairedScrollSamplesThePreviousMoveAndExcludesWarmup() throws {
         let trace = ScrollTrace(frames: 120, shift: 0)
         let shifted = ScrollTrace(frames: 120, shift: 1)
@@ -418,6 +489,11 @@ final class DisplayScrollTests: XCTestCase {
             store.state.tasks[index] = task(index, headline: updated)
             return store.state.tasks[index].hostIdentity
         }
+#if DEBUG
+        let first = FirstScrollWork(frames: cadence.framesPerPass)
+        probe.firstPass = first
+        defer { SessionGridMeasurement.active = nil }
+#endif
         let link = host.displayLink(target: probe, selector: #selector(ScrollDisplayProbe.tick))
         let hz = Float(cadence.hz)
         link.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
@@ -445,6 +521,10 @@ final class DisplayScrollTests: XCTestCase {
         receipt["headlineUpdates"] = probe.updatedRows.count
         receipt["updatedRowIDs"] = probe.updatedRows
         receipt["updateSampleIndices"] = probe.updateSamples
+#if DEBUG
+        receipt["firstPass"] = first.report()
+        XCTAssertNotNil(receipt["firstPass"])
+#endif
         receipt["steady"] = cadence.stats(Array(samples.prefix(cadence.framesPerPass)))
         receipt["returning"] = cadence.stats(Array(samples.dropFirst(cadence.framesPerPass).prefix(cadence.framesPerPass)))
         receipt["updating"] = cadence.stats(Array(samples.dropFirst(2 * cadence.framesPerPass)))
@@ -658,6 +738,7 @@ private final class ScrollDisplayProbe: NSObject {
     private let scroll: NSScrollView
     private let ids: [String]
 #if DEBUG
+    var firstPass: FirstScrollWork?
     var trace: ScrollTrace?
 #endif
     let changeHeadline: (Int, Int) -> String?
@@ -683,6 +764,7 @@ private final class ScrollDisplayProbe: NSObject {
         let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         guard let move = run.advance(at: CACurrentMediaTime(), cpu: cpu) else { return }
 #if DEBUG
+        if let firstPass, !firstPass.begin(run.intervals.count) { self.firstPass = nil }
         if let trace, !trace.sample(cpu: cpu) {
             link.invalidate()
             return
@@ -695,6 +777,9 @@ private final class ScrollDisplayProbe: NSObject {
         let old = clip.bounds.minY
         clip.scroll(to: CGPoint(x: 0, y: move.y))
         scroll.reflectScrolledClipView(clip)
+#if DEBUG
+        firstPass?.moved(from: cpu, to: clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID))
+#endif
         guard clip.bounds.minY != old, abs(clip.bounds.minY - move.y) <= 1 else {
 #if DEBUG
             if let trace { trace.valid = false; return }
