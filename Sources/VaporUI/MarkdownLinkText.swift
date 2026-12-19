@@ -77,24 +77,38 @@ struct MarkdownTextStyle: Equatable {
         return NSFont(name: name, size: size) ?? .monospacedSystemFont(ofSize: size, weight: bold ? .semibold : .regular)
     }
 
-    func attributes(for span: MarkdownParagraph.Span) -> [NSAttributedString.Key: Any] {
+    // The text and destination can change without changing the typography.
+    struct Traits: Hashable {
+        let role: VaporTextRole
+        let link: Bool
+        let bold: Bool
+        let italic: Bool
+        let strike: Bool
+    }
+
+    func traits(for span: MarkdownParagraph.Span) -> Traits {
         let run = span.run
         let link = span.link != nil
-        let bold = !link && (run.strong || (title && !run.code))
-        let name: String? = switch span.role(title: title) {
+        return Traits(role: span.role(title: title), link: link,
+                      bold: !link && (run.strong || (title && !run.code)),
+                      italic: run.emphasis && !link, strike: run.strike)
+    }
+
+    func attributes(for traits: Traits) -> [NSAttributedString.Key: Any] {
+        let name: String? = switch traits.role {
         case .ui: ui
         case .reading: reading
         case .code: code
         }
-        let points = link || run.code ? max(10, size - 1) : size
-        let face = name.flatMap { NSFont(name: $0, size: points) } ?? mono(points, bold: bold)
+        let points = traits.link || traits.role == .code ? max(10, size - 1) : size
+        let face = name.flatMap { NSFont(name: $0, size: points) } ?? mono(points, bold: traits.bold)
         var attributes: [NSAttributedString.Key: Any] = [
-            .font: face, .foregroundColor: run.code ? codeInk : ink,
+            .font: face, .foregroundColor: traits.role == .code ? codeInk : ink,
         ]
         // A chosen reading face may have only its regular cut installed.
-        if bold && !face.fontDescriptor.symbolicTraits.contains(.bold) { attributes[.strokeWidth] = -3 }
-        if run.emphasis && !link { attributes[.obliqueness] = 0.18 }
-        if run.strike { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+        if traits.bold && !face.fontDescriptor.symbolicTraits.contains(.bold) { attributes[.strokeWidth] = -3 }
+        if traits.italic { attributes[.obliqueness] = 0.18 }
+        if traits.strike { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         return attributes
     }
 }

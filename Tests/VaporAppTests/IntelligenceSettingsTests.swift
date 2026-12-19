@@ -89,6 +89,55 @@ final class IntelligenceSettingsTests: XCTestCase {
         }
     }
 
+    // spec[verify summary.turn.automatic] spec[verify summary.reader.recovery]
+    func testRefreshDistinguishesTheFirstSummaryFromModelAvailability() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let empty = "No summaries with these settings yet."
+        let first = "Finish a turn in a new conversation to try summaries."
+        let issued: UInt64 = 1_799_222_400
+        let unavailable = Data(#"{"host_id":"studio","availability":"unavailable","models":[]}"#.utf8)
+        let ready = Data(#"{"host_id":"studio","availability":"ready","models":[{"model":"claude-sonnet-4-6","efforts":["low"]}]}"#.utf8)
+        for width: CGFloat in [284, 552] {
+            var available = false
+            var last: UInt64 = 0
+            let form = AutomaticSummaryForm(host: "studio", catalog: true) { args in
+                if args == ["history", "auto-summaries", "models"] { return available ? ready : unavailable }
+                XCTAssertEqual(args, ["history", "auto-summaries", "status"])
+                return Data(#"""
+                {"host_id":"studio","revision":1,"enabled":true,"source":"all","daily_microfuel":20000000,
+                 "per_turn_microfuel":2000000,"used_microfuel":\#(last == 0 ? 0 : 210000),"reserved_microfuel":0,
+                 "since":\#(issued),"model":"sonnet","effort":"low","last_issue":"","last_generated_at_secs":\#(last)}
+                """#.utf8)
+            }
+            .padding(8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(VaporTheme.panelBg)
+            .transaction { $0.disablesAnimations = true }
+            .environment(\.accessibilityEnabled, true)
+            let size = CGSize(width: width, height: 510)
+            try SnapshotRenderer.renderPNG(view: form, to: image("summary-waiting", width), size: size) { host in
+                _ = try SnapshotRenderer.element(in: host, text: "Check models again", enabled: true)
+                _ = try SnapshotRenderer.element(in: host, text: empty)
+                try SnapshotRenderer.rejectChapterText([first, "Last summary"], in: host)
+                available = true
+                let refresh = try SnapshotRenderer.element(in: host, text: "Refresh", enabled: true)
+                XCTAssertEqual(refresh.accessibilityPerformPress?(), true)
+                _ = try SnapshotRenderer.element(in: host, text: first)
+                _ = try SnapshotRenderer.element(in: host, id: "vapor.summaries.edit", enabled: true)
+            }
+            try SnapshotRenderer.renderPNG(view: form, to: image("summary-first", width), size: size) { host in
+                _ = try SnapshotRenderer.element(in: host, text: first)
+                last = issued + 300
+                let refresh = try SnapshotRenderer.element(in: host, text: "Refresh", enabled: true)
+                XCTAssertEqual(refresh.accessibilityPerformPress?(), true)
+                let stamp = Date(timeIntervalSince1970: Double(last)).formatted(date: .abbreviated, time: .shortened)
+                _ = try SnapshotRenderer.element(in: host, text: "Last summary \(stamp)")
+                try SnapshotRenderer.rejectChapterText([empty, first], in: host)
+            }
+        }
+    }
+
     // spec[verify helper.vendor-setting]
     func testSetupCanContinueWithoutAWriteWhenOnlyStatusWorks() throws {
         _ = NSApplication.shared

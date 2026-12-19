@@ -101,7 +101,8 @@ final class SessionSummaryCache {
     @ObservationIgnored private var surfaces: [UUID: Surface] = [:]
     @ObservationIgnored private var planned: Inputs?
     @ObservationIgnored private var plan: Plan?
-    @ObservationIgnored private var recheck: (at: Instant, early: Bool)?
+    @ObservationIgnored private var recheck: (at: Instant, early: Bool, partial: PartialRead?)?
+    @ObservationIgnored private var debouncing: PartialRead?
     @ObservationIgnored private var readerCheckAt: Instant?
     private var readerRevision: UInt64 = 0
     @ObservationIgnored private(set) var refresh: Task<Void, Never>?
@@ -313,7 +314,8 @@ final class SessionSummaryCache {
             readerRevision &+= 1
         }
         guard let recheck, now() >= recheck.at, let plan, !plan.visible.isEmpty, active() else { return }
-        load(plan, allowEarlyCheck: !recheck.early, while: active)
+        load(plan, partial: mapWatch == nil ? recheck.partial : nil,
+             allowEarlyCheck: !recheck.early, while: active)
     }
 
     /// Recheck on connection, visibility, or session changes.
@@ -371,6 +373,9 @@ final class SessionSummaryCache {
             return Plan(requests: requests, visible: onScreen, requiresFullList: requiresFullList, revisions: revisions)
         }()
         guard force || next != plan else { return }
+        let interrupted = debouncing
+        debouncing = nil
+        let due = interrupted?.due ?? recheck.flatMap { $0.early ? nil : $0.at }
         refresh?.cancel()
         refresh = nil
         recheck = nil
@@ -405,10 +410,37 @@ final class SessionSummaryCache {
             guard let from = previous?.revisions[id]?.state, let to = next.revisions[id]?.state else { return false }
             return (from == .working || from == .waiting || from == .launching) && (to == .idle || to == .exited)
         }
-        load(next, completed: completed)
+        // spec[impl summary.reader.recovery] spec[impl summary.final.fallback]
+        // Keep the next full check at its original time. Only a settled row
+        // that stayed visible with the same binding and access can wait for it.
+        var partial: PartialRead?
+        if !force, mapWatch == nil, let due, due > now(),
+           let previous, !previous.requiresFullList, !next.requiresFullList, !replies.isEmpty {
+            // A working neighbor may gain a preview before its next event.
+            let settled = replies.intersection(previous.requests.flatMap(\.replyIDs)).filter { id in
+                guard interrupted?.needed.contains(id) != true,
+                      let revision = next.revisions[id], revision == previous.revisions[id],
+                      revision.state == .idle || revision.state == .exited,
+                      let row = shown[id], row.pendingFrom == nil, row.pendingTurn == nil else { return false }
+                return row.hasDigest || row.replyExcerpt != nil
+            }
+            if !settled.isEmpty {
+                partial = PartialRead(needed: next.visible.subtracting(settled), due: due)
+            }
+        }
+        // Consecutive scrolls can replace a read during its initial delay.
+        // Carry its unverified IDs forward, never an old row's new revision.
+        if completed.isEmpty { debouncing = partial }
+        load(next, completed: completed, partial: partial)
     }
 
-    private func load(_ next: Plan, completed: Set<String> = [], allowEarlyCheck: Bool = true,
+    private struct PartialRead {
+        let needed: Set<String>
+        let due: Instant
+    }
+
+    private func load(_ next: Plan, completed: Set<String> = [], partial: PartialRead? = nil,
+                      allowEarlyCheck: Bool = true,
                       while allowed: @escaping () -> Bool = { true }) {
         recheck = nil
         refresh = Task { [weak self, read, wait, now] in
@@ -417,11 +449,13 @@ final class SessionSummaryCache {
             // Full batches keep their foreground cadence even when one preview
             // outlives that interval. A cancelled visit cannot arm another read.
             var early: Set<String> = []
-            var ordinary: Instant?
+            var ordinary = partial?.due
             defer {
                 if !Task.isCancelled {
+                    self?.debouncing = nil
                     let due = ordinary ?? now().advanced(by: Self.interval)
-                    self?.recheck = (early.isEmpty ? due : min(due, now().advanced(by: .seconds(2))), !early.isEmpty)
+                    let at = early.isEmpty ? due : min(due, now().advanced(by: .seconds(2)))
+                    self?.recheck = (at, !early.isEmpty, early.isEmpty ? nil : partial)
                 }
             }
             var batch = next.requests
@@ -429,14 +463,21 @@ final class SessionSummaryCache {
             var publicationOnly: Set<String> = []
             for attempt in 0..<Self.maxReads {
                 do { try await wait(attempt == 0 ? .milliseconds(140) : .seconds(2)) } catch { return }
+                guard !Task.isCancelled else { return }
+                if attempt == 0 { self?.debouncing = nil }
                 if let due = ordinary, now() >= due {
                     batch = next.requests
                     ordinary = nil
                 }
                 var active: [String: Publication] = [:]
                 var awaitPublication: Set<String> = []
-                for request in batch {
+                for original in batch {
                     guard !Task.isCancelled, self?.plan == next, allowed() else { return }
+                    var request = original
+                    if attempt == 0, ordinary != nil, let partial {
+                        guard let changed = SessionSummaryRequest(following: partial.needed, in: original) else { continue }
+                        request = changed
+                    }
                     // Start the clock at issue time. A slow response cannot
                     // renew permission for a preview the host has withdrawn.
                     let deadline = now().advanced(by: Self.lifetime)
@@ -450,10 +491,13 @@ final class SessionSummaryCache {
                                 let finished = attempt == 0 && completed.contains(id)
                                 let shown = self?.rows[id]
                                 guard finished || shown?.hasDigest == true else { continue }
-                                // During indexing the last verified row may
-                                // disappear or the previous turn may persist.
+                                // The final reply can reach the index before
+                                // the first summary. Keep it visible and check
+                                // once, as for a missing or unchanged result.
                                 if let received = loaded.first(where: { $0.taskID == id }) {
-                                    if finished, let shown, received.showsSameTurn(as: shown) { early.insert(id) }
+                                    if finished, received.replyExcerpt != nil || shown?.showsSameTurn(as: received) == true {
+                                        early.insert(id)
+                                    }
                                 } else {
                                     early.insert(id)
                                 }
@@ -464,6 +508,9 @@ final class SessionSummaryCache {
                         // late index or a failed final read gets one foreground
                         // retry, including when a wrapper exits instead of idling.
                         loaded = []
+                        // A failed read can mean the host withdrew access.
+                        // Clear the entire affected batch, including quiet rows.
+                        request = original
                         if allowEarlyCheck, attempt == 0 {
                             early.formUnion(request.replyIDs.intersection(completed))
                         }

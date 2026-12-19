@@ -1,0 +1,2 @@
+- Scroll through sessions with fewer repeat reads of idle replies. When a turn ends, Vapor can pick up its summary while you keep reading the reply.
+- Open Settings > Intelligence to see whether Vapor has recorded a summary with your settings and when the last one arrived.

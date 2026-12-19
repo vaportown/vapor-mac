@@ -147,7 +147,7 @@ final class MarkdownPreviewTests: XCTestCase {
             style.code = "Courier"
             for (span, expected) in roles {
                 XCTAssertEqual(span.role(title: title), expected, span.run.text)
-                let font = try XCTUnwrap(style.attributes(for: span)[.font] as? NSFont)
+                let font = try XCTUnwrap(style.attributes(for: style.traits(for: span))[.font] as? NSFont)
                 let face: String? = switch expected {
                 case .ui: style.ui
                 case .reading: style.reading

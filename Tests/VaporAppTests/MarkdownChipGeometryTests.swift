@@ -8,6 +8,55 @@ import XCTest
 
 @MainActor
 final class MarkdownChipGeometryTests: XCTestCase {
+    // spec[verify markdown.link.target-shown] spec[verify ui.design.site-and-app]
+    func testReusedLinksMatchFreshTextAcrossRolesAndAppearanceChanges() throws {
+        _ = NSApplication.shared
+        func make() -> MarkdownLinkView {
+            let view = MarkdownLinkView(usingTextLayoutManager: false)
+            view.isEditable = false
+            view.isHorizontallyResizable = false
+            view.isVerticallyResizable = false
+            view.textContainer?.widthTracksTextView = false
+            view.textContainer?.heightTracksTextView = false
+            view.textContainer?.lineFragmentPadding = 0
+            view.layoutManager?.delegate = view
+            return view
+        }
+        let reused = make()
+        for compact in [true, false] {
+            var style = MarkdownTextStyle(size: compact ? 11 : 16, title: !compact)
+            style.compact = compact
+            style.lines = compact ? 1 : 0
+            for i in 0..<12 {
+                if i == 4 { style.ui = "Menlo-Regular" }
+                if i == 7 { style.ink = .systemPurple }
+                if i == 9 { style.code = "Courier" }
+                var lead = MarkdownParagraph.Span.text("Build ", label: i.isMultiple(of: 2))
+                lead.run.strong = i.isMultiple(of: 3)
+                lead.run.emphasis = i.isMultiple(of: 4)
+                lead.run.strike = i.isMultiple(of: 5)
+                var file = MarkdownParagraph.Span.text("test.swift")
+                file.run.code = true
+                let url = "https://example.invalid/change/\(i)"
+                let target = try XCTUnwrap(MarkdownWebLink(url))
+                var label = MarkdownParagraph.Span.text(i == 3 ? "résumé" : "report")
+                label.run.strike = i == 2
+                let link = MarkdownParagraph.Span(run: label.run, link: target)
+                let fresh = make()
+                for view in [fresh, reused] {
+                    view.isSelectable = !compact
+                    view.install([lead, link, .text(" in "), file], style: style, enabled: true)
+                    view.setFrameSize(view.measure(i.isMultiple(of: 2) ? 158 : 580))
+                }
+                XCTAssertEqual(reused.attributedString(), fresh.attributedString())
+                XCTAssertEqual(reused.chips.first?.link, target)
+                XCTAssertEqual(reused.chips.first?.width, fresh.chips.first?.width)
+                XCTAssertFalse(reused.rects(for: 0).isEmpty)
+                XCTAssertEqual(reused.rects(for: 0), fresh.rects(for: 0))
+            }
+        }
+    }
+
     func testRepeatedStackProposalsLeaveVisibleLinkAtItsReadingWidth() throws {
         _ = NSApplication.shared
         let view = MarkdownLinkView(usingTextLayoutManager: false)
