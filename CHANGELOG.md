@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.101
+
+- Scroll through sessions while a status highlight fades. The menu loads closed sessions in smaller groups as you approach the end of the list.
+
 ## 0.14.100
 
 Moving the highlight between Mission cards with the arrow keys takes less work on large grids.
