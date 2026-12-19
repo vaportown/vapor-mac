@@ -603,17 +603,17 @@ final class MainWindowModel {
         // spec[impl session.grid.stable-order]
         // The reducer proved that exactly this host and task changed. Keep
         // search, archive changes, and section moves on the full join.
-        func replaceOpenSession(_ task: TaskRecord, inputs: GridInputs) -> Bool {
+        func replaceOpenSession(_ task: TaskRecord, inputs: GridInputs) -> TaskRecord? {
             guard inputs.titleRevision == nil, !inputs.archived, task.state.isActive,
                   positions.count == openCount + layout.recent.count,
-                  let position = positions[task.hostIdentity], position.section == .sessions else { return false }
+                  let position = positions[task.hostIdentity], position.section == .sessions else { return nil }
             let old = layout.sessions[position.offset]
             guard old.state.isActive, SessionIdentity.same(old.id, task.id), SessionIdentity.same(old.hostId, task.hostId),
-                  old.canRefreshSubject(with: task, groupsBySubject: groupsBySubject) else { return false }
+                  old.canRefreshSubject(with: task, groupsBySubject: groupsBySubject) else { return nil }
             var next = layout
             next.sessions[position.offset] = task
             refresh(inputs: inputs, layout: next, only: position.offset)
-            return true
+            return old
         }
 
         // refreshingActivity proved membership and order. Compare only

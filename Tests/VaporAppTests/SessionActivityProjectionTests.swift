@@ -27,6 +27,55 @@ final class SessionActivityProjectionTests: XCTestCase {
         return model.layout(store)
     }
 
+    #if DEBUG
+    // spec[verify session.grid.scale] spec[verify mission.grid.section]
+    func testOpenSessionEventsCheckOnlyTheEditedOwnerAndProject() {
+        let rows = (0..<PoolState.maxTrackedTasks).map { row("row-\($0)", host: "studio", origin: .terminal) }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: rows)
+        PoolReducer.setTasks(state: &store.state, tasks: rows)
+        let model = MainWindowModel(defaults: nil)
+        let grid = model.gridDocument(store)
+        let previous = SessionGridMeasurement.active
+        let work = SessionGridMeasurement()
+        SessionGridMeasurement.active = work
+        defer { SessionGridMeasurement.active = previous }
+
+        nonisolated(unsafe) var changes = 0
+        func observe() {
+            withObservationTracking { _ = store.gridPresentation } onChange: { changes += 1 }
+        }
+        func deliver(_ task: TaskRecord) {
+            _ = PoolReducer.reduce(state: &store.state, event: .taskUpdated(task), nowSecs: now)
+        }
+        observe()
+        for next in rows.suffix(4) {
+            let edit = row(next.id, host: "studio", updated: 201, headline: "Reading files", origin: .terminal)
+            deliver(edit)
+            deliver(edit)
+            XCTAssertEqual(grid[edit.hostIdentity], edit)
+        }
+        XCTAssertEqual(changes, 0)
+        XCTAssertEqual(work.membershipScans, 0)
+
+        let list = store.state.tasks
+        PoolReducer.setTasks(state: &store.state, tasks: list)
+        XCTAssertEqual(work.membershipScans, 1)
+        XCTAssertEqual(changes, 0)
+        var owner = list[0]
+        owner.facets["vapor.mission"] = .object(["mission_id": .string("m"), "run_id": .string("café")])
+        deliver(owner)
+        XCTAssertEqual(changes, 1)
+        observe()
+        owner.facets["vapor.mission"] = .object(["mission_id": .string("m"), "run_id": .string("cafe\u{301}")])
+        deliver(owner)
+        XCTAssertEqual(changes, 2)
+        observe()
+        deliver(row(list[1].id, host: "studio", updated: 202, origin: .terminal, project: "another"))
+        XCTAssertEqual(changes, 3)
+        XCTAssertEqual(model.layout(store), fresh(model, store))
+    }
+    #endif
+
     // spec[verify session.grid.activity] spec[verify session.summary.one]
     func testAnotherSessionDoesNotInvalidateChapterAccess() {
         // Use the managed endpoint's display path without opening a surface,

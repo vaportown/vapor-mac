@@ -1217,7 +1217,7 @@ struct SessionSlotLoader: ViewModifier {
         let host: String?
         fileprivate let revision: SessionListRevision?
         fileprivate let replacement: (base: SessionListRevision, key: String,
-                                      source: VaporSessionSlotProjection.Source, working: Bool)?
+                                      source: VaporSessionSlotProjection.Source, working: Bool, included: Bool)?
 
         init(records: [VaporTask], mode: RelayConnectionMode?, host: String?) {
             self.records = records
@@ -1230,11 +1230,13 @@ struct SessionSlotLoader: ViewModifier {
         init(pool: PoolState, mode: RelayConnectionMode?) {
             records = pool.filteredTasks
             self.mode = mode
-            host = pool.selectedHostId
+            let selected = pool.selectedHostId
+            host = selected
             revision = pool.sessionListRevision
             replacement = pool.sessionReplacement.map {
                 ($0.base, $0.row.hostIdentity, VaporSessionSlotProjection.Source($0.row),
-                 $0.row.state == .working && !$0.row.needsYou)
+                 $0.row.state == .working && !$0.row.needsYou,
+                 selected == nil || SessionIdentity.same($0.row.hostId, selected))
             }
         }
 
@@ -1245,13 +1247,26 @@ struct SessionSlotLoader: ViewModifier {
             return replacement.base == previous && replacement.key != key
         }
 
+        private func changed(since older: Self) -> Bool? {
+            guard let replacement, replacement.base == older.revision else { return nil }
+            return replacement.included
+        }
+
         static func == (lhs: Self, rhs: Self) -> Bool {
             guard lhs.mode == rhs.mode, SessionIdentity.same(lhs.host, rhs.host),
                   lhs.records.count == rhs.records.count else { return false }
+            // A host filter can produce two arrays from the same list.
+            if let revision = lhs.revision, revision == rhs.revision { return true }
             let unchanged = lhs.records.withUnsafeBufferPointer { a in
                 rhs.records.withUnsafeBufferPointer { b in a.baseAddress == b.baseAddress }
             }
             if unchanged { return true }
+            // spec[impl session.grid.scale]
+            // The reducer drops identical replacements. The one changed row
+            // kept its host, so either both inputs include it or neither does.
+            if let changed = lhs.changed(since: rhs) ?? rhs.changed(since: lhs) {
+                return !changed
+            }
             // Reject ordinary changes before checking exact spellings on
             // every earlier row. This also bounds work for offscreen edits.
             guard lhs.records == rhs.records else { return false }

@@ -77,6 +77,81 @@ final class SessionSlotScopeTests: XCTestCase {
     }
 
     // spec[verify session.grid.scale]
+    func testSlotInputComparisonMatchesFullReadsAcrossFiltersMovesAndInterruptedUpdates() {
+        typealias Input = SessionSlotLoader.Input
+        let lead = task("other", id: "lead", updated: 60)
+        let first = task("studio", id: "one", headline: "café", updated: 40)
+        let second = task("studio", id: "two", updated: 20)
+        for selected in [nil, "studio", "other", "missing"] {
+            var state = PoolState(tasks: [second, lead, first])
+            state.selectedHostId = selected
+            var reads: [Input] = []
+            func save(_ next: VaporTask? = nil) {
+                if let next { _ = PoolReducer.reduce(state: &state, event: .taskUpdated(next), nowSecs: 300) }
+                reads.append(Input(pool: state, mode: nil))
+            }
+            save(first)
+            save(first)
+            save(task("studio", id: "one", headline: "cafe\u{301}", updated: 40))
+            if selected == nil || selected == "studio" { XCTAssertNotEqual(reads[1], reads[2]) }
+            save(second)
+            save(task("studio", id: "two", updated: 80))
+            save(task("other", id: "lead", headline: "Editing", updated: 60))
+            save(task("studio", id: "one", session: "another", updated: 40))
+            state.tasks[0].facets["label"] = .string("Direct edit")
+            save()
+            state.tasks.append(first)
+            save(first)
+            save(task("studio", id: "one", updated: 120))
+            state.selectedHostId = selected == nil ? "studio" : nil
+            save()
+            reads.append(Input(pool: state, mode: .local(.defaultLocal)))
+            for a in reads {
+                let full = Input(records: a.records, mode: a.mode, host: a.host)
+                for b in reads {
+                    let other = Input(records: b.records, mode: b.mode, host: b.host)
+                    XCTAssertEqual(a == b, full == other)
+                    XCTAssertEqual(a == other, full == other)
+                }
+            }
+        }
+    }
+
+    // spec[verify session.grid.scale]
+    func testIdenticalEventReusesTheListButEditsAndRefreshesInvalidateIt() {
+        let n = PoolState.maxTrackedTasks
+        let rows = (0..<n).map { task("studio", id: "row-\($0)", updated: UInt64(n - $0)) }
+        let last = rows[n - 1]
+        var state = PoolState()
+        PoolReducer.setTasks(state: &state, tasks: rows)
+        let initial = state.sessionListRevision
+        let baseline = SessionSlotLoader.Input(pool: state, mode: nil)
+        func deliver(_ row: VaporTask) {
+            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(row), nowSecs: 200)
+        }
+        deliver(last)
+        XCTAssertEqual(state.sessionListRevision, initial)
+        XCTAssertEqual(baseline, SessionSlotLoader.Input(pool: state, mode: nil))
+        var edit = last
+        edit.facets["sample"] = .object(["prompt": .string("café")])
+        deliver(edit)
+        let first = state.sessionListRevision
+        XCTAssertNotEqual(first, initial)
+        deliver(edit)
+        XCTAssertEqual(state.sessionListRevision, first)
+        XCTAssertEqual(state.changedSession(since: initial)?.id, last.id)
+        edit.facets["sample"] = .object(["prompt": .string("cafe\u{301}")])
+        deliver(edit)
+        XCTAssertNotEqual(state.sessionListRevision, first)
+        XCTAssertNil(state.changedSession(since: initial))
+        let changed = state.sessionListRevision
+        let fresh = state.tasks
+        PoolReducer.setTasks(state: &state, tasks: fresh)
+        XCTAssertNotEqual(state.sessionListRevision, changed)
+        XCTAssertNil(state.changedSession(since: changed))
+    }
+
+    // spec[verify session.grid.scale]
     func testAnEventWithdrawsReboundControlsBeforeTheDeviceReadAndNeverAdmitsADuplicate() async {
         let first = task("studio")
         let second = task("studio", id: "two")

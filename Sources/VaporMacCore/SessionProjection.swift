@@ -51,6 +51,10 @@ struct SessionProjectionSource: Equatable, Sendable {
         let sameRow = wasOrdered && index.map {
             SessionIdentity.same(rows[$0].id, task.id) && SessionIdentity.same(rows[$0].hostId, task.hostId)
         } == true
+        // spec[impl session.grid.scale]
+        // Replaying an identical event preserves the ordered list. A direct
+        // write invalidates order, so even a matching row then needs a sort.
+        if sameRow, let index, rows[index].sameSurfaceRecord(as: task) { return }
         let destination = Self.update(&rows, replacing: index, with: task, ordered: wasOrdered)
         ordered = true
         if sameRow, let destination { replacement = (before, destination) }

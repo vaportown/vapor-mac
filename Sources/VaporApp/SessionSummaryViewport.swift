@@ -298,6 +298,7 @@ final class SessionGridMeasurement {
     static var active: SessionGridMeasurement?
     var avatarMounts = 0
     var rebinds = 0
+    var membershipScans = 0
     var mappedFrames = 0
     var placements = 0
     var gridTime: UInt64?
