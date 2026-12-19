@@ -905,16 +905,27 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(helper.count("tapSheetTarget(row,"), 1)
         self.assertIn('tapSheetTarget(row, in: app, "Mac Studio build", titleBand: true', helper)
         before, after = helper.split("tapSheetTarget(row,", 1)
-        self.assertIn('app.buttons["ios.sessions.actions.studio:studio-build"]', before)
+        self.assertIn('let rowID = "vapor.sessions.row.studio:studio-build"', before)
+        self.assertIn('let actionsID = "ios.sessions.actions.studio:studio-build"', before)
+        self.assertIn("let row = app.buttons[rowID]", before)
+        self.assertIn("let actions = app.buttons[actionsID]", before)
         ready = before.split("guard let target = SettledSessionRow.measure(", 1)[1]
-        for check in ("app.state == .runningForeground", "window.exists", "row.exists", "actions.exists",
-                      "row.isEnabled", "actions.isEnabled", "row.isHittable", "actions.isHittable",
-                      "return (window.frame, frame, actions.frame)"):
+        for check in ("app.state == .runningForeground", "row.isHittable", "actions.isHittable",
+                      "SettledSessionRow.sample(in: window, rowID: rowID, actionsID: actionsID)",
+                      "app.frame.contains(sample.row)", "return sample"):
             self.assertIn(check, ready)
+        self.assertNotRegex(ready, r"(?:window|row|actions)\.(?:exists|isEnabled|frame)\b")
         self.assertIn("settledRow: target", after)
         self.assertNotRegex(helper, r"(?m)^\s*(?:repeat\s*\{|while\b|for\s+\w+\s+in\b)")
         targets = (ROOT / "ios/UITests/TapTarget.swift").read_text()
         settle = targets.split("struct SettledSessionRow:", 1)[1].split("\n}", 1)[0]
+        sample = settle.split("static func sample(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(sample.count("window.snapshot()"), 1)
+        for check in ("snapshot.elementType == .window", "snapshot.children", "element.children",
+                      "element.elementType == .button", "id == rowID || id == actionsID",
+                      "element.isEnabled", "frames[id] == nil", "frames[id] = element.frame",
+                      "let row = frames[rowID], let actions = frames[actionsID]", "return (snapshot.frame, row, actions)"):
+            self.assertIn(check, sample)
         self.assertIn("SheetTransitionPoll(deadline: now() + 15)", settle)
         self.assertIn("current == previous", settle)
         self.assertNotIn(".tap()", settle)
@@ -925,7 +936,7 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(tap.count(".tap()"), 1)
         self.assertNotIn("row.coordinate(", helper)
         self.assertNotIn(".tap()", helper)
-        self.assertLess(helper.index("app.frame.contains(frame)"), helper.index("tapSheetTarget(row,"))
+        self.assertLess(helper.index("app.frame.contains(sample.row)"), helper.index("tapSheetTarget(row,"))
         self.assertLess(helper.index("tapSheetTarget(row,"), helper.index("heading.waitForExistence("))
         self.assertLess(helper.index("heading.waitForExistence("), helper.index("heading.wait(for:"))
         self.assertIn('toEqual: "Current turn"', helper)
@@ -1042,6 +1053,23 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual([name + ".png" for name in names], [step["image"] for step in steps[:len(names)]])
         helper = (ROOT / "ios/UITests/QuestionFrame.swift").read_text()
         self.assertIn('name == "ios-access-retry"', helper)
+
+    def test_cold_access_primes_the_selected_tab_before_one_refresh(self):
+        source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
+        case = source.split("func testAccessRetryThenSwitchMacAndChooseADifferentDestinationForTheDraft()", 1)[1]
+        start = case.split('capture("ios-access-retry")', 1)[0]
+        self.assertEqual(start.count("tapSheetTarget("), 2)
+        self.assertNotIn(".tap()", start)
+        self.assertNotIn("sleep(", start)
+        position = 0
+        for step in ('launch("access-retry")', "app.wait(for: .runningForeground", 'button("vapor.compact.tab.sessions")',
+                     '["ios.accessBanner"]', '["ios.access.unavailable"]', "sessions.isSelected", "sessions.isEnabled",
+                     "blocked.exists", "!unavailable.exists", "tapSheetTarget(sessions,", 'button("ios.access.refresh")',
+                     "app.state == .runningForeground", "sessions.isSelected", "blocked.exists", "!unavailable.exists",
+                     "refresh.isEnabled", "tapSheetTarget(refresh,", "guard unavailable.waitForExistence(timeout: 5)",
+                     'capture("ios-access-refresh-failed")', "return XCTFail",
+                     'XCTAssertFalse(app.buttons["vapor.sessions.row.studio:studio-review"].exists)'):
+            position = start.index(step, position) + len(step)
 
     def test_queue_cancellation_refocuses_before_typing_each_message_once(self):
         source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()

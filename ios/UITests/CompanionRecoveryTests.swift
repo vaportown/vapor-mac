@@ -558,10 +558,29 @@ final class CompanionRecoveryTests: XCTestCase {
     func testAccessRetryThenSwitchMacAndChooseADifferentDestinationForTheDraft() {
         launch("access-retry")
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "Access recovery did not reach the foreground.")
-        button("ios.access.refresh").tap()
-        XCTAssertTrue(app.descendants(matching: .any)["ios.access.unavailable"].waitForExistence(timeout: 5))
+        let sessions = button("vapor.compact.tab.sessions")
+        let blocked = app.descendants(matching: .any)["ios.accessBanner"]
+        let unavailable = app.descendants(matching: .any)["ios.access.unavailable"]
+        // On a cold phone XCTest spent 50 seconds checking interruptions
+        // between finding the first control and sending the touch. Reselect
+        // the current tab first. It cannot consume a fixture access reply.
+        guard sessions.isSelected, sessions.isEnabled, blocked.exists || blocked.waitForExistence(timeout: 8),
+              !unavailable.exists else {
+            return XCTFail("Expected Sessions with Cloud Relay blocked before the first touch.")
+        }
+        tapSheetTarget(sessions, in: app, "Sessions")
+        let refresh = button("ios.access.refresh")
+        guard app.state == .runningForeground, sessions.isSelected, blocked.exists,
+              !unavailable.exists, refresh.isEnabled else {
+            return XCTFail("Sessions did not keep the initial access check ready.")
+        }
+        tapSheetTarget(refresh, in: app, "Refresh Cloud Relay access")
+        guard unavailable.waitForExistence(timeout: 5) else {
+            capture("ios-access-refresh-failed")
+            return XCTFail("The first Cloud Relay refresh did not show the unavailable plan.")
+        }
         XCTAssertFalse(app.buttons["vapor.sessions.row.studio:studio-review"].exists)
-        capture("ios-access-retry") { self.app.descendants(matching: .any)["ios.access.unavailable"].exists }
+        capture("ios-access-retry") { unavailable.exists }
 
         button("ios.access.settings").tap()
         let plan = app.descendants(matching: .any)["ios.settings.planStatus"]

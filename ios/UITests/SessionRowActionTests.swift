@@ -1870,7 +1870,9 @@ final class SessionRowActionTests: XCTestCase {
     // coordinates. XCTest can resolve a row again while synthesizing a tap.
     @discardableResult
     private func openBuildSession(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-        let row = app.buttons["vapor.sessions.row.studio:studio-build"]
+        let rowID = "vapor.sessions.row.studio:studio-build"
+        let actionsID = "ios.sessions.actions.studio:studio-build"
+        let row = app.buttons[rowID]
         func failed(_ message: String) -> XCUIElement {
             if app.state == .runningForeground {
                 let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -1885,16 +1887,15 @@ final class SessionRowActionTests: XCTestCase {
             return failed("The session list did not enter the foreground.")
         }
         let window = app.windows.firstMatch
-        let actions = app.buttons["ios.sessions.actions.studio:studio-build"]
+        let actions = app.buttons[actionsID]
         guard let target = SettledSessionRow.measure(
             now: { ProcessInfo.processInfo.systemUptime },
             pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: $0)) },
             read: {
-                guard app.state == .runningForeground, window.exists, row.exists, actions.exists,
-                      row.isEnabled, actions.isEnabled, row.isHittable, actions.isHittable else { return nil }
-                let frame = row.frame
-                guard app.frame.contains(frame) else { return nil }
-                return (window.frame, frame, actions.frame)
+                guard app.state == .runningForeground,
+                      let sample = SettledSessionRow.sample(in: window, rowID: rowID, actionsID: actionsID),
+                      app.frame.contains(sample.row), row.isHittable, actions.isHittable else { return nil }
+                return sample
             }
         ) else {
             return failed("The Mac Studio build row and its actions did not settle in the foreground window.")

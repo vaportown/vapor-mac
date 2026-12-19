@@ -149,6 +149,26 @@ struct SettledSessionRow: Equatable {
 
     typealias Sample = (window: CGRect, row: CGRect, actions: CGRect)
 
+    // One window snapshot keeps both button frames and enabled states on
+    // the same layout. Each separate property read can cost a second on CI.
+    // Hittability is a live XCTest query and is checked separately.
+    @MainActor
+    static func sample(in window: XCUIElement, rowID: String, actionsID: String) -> Sample? {
+        guard let snapshot = try? window.snapshot(), snapshot.elementType == .window else { return nil }
+        var pending = snapshot.children
+        var frames: [String: CGRect] = [:]
+        while let element = pending.popLast() {
+            pending.append(contentsOf: element.children)
+            guard element.elementType == .button else { continue }
+            let id = element.identifier
+            guard id == rowID || id == actionsID else { continue }
+            guard element.isEnabled, frames[id] == nil else { return nil }
+            frames[id] = element.frame
+        }
+        guard let row = frames[rowID], let actions = frames[actionsID] else { return nil }
+        return (snapshot.frame, row, actions)
+    }
+
     private init?(_ sample: Sample) {
         let (window, row, actions) = sample
         guard !window.isEmpty, !window.isInfinite, window.contains(row), window.contains(actions),
