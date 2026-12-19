@@ -111,7 +111,18 @@ final class MissionScheduleTests: XCTestCase {
         XCTAssertFalse(scan.exists)
         capture("ios-interval-pending")
         tapSheetTarget(check, in: app, "Check Mission")
-        XCTAssertTrue(current.waitForExistence(timeout: 8))
+        // One slow accessibility snapshot can outlast the read itself.
+        // Wait for the saved value without repeating Check Mission.
+        let refreshed = waitForSheetValue(
+            "Current interval · 2 hours", timeout: 35,
+            now: { ProcessInfo.processInfo.systemUptime },
+            pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: $0)) },
+            read: { current.exists ? current.label : nil }
+        )
+        guard refreshed else {
+            capture("ios-mission-check-failed")
+            return XCTFail("Check Mission did not show the saved two-hour interval.")
+        }
         XCTAssertEqual(current.label, "Current interval · 2 hours")
         XCTAssertTrue(notice.label.hasPrefix("The Mission changed."))
         XCTAssertTrue(notice.label.contains("0.375 fuel"))

@@ -171,7 +171,7 @@ class CIScopeTests(unittest.TestCase):
                     exec(script, {})
                 calls = [call(command, timeout=int(limit), check=True)]
                 if action == "terminate":
-                    calls.append(call(command, timeout=15, check=True))
+                    calls.append(call(command, timeout=60, check=True))
                 self.assertEqual(run.call_args_list, calls)
 
         command = ["xcrun", "simctl", "terminate", device, bundle]
@@ -199,7 +199,7 @@ class CIScopeTests(unittest.TestCase):
                         continue
                 calls = [call(command, timeout=30, check=True)]
                 if case in ("closed", "second-error"):
-                    calls.append(call(command, timeout=15, check=True))
+                    calls.append(call(command, timeout=60, check=True))
                 self.assertEqual(run.call_args_list, calls)
 
     def test_slow_static_preview_requires_the_original_live_application(self):
