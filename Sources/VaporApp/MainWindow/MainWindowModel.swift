@@ -317,8 +317,40 @@ final class MainWindowModel {
     // Remember an overshoot only for the short row that borrowed a column.
     // A live update can move the selection without changing its identity.
     @ObservationIgnored private var preferredColumn: (target: Int, row: [GridStop])?
+    @ObservationIgnored private var currentMissionCursor: MissionGridCursor?
+
     private(set) var missionCursor: MissionGridCursor? {
-        didSet { if oldValue != missionCursor { preferredColumn = nil; panelFocusRequest = nil } }
+        get {
+            access(keyPath: \.missionCursor)
+            return currentMissionCursor
+        }
+        set {
+            guard currentMissionCursor != newValue else { return }
+            withMutation(keyPath: \.missionCursor) {
+                changingMissionHighlight(currentMissionCursor?.key) {
+                    changingMissionHighlight(newValue?.key) { currentMissionCursor = newValue }
+                }
+            }
+            preferredColumn = nil
+            panelFocusRequest = nil
+        }
+    }
+
+    // A manager follows its session. A standalone Mission must keep a
+    // separate highlight even when a session has the same identifier.
+    func highlightsMission(_ key: MissionGridKey, manager: TaskRecord?, store: PoolStore) -> Bool {
+        if let manager { return pane == .sessions && self[highlighted: manager.hostIdentity] }
+        return self[highlightedMission: key] && focusedMission(store) == key
+    }
+
+    private subscript(highlightedMission key: MissionGridKey) -> Bool {
+        access(keyPath: \.[highlightedMission: key])
+        return currentMissionCursor?.key == key
+    }
+
+    private func changingMissionHighlight(_ key: MissionGridKey?, _ apply: () -> Void) {
+        guard let key else { return apply() }
+        withMutation(keyPath: \.[highlightedMission: key], apply)
     }
     @ObservationIgnored var onGridPress: (() -> Void)?
     /// On a narrow window the reader replaces the grid while a session is open.
