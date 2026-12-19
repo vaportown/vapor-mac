@@ -140,8 +140,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-19",
-    "evidence": "At a02d80a3 with CI matrix dff68361 and runner 64d03df4, share and share-text still run separately. The three PromptShareTests link checkpoints match the map and runner in order. ShareViewController stages the link, IOSSessionsView shows the review above the editor and Add to draft calls PromptShareTransfer.append. The relaunch assertion checks the original text and one link. All 38 Mac inbox and draft tests passed, including interruptions before and after writing, failed saves, retries and another pairing. The earlier run 50455731294 supplied the simulator captures. The share views and tests are unchanged by this split.",
-    "fingerprint": "caefca3ea984ba04e6fcfd96d051ca64985c288956729a61635c01b61f374ceb"
+    "evidence": "At 8f12aadf the iPhone test waits for loaded share options. ShareViewController stages the URL. IOSSessionsView puts the review above the unchanged prompt and Add to draft calls PromptShareTransfer.append. The three link checkpoints match the runner and map. I inspected the prior CI link captures from 50505933673 at a95b3944. They show the URL with Cancel and Save, the original text under Add to draft, then one copy of the same URL after the text on relaunch. All 41 focused Mac cases passed, including interrupted writes, retry, later edits and another pairing. The dedicated simulator checks the updated wait.",
+    "fingerprint": "be2cd5c04cc8e33bd46f8a7bd5ed638b42d4180236b7c362a66de0d6d40456dd"
   },
   "shortcut.notation": {
     "assessment": "supported",
