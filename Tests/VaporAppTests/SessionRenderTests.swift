@@ -937,6 +937,96 @@ final class SessionRenderTests: XCTestCase {
         XCTAssertEqual(band.positions.count, 10)
     }
 
+    // spec[verify session.grid.layout] spec[verify session.grid.identity]
+    func testListJumpPreservesSpareCardsAndFillsBothVisibleEdges() {
+        let band = SessionGridBand()
+        let ids = (0..<100).map(String.init)
+        let grid = SessionGridBand.Document(ids: ids, columns: 1, size: CGSize(width: 360, height: 52),
+                                            gap: 8, keep: [])
+        band.set(grid)
+        func move(_ y: CGFloat, edited: Bool = false) -> Set<String> {
+            let clip = CGRect(x: 0, y: y, width: 360, height: 585)
+            band.update(clip: clip, keyboard: false, pressed: false, edited: edited)
+            let keys = Set(band.positions.map(\.key))
+            let buffered = clip.insetBy(dx: 0, dy: -grid.step / 2)
+            for i in ids.indices where grid.rect(i, origin: .zero).intersects(buffered) {
+                XCTAssertTrue(keys.contains(ids[i]), "Missing row \(i) at \(y)")
+            }
+            XCTAssertEqual(keys.count, 15)
+            XCTAssertEqual(band.positions.count, keys.count)
+            return keys
+        }
+        let visible = move(0)
+        let positions = band.positions.map(ObjectIdentifier.init)
+        let middle = move(1_920)
+        XCTAssertEqual(middle.subtracting(visible).count, 12)
+        XCTAssertEqual(move(1_920), middle)
+        let far = move(3_840.25)
+        XCTAssertEqual(far.subtracting(middle).count, 12)
+        XCTAssertEqual(band.positions.map(ObjectIdentifier.init), positions)
+        for y in stride(from: CGFloat(3_840.25), through: 1_750, by: -17) {
+            _ = move(y, edited: true)
+        }
+        XCTAssertEqual(move(0), visible)
+    }
+
+    // spec[verify session.grid.layout] spec[verify session.grid.identity]
+    func testShorterListReleasesSpareCardsEvenWhenTheBufferedRowsMatch() {
+        let ids = (0..<100).map(String.init)
+        for initial: CGFloat in [585, 825] {
+            let band = SessionGridBand()
+            band.set(.init(ids: ids, columns: 1, size: CGSize(width: 360, height: 52), gap: 8, keep: []))
+            func move(_ y: CGFloat, height: CGFloat) -> [String] {
+                let clip = CGRect(x: 0, y: y, width: 360, height: height)
+                band.update(clip: clip, keyboard: false, pressed: false)
+                return band.positions.map(\.key)
+            }
+            let budget = Int(ceil(initial / 60)) + 5
+            XCTAssertEqual(move(0, height: initial).count, budget)
+            XCTAssertEqual(move(1_920, height: initial).count, budget)
+            // The new budget fits the jump's contiguous rows exactly.
+            let expected = Set(ids[31..<(31 + budget - 3)])
+            for _ in 0..<2 {
+                let keys = move(1_920, height: initial - 165)
+                XCTAssertEqual(keys.count, expected.count)
+                XCTAssertEqual(Set(keys), expected)
+            }
+            XCTAssertEqual(move(1_920, height: initial).count, budget)
+        }
+    }
+
+    // spec[verify session.grid.layout] spec[verify session.grid.identity]
+    func testListJumpUsesSparePositionsForTheSelectionAndMenuUntilTheRowsChange() throws {
+        let band = SessionGridBand()
+        let ids = (0..<100).map(String.init)
+        let keep: Set = [ids[10], ids[14]]
+        let grid = SessionGridBand.Document(ids: ids, columns: 1, size: CGSize(width: 360, height: 52),
+                                            gap: 8, keep: keep)
+        band.set(grid)
+        func move(_ y: CGFloat, pressed: Bool = false) -> Set<String> {
+            let clip = CGRect(x: 0, y: y, width: 360, height: 585)
+            band.update(clip: clip, keyboard: false, pressed: pressed)
+            return Set(band.positions.map(\.key))
+        }
+        XCTAssertEqual(move(0), Set(ids.prefix(15)))
+        let positions = band.positions.map(ObjectIdentifier.init)
+        let selected = try XCTUnwrap(band.positions.first { $0.key == ids[10] })
+        let menu = try XCTUnwrap(band.positions.first { $0.key == ids[14] })
+        let middle = move(1_920)
+        XCTAssertTrue(keep.isSubset(of: middle))
+        XCTAssertEqual(band.positions.map(ObjectIdentifier.init), positions)
+        XCTAssertEqual(selected.key, ids[10])
+        XCTAssertEqual(menu.key, ids[14])
+        XCTAssertTrue(middle.isSubset(of: move(3_840, pressed: true)))
+        band.finishDrag()
+        XCTAssertFalse(move(3_840).contains(ids[34]))
+        band.set(.init(ids: ["other"], columns: 1, size: grid.size, gap: grid.gap, keep: keep))
+        XCTAssertEqual(band.positions.map(\.key), ["other"])
+        band.set(.init(ids: [], columns: 1, size: grid.size, gap: grid.gap, keep: keep))
+        XCTAssertTrue(band.positions.isEmpty)
+        XCTAssertTrue(band.groups.isEmpty)
+    }
+
     func testCompactGridKeepsItsPrefetchThroughAReversalAndHeightChanges() {
         let band = SessionGridBand()
         let ids = (0..<100).map(String.init)
