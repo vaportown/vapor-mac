@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.98
+
+- Jump through a long session list with fewer card updates. Vapor keeps the selected session and its menu in place when it reuses offscreen cards.
+
 ## 0.14.97
 
 - Drag a session to another card. If that card disappears before you release, Vapor leaves the sessions in order. Start a new drag to move the session to the replacement.
