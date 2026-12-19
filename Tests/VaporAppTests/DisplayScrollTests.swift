@@ -108,7 +108,7 @@ private struct AppKitWork {
 /// whether the enclosing call has returned.
 @MainActor
 private final class ScrollRunLoop {
-    enum Phase { case awake, observers, waiting }
+    private enum Phase { case awake, observers, waiting }
     typealias Stamp = (cpu: UInt64, wall: Double)
     private struct Interval {
         var observerMs = 0.0, observerCPU = 0.0
@@ -117,6 +117,7 @@ private final class ScrollRunLoop {
 
     private var previous: Stamp?
     private var phase = Phase.awake
+    private var enclosing: [Phase] = []
     private var interval = Interval()
     private var samples: [Interval] = []
 
@@ -130,8 +131,8 @@ private final class ScrollRunLoop {
         func observer(_ mask: CFOptionFlags, order: CFIndex) -> CFRunLoopObserver {
             CFRunLoopObserverCreateWithHandler(nil, mask, true, order) { [weak self] _, activity in
                 MainActor.assumeIsolated {
-                    let next: Phase = activity == .beforeWaiting ? (order < 0 ? .observers : .waiting) : .awake
-                    self?.mark(next, at: (clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), CACurrentMediaTime()))
+                    let stamp = (clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), CACurrentMediaTime())
+                    self?.record(activity, late: order > 0, at: stamp)
                 }
             }
         }
@@ -145,9 +146,28 @@ private final class ScrollRunLoop {
     func stop() {
         for observer in observers { CFRunLoopObserverInvalidate(observer) }
         observers.removeAll()
+        enclosing.removeAll()
+        phase = .awake
+        previous = nil
     }
 
-    func mark(_ next: Phase, at stamp: Stamp) {
+    func record(_ activity: CFRunLoopActivity, late: Bool = false, at stamp: Stamp) {
+        // An observer can run another loop. Count the nested loop once,
+        // then resume the outer phase, even if a display tick intervened.
+        switch activity {
+        case .entry:
+            enclosing.append(phase)
+            mark(.awake, at: stamp)
+        case .exit:
+            mark(enclosing.popLast() ?? .awake, at: stamp)
+        case .beforeWaiting:
+            mark(late ? .waiting : .observers, at: stamp)
+        default:
+            mark(.awake, at: stamp)
+        }
+    }
+
+    private func mark(_ next: Phase, at stamp: Stamp) {
         defer { phase = next }
         guard let previous else { return }
         self.previous = stamp
@@ -492,25 +512,46 @@ final class DisplayScrollTests: XCTestCase {
 
     func testRunLoopSplitsWaitAndObserverWorkAtTheDisplayCallback() throws {
         let loop = ScrollRunLoop()
-        loop.mark(.observers, at: (0, 0))
-        loop.mark(.waiting, at: (100, 0.5))
+        loop.record(.beforeWaiting, at: (0, 0))
+        loop.record(.beforeWaiting, late: true, at: (100, 0.5))
         loop.tick(at: (1_000_000, 1))
-        loop.mark(.awake, at: (1_250_000, 1.25))
-        loop.mark(.observers, at: (2_000_000, 1.5))
+        loop.record(.afterWaiting, at: (1_250_000, 1.25))
+        loop.record(.beforeWaiting, at: (2_000_000, 1.5))
         loop.tick(at: (3_000_000, 2))
-        loop.mark(.waiting, at: (4_000_000, 2.25))
-        loop.mark(.awake, at: (4_250_000, 2.5))
-        loop.mark(.observers, at: (4_500_000, 2.625))
-        loop.mark(.waiting, at: (5_000_000, 2.75))
-        loop.mark(.awake, at: (5_500_000, 2.875))
+        loop.record(.beforeWaiting, late: true, at: (4_000_000, 2.25))
+        loop.record(.afterWaiting, at: (4_250_000, 2.5))
+        loop.record(.beforeWaiting, at: (4_500_000, 2.625))
+        loop.record(.beforeWaiting, late: true, at: (5_000_000, 2.75))
+        loop.record(.afterWaiting, at: (5_500_000, 2.875))
         loop.tick(at: (6_000_000, 3))
         loop.tick(at: (7_000_000, 4))
-        loop.mark(.observers, at: (7_500_000, 4.25))
+        loop.record(.beforeWaiting, at: (7_500_000, 4.25))
         let report = loop.report()
         XCTAssertEqual(report["observerMs"], [500, 375, 0])
         XCTAssertEqual(report["observerCPU"], [1, 1.5, 0])
         XCTAssertEqual(report["waitMs"], [250, 375, 0])
         XCTAssertEqual(report["waitCPU"], [0.25, 0.75, 0])
+    }
+
+    func testNestedLoopResumesTheOuterObserverAfterATick() {
+        let loop = ScrollRunLoop()
+        loop.record(.exit, at: (0, 0)) // Start observing inside an existing loop.
+        loop.tick(at: (1_000_000, 1))
+        loop.record(.beforeWaiting, at: (2_000_000, 1.25))
+        loop.record(.entry, at: (4_000_000, 1.5))
+        loop.record(.beforeWaiting, at: (5_000_000, 1.625))
+        loop.record(.beforeWaiting, late: true, at: (5_250_000, 1.75))
+        loop.tick(at: (5_500_000, 2))
+        loop.record(.afterWaiting, at: (5_750_000, 2.25))
+        loop.record(.exit, at: (6_000_000, 2.5))
+        loop.record(.beforeWaiting, late: true, at: (9_000_000, 2.75))
+        loop.record(.afterWaiting, at: (9_500_000, 3))
+        loop.tick(at: (10_000_000, 3.25))
+        let report = loop.report()
+        XCTAssertEqual(report["observerMs"], [375, 250])
+        XCTAssertEqual(report["observerCPU"], [2.25, 3])
+        XCTAssertEqual(report["waitMs"], [250, 500])
+        XCTAssertEqual(report["waitCPU"], [0.25, 0.75])
     }
 
     func testPairedScrollSamplesThePreviousMoveAndExcludesWarmup() throws {
