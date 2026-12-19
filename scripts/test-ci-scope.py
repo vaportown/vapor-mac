@@ -1757,9 +1757,19 @@ class CIScopeTests(unittest.TestCase):
                " Executed 2 tests, with 1 failure (0 unexpected) in 126.504 (126.529) seconds\n")
         excerpt = case(pure, "", "passed") + case(link, failure, "failed") + end
         parse = scope["prelaunch_cases"]
+        timed_out = ("Failed to get background assertion for target app with pid 12609: "
+                     "Timed out while acquiring background assertion.")
+        cold = excerpt.replace(error, timed_out)
         self.assertEqual(parse(excerpt, cmd), ["PromptShareTests/" + link])
+        self.assertEqual(parse(cold, cmd), ["PromptShareTests/" + link])
+        self.assertEqual(parse(cold, cmd, recovery=True), [])
+        self.assertEqual(parse(cold, ["-only-testing:VaporIOSUITests/PromptShareTests"]), [])
         self.assertEqual(parse(excerpt, cmd, recovery=True), [])
         for changed in (excerpt.replace("Set Up", "Set Up\n t = 1.10s Open town.vapor.ios", 1),
+                        cold.replace("Tear Down", "Launch town.vapor.ios\n t = 1.17s Tear Down", 1),
+                        cold.replace("Launch town.vapor.ios", "Launch town.vapor.ios\n t = 0.8s Tap Save"),
+                        cold.replace("Timed out while acquiring background assertion.", "No failure details provided"),
+                        cold.replace("1 failure", "2 failures"),
                         excerpt.replace(error, "XCTAssertTrue failed"),
                         excerpt.replace("Launch town.vapor.ios", "Launch town.vapor.ios\n t = 0.8s Tap Save"),
                         excerpt.replace("Vapor.app>", "Other.app>"),

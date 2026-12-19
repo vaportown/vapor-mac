@@ -171,8 +171,10 @@ def prelaunch_cases(log, cmd, *, recovery=False):
             reason = problem[1]
             if len(missing) != len(finished) and not (
                     checked_row_only and finished == {row_check} and name == link_check
-                    and requested == {row_check, link_check} and re.fullmatch(launch, reason)):
+                    and requested == {row_check, link_check}):
                 return []
+            # The action-free Share check changes only the order. The same
+            # two explicit timeout messages qualify on every first launch.
             if not missing and re.fullmatch(launch, reason):
                 first_launch_timeout = True
             elif first_launch_timeout and len(missing) == 1 and re.fullmatch(
