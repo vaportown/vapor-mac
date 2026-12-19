@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import AppKit
+import os
 import SwiftUI
 import VaporMacCore
 import VaporUI
@@ -369,6 +370,71 @@ final class SessionMapNavigationTests: XCTestCase {
     }
 
     #if DEBUG
+    /// Count fits above the controls so a single question can't make the
+    /// surrounding scroll document measure its other sections again.
+    private struct MeasuredHeader: Layout {
+        let fits: OSAllocatedUnfairLock<Int>
+
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+            fits.withLock { $0 += 1 }
+            return subviews[0].sizeThatFits(proposal)
+        }
+
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            subviews[0].place(at: bounds.origin, anchor: .topLeading, proposal: proposal)
+        }
+    }
+
+    // spec[verify session.grid.compare] spec[verify session.grid.basis]
+    func testFirstAndLastRequestKeepTheSessionHeaderMeasured() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        for (width, control): (CGFloat, String) in [(364, "size"), (520, "order.map")] {
+            let tasks = (0..<100).map { row("window-\($0)", UInt64($0), UInt64(100 - $0), "park") }
+            let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
+            let model = MainWindowModel(defaults: nil)
+            model.chooseDensity(.list)
+            let rows = model.gridDocument(store)
+            let fits = OSAllocatedUnfairLock(initialState: 0)
+            let view = MeasuredHeader(fits: fits) {
+                VaporSectionHeader("Sessions · 100") {
+                    SessionMapControls(store: store, model: model, overlay: VaporOverlayCoordinator(), width: width,
+                                       movable: tasks.count, rows: rows, sessions: tasks, map: nil)
+                }
+            }
+            .environment(\.accessibilityEnabled, true)
+            try SnapshotRenderer.renderPNG(view: view, to: temporarySnapshotURL(),
+                                           size: CGSize(width: width, height: 80)) { host in
+                @MainActor func frame(_ name: String, without: String? = nil) throws -> NSRect {
+                    let element = try SnapshotRenderer.element(in: host, id: "vapor.grid." + name,
+                                                               enabled: true, excluding: without)
+                    return try XCTUnwrap(element.accessibilityFrame?())
+                }
+                let button = "vapor.grid.next-request"
+                let initialFrame = try frame(control, without: button)
+                let initial = fits.withLock { $0 }
+                XCTAssertGreaterThan(initial, 0)
+                for count in [1, 10, 100, 0] {
+                    store.state.tasks = tasks.enumerated().map { i, task in
+                        i < count ? self.row(task.id, task.createdAtSecs, task.updatedAtSecs, "park", state: .waiting) : task
+                    }
+                    XCTAssertTrue(rows === model.gridDocument(store))
+                    host.layoutSubtreeIfNeeded()
+                    if count > 0 {
+                        let label = count == 1 ? "1 needs you" : "\(count) need you"
+                        let target = try SnapshotRenderer.element(in: host, id: button, text: label, enabled: true)
+                        let rect = try XCTUnwrap(target.accessibilityFrame?())
+                        XCTAssertGreaterThan(rect.width, 16)
+                        XCTAssertLessThanOrEqual(rect.maxX, initialFrame.minX)
+                    }
+                    XCTAssertEqual(try frame(control, without: count == 0 ? button : nil), initialFrame)
+                    XCTAssertEqual(fits.withLock { $0 }, initial, "Width \(width), \(count) requests")
+                }
+                XCTAssertFalse(host.window?.isVisible ?? true)
+            }
+        }
+    }
+
     // spec[verify session.grid.compare] spec[verify session.grid.recent]
     func testRequestsUpdateTheVisibleCountWithoutRebuildingZoomAndOrder() throws {
         _ = NSApplication.shared

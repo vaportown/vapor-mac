@@ -48,25 +48,32 @@ private struct SessionRequestButton: View {
     let rows: MainWindowModel.GridArrangement
     let sessions: [TaskRecord]
 
+    private static func title(_ count: Int) -> String {
+        count == 1 ? "1 needs you" : "\(count) need you"
+    }
+
+    static func label(count: Int, width: CGFloat) -> some View {
+        HStack(spacing: 4) {
+            VaporGlyphIcon(glyph: .warning, size: 12)
+            Text(width >= 520 ? title(count) : "\(count)")
+                .font(VaporFont.regular(10.5)).lineLimit(1)
+        }
+        .foregroundStyle(VaporTheme.warn)
+        .padding(.horizontal, 5).frame(minHeight: 24).contentShape(Rectangle())
+    }
+
     var body: some View {
-        // One direct action in a crowded grid. It never changes the filter.
-        if width >= 364, sessions.count > 12, !rows.requests.isEmpty {
-            let requests = rows.requests
+        let requests = rows.requests
+        if !requests.isEmpty {
             let count = sessions.lazy.filter { requests.contains($0.hostIdentity) }.count
             if count > 0 {
                 Button {
                     model.openNextRequest(store)
                 } label: {
-                    HStack(spacing: 4) {
-                        VaporGlyphIcon(glyph: .warning, size: 12)
-                        Text(width >= 520 ? (count == 1 ? "1 needs you" : "\(count) need you") : "\(count)")
-                            .font(VaporFont.regular(10.5)).lineLimit(1)
-                    }
-                    .foregroundStyle(VaporTheme.warn)
-                    .padding(.horizontal, 5).frame(minHeight: 24).contentShape(Rectangle())
+                    Self.label(count: count, width: width)
                 }
                 .buttonStyle(.plain)
-                .accessibilityLabel(count == 1 ? "1 needs you" : "\(count) need you")
+                .accessibilityLabel(Self.title(count))
                 .accessibilityHint("Open the next session that needs you")
                 .accessibilityIdentifier("vapor.grid.next-request")
                 .vaporActionHint("Open the next session that needs you", id: "grid-request.hint", in: overlay)
@@ -89,7 +96,16 @@ struct SessionMapControls: View {
 #if DEBUG
         let _ = SessionGridMeasurement.active?.recordMapControls()
 #endif
-        SessionRequestButton(store: store, model: model, overlay: overlay, width: width, rows: rows, sessions: sessions)
+        // Match the widest count in this section. A question arriving or
+        // clearing must not shift the controls or remeasure the grid.
+        if width >= 364, sessions.count > 12 {
+            SessionRequestButton.label(count: sessions.count, width: width)
+                .hidden().allowsHitTesting(false).accessibilityHidden(true)
+                .overlay(alignment: .trailing) {
+                    SessionRequestButton(store: store, model: model, overlay: overlay,
+                                         width: width, rows: rows, sessions: sessions)
+                }
+        }
         if movable > 1 {
             let legend = SessionMapLegend(map == nil ? model.sessionMap.basis(store: store, rows: rows) : .learned,
                                           map: map, count: movable, wide: width >= 520, relay: store.connectionMode.isCloudRelay)

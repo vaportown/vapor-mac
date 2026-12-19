@@ -72,9 +72,8 @@ final class SessionRenderWindow {
         return result
     }
 
-    /// Each grid section already bounds its own views. A section through one
-    /// page is fixed. Longer sections recycle a band of cells. Applying menu
-    /// placeholders here would rebuild a group of fixed cards on one scroll.
+    /// Sections with more pages start recycling on their first page.
+    /// Menu placeholders would rebuild a group of fixed cards on one scroll.
     func updateGrid(frames: [String: CGRect], clip: CGRect, revision: SessionListRevision? = nil) {
         let edited = lastList != nil && revision != nil && lastList !== revision
         lastList = clip.isEmpty ? nil : revision
@@ -186,6 +185,9 @@ private struct SessionSummaryViewport: NSViewRepresentable {
             view.grid = grid
             if updateMonitor { view.observeDrags() }
             view.frames = frames
+#if DEBUG
+            if grid != nil { SessionGridMeasurement.active?.summaryFrames = frames }
+#endif
             view.schedule()
         }
     }
@@ -300,6 +302,7 @@ final class SessionGridMeasurement {
     var rebinds = 0
     var membershipScans = 0
     var mappedFrames = 0
+    var summaryFrames: [String: CGRect] = [:]
     var placements = 0
     var gridTime: UInt64?
     var cellBodies = 0
@@ -394,12 +397,21 @@ final class SessionGridBand {
     @ObservationIgnored private var held: [String]?
     @ObservationIgnored private var previous: Range<Int>?
     @ObservationIgnored private var keepEnds = false
+    @ObservationIgnored private var pageCapacity: Int?
 
     func set(_ document: Document, keyboard: Bool? = nil, pressed: Bool = false) {
         let changedRows = self.document?.ids != document.ids
-        if changedRows || self.document?.size != document.size
-            || self.document?.columns != document.columns || self.document?.gap != document.gap {
+        let resized = self.document?.size != document.size || self.document?.columns != document.columns
+            || self.document?.gap != document.gap
+        if changedRows || resized {
             keepEnds = false
+            if !resized, let old = self.document, !old.ids.isEmpty, let previous,
+               pageCapacity != nil || previous == 0..<old.ids.count,
+               document.ids.count > old.ids.count, document.ids.starts(with: old.ids) {
+                pageCapacity = previous.count
+            } else {
+                pageCapacity = nil
+            }
         }
         if changedRows { members = Set(document.ids) }
         self.document = document
@@ -428,6 +440,7 @@ final class SessionGridBand {
         lastClip = clip
         let jump = !clip.isEmpty && abs(clip.minY - oldClip.minY) >= clip.height
         let resized = clip.size != oldClip.size
+        if keyboard || resized { pageCapacity = nil }
         if pressed || keyboard || resized {
             keepEnds = false
         } else if jump, let first = d.ids.first, let last = d.ids.last {
@@ -454,12 +467,34 @@ final class SessionGridBand {
         // Keep five extra rows. Reserve a partial row and at least half
         // a row of prefetch above and below the visible cards.
         let buffer = 5 * per
-        let budget = min(count, Int(ceil(height / d.step)) * per + buffer)
+        let visibleRows = Int(ceil(height / d.step))
+        let budget = min(count, visibleRows * per + buffer)
         // If only a row or two would be left out, reversing direction
         // repeatedly swaps the same few cards. In sections up to 100 cards,
         // keep those rows within 12 extra positions and 20% of the budget.
         let tailLimit = min(2 * per, budget / 5, 12)
-        let length = count <= 100 && count - budget <= tailLimit ? count : budget
+        var length = count <= 100 && count - budget <= tailLimit ? count : budget
+        // spec[impl session.grid.layout]
+        // A wide grid can fit its whole first page. Fill the spare positions
+        // as the clip advances, then recycle rows that have left the clip.
+        // One partial row and half a row above and below cover the clip.
+        var through = 0
+        var centered: Int?
+        if let capacity = pageCapacity {
+            let advance = max(0, Int(ceil((clip.maxY - oldClip.maxY) * CGFloat(per) / d.step)))
+            let target = max(capacity, (visibleRows + 2) * per)
+            let begin = max(0, Int(floor(clip.minY / d.step - 0.5)) * per)
+            through = min(count, Int(ceil(clip.maxY / d.step + 0.5)) * per)
+            let needed = max(through - begin, min(target, capacity + advance))
+            pageCapacity = needed < length ? needed : nil
+            length = min(length, needed)
+            if pageCapacity != nil {
+                // With less room to spare, center the cards on the clip
+                // without dropping either half-row at a column boundary.
+                let middle = clip.midY * CGFloat(per) / d.step - CGFloat(length) / 2
+                centered = min(begin, Int(middle.rounded()))
+            }
+        }
         let margin = per - 1 + (per + 1) / 2
         let top = Int(floor(clip.minY / d.step * CGFloat(per)))
         let start = previous?.lowerBound ?? (top - 2 * per)
@@ -468,7 +503,7 @@ final class SessionGridBand {
         // to spread the remaining replacements over more scroll steps.
         let reversal = length <= count / 2 ? 2 * per : per
         let adjusted = max(top - margin - reversal, min(start, top - margin))
-        var first = min(count - length, max(0, adjusted))
+        var first = min(count - length, max(0, centered ?? adjusted, through - length))
         // spec[impl session.grid.layout]
         // The selection arrives before the clip moves. Reuse one spare cell
         // for that target, then keep the other end in the unused part of the
@@ -479,13 +514,16 @@ final class SessionGridBand {
             // row before lending a position to a distant selection or menu.
             let atEnd = keepEnds && (clip.minY <= 0 || clip.maxY >= d.extent.height)
             let prefetch = atEnd ? d.gap : d.step / 2
+            // A jump can pass the whole section. Even when no row is
+            // visible, only mounted positions can wrap to the other end.
+            let endBuffer = min(buffer, length)
             if first == 0 {
                 let end = Int(ceil((clip.maxY + prefetch) / d.step)) * per
-                let spare = keepEnds ? buffer : (d.keep.contains(d.ids[count - 1]) ? 1 : 0)
+                let spare = keepEnds ? endBuffer : (d.keep.contains(d.ids[count - 1]) ? 1 : 0)
                 first -= max(0, min(spare, length - end))
             } else if first + length == count {
                 let begin = Int(floor((clip.minY - prefetch) / d.step)) * per
-                let spare = keepEnds ? buffer : (d.keep.contains(d.ids[0]) ? 1 : 0)
+                let spare = keepEnds ? endBuffer : (d.keep.contains(d.ids[0]) ? 1 : 0)
                 first += max(0, min(spare, begin - first))
             } else {
                 keepEnds = false

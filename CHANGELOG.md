@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.103
+
+- Keep your place as Recent and Archived load more sessions. The order controls stay put when a question arrives or clears.
+
 ## 0.14.102
 
 - If the offline reply test fails, choose Test offline to try again with the model already on your Mac. Vapor keeps your draft and chat in place.
