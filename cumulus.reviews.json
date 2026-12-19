@@ -37,15 +37,15 @@
   },
   "dispatch.diagram": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "Reviewed both diagram themes, shortcuts, and text alternatives against the window, menu handlers, and Sparkle settings. The setup replay shows the optional shortcut after the summary choice. The composer tests cover drafts, attachments, and provider selection. In Vapor v0.7.75 dispatch.rs defaults to four panes per Rex window. The direct terminal commands start in place. Summary configuration does not alter dispatch.",
-    "fingerprint": "2ace0c1e05a06c4b2e510a3b7f50ba6f32821fa3b527bb2691b7a4b87c6e3a54"
+    "date": "2026-12-19",
+    "evidence": "Compared the light and dark diagram sources and both launch paths with the composer, keyboard shortcuts, menu, setup, and Rex signature and Finder flows at Mac 9380ffbb. The model picker and Rex distribution tests passed. Vapor 129d326f1d uses DEFAULT_MAX_PANES_PER_WINDOW from dispatch.rs for four panes in Rex. Direct CLI launches stay in the selected terminal. The host pin changes neither path.",
+    "fingerprint": "53a1beeb6a68f9d6f3e8374a7364269d0d3975d247934cb961416243ad6c6411"
   },
   "dispatch.recovery": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "The Mac model picker and pending launch suites passed, including mismatched receipts, timeout, restart, queued writes, and sequence changes. Replayed the two-line draft, model refusal, and Check launch. Both receipt features identify the local host. Vapor v0.7.75 model_dispatch.rs checks the caller and destination, then state.rs returns a matching receipt or a lookup failure before creating a pane.",
-    "fingerprint": "cd4a1d9894451ba58bd8e584bb657d3290e30ca7df902f3651f523b71bf5ea8a"
+    "date": "2026-12-19",
+    "evidence": "The Mac model picker, timeout, queued dispatch, and saved receipt tests passed on 9380ffbb with the new pin. The menu and window fixtures cover refusal, the original draft, request ID and model, stale replies, disconnection, and a retry after restart. At Vapor 129d326f1d, model_dispatch.rs checks the local caller and state.rs looks up the receipt before selecting a pane. A Check request cannot reserve a new launch.",
+    "fingerprint": "1e2fd0ea9a8a6976fc6484baa27742b6560774268d3dda6def85f4c119c1c384"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -55,21 +55,21 @@
   },
   "host.install": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "Ran all 20 test-host-install.py fixtures with disposable destinations and stub downloads for v0.7.75. Compared the application, --host-only, and --with-vapor paths in install.sh. Only --start-new-host requests startup on a fresh installation. Managed services and partial pairs prevent that path.",
-    "fingerprint": "8ad1ec0c26feb799887e9f463dc49d04bdda34d55f9b587aa25cd8389028ff92"
+    "date": "2026-12-19",
+    "evidence": "Ran scripts/test-host-install.py against temporary homes, a simulated service, and stub downloads for v0.7.76. Verified app-only, --with-vapor, and --host-only paths. The Shell and Swift entry points start a service only after a fresh installation requests --start-new-host. A partial installation blocks a second one. All 20 cases passed.",
+    "fingerprint": "4627bcb61168643e36253787d195fe4c9df9f82963f50407b2a84be9a700748d"
   },
   "host.release": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "Compared VAPOR_PINNED_RELEASE and LocalDaemonDiscovery.pinnedRelease with the Vapor v0.7.75 tag 97af7ddc. Both select v0.7.75. The 20 installer tests and 11 capability tests passed. The bundled and versioned Terminal commands start only a fresh host. The tag advertises summary model selection and routing review in events_v2.rs.",
-    "fingerprint": "20b6ed2786b4ded87af4a087a906bdf1354e177cd115005087d5c19909f8b6c7"
+    "date": "2026-12-19",
+    "evidence": "Compared VAPOR_PINNED_RELEASE with LocalDaemonDiscovery.pinnedRelease at Mac 9380ffbb plus the installer change. Both request v0.7.76. The Vapor release candidate 129d326f1d builds as 0.7.76. The 20 installer fixtures and 11 DaemonFeaturesTests passed. hostInstallCommand uses the same release for fresh and managed paths. Connected hosts continue to supply their own feature list.",
+    "fingerprint": "e281c2eb4c8768b4f6057c9f3370b72ed68e611524e17532418efd1fb1d643a2"
   },
   "host.update": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "Followed Update daemon from ProviderLoginsSection through PoolStore.installLocalDaemon and hostInstallCommand to Terminal. The action requires the managed endpoint and the displayed version. The v0.7.75 installer tests passed for a loaded agent, running process, occupied port, unmanaged installation, and matching current and newer pairs.",
-    "fingerprint": "a1fd3192ba2f6390a8f20d12f47bd28022fa0e79d19fd87adf1aaa521cfe6684"
+    "date": "2026-12-19",
+    "evidence": "Compared the Update daemon action in ProviderLoginsSection with PoolStore.installLocalDaemon, TerminalLauncher, LocalDaemonDiscovery, and scripts/install.sh on 9380ffbb plus the pin. Verified the managed endpoint, current version, and v0.7.76 command. Test fixtures rejected a loaded agent, an active process, or an occupied port. Earlier versions staged, and current and newer versions stayed in place.",
+    "fingerprint": "d13e0cd115cca8054a4cc76e2322f4efcfdd91044991810f0730731a554f24f3"
   },
   "journeys.replay": {
     "assessment": "supported",
@@ -121,15 +121,15 @@
   },
   "rotation.handoff": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "Vapor v0.7.75 swap.rs checks replacement readiness, drains the original, and checks input, progress, and refusal again. Claude public_history and CodexHistory limit public turns to 20. Transcript paths are optional. antigravity_screen.rs checks the notice, reset, error ID, and editor. The log check in swap.rs cannot authorize a switch alone.",
-    "fingerprint": "ef02202d4aeda849bee4bf8f0203a3590ed1fe5612f823236f91f4cb6d480c2d"
+    "date": "2026-12-19",
+    "evidence": "At Vapor 129d326f1d, swap.rs checks replacement readiness, drains the original pane, and rechecks input, progress, and refusal. The Claude menu grace period keeps these checks. claude.rs public_history and codex.rs CodexHistory retain up to 20 public turns, with optional transcript paths. antigravity_screen.rs checks the quota message, reset, error identifier, and composer state before treating the notice as a refusal.",
+    "fingerprint": "f0cd24f0c1701fb3243ee0978e474d0d102ea35cbddc997661676d20c620871d"
   },
   "session.archive": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "Compared SessionGridAppTests, MainWindowKeysTests, and OlderSessionTests with SessionGrid and its archive menu. The host, connection, Stop, confirmation, typing, paging, filter, and retry cases passed. The grid orders local marks by archive time and reveals 24 at a time. In Vapor v0.7.75 state/archive.rs rechecks the owner, open questions, and original pane. Unarchive edits a local mark.",
-    "fingerprint": "35bb9733c55803062b4fb5c852ce3d971289ea2a73b08cce244aa80879b0bf2d"
+    "date": "2026-12-19",
+    "evidence": "Rechecked the session grid, marks, keyboard controls, and older session cases on Mac 9380ffbb with the host pin. The grid and session history tests covered Stop, a host or connection change, keyboard selection, Retry, local marks, and paging in groups of 24. At Vapor 129d326f1d, state/archive.rs compares the selected revision and confirms pane closure. Unarchive changes a Mac mark without starting a process.",
+    "fingerprint": "5791ac99e54cc1029a73d6935442279317cd62361efac042a94aa13d336b8a4b"
   },
   "session.prompts": {
     "assessment": "supported",

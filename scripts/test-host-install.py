@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 INSTALL = Path(__file__).with_name("install.sh").resolve()
-HOST = "0.7.75"
+HOST = "0.7.76"
 HOST_PATCH = int(HOST.rsplit(".", 1)[1])
 
 
@@ -23,11 +23,12 @@ class NativeHostRestarts(unittest.TestCase):
         # v0.7.62 selects the vector candidates before sorting a large index.
         # v0.7.70 supports a private app proposal for a specific conversation.
         # v0.7.75 advertises summary model selection and routing review.
+        # v0.7.76 checks weekly capacity before the first automatic summary.
         # This checks our default installer only. Connected hosts advertise
         # their own capabilities in /v2/meta, including on older backports.
         pin, = re.findall(r'^VAPOR_PINNED_RELEASE="v([^"]+)"$', INSTALL.read_text(), re.MULTILINE)
         self.assertRegex(pin, r"^(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}$")
-        self.assertGreaterEqual(tuple(map(int, pin.split("."))), (0, 7, 75))
+        self.assertGreaterEqual(tuple(map(int, pin.split("."))), (0, 7, 76))
         self.assertEqual(pin, HOST)
 
     def test_apple_discovery_and_managed_host_fixtures_cover_the_installer_boundary(self):
@@ -221,6 +222,7 @@ esac""")
         self.program(default / "vapord", "exit 71")
         self.assertIn(str(default / "vapord"), self.install(False))
 
+    # spec[verify update.install.newer-only]
     def test_matching_current_and_newer_pairs_are_preserved(self):
         for version in [HOST, HOST + "+build.1", f"0.7.{HOST_PATCH + 1}", "0.8.0-rc.1"]:
             self.binaries(version, version, update=True)
