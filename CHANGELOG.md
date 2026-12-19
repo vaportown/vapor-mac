@@ -2,6 +2,14 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.95
+
+- Refresh long Mission lists faster. Pinning or moving a Mission or session also takes less time when you have many saved positions.
+- Opening a large attachment in a session takes less time. Vapor still checks that the reply belongs to the selected turn before reading the attachment.
+- Review summaries and routing during setup or in Settings › Intelligence. See which conversations will be sent to Claude Sonnet, choose an available release and reasoning effort, and set fuel limits.
+- Choose original replies to read completed answers without a summary model. Open the latest reply while a chapter summary is pending.
+- Keep scrolling while a session updates. Activity changes refresh the affected card and preserve the other cards’ positions.
+
 ## 0.14.94
 
 - Archived opens and filters large session lists faster. Sessions with the same archive time keep their order, including sessions from different Macs.
