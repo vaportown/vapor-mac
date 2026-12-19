@@ -100,6 +100,15 @@ private struct AppKitWork {
     var wallMs = 0.0
     var calls = 0
     var acrossMoves = 0
+
+    typealias Stamp = (cpu: UInt64, wall: Double)
+
+    mutating func add(_ field: WritableKeyPath<Self, Double>, from start: Stamp, to end: Stamp) {
+        guard end.cpu >= start.cpu, end.wall >= start.wall else { return }
+        self[keyPath: field] += Double(end.cpu - start.cpu) / 1_000_000
+        wallMs += (end.wall - start.wall) * 1_000
+        calls += 1
+    }
 }
 
 #if DEBUG
@@ -110,6 +119,9 @@ private struct AppKitWork {
 private final class FirstScrollWork {
     private let steps: [SessionGridMeasurement]
     private var appKit: [AppKitWork]
+    private var overlap: [AppKitWork]
+    private var activeCall: WritableKeyPath<AppKitWork, Double>?
+    private var partStart: AppKitWork.Stamp?
     private var current: Int?
     private var moveMs: [Double] = []
     private var complete = false
@@ -117,10 +129,16 @@ private final class FirstScrollWork {
     init(frames: Int) {
         steps = (0..<frames).map { _ in SessionGridMeasurement() }
         appKit = Array(repeating: AppKitWork(), count: frames)
+        overlap = appKit
         moveMs.reserveCapacity(frames)
     }
 
-    func begin(_ index: Int) -> Bool {
+    func begin(_ index: Int, at stamp: AppKitWork.Stamp? = nil) -> Bool {
+        // The previous interval ends here, even on the first return move.
+        if let current, let field = activeCall, let partStart, let stamp {
+            overlap[current].add(field, from: partStart, to: stamp)
+        }
+        partStart = nil
         guard steps.indices.contains(index), index == moveMs.count else {
             SessionGridMeasurement.active = nil
             current = nil
@@ -137,22 +155,35 @@ private final class FirstScrollWork {
         moveMs.append(Double(end - start) / 1_000_000)
     }
 
-    // AppKit can deliver a display callback inside an event. Keep an
-    // overlapping call out of both totals and flag the move it started in.
+    nonisolated private static func sample() -> AppKitWork.Stamp {
+        (clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), CACurrentMediaTime())
+    }
+
+    // Resume timing the event only after the nested display callback finishes.
+    func returned(at stamp: AppKitWork.Stamp? = nil) {
+        if activeCall != nil, current != nil { partStart = stamp ?? Self.sample() }
+    }
+
+    // Preserve whole-call totals. Split an overlapping call at every callback
+    // and keep its parts separate so a move never counts as event handling.
     func event<T>(_ field: WritableKeyPath<AppKitWork, Double>,
-                  stamp: () -> (UInt64, Double) = { (clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), CACurrentMediaTime()) },
+                  stamp: () -> AppKitWork.Stamp = { FirstScrollWork.sample() },
                   _ perform: () -> T) -> T {
-        guard let index = current else { return perform() }
-        let (cpu, start) = stamp()
+        guard let index = current, activeCall == nil else { return perform() }
+        activeCall = field
+        partStart = stamp()
         let result = perform()
-        let (endCPU, end) = stamp()
+        let end = stamp()
         if current != index {
             appKit[index].acrossMoves += 1
-        } else if endCPU >= cpu, end >= start {
-            appKit[index][keyPath: field] += Double(endCPU - cpu) / 1_000_000
-            appKit[index].wallMs += (end - start) * 1_000
-            appKit[index].calls += 1
+            if let current, let partStart {
+                overlap[current].add(field, from: partStart, to: end)
+            }
+        } else if let partStart {
+            appKit[index].add(field, from: partStart, to: end)
         }
+        activeCall = nil
+        partStart = nil
         return result
     }
 
@@ -161,6 +192,9 @@ private final class FirstScrollWork {
         return ["nextEventMs": appKit.map(\.nextEventMs), "sendEventMs": appKit.map(\.sendEventMs),
                 "updateWindowsMs": appKit.map(\.updateWindowsMs), "eventWallMs": appKit.map(\.wallMs),
                 "eventCalls": appKit.map(\.calls), "eventsAcrossMoves": appKit.map(\.acrossMoves),
+                "overlapParts": overlap.map(\.calls), "overlapWallMs": overlap.map(\.wallMs),
+                "overlapNextEventMs": overlap.map(\.nextEventMs), "overlapSendEventMs": overlap.map(\.sendEventMs),
+                "overlapUpdateWindowsMs": overlap.map(\.updateWindowsMs),
                 "moveMs": moveMs, "rebinds": steps.map(\.rebinds), "cellBodies": steps.map(\.cellBodies),
                 "mappedFrames": steps.map(\.mappedFrames), "placements": steps.map(\.placements),
                 "avatarMounts": steps.map(\.avatarMounts), "composerBodies": steps.map(\.composerBodies),
@@ -411,6 +445,41 @@ final class DisplayScrollTests: XCTestCase {
         XCTAssertEqual(report["eventWallMs"] as? [Double], [500, 500])
         XCTAssertEqual(report["eventCalls"] as? [Int], [2, 1])
         XCTAssertEqual(report["eventsAcrossMoves"] as? [Int], [1, 0])
+    }
+
+    // spec[verify session.grid.layout]
+    func testEventThatDeliversTwoCallbacksKeepsOnlyItsOwnWorkInEachInterval() throws {
+        let trace = FirstScrollWork(frames: 3)
+        defer { SessionGridMeasurement.active = nil }
+        var times: [AppKitWork.Stamp] = [(1_000_000, 0), (18_000_000, 1), (20_000_000, 2), (30_000_000, 3)]
+        func stamp() -> AppKitWork.Stamp {
+            guard !times.isEmpty else { XCTFail("Unexpected clock read"); return (0, 0) }
+            return times.removeFirst()
+        }
+        XCTAssertTrue(trace.begin(0))
+        trace.moved(from: 0, to: 1_000_000)
+        trace.event(\.nextEventMs, stamp: stamp) {
+            XCTAssertTrue(trace.begin(1, at: (3_000_000, 0.125)))
+            trace.moved(from: 3_000_000, to: 6_000_000)
+            trace.returned(at: (7_000_000, 0.25))
+            XCTAssertTrue(trace.begin(2, at: (12_000_000, 0.5)))
+            trace.moved(from: 12_000_000, to: 14_000_000)
+            trace.returned(at: (15_000_000, 0.75))
+        }
+        trace.event(\.updateWindowsMs, stamp: stamp) {
+            XCTAssertFalse(trace.begin(3, at: (21_000_000, 2.125)))
+        }
+        XCTAssertTrue(times.isEmpty)
+        let report = try XCTUnwrap(trace.report())
+        XCTAssertEqual(report["eventsAcrossMoves"] as? [Int], [1, 0, 1])
+        XCTAssertEqual(report["overlapParts"] as? [Int], [1, 1, 2])
+        XCTAssertEqual(report["overlapNextEventMs"] as? [Double], [2, 5, 3])
+        XCTAssertEqual(report["overlapSendEventMs"] as? [Double], [0, 0, 0])
+        XCTAssertEqual(report["overlapUpdateWindowsMs"] as? [Double], [0, 0, 1])
+        XCTAssertEqual(report["overlapWallMs"] as? [Double], [125, 250, 375])
+        XCTAssertEqual(report["moveMs"] as? [Double], [1, 3, 2])
+        XCTAssertEqual(report["eventCalls"] as? [Int], [0, 0, 0])
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(report))
     }
 
     func testPairedScrollSamplesThePreviousMoveAndExcludesWarmup() throws {
@@ -840,9 +909,11 @@ private final class ScrollDisplayProbe: NSObject {
         guard warmup == 0 else { warmup -= 1; return }
         visible = visible && scroll.window?.occlusionState.contains(.visible) == true
         let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
-        guard let move = run.advance(at: CACurrentMediaTime(), cpu: cpu) else { return }
+        let wall = CACurrentMediaTime()
+        guard let move = run.advance(at: wall, cpu: cpu) else { return }
 #if DEBUG
-        if let firstPass, !firstPass.begin(run.intervals.count) { self.firstPass = nil }
+        if let firstPass, !firstPass.begin(run.intervals.count, at: (cpu, wall)) { self.firstPass = nil }
+        defer { firstPass?.returned() }
         if let trace, !trace.sample(cpu: cpu) {
             link.invalidate()
             return
