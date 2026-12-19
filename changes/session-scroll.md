@@ -1,1 +1,0 @@
-- Keep your place as Recent and Archived load more sessions. The order controls stay put when a question arrives or clears.
