@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.102
+
+- If the offline reply test fails, choose Test offline to try again with the model already on your Mac. Vapor keeps your draft and chat in place.
+
 ## 0.14.101
 
 - Scroll through sessions while a status highlight fades. The menu loads closed sessions in smaller groups as you approach the end of the list.
