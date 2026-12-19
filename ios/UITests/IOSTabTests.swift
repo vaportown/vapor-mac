@@ -691,13 +691,37 @@ private final class IOSTabStub: URLProtocol {
         // XCTest can abort this method on the first failed UI interaction.
         addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         app.launch()
-        @discardableResult func capture(_ name: String) -> XCUIScreenshot {
-            let shot = XCUIScreen.main.screenshot()
-            let image = XCTAttachment(screenshot: shot)
+        @discardableResult func capture(_ name: String, landscapeLeft: Bool = false, diagnostic: Bool = false) -> Data? {
+            guard diagnostic || app.state == .runningForeground else {
+                XCTFail("Lost the shared tab before \(name).")
+                return nil
+            }
+            let image: XCTAttachment
+            let png: Data
+            do {
+                // A stalled XCUIScreen can return the same pixels through
+                // several different selections. Hold each step for simctl.
+                if !diagnostic, let frame = try QuestionFrame.request(name) {
+                    guard app.state == .runningForeground else {
+                        XCTFail("Lost the shared tab during \(name).")
+                        return nil
+                    }
+                    png = landscapeLeft ? try QuestionFrame.landscapeLeft(frame) : frame
+                    image = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+                } else {
+                    // Keep failure evidence outside the ordered replay.
+                    let shot = XCUIScreen.main.screenshot()
+                    png = shot.pngRepresentation
+                    image = XCTAttachment(screenshot: shot)
+                }
+            } catch {
+                XCTFail("Could not capture \(name). \(error)")
+                return nil
+            }
             image.name = name
             image.lifetime = .keepAlways
             add(image)
-            return shot
+            return png
         }
         let open = app.buttons["ios.browser.open"]
         XCTAssertTrue(open.waitForExistence(timeout: 12))
@@ -718,7 +742,7 @@ private final class IOSTabStub: URLProtocol {
         tapSheetTarget(open, in: app, "Open shared tab")
         let stop = app.buttons["ios.browser.stop"]
         guard stop.waitForExistence(timeout: 8) else {
-            capture("Shared tab missing first frame")
+            capture("Shared tab missing first frame", diagnostic: true)
             if app.staticTexts[IOSTabError.expired.recovery].exists {
                 return XCTFail("The shared tab timed out before the test could find Stop sharing.")
             }
@@ -737,10 +761,9 @@ private final class IOSTabStub: URLProtocol {
             XCTAssertTrue(confirm.waitForExistence(timeout: 5))
             XCTAssertTrue(scrollHint.waitForNonExistence(timeout: 5))
             XCTAssertFalse(app.buttons["Scroll down"].isEnabled)
-            // Use the stable review frame. A second screenshot right after a
-            // tap can stall the simulator and leave later screenshots stale.
-            let shot = capture("Review handoff portrait " + name)
-            let image = try XCTUnwrap(shot.image.cgImage)
+            // Sample the exact frame attached to this review.
+            let png = try XCTUnwrap(capture("Review handoff portrait " + name))
+            let image = try XCTUnwrap(UIImage(data: png)?.cgImage)
             let slots = try selectedSlots(in: image, page: page.frame, screen: app.frame)
             XCTAssertEqual(slots, expectedSlot.map { [$0] } ?? [], "Shared calendar selection at " + name)
             if name == "initial" {
@@ -780,10 +803,10 @@ private final class IOSTabStub: URLProtocol {
         tapSheetTarget(scrollDown, in: app, "Landscape Scroll down")
         XCTAssertFalse(confirm.exists, "Scrolling should leave the handoff review closed.")
         XCTAssertTrue(review.wait(for: \.isEnabled, toEqual: true, timeout: 5))
-        capture("Shared tab landscape")
+        capture("Shared tab landscape", landscapeLeft: true)
         review.tap()
         XCTAssertTrue(confirm.waitForExistence(timeout: 5))
-        capture("Review handoff landscape")
+        capture("Review handoff landscape", landscapeLeft: true)
         XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 5))
         try await rotate(app, landscape: false)
@@ -799,7 +822,7 @@ private final class IOSTabStub: URLProtocol {
         guard assertSheetTarget(reopen, "Reopen shared tab") != nil else { return }
         reopen.tap()
         guard stop.waitForExistence(timeout: 8) else {
-            capture("Shared tab failed to reopen")
+            capture("Shared tab failed to reopen", diagnostic: true)
             return XCTFail("Opening the returned tab did not restore Stop sharing.")
         }
         XCTAssertTrue(app.staticTexts["ios.browser.delivery"].wait(for: \.label, toEqual: "Local screen updates", timeout: 5))

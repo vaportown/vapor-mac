@@ -491,7 +491,7 @@ class CIScopeTests(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 match(invalid, page)
 
-    def test_media_replay_rejects_sideways_turn_image_attachments(self):
+    def test_prebuilt_replay_rejects_sideways_landscape_attachments(self):
         import struct
         import sys
         script = ROOT / "scripts/replay-ios-share.py"
@@ -503,13 +503,13 @@ class CIScopeTests(unittest.TestCase):
         prefix = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR"
         portrait = prefix + struct.pack(">II", 1179, 2556)
         wide = prefix + struct.pack(">II", 2556, 1179)
-        for name in ("ios-turn-image-wide", "ios-turn-image-withdrawn"):
-            check(wide, name, media_replay=True)
-            check(portrait, name, media_replay=False)  # XCUIScreen can store an orientation tag.
+        for name in ("ios-turn-image-wide", "ios-turn-image-withdrawn", "Shared tab landscape", "Review handoff landscape"):
+            check(wide, name, host_capture=True)
+            check(portrait, name, host_capture=False)  # XCUIScreen can store an orientation tag.
             for invalid in (portrait, prefix, wide[:22], b""):
                 with self.assertRaises(SystemExit):
-                    check(invalid, name, media_replay=True)
-        check(portrait, "ios-turn-image-page", media_replay=True)
+                    check(invalid, name, host_capture=True)
+        check(portrait, "ios-turn-image-page", host_capture=True)
 
     def test_access_shards_cover_the_full_journey_once_on_each_runtime(self):
         import json
@@ -580,6 +580,14 @@ class CIScopeTests(unittest.TestCase):
                 frames = [frame for _, checkpoints in combined for frame in checkpoints]
                 self.assertEqual(len(set(frames)), len(frames))
                 self.assertEqual("IOSTabTests" in dict(actions), runtime >= 26)
+                self.assertEqual("IOSTabScreenTests" in dict(actions), runtime >= 26)
+                if runtime >= 26:
+                    self.assertEqual(dict(actions)["IOSTabScreenTests"], (
+                        "Shared tab on Studio", "Shared tab local setup", "Shared tab portrait",
+                        "Review handoff portrait initial", "Review handoff panned", "Review handoff portrait 9 am",
+                        "Review handoff portrait 11 am", "Review handoff portrait 10 am", "Shared tab zoomed",
+                        "Shared tab landscape", "Review handoff landscape", "Shared tab returned", "Shared tab stopped",
+                    ))
                 self.assertIn("CompanionRecoveryTests", dict(access))
                 for group in ("draft-recovery", "writing", "ci"):
                     interval = dict(selected(group))["MissionScheduleTests"]
@@ -1401,6 +1409,12 @@ class CIScopeTests(unittest.TestCase):
         checks += [((recovery,), failure) for failure in errors]
         checks += [((resumed,), ""), ((resumed,), "missing")]
         checks += [((case, forum), ""), ((forum, case), ""), ((case, forum), "interleave")]
+        layout = "SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits"
+        tabs = "IOSTabScreenTests"
+        viewer = tabs + "/testSharedMacTabInPortraitAndLandscape"
+        checks += [((test,), failure) for test in (layout, tabs) for failure in errors]
+        checks += [((viewer,), ""), ((viewer,), "missing"), ((layout, tabs), ""), ((tabs, layout), ""),
+                   ((layout, tabs), "interleave")]
         for cases, failure in checks:
             flags = ["-only-testing:VaporIOSUITests/" + name for name in sorted(cases)]
             command = ["xcodebuild", "-destination", "platform=iOS Simulator,id=" + phone, *flags, "test-without-building"]
@@ -1409,18 +1423,21 @@ class CIScopeTests(unittest.TestCase):
                 journey = "session-media" if image in cases else "session-details"
                 if recovery in cases or resumed in cases:
                     journey = "host-access"
-                with patch("sys.argv", [str(script), phone, folder, journey]):
-                    exec(plan, scope)
+                if any(test in cases for test in (layout, tabs, viewer)):
+                    journey = "session-actions"
                 path = Path(folder, "runner.json")
                 path.write_text(json.dumps({"ownedSimulator": "other" if failure == "owner" else phone,
-                                            "previewBuild": "Debug"}))
+                                            "previewBuild": "Debug", "runtimeVersion": "26.0"}))
+                with patch("sys.argv", [str(script), phone, folder, journey]):
+                    exec(plan, scope)
                 if journey == "host-access":
                     names = list(dict(scope["selected"])[recovery][:10])
                     self.assertEqual(names[-1], "ios-model-selected")
                 else:
-                    names = [name for test in cases for name in dict(scope["selected"])[test]]
+                    expected = dict(scope["selected"])
+                    names = [name for test in cases for name in expected[tabs if test == viewer else test]]
                 if failure == "interleave":
-                    names[1] = dict(scope["selected"])[forum][0]
+                    names[1] = expected[cases[1]][0]
                 actions = []
 
                 def run(args, *, timeout, **options):
@@ -1438,7 +1455,7 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(frames.name, phone)
                     for i, name in enumerate(names):
                         if failure == "missing": break
-                        nonce = f'12345678-90AB-4CDE-8123-0123456789A{i}'
+                        nonce = f'12345678-90AB-4CDE-8123-{i:012X}'
                         response = frames / (nonce + ".png")
                         if failure == "stale": response.write_bytes(b"\x89PNG\r\n\x1a\nold")
                         data = {"device": phone if failure != "device" else "booted",

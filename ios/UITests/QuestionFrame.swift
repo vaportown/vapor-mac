@@ -4,7 +4,7 @@
 import CoreImage
 import Foundation
 
-/// The prebuilt access, detail and media replays pair each request with a fresh
+/// The prebuilt iPhone replays pair each request with a fresh
 /// simulator screenshot. No UI action continues while the host captures it.
 enum QuestionFrame {
     struct Failure: Error, CustomStringConvertible {
@@ -13,7 +13,7 @@ enum QuestionFrame {
     }
 
     /// simctl can return the portrait framebuffer without the rotation tag
-    /// supplied by XCUIScreen. Store these two checkpoints upright in the PNG.
+    /// supplied by XCUIScreen. Store landscape checkpoints upright in the PNG.
     static func landscapeLeft(_ bytes: Data) throws -> Data {
         guard let image = CIImage(data: bytes) else { throw Failure("Invalid simulator frame.") }
         if image.extent.width > image.extent.height { return bytes }
@@ -47,6 +47,7 @@ enum QuestionFrame {
         // Hold the screen for its response plus a short handoff allowance.
         let first = name == "ios-question-review" || name == "ios-forum-image-copy"
             || name == "ios-turn-image-confirm" || name == "ios-access-retry"
+            || name == "Shared tab on Studio" || name == "ios-layout-review"
         let seconds = first ? 95 : 50
         let deadline = ContinuousClock.now + .seconds(seconds)
         while ContinuousClock.now < deadline {
