@@ -1545,7 +1545,7 @@ private struct SessionDocumentFrames: View, Equatable {
 struct SessionBandDrop: DropDelegate {
     @MainActor final class Hover {
         fileprivate var entered = false
-        fileprivate var binding: (task: TaskRecord, grid: SessionGridBand.Document, direction: LayoutDirection)?
+        fileprivate var binding: (task: TaskRecord, frame: CGRect)?
 
         func exit() {
             entered = false
@@ -1572,16 +1572,18 @@ struct SessionBandDrop: DropDelegate {
 
     // spec[impl session.grid.reorder]
     func target(at point: CGPoint) -> TaskRecord? {
-        let key = model.showsArchive ? nil : grid.key(at: point, direction: direction)
-        if let bound = hover.binding {
-            if key == bound.task.hostIdentity { return bound.task }
-            // A refresh can slide another card under the pointer. Wait
-            // until the drag leaves the original cell before retargeting.
-            if bound.grid.key(at: point, direction: bound.direction) == bound.task.hostIdentity { return nil }
+        let cell = model.showsArchive ? nil : grid.cell(at: point, direction: direction)
+        if let cell, let task = hover.binding?.task, cell.key == task.hostIdentity {
+            // Follow the card to its new location without adopting a
+            // different session that reused its host identity.
+            hover.binding?.frame = cell.frame
+            return task
         }
-        let task = key.flatMap(row)
-        hover.binding = task.map { ($0, grid, direction) }
-        return task
+        // A refresh can slide another card under the pointer. Wait until
+        // the drag leaves the last known cell before retargeting.
+        if hover.binding?.frame.contains(point) == true { return nil }
+        hover.binding = cell.flatMap { cell in row(cell.key).map { ($0, cell.frame) } }
+        return hover.binding?.task
     }
 
     func dropEntered(info: DropInfo) {

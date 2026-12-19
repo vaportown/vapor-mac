@@ -845,6 +845,33 @@ final class SessionRenderTests: XCTestCase {
         try capture("moved")
     }
 
+    // spec[verify session.grid.reorder]
+    func testDragFollowsACardToItsNewCellButNotItsReplacement() {
+        let tasks = (0..<4).map { index in
+            TaskRecord(id: "row-\(index)", prompt: "Review", title: "Review \(index)", provider: .codex, cwd: "/w",
+                       project: "Sample", rexSession: "", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 1)
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: 10, tasks: tasks)
+        let model = MainWindowModel(defaults: nil)
+        let ids = tasks.map(\.hostIdentity)
+        for direction in [LayoutDirection.leftToRight, .rightToLeft] {
+            let hover = SessionBandDrop.Hover()
+            func target(after removing: Int, column: Int) -> String? {
+                let grid = SessionGridBand.Document(ids: Array(ids.dropFirst(removing)), columns: 2,
+                                                    size: CGSize(width: 120, height: 52), gap: 8, keep: [])
+                let drop = SessionBandDrop(grid: grid, direction: direction, store: store, model: model, hover: hover) { key in
+                    tasks.first { $0.hostIdentity == key }
+                }
+                let x = CGFloat(direction == .leftToRight ? column : 1 - column) * 128 + 60
+                return drop.target(at: CGPoint(x: x, y: 26))?.hostIdentity
+            }
+            XCTAssertEqual(target(after: 0, column: 1), ids[1])
+            XCTAssertEqual(target(after: 1, column: 0), ids[1])
+            XCTAssertNil(target(after: 2, column: 0))
+            XCTAssertEqual(target(after: 2, column: 1), ids[3])
+        }
+    }
+
     // spec[verify session.grid.layout]
     func testGridDropCannotFollowAReplacementAtTheSameLocation() throws {
         let now: UInt64 = 1_799_222_400
