@@ -971,6 +971,31 @@ final class SessionRenderTests: XCTestCase {
     }
 
     // spec[verify session.grid.layout] spec[verify session.grid.identity]
+    func testShorterListReleasesSpareCardsEvenWhenTheBufferedRowsMatch() {
+        let ids = (0..<100).map(String.init)
+        for initial: CGFloat in [585, 825] {
+            let band = SessionGridBand()
+            band.set(.init(ids: ids, columns: 1, size: CGSize(width: 360, height: 52), gap: 8, keep: []))
+            func move(_ y: CGFloat, height: CGFloat) -> [String] {
+                let clip = CGRect(x: 0, y: y, width: 360, height: height)
+                band.update(clip: clip, keyboard: false, pressed: false)
+                return band.positions.map(\.key)
+            }
+            let budget = Int(ceil(initial / 60)) + 5
+            XCTAssertEqual(move(0, height: initial).count, budget)
+            XCTAssertEqual(move(1_920, height: initial).count, budget)
+            // The new budget fits the jump's contiguous rows exactly.
+            let expected = Set(ids[31..<(31 + budget - 3)])
+            for _ in 0..<2 {
+                let keys = move(1_920, height: initial - 165)
+                XCTAssertEqual(keys.count, expected.count)
+                XCTAssertEqual(Set(keys), expected)
+            }
+            XCTAssertEqual(move(1_920, height: initial).count, budget)
+        }
+    }
+
+    // spec[verify session.grid.layout] spec[verify session.grid.identity]
     func testListJumpUsesSparePositionsForTheSelectionAndMenuUntilTheRowsChange() throws {
         let band = SessionGridBand()
         let ids = (0..<100).map(String.init)

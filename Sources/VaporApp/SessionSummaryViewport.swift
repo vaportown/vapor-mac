@@ -427,7 +427,8 @@ final class SessionGridBand {
         let oldClip = lastClip
         lastClip = clip
         let jump = !clip.isEmpty && abs(clip.minY - oldClip.minY) >= clip.height
-        if pressed || keyboard || clip.size != oldClip.size {
+        let resized = clip.size != oldClip.size
+        if pressed || keyboard || resized {
             keepEnds = false
         } else if jump, let first = d.ids.first, let last = d.ids.last {
             let bottom = d.extent.height
@@ -491,14 +492,16 @@ final class SessionGridBand {
             }
         }
         var range = first..<(first + length)
-        guard refresh || released || range != previous else { return }
+        // A shorter viewport can need exactly the range from the last
+        // jump, with fewer positions left over for distant cards.
+        guard refresh || released || resized || range != previous else { return }
         // spec[impl session.grid.layout]
         // A page jump can replace every mounted card. Cover the clip plus
         // half a row on either side, then grow the contiguous buffer as
         // scrolling needs more rows. Endpoints keep their selection rules.
         if per == 1, let previous, jump ? !edited : previous.count < length,
            first > 0, range.upperBound < count, !refresh, !pressed, !released,
-           !clip.isEmpty, clip.size == oldClip.size {
+           !clip.isEmpty, !resized {
             let start = Int(floor(clip.minY / d.step - 0.5))
             let end = Int(ceil(clip.maxY / d.step + 0.5))
             if jump {
@@ -513,7 +516,7 @@ final class SessionGridBand {
         // edges plus half a row, the next clip change can recycle this
         // spare position. A faster scroll needs its full lead.
         if edited, !refresh, !pressed, !released, !keepEnds, let previous,
-           clip.size == oldClip.size, abs(range.lowerBound - previous.lowerBound) == 1,
+           !resized, abs(range.lowerBound - previous.lowerBound) == 1,
            abs(clip.minY - oldClip.minY) * CGFloat(per) <= d.step / 2 {
             let firstNeeded = max(0, Int(floor(clip.minY / d.step - 0.5)) * per)
             let endNeeded = min(count, Int(ceil(clip.maxY / d.step + 0.5)) * per)
