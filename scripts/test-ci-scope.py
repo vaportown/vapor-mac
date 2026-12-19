@@ -223,6 +223,8 @@ class CIScopeTests(unittest.TestCase):
                     "previewBuild": "Debug"
                 }))
                 args = ["-", str(source), str(dest), "empty-pool", device, "town.vapor.ios", "town.vapor.ios: 7230"]
+                # Simulated waits can finish within one filesystem clock tick.
+                launch_ns = 1_700_000_000_000_000_000
                 now = 0
                 calls = []
 
@@ -236,8 +238,9 @@ class CIScopeTests(unittest.TestCase):
                             "passed": fault != "invalid", "networkAttempts": int(fault == "network"),
                             "keychainLoaded": False, "pushRegistrationRequested": False,
                         }))
-                        if fault == "stale":
-                            os.utime(source, (1, 1))
+                        seconds_after_launch = -1 if fault == "stale" else now
+                        stamp = launch_ns + round(seconds_after_launch * 1_000_000_000)
+                        os.utime(source, ns=(stamp, stamp))
 
                 def run(command, *, timeout, **options):
                     self.assertGreater(timeout, 0)
@@ -271,6 +274,7 @@ class CIScopeTests(unittest.TestCase):
 
                 with patch("sys.argv", args), patch.dict(os.environ, VAPOR_IOS_FRAME_CHECK="check-frame"), \
                         patch("builtins.print"), patch("subprocess.run", run), \
+                        patch("time.time_ns", return_value=launch_ns), \
                         patch("time.monotonic", lambda: now), patch("time.sleep", delay):
                     if fault:
                         failure = {"invalid": AssertionError, "network": AssertionError, "misdirected": AssertionError,
