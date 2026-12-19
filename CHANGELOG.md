@@ -2,6 +2,12 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.97
+
+- Drag a session to another card. If that card disappears before you release, Vapor leaves the sessions in order. Start a new drag to move the session to the replacement.
+- Scroll through a busy session list with less work per update. Vapor reuses unchanged rows and checks for requests that need you without grouping unrelated sessions when the requests have distinct wait times.
+- Start automatic summaries on a new Claude subscription when the usage meters show enough capacity. On weekly plans, a Fable limit can leave Sonnet available.
+
 ## 0.14.96
 
 - Scroll back and forth more smoothly when Vapor can keep the last row or two of session cards ready.
