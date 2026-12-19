@@ -263,19 +263,24 @@ final class PromptShareTests: XCTestCase {
         XCTAssertTrue(prompt.wait(for: \.isHittable, toEqual: false, timeout: 8),
                       "\(phase) did not cover the editor. \(app.debugDescription)")
         tapSheetTarget(button, in: app, phase)
-        // Save returns to the editor. Cancel can leave the system share sheet
-        // open, ready to choose a different app. Both actions close the extension.
-        if action == .save && !prompt.wait(for: \.isHittable, toEqual: true, timeout: 20) {
-            let failure = "\(phase) did not return to the editor."
-            diagnoseShare(failure, in: app)
-            capture("share-editor-blocked")
-            XCTFail(failure)
-            return
-        }
-        if !button.waitForNonExistence(timeout: 20) || save.exists || cancel.exists {
+        // The extension can cover the editor for most of the return trip.
+        // Share one deadline between its dismissal and the editor becoming usable.
+        let timeout: TimeInterval = action == .save ? 40 : 20
+        let deadline = ProcessInfo.processInfo.systemUptime + timeout
+        guard button.waitForNonExistence(timeout: timeout), !save.exists, !cancel.exists else {
             let failure = "\(phase) extension did not close."
             diagnoseShare(failure, in: app)
             capture("share-extension-open")
+            XCTFail(failure)
+            return
+        }
+        // Cancel can leave the system share sheet open to choose a different app.
+        guard action == .save else { return }
+        let remaining = max(0, deadline - ProcessInfo.processInfo.systemUptime)
+        if !prompt.wait(for: \.isHittable, toEqual: true, timeout: remaining) {
+            let failure = "\(phase) did not return to the editor."
+            diagnoseShare(failure, in: app)
+            capture("share-editor-blocked")
             XCTFail(failure)
         }
     }
