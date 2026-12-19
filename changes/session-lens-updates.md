@@ -1,1 +1,0 @@
-- Scroll through a busy session list with less work per update. Vapor reuses unchanged rows and checks for requests that need you without grouping unrelated sessions when the requests have distinct wait times.
