@@ -426,10 +426,10 @@ final class SessionGridBand {
         guard let d = document else { return }
         let oldClip = lastClip
         lastClip = clip
+        let jump = !clip.isEmpty && abs(clip.minY - oldClip.minY) >= clip.height
         if pressed || keyboard || clip.size != oldClip.size {
             keepEnds = false
-        } else if !clip.isEmpty, abs(clip.minY - oldClip.minY) >= clip.height,
-                  let first = d.ids.first, let last = d.ids.last {
+        } else if jump, let first = d.ids.first, let last = d.ids.last {
             let bottom = d.extent.height
             keepEnds = (oldClip.minY <= 0 && clip.maxY >= bottom && d.keep.contains(last))
                 || (oldClip.maxY >= bottom && clip.minY <= 0 && d.keep.contains(first))
@@ -490,8 +490,24 @@ final class SessionGridBand {
                 keepEnds = false
             }
         }
-        let range = first..<(first + length)
+        var range = first..<(first + length)
         guard refresh || released || range != previous else { return }
+        // spec[impl session.grid.layout]
+        // A page jump can replace every mounted card. Cover the clip plus
+        // half a row on either side, then grow the contiguous buffer as
+        // scrolling needs more rows. Endpoints keep their selection rules.
+        if per == 1, let previous, jump ? !edited : previous.count < length,
+           first > 0, range.upperBound < count, !refresh, !pressed, !released,
+           !clip.isEmpty, clip.size == oldClip.size {
+            let start = Int(floor(clip.minY / d.step - 0.5))
+            let end = Int(ceil(clip.maxY / d.step + 0.5))
+            if jump {
+                range = start..<end
+            } else {
+                range = (min(start, previous.lowerBound)..<max(end, previous.upperBound)).clamped(to: range)
+            }
+            if range == previous { return }
+        }
         // spec[impl session.grid.activity] spec[impl session.grid.layout]
         // Paint the edit immediately. If the mounted cards cover both
         // edges plus half a row, the next clip change can recycle this
@@ -504,11 +520,19 @@ final class SessionGridBand {
             if previous.lowerBound <= firstNeeded, previous.upperBound >= endNeeded { return }
         }
         previous = range
-        var ids = Array(d.ids[max(0, first)..<min(count, range.upperBound)])
+        var ids = Array(d.ids[max(0, range.lowerBound)..<min(count, range.upperBound)])
         if first < 0 { ids += d.ids.suffix(-first) }
         if range.upperBound > count { ids += d.ids.prefix(range.upperBound - count) }
         if let held { ids += held.filter { members.contains($0) && !ids.contains($0) } }
         ids += d.keep.filter { members.contains($0) && !ids.contains($0) }
+        // Count the selection and open menu before lending any spare
+        // positions to the rows left behind by a jump.
+        if ids.count < length {
+            for position in positions where !ids.contains(position.key) {
+                ids.append(position.key)
+                if ids.count == length { break }
+            }
+        }
         let wanted = Set(ids)
         let current = Set(positions.map(\.key))
         var available = positions.filter { !wanted.contains($0.key) }
