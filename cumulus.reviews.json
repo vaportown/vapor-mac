@@ -87,7 +87,7 @@
     "assessment": "supported",
     "date": "2026-12-19",
     "evidence": "Replayed Home, menu window opening, attention, offline recovery and session selection offscreen on Mac 2052fd1e. Checked compact and wide controls, separate Start Daemon and Retry actions versus missing CLI setup, the keyboard route into the selected host and the window handler. PanelShortcutTests and MainWindowKeysTests passed, including selection and typing. Checked row actions, pending questions, and clock behavior through scrolling.",
-    "fingerprint": "4dbf8866b5e00d37358e2388564ccc8ce18eb77a93dfe61142388738d0363761"
+    "fingerprint": "ef564d46f04e0e95424d2637dfd315df22fd3661b502f788b3a0b137a60ecf0a"
   },
   "reset.recovery": {
     "assessment": "supported",

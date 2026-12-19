@@ -1166,7 +1166,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/home-harnesses-and-sessions/steps/4/expect", "equals": "Needs you is the first section. It shows the oldest request first. Working and Ready follow. Open App stays in the footer. The empty prompt offers Set shortcut until you choose keys or turn the shortcut off. It shows the active shortcut when it fits. Typing hides both."},
         {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/steps/5/expect", "equals": "Open App stays enabled in the footer. Open offline chat replaces the model picker. Home offers Start Daemon and Retry."},
         {"path": "vlint.journeys.json", "pointer": "/journeys/main-window-sessions/steps/0/expect", "equals": "The prompt sits above six cells under Sessions. An amber rim highlights each of the two requests. Recent counts two finished sessions. No session is selected."},
-        {"path": "Sources/VaporApp/PoolView.swift", "range": {"start": "struct PoolView: View {", "end": "onCompose: { store.browsePromptHistory() })"}},
+        {"path": "Sources/VaporApp/PoolView.swift", "range": {"start": "if store.localChat.showsPanel {", "end": "onCompose: { store.browsePromptHistory() })"}},
         {"path": "Sources/VaporApp/PoolView.swift", "range": {"start": "noticeBanner", "end": "bottomBar"}},
         {"path": "Sources/VaporApp/PoolView.swift", "line": "store.dismissNotice()"},
         {"path": "Sources/VaporApp/PoolView.swift", "range": {"start": "private var bottomBar: some View {", "end": "private func focusPromptIfNeeded() {"}},
