@@ -854,6 +854,50 @@ final class SessionRenderTests: XCTestCase {
         XCTAssertEqual(Set(band.positions.map(\.key)), next)
     }
 
+    // spec[verify session.grid.layout] spec[verify session.grid.identity]
+    func testGridKeepsTheLastFewCardsInPlaceThroughReversalsAndLiveEdits() {
+        for (count, columns, height) in [(48, 4, 120), (100, 6, 59)] {
+            let band = SessionGridBand()
+            let ids = (0..<count).map(String.init)
+            let grid = SessionGridBand.Document(ids: ids, columns: columns, size: CGSize(width: 288, height: height),
+                                                gap: 8, keep: [])
+            band.set(grid)
+            let top = CGRect(x: 0, y: 0, width: grid.extent.width, height: 609)
+            band.update(clip: top, keyboard: false, pressed: false)
+            let positions = Dictionary(uniqueKeysWithValues: band.positions.map { ($0.key, $0.id) })
+            XCTAssertEqual(Set(positions.keys), Set(ids))
+            let bottom = grid.extent.height - top.height
+            for y in [bottom / 2, bottom, bottom - 16.5, bottom, 0] {
+                band.update(clip: top.offsetBy(dx: 0, dy: y), keyboard: false, pressed: false, edited: true)
+                XCTAssertEqual(Dictionary(uniqueKeysWithValues: band.positions.map { ($0.key, $0.id) }), positions)
+            }
+        }
+    }
+
+    // spec[verify session.grid.layout]
+    func testGridLimitsExtraCardsAndRecyclesAgainWhenTheWindowShrinks() {
+        func check(columns: Int, height: CGFloat, clip: CGFloat, budget: Int, limit: Int) {
+            let band = SessionGridBand()
+            let size = CGSize(width: 288, height: height)
+            let top = CGRect(x: 0, y: 0, width: 2_072, height: clip)
+            let ids = (0..<limit).map(String.init)
+            band.set(.init(ids: ids, columns: columns, size: size, gap: 8, keep: []))
+            band.update(clip: top, keyboard: false, pressed: false)
+            XCTAssertEqual(band.positions.count, limit)
+            let shorter = CGRect(x: 0, y: 0, width: top.width, height: clip - height - 8)
+            band.update(clip: shorter, keyboard: false, pressed: false)
+            XCTAssertEqual(band.positions.count, budget - columns)
+            band.update(clip: top, keyboard: false, pressed: false)
+            XCTAssertEqual(band.positions.count, limit)
+            band.set(.init(ids: ids + ["extra"], columns: columns, size: size, gap: 8, keep: []))
+            XCTAssertEqual(band.positions.count, budget)
+        }
+        check(columns: 4, height: 120, clip: 400, budget: 36, limit: 43) // One fifth of the usual positions.
+        check(columns: 4, height: 120, clip: 900, budget: 52, limit: 60) // Two rows.
+        check(columns: 7, height: 59, clip: 421, budget: 84, limit: 96) // Twelve cards.
+        check(columns: 6, height: 59, clip: 609, budget: 90, limit: 100) // Section size.
+    }
+
     // spec[verify session.grid.layout]
     func testGridStartsRecyclingEarlierWhenTheFirstAndLastSetsOverlap() {
         for count in [79, 80] {

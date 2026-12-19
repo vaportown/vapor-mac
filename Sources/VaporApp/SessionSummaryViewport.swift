@@ -448,7 +448,12 @@ final class SessionGridBand {
         // Keep five extra rows. Reserve a partial row and at least half
         // a row of prefetch above and below the visible cards.
         let buffer = 5 * per
-        let length = min(count, Int(ceil(height / d.step)) * per + buffer)
+        let budget = min(count, Int(ceil(height / d.step)) * per + buffer)
+        // If only a row or two would be left out, reversing direction
+        // repeatedly swaps the same few cards. In sections up to 100 cards,
+        // keep those rows within 12 extra positions and 20% of the budget.
+        let tailLimit = min(2 * per, budget / 5, 12)
+        let length = count <= 100 && count - budget <= tailLimit ? count : budget
         let margin = per - 1 + (per + 1) / 2
         let top = Int(floor(clip.minY / d.step * CGFloat(per)))
         let start = previous?.lowerBound ?? (top - 2 * per)
