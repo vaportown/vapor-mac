@@ -64,7 +64,7 @@ enum SessionListItem: Identifiable, Equatable {
 /// requests for attention, outside both the Working and Closed counts.
 struct SessionListSection: Identifiable {
     let section: TaskSection?
-    let items: [SessionListItem]
+    var items: [SessionListItem]
 
     var id: String { section?.rawValue ?? "review" }
 

@@ -11,28 +11,28 @@ struct SessionMapLegend {
     let label: String
     let hint: String
 
-    init(_ basis: SessionMapController.Basis, map: SessionMap?, count: Int, wide: Bool, relay: Bool = false) {
+    init(_ basis: SessionMapController.Basis, map: SessionMap?, count: Int, relay: Bool = false) {
         if basis == .latest {
-            label = "Map"
-            hint = "Latest shows the last activity first. Choose Map to group related sessions."
+            label = "Latest"
+            hint = "Latest shows the most recent activity first. It leaves your panes in Rex in place."
         } else if basis == .learned, let map, map.embeddingCount > 0 {
-            label = wide ? "Map · Topics" : "Topics"
+            label = "Topics"
             hint = "EmbeddingGemma 2 grouped \(map.embeddingCount) sessions on this Mac. Outlines match the topics below. Choose a name to find its sessions."
         } else if count < 3 {
-            label = wide ? "Map · Started" : "Started"
-            hint = "Map shows start order until three sessions can be grouped. Latest shows the last activity first."
+            label = "Projects"
+            hint = "Projects keeps sessions in place. Latest shows the most recent activity first."
         } else {
-            label = wide ? "Map · Projects" : "Projects"
-            let base = "Map groups by project and title."
+            label = "Projects"
+            let base = "Projects keeps related sessions together as names and activity change."
             switch basis {
-            case .loading: hint = base + " Looking for related sessions on this Mac."
-            case .busy: hint = base + " The local model is busy. Choose Projects again to retry."
-            case .unavailable: hint = base + " Local embeddings are unavailable. Choose Projects again to retry."
-            case .local where relay: hint = base + " Local embeddings need a Local Daemon connection."
+            case .loading: hint = "Showing Projects while this Mac groups sessions by topic."
+            case .busy: hint = "Showing Projects while the local model is busy. Choose Topics to retry."
+            case .unavailable: hint = "Showing Projects. This Mac couldn’t group sessions by topic. Choose Topics to retry."
+            case .local where relay: hint = base + " Topics needs a Local Daemon connection."
             default:
                 hint = count > SessionMap.embeddingLimit
-                    ? base + " Local embeddings cover up to \(SessionMap.embeddingLimit) movable sessions."
-                    : base + " Latest shows the last activity first."
+                    ? base + " Topics covers up to \(SessionMap.embeddingLimit) movable sessions."
+                    : base + " Choose Topics to group them with the local model."
             }
         }
     }
@@ -107,17 +107,7 @@ struct SessionMapControls: View {
                 }
         }
         if movable > 1 {
-            let legend = SessionMapLegend(map == nil ? model.sessionMap.basis(store: store, rows: rows) : .learned,
-                                          map: map, count: movable, wide: width >= 520, relay: store.connectionMode.isCloudRelay)
-            VaporMiniSegmented(
-                selection: Binding(get: { model.sessionMap.order }, set: { model.chooseOrder($0) }),
-                options: [
-                    .init(id: .map, label: legend.label, accessibilityId: "vapor.grid.order.map"),
-                    .init(id: .latest, label: "Latest", accessibilityId: "vapor.grid.order.latest")
-                ]
-            )
-            .accessibilityHint(legend.hint)
-            .vaporActionHint(legend.hint, id: "session-grid-order.hint", in: overlay)
+            orderControls
         }
         if width >= GridDensity.listBelowWidth || model.chosenDensity != nil {
             HStack(spacing: 0) {
@@ -127,6 +117,58 @@ struct SessionMapControls: View {
             }
             .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
         }
+    }
+
+    private typealias Choice = SessionMapController.Choice
+
+    // The selection describes the order on screen, including during a
+    // model pass. Compact windows use the same choices and keyboard actions.
+    @ViewBuilder private var orderControls: some View {
+        let basis = map == nil ? model.sessionMap.basis(store: store, rows: rows) : .learned
+        let legend = SessionMapLegend(basis, map: map, count: movable, relay: store.connectionMode.isCloudRelay)
+        let selected: Choice = basis == .latest ? .latest : map != nil ? .topics : .projects
+        let options = orderOptions(basis, mapped: map != nil)
+        Group {
+            if width >= 480 {
+                VaporMiniSegmented(
+                    selection: Binding(get: { selected }, set: { model.chooseGrouping($0) }),
+                    options: options.map { .init(id: $0.id, label: $0.label, accessibilityId: "vapor.grid.order." + $0.key) },
+                    navigationSelection: model.sessionMap.choice
+                )
+            } else {
+                VaporMenuTrigger(id: "session-grid-order", coordinator: overlay, minWidth: 156, alignment: .trailing,
+                                 accessibilityId: "vapor.grid.order", items: {
+                    options.map { item in
+                        VaporMenuItem(id: item.key, title: item.label, isSelected: selected == item.id,
+                                       accessibilityId: "vapor.grid.order." + item.key) {
+                            model.chooseGrouping(item.id)
+                        }
+                    }
+                }) { open, hover in
+                    HStack(spacing: 3) {
+                        Text(legend.label).font(VaporFont.regular(11))
+                        VaporGlyphIcon(glyph: .chevronDown, size: 13)
+                    }
+                    .padding(.horizontal, 5)
+                    .frame(minHeight: 24)
+                    .foregroundStyle(hover || open ? VaporTheme.ink : VaporTheme.inkMuted)
+                    .background(hover || open ? VaporTheme.rowHover : VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
+                    .contentShape(Rectangle())
+                }
+                .accessibilityLabel("Session order, " + legend.label)
+            }
+        }
+        .accessibilityHint(legend.hint)
+        .vaporActionHint(legend.hint, id: "session-grid-order.hint", in: overlay)
+    }
+
+    private func orderOptions(_ basis: SessionMapController.Basis, mapped: Bool) -> [(id: Choice, label: String, key: String)] {
+        var options: [(Choice, String, String)] = [(.projects, "Projects", "map")]
+        if mapped || ((3...SessionMap.embeddingLimit).contains(movable) && !store.connectionMode.isCloudRelay) {
+            options.append((.topics, basis == .loading ? "Topics…" : "Topics", "topics"))
+        }
+        options.append((.latest, "Latest", "latest"))
+        return options
     }
 
     private func zoomButton(_ step: Int) -> some View {

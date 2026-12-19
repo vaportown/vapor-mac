@@ -128,6 +128,42 @@ final class HarnessLoginRunnerTests: XCTestCase {
         XCTAssertEqual(reportedURLs.map(\.host), ["auth.openai.com"])
     }
 
+    func testInterleavedOutputKeepsSplitLinksAndUTF8OnTheirOwnPipes() {
+        let buffer = LoginOutputBuffer()
+        let link = "https://example.invalid/sign-in?state="
+        let message = Data("Opening…".utf8)
+        XCTAssertTrue(buffer.append(Data(link.utf8), from: .stderr).isEmpty)
+        XCTAssertTrue(buffer.append(message.dropLast(), from: .stdout).isEmpty)
+        XCTAssertEqual(buffer.append(message.suffix(1) + Data("\n".utf8), from: .stdout), ["Opening…"])
+        XCTAssertEqual(buffer.append(Data("fixture\n".utf8), from: .stderr), [link + "fixture"])
+        XCTAssertEqual(HarnessLoginOutput.sanitizeErrorMessage(buffer.snapshot(), provider: .codex), "[sign-in link]")
+
+        XCTAssertTrue(buffer.append(Data("Error: ".utf8), from: .stderr).isEmpty)
+        XCTAssertTrue(buffer.append(Data("Exiting".utf8), from: .stdout).isEmpty)
+        XCTAssertTrue(buffer.append(Data((link + "fixture").utf8), from: .stderr).isEmpty)
+        XCTAssertEqual(HarnessLoginOutput.sanitizeErrorMessage(buffer.snapshot(), provider: .codex), "Error: [sign-in link]")
+    }
+
+    func testExitCanBeatTheFirstReadWithoutLosingTheRedactedError() throws {
+        let output = LoginOutputPipe()
+        let writer = output.pipe.fileHandleForWriting
+        defer { try? writer.close() }
+        // No readiness callback has run yet. Keep the writer open as a
+        // descendant could do after the login command has already exited.
+        let line = "Error: opening https://example.invalid/sign-in?state=fixture"
+        try writer.write(contentsOf: Data(line.utf8))
+        let bytes = output.finish()
+        let error = HarnessLoginOutput.sanitizeErrorMessage(String(decoding: bytes, as: UTF8.self), provider: .codex)
+        XCTAssertEqual(error, "Error: opening [sign-in link]")
+        XCTAssertTrue(output.finish().isEmpty)
+        output.cancel()
+
+        let cancelled = LoginOutputPipe()
+        try cancelled.pipe.fileHandleForWriting.write(contentsOf: Data(line.utf8))
+        cancelled.cancel()
+        XCTAssertTrue(cancelled.finish().isEmpty)
+    }
+
     func testFailedLoginRedactsOAuthQueryParametersFromError() throws {
         let fm = FileManager.default
         let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString).resolvingSymlinksInPath()

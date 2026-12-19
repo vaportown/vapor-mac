@@ -10,6 +10,7 @@ extension PoolStore {
     /// the installed local-person client. The CLI rechecks the selected host and
     /// capability when each read or explicitly confirmed answer runs.
     private var notificationHost: String? {
+        let state = accountPresentation
         guard allowConnections, usesManagedHostEndpoint, !state.subscriptionRequired,
               let features = daemonFeatures, features.features.contains("local-notification-answer-v1"),
               let host = features.host, state.hosts.count == 1, state.uniqueHost(host)?.online == true,

@@ -91,6 +91,65 @@ final class PoolStore {
     // Keep the last layout with its sessions, including while the window is hidden.
     @ObservationIgnored var sessionArrangement: MainWindowModel.GridArrangement?
     @ObservationIgnored var menuSections: MenuSessionsView.CachedSections?
+    @ObservationIgnored var menuPositions = MenuSessionsView.Positions()
+    @ObservationIgnored private weak var scrollingMenu: SessionScrollActivity?
+    @ObservationIgnored private var deferredMenuRows: Set<String> = []
+
+    func beginMenuScroll(_ activity: SessionScrollActivity) {
+        scrollingMenu = activity
+    }
+
+    func endMenuScroll(_ activity: SessionScrollActivity) {
+        guard scrollingMenu === activity else { return }
+        scrollingMenu = nil
+        let changed = deferredMenuRows
+        deferredMenuRows.removeAll()
+        for id in changed { withMutation(keyPath: \.[menuRow: id]) {} }
+    }
+
+    // Observe the document once, and activity at the affected menu row.
+    // Reading state here would subscribe the entire panel to each edit.
+    var menuPresentation: PoolState {
+        access(keyPath: \.menuPresentation)
+        return _state
+    }
+
+    private subscript(menuRow id: String) -> TaskRecord? {
+        access(keyPath: \.[menuRow: id])
+        return menuSections?.row(id)
+    }
+
+    func menuRow(_ initial: TaskRecord) -> TaskRecord {
+        // After a full refresh an unchanged input may have lost a previous
+        // row override. Observe that boundary even if this view survived it.
+        _ = menuPresentation
+        return self[menuRow: initial.hostIdentity] ?? initial
+    }
+
+    private func refreshMenu() {
+        if let cached = menuSections {
+            if cached.matches(state) { return }
+            if pendingDispatches.isIdle, cached.marksRevision == marks.revision,
+               !state.subscriptionRequired, SessionIdentity.same(state.selectedHostId, cached.host),
+               let changes = cached.replacements(in: state) {
+                // Advance the canonical records immediately. Coalesce only
+                // row repaints, never a new request, removal or host change.
+                menuSections?.replace(changes, revision: state.sessionListRevision)
+                for task in changes {
+                    let id = task.hostIdentity
+                    if scrollingMenu != nil {
+                        deferredMenuRows.insert(id)
+                    } else {
+                        withMutation(keyPath: \.[menuRow: id]) {}
+                    }
+                }
+                return
+            }
+        }
+        if state.subscriptionRequired || state.tasks.isEmpty { menuPositions = .init() }
+        deferredMenuRows.removeAll()
+        withMutation(keyPath: \.menuPresentation) { menuSections = nil }
+    }
 
     private func refreshSessionArrangement() {
         guard let arrangement = sessionArrangement else { return }
@@ -160,6 +219,7 @@ final class PoolStore {
         let connection: ConnectionState
         let selected: String?
         let subscription: Bool
+        let initial: Bool
         let current: Bool
 
         init(_ state: PoolState) {
@@ -169,6 +229,7 @@ final class PoolStore {
             connection = state.connection
             selected = state.selectedHostId
             subscription = state.subscriptionRequired
+            initial = state.hasInitialSnapshot
             current = state.hasCurrentHosts
         }
 
@@ -176,7 +237,8 @@ final class PoolStore {
             PoolStore.sharesStorage(accounts, state.accounts) && PoolStore.sharesStorage(leases, state.leases)
                 && PoolStore.sharesStorage(hosts, state.hosts)
                 && connection == state.connection && subscription == state.subscriptionRequired
-                && current == state.hasCurrentHosts && SessionIdentity.same(selected, state.selectedHostId)
+                && initial == state.hasInitialSnapshot && current == state.hasCurrentHosts
+                && SessionIdentity.same(selected, state.selectedHostId)
         }
     }
 
@@ -254,7 +316,7 @@ final class PoolStore {
 
     var state = PoolState() {
         didSet {
-            if menuSections?.matches(state) == false { menuSections = nil }
+            refreshMenu()
             if state.tasks.isEmpty || state.subscriptionRequired { VaporAppCoreBridge.shared.discardSessionProjections() }
             if state.subscriptionRequired, wakeHosts != nil { invalidateConnection() }
             invalidateForumIfNeeded()
@@ -427,13 +489,14 @@ final class PoolStore {
     // A current empty list means no Macs are online. A list saved before
     // reconnecting cannot rule out automatic placement by the relay.
     private var allMacsOffline: Bool {
-        state.hasCurrentHosts && !state.hosts.contains(where: \.online)
+        let state = accountPresentation
+        return state.hasCurrentHosts && !state.hosts.contains(where: \.online)
     }
     private static let offlineNotice = "Open Vapor on a Mac before sending."
 
     private func canRouteToMac(_ target: String?) -> Bool {
         guard let target else { return !allMacsOffline }
-        return state.uniqueHost(target)?.online == true
+        return accountPresentation.uniqueHost(target)?.online == true
     }
 
     var destinationProblem: String? { destinationProblem(for: promptRoute) }
@@ -446,7 +509,7 @@ final class PoolStore {
         // File prompts discover this Mac before negotiating the model.
         guard route.connected, route.host == nil, route.model.route?.relayHostRequirement != nil,
               connectionMode.isCloudRelay, composerAttachments.isEmpty else { return nil }
-        return state.currentMacChoices.contains(where: \.online)
+        return accountPresentation.currentMacChoices.contains(where: \.online)
             ? "Choose a Mac in the menu bar or use Auto with Ultra off."
             : "Use Auto with Ultra off or reconnect a Mac."
     }
@@ -751,7 +814,10 @@ final class PoolStore {
         }
     }
     private var dispatchHost: String? {
-        gridPresentation.selectedHostId ?? (gridPresentation.hosts.count == 1 ? gridPresentation.hosts[0].hostId : nil)
+        // The destination depends on the Mac list and filter. Recomputing
+        // it on progress updates lays out the entire prompt editor.
+        let state = accountPresentation
+        return state.selectedHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
     }
     private var speechDestination: SpeechDestination {
         SpeechDestination(mode: connectionMode, host: dispatchHost, draft: ObjectIdentifier(currentDraft))
@@ -2987,6 +3053,7 @@ final class PoolStore {
     }
 
     func canManageLocalAccount(hostId: String?) -> Bool {
+        let state = accountPresentation
         guard connectionMode.isLocalLoopback, state.hosts.count <= 1 else { return false }
         guard let hostId else { return true }
         return !hostId.isEmpty && SessionIdentity.same(state.hosts.first?.hostId, hostId)
@@ -3475,6 +3542,7 @@ final class PoolStore {
     }
 
     func canQualifyAccount(_ account: AccountRecord) -> Bool {
+        let state = accountPresentation
         guard account.provider == .codex, account.id.hasPrefix("codex:managed:"),
               daemonCapabilities.supports(.accountDiscovery),
               canManageLocalAccount(hostId: account.hostId ?? account.pinnedHost),

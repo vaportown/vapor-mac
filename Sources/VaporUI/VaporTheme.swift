@@ -892,8 +892,22 @@ public struct VaporMiniSegmentedOption<ID: Hashable>: Identifiable {
 }
 
 public struct VaporMiniSegmented<ID: Hashable>: View {
-    public init(selection: Binding<ID>, options: [VaporMiniSegmentedOption<ID>]) { self._selection = selection; self.options = options }
+    public init(selection: Binding<ID>, options: [VaporMiniSegmentedOption<ID>], navigationSelection: ID? = nil) {
+        self._selection = selection
+        self.options = options
+        self.navigationSelection = navigationSelection
+    }
     @Binding var selection: ID
+    private let navigationSelection: ID?
+
+    /// The displayed order can fall back while a requested option loads.
+    /// Arrows continue from the request unless that option disappeared.
+    var navigationIndex: Int? {
+        if let navigationSelection, let index = options.firstIndex(where: { $0.id == navigationSelection }) {
+            return index
+        }
+        return options.firstIndex { $0.id == selection }
+    }
     public let options: [VaporMiniSegmentedOption<ID>]
     @Environment(\.layoutDirection) private var direction
 
@@ -905,7 +919,7 @@ public struct VaporMiniSegmented<ID: Hashable>: View {
             strip(inset: 5)
         }
         .modifier(VaporSelectorFocus { key in
-            let current = options.firstIndex { $0.id == selection }
+            let current = navigationIndex
             guard let next = VaporSelectorKeys.index(key, from: current, count: options.count,
                                                      rtl: direction == .rightToLeft) else { return false }
             if next != current { select(options[next].id) }

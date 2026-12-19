@@ -174,6 +174,7 @@ final class SessionWindowModelTests: XCTestCase {
         }, makeProvider: { observe in
             encoder(frame, store: store, lowPower: lowPower, observe: observe)
         }, measure: measure)
+        model.chooseGrouping(.topics)
         controller.setForeground(true)
         let rows = model.gridDocument(store)
         let open = model.gridSections(store, rows: rows).layout.sessions

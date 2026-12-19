@@ -64,11 +64,15 @@ final class SessionRenderWindow {
     /// Each list in the menu scrolls past the other sections. A normal row
     /// buffer spans three viewports. Keep a list that fits in two such buffers
     /// intact, and stop a longer list's buffer at its own first and last rows.
-    static func menuClip(_ clip: CGRect, in section: CGRect) -> CGRect {
+    static func menuClip(_ clip: CGRect, in section: CGRect, viewportHeight: CGFloat = 0) -> CGRect {
         guard !clip.isEmpty, !section.isEmpty else { return clip }
-        if section.height <= 6 * clip.height { return section }
+        // visibleRect can be a sliver as this section enters or leaves.
+        // Size the buffer from the viewport even at a section boundary.
+        let height = max(clip.height, viewportHeight)
+        if section.height <= 6 * height { return section }
         var result = clip
-        result.origin.y = max(section.minY, min(clip.minY, section.maxY - clip.height))
+        result.size.height = height
+        result.origin.y = max(section.minY, min(clip.minY, section.maxY - height))
         return result
     }
 
@@ -241,9 +245,10 @@ private struct SessionSummaryViewport: NSViewRepresentable {
             // Only the actual clip below can request summaries.
             if grid != nil {
                 renderWindow?.updateGrid(frames: frames, clip: clip, revision: store.state.sessionListRevision)
-            } else {
-                let renderClip = SessionRenderWindow.menuClip(clip, in: bounds)
-                renderWindow?.update(frames: frames, clip: renderClip, changed: changedGeometry)
+            } else if let renderWindow, !clip.isEmpty {
+                let height = enclosingScrollView?.contentView.bounds.height ?? clip.height
+                let renderClip = SessionRenderWindow.menuClip(clip, in: bounds, viewportHeight: height)
+                renderWindow.update(frames: frames, clip: renderClip, changed: changedGeometry)
             }
             if !clip.isEmpty { changedGeometry = false }
             guard store.allowConnections else { return }

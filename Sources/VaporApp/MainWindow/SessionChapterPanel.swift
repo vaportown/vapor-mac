@@ -49,23 +49,14 @@ struct SessionChapterPanel: View {
     }
 
     // spec[impl session.timeline.chapter-reader] spec[impl session.timeline.live-history]
-    // A verified batch puts the title in the session header. When only
-    // the detail read can verify the conversation, keep its title here.
-    private func currentTitle(in page: SessionChapters) -> String? {
-        guard !request.tracksSummary, page.source == .summaries,
-              let title = page.current?.title.map(TaskPresentation.oneLine),
-              title != fallbackTitle.map(TaskPresentation.oneLine) else { return nil }
-        return title
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             let display = project(result, head: displayedHead)
             if let history = display.history {
                 SessionChapterList(result: history, request: request, expanded: $expanded, preview: display.preview,
-                                   currentTitle: currentTitle(in: history), reply: LastReply(summary, request: request))
+                                   currentTitle: display.currentTitle(excluding: fallbackTitle), reply: LastReply(summary, request: request))
             } else if !conversationChanged && (display.chapter != nil || display.preview != nil || summary?.replyExcerpt != nil) {
-                CurrentChapterText(display: display, request: request, reply: LastReply(summary, request: request))
+                CurrentChapterText(display: display, fallbackTitle: fallbackTitle, request: request, reply: LastReply(summary, request: request))
             }
             if failed || unavailable {
                 let unavailableText = expanded == nil
@@ -328,6 +319,7 @@ struct SessionChapterList: View {
 /// complete history. Keep the same chapter and latest-turn order in both cases.
 struct CurrentChapterText: View {
     let display: SessionChapterDisplay
+    var fallbackTitle: String?
     var request: SessionChapterRequest?
     var reply: LastReply?
     var body: some View {
@@ -339,7 +331,7 @@ struct CurrentChapterText: View {
                         if SessionChapters.isGenerated(chapter.summary) && SessionChapters.isGenerated(latest.summary) {
                             SummaryMark()
                         }
-                        Text("Current chapter")
+                        Text(display.currentTitle(excluding: fallbackTitle) ?? "Current chapter").lineLimit(1)
                     }
                     .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
                     SessionSummaryBody(text: chapter.summary)

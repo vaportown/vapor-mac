@@ -8,8 +8,11 @@ import VaporMacCore
 /// First-run setup on this Mac: the Vapor service, Rex, and a first harness.
 extension PoolStore {
     /// Setup describes this Mac, so it applies only when Vapor talks to its own service.
-    var setupChecklist: SetupChecklist? {
+    var setupChecklist: SetupChecklist? { setupChecklist(at: nil) }
+
+    func setupChecklist(at time: UInt64?) -> SetupChecklist? {
         guard usesManagedHostEndpoint else { return nil }
+        let state = accountPresentation
         let inventory: HarnessSetupInventory
         if !state.hasInitialSnapshot {
             inventory = .awaitingSnapshot
@@ -17,13 +20,18 @@ extension PoolStore {
             inventory = .hostUncertain
         } else {
             let local = state.accounts.filter { canManageLocalAccount(hostId: $0.hostId ?? $0.pinnedHost) }
-            return SetupChecklist(serviceReady: isConnected, rexInstalled: rexAppURL != nil, accounts: local, now: nowSecs)
+            return SetupChecklist(serviceReady: isConnected, rexInstalled: rexAppURL != nil, accounts: local, now: time ?? nowSecs)
         }
         return SetupChecklist(serviceReady: isConnected, rexInstalled: rexAppURL != nil, harnesses: inventory)
     }
 
     var showsSetup: Bool {
-        guard let checklist = setupChecklist, !checklist.isComplete else { return false }
+        guard let checklist = setupChecklist else { return false }
+        return showsSetup(checklist)
+    }
+
+    func showsSetup(_ checklist: SetupChecklist) -> Bool {
+        guard !checklist.isComplete else { return false }
         // Rex is required to dispatch, so its step returns even after Hide.
         return !isSetupHidden || !checklist.rexInstalled
     }

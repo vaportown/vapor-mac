@@ -138,9 +138,9 @@ final class SessionSummaryCacheTests: XCTestCase {
             XCTAssertEqual(retry.accessibilityPerformPress?(), true)
             _ = try SnapshotRenderer.element(in: host, text: "Chapter summaries")
             _ = try SnapshotRenderer.element(in: host, text: "The packages passed.")
-            XCTAssertEqual(SessionDisplay(self.task("book"), summary: compact).title, "Check build book")
-            _ = try SnapshotRenderer.element(in: host, text: "Current chapter · Turns 1–3", enabled: true)
-            try SnapshotRenderer.rejectChapterText(["Check build book"], in: host)
+            XCTAssertEqual(SessionDisplay(self.task("book"), summary: compact).title, "Check the build")
+            _ = try SnapshotRenderer.element(in: host, text: "Check build book · Turns 1–3", enabled: true)
+            try SnapshotRenderer.rejectChapterText(["Current chapter · Turns 1–3"], in: host)
             XCTAssertEqual(attempt, 2)
         }
     }
@@ -1466,7 +1466,8 @@ final class SessionSummaryCacheTests: XCTestCase {
         XCTAssertEqual(reads.map(\.tasks.count), [32, 4])
         XCTAssertEqual(reads.flatMap { $0.tasks.map(\.taskID) }, tasks.prefix(36).map(\.id))
         XCTAssertNil(cache.summary(tasks[36]))
-        XCTAssertEqual(SessionDisplay(tasks[0], summary: cache.summary(tasks[0])).title, "Check build row-0")
+        XCTAssertEqual(SessionDisplay(tasks[0], summary: cache.summary(tasks[0])).title, "Check the build")
+        XCTAssertEqual(cache.summary(tasks[0])?.chapter.title, "Check build row-0")
         cache.update(local: true, features: features, tasks: tasks)
         await cache.refresh?.value
         XCTAssertEqual(reads.count, 2)
@@ -1837,7 +1838,8 @@ final class SessionSummaryCacheTests: XCTestCase {
         await cache.refresh?.value
         XCTAssertEqual(reads, [["build", "docs"], ["build", "docs"]])
         let display = SessionDisplay(rows[0], summary: cache.summary(rows[0]))
-        XCTAssertEqual(display.title, "Check build build")
+        XCTAssertEqual(display.title, "Check the build")
+        XCTAssertEqual(cache.summary(rows[0])?.chapter.title, "Check build build")
         XCTAssertNotEqual(cache.digestRevision, beforePublication)
         XCTAssertEqual(display.latestTurn, "The packages passed.")
         XCTAssertNil(cache.summary(rows[2]))
