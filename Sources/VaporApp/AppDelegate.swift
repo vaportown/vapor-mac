@@ -279,6 +279,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             if pendingLocalSetup { pendingLocalSetup = false; showLocalChat() }
         }
         NSApp.appearance = VaporAppearanceModel.shared.appearance
+        VaporAppearanceModel.shared.prepareReadingFont()
         if NotificationManager.isBundledApp {
             let delegate = UpdaterDelegate(store: store, gate: updateGate)
             delegate.onInstall = { [weak self] in
