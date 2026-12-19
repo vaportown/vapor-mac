@@ -1,0 +1,1 @@
+- Drag a session to another card. If that card disappears before you release, Vapor leaves the sessions in order. Start a new drag to move the session to the replacement.

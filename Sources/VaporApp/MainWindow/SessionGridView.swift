@@ -1474,6 +1474,7 @@ private struct RecycledSessionRows: View {
     let make: (String) -> SessionCell?
     @Environment(\.layoutDirection) private var direction
     @State private var band = SessionGridBand()
+    @State private var drop = SessionBandDrop.Hover()
     @Environment(\.accessibilityEnabled) private var accessibility
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
@@ -1512,12 +1513,15 @@ private struct RecycledSessionRows: View {
                 MountedSessionRows(index: index, grid: grid, band: band, all: full, make: make)
             }
             .onDrop(of: [.utf8PlainText], delegate: SessionBandDrop(
-                grid: grid, direction: direction, store: store, model: model
+                grid: grid, direction: direction, store: store, model: model, hover: drop
             ) { key in
                 guard full || band.keyboard || band.positions.contains(where: { $0.key == key }) else { return nil }
                 return rows[key]
             })
-            .onDisappear { window.detach(band) }
+            .onDisappear {
+                drop.exit()
+                window.detach(band)
+            }
     }
 }
 
@@ -1536,45 +1540,66 @@ private struct SessionDocumentFrames: View, Equatable {
     }
 }
 
-/// A single destination for the mounted rows. AppKit updates a drag again
-/// when releasing it. Keep the binding from when it reached that cell.
-final class SessionBandDrop: DropDelegate {
+/// One destination for the mounted rows. SwiftUI can replace the delegate
+/// when the grid changes, before AppKit sends its final update at release.
+struct SessionBandDrop: DropDelegate {
+    @MainActor final class Hover {
+        fileprivate var entered = false
+        fileprivate var binding: (task: TaskRecord, grid: SessionGridBand.Document, direction: LayoutDirection)?
+
+        func exit() {
+            entered = false
+            binding = nil
+        }
+    }
+
     private let grid: SessionGridBand.Document
     private let direction: LayoutDirection
     private let store: PoolStore
     private let model: MainWindowModel
     private let row: (String) -> TaskRecord?
-    private var hovering: TaskRecord?
+    private let hover: Hover
 
     init(grid: SessionGridBand.Document, direction: LayoutDirection, store: PoolStore,
-         model: MainWindowModel, row: @escaping (String) -> TaskRecord?) {
+         model: MainWindowModel, hover: Hover, row: @escaping (String) -> TaskRecord?) {
         self.grid = grid
         self.direction = direction
         self.store = store
         self.model = model
+        self.hover = hover
         self.row = row
     }
 
+    // spec[impl session.grid.reorder]
     func target(at point: CGPoint) -> TaskRecord? {
         let key = model.showsArchive ? nil : grid.key(at: point, direction: direction)
-        if key != hovering?.hostIdentity { hovering = key.flatMap(row) }
-        return hovering
+        if let bound = hover.binding {
+            if key == bound.task.hostIdentity { return bound.task }
+            // A refresh can slide another card under the pointer. Wait
+            // until the drag leaves the original cell before retargeting.
+            if bound.grid.key(at: point, direction: bound.direction) == bound.task.hostIdentity { return nil }
+        }
+        let task = key.flatMap(row)
+        hover.binding = task.map { ($0, grid, direction) }
+        return task
     }
 
     func dropEntered(info: DropInfo) {
-        hovering = nil
+        hover.entered = true
+        hover.binding = nil
         _ = target(at: info.location)
     }
 
-    func dropExited(info: DropInfo) { hovering = nil }
+    func dropExited(info: DropInfo) { hover.exit() }
 
     func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: target(at: info.location) == nil ? .cancel : .copy)
+        DropProposal(operation: hover.entered && target(at: info.location) != nil ? .copy : .cancel)
     }
 
     func performDrop(info: DropInfo) -> Bool {
-        defer { hovering = nil }
-        guard let target = hovering, grid.key(at: info.location, direction: direction) == target.hostIdentity,
+        defer { hover.exit() }
+        guard hover.entered, let target = hover.binding?.task,
+              grid.key(at: info.location, direction: direction) == target.hostIdentity,
               !model.showsArchive, row(target.hostIdentity) != nil, GridMenu.isCurrent(target, store: store, model: model),
               let provider = info.itemProviders(for: [.utf8PlainText]).first else { return false }
         _ = provider.loadTransferable(type: String.self) { [weak store, weak model] result in

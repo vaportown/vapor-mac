@@ -769,6 +769,16 @@ final class SessionRenderTests: XCTestCase {
             XCTAssertTrue(host.bounds.contains(host.convert(point, from: nil)))
             return point
         }
+        // The model changes before the spring finishes moving the cards.
+        // Start the next action at the settled location.
+        func waitForCell(_ index: Int, at point: CGPoint) async throws {
+            let deadline = ContinuousClock.now + .seconds(3)
+            while try center(index) != point, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(16))
+                await layout()
+            }
+            XCTAssertEqual(try center(index), point)
+        }
         func viewport(_ view: NSView) -> VaporOverlayScrollView? {
             if let scroll = view as? VaporOverlayScrollView { return scroll }
             for child in view.subviews {
@@ -807,14 +817,15 @@ final class SessionRenderTests: XCTestCase {
             default:
                 // A fresh drag can move to another cell. Changing its
                 // headline while the drag is there keeps the binding.
-                XCTAssertEqual(try center(38), point)
                 drag.draggingLocation = try center(39)
                 XCTAssertFalse(receiver.draggingUpdated(drag).isEmpty)
                 store.state.tasks[38] = task(39, activity: "Editing files")
             }
             await layout()
             var expected = order()
-            XCTAssertEqual(drag.release(on: receiver), attempt == 3)
+            guard drag.release(on: receiver) == (attempt == 3) else {
+                return XCTFail("Unexpected drop result on attempt \(attempt)")
+            }
             if attempt == 3 {
                 expected.removeAll { $0 == source }
                 expected.insert(source, at: try XCTUnwrap(expected.firstIndex(of: tasks[39].hostIdentity)))
@@ -825,7 +836,11 @@ final class SessionRenderTests: XCTestCase {
             }
             await layout()
             XCTAssertEqual(order(), expected)
-            if attempt == 2 { try capture("removed") }
+            if attempt == 2 {
+                try await waitForCell(38, at: point)
+                try capture("removed")
+            }
+            if attempt == 3 { try await waitForCell(41, at: drag.draggingLocation) }
         }
         try capture("moved")
     }
@@ -842,7 +857,7 @@ final class SessionRenderTests: XCTestCase {
         let model = MainWindowModel(defaults: nil)
         let ids = tasks.map(\.hostIdentity)
         let grid = SessionGridBand.Document(ids: ids, columns: 2, size: CGSize(width: 120, height: 52), gap: 8, keep: [])
-        let drop = SessionBandDrop(grid: grid, direction: .leftToRight, store: store, model: model) {
+        let drop = SessionBandDrop(grid: grid, direction: .leftToRight, store: store, model: model, hover: .init()) {
             model.arrangement(store)[$0]
         }
         let point = CGPoint(x: 12, y: 18)
