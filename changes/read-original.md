@@ -1,1 +1,0 @@
-- Opening a large attachment in a session takes less time. Vapor still checks that the reply belongs to the selected turn before reading the attachment.
