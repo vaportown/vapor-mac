@@ -174,6 +174,15 @@ struct MainSettingsView: View {
                         .padding(VaporTheme.horizontalMargin)
                 }
             }
+        case .intelligence:
+            VaporSmoothScrollView(keepsTopVisible: true) {
+                IntelligenceSettings(store: store, overlayCoordinator: overlayCoordinator)
+                    .frame(maxWidth: Self.columnWidth, alignment: .leading)
+                    .padding(.horizontal, columnInset)
+                    .padding(.vertical, 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
         case .general:
             SettingsView(
                 store: store,

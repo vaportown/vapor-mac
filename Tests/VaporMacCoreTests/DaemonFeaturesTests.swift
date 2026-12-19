@@ -8,7 +8,7 @@ import XCTest
 /// One independent release boundary for discovery, setup and metadata.
 /// Keep prereleases of the pinned version in the upgrade cases.
 enum ManagedHostVersions {
-    static let patch = 70
+    static let patch = 75
     static let pinned = "0.7.\(patch)"
     static let currentAndNewer = [pinned, pinned + "+build.1", "0.7.\(patch + 1)"]
     static let earlier: [String] = (24..<patch).flatMap { number in
@@ -28,7 +28,8 @@ final class DaemonFeaturesTests: XCTestCase {
         {"host":"mac","features":[{"name":"events","levels":[]},{"name":"update","levels":[]},{"name":"history-turn-completion-v1","levels":[]},
          {"name":"local-forum-quotes-v1","levels":[]},{"name":"local-forum-quotes-origin-session-v1","levels":[]},
          {"name":"sessions-list-read-v1","levels":[]},{"name":"view-subscriptions-v1","levels":[]},{"name":"local-session-input-v1","levels":[]},
-         {"name":"history-auto-summaries-v1","levels":[]},{"name":"notes-v1","levels":[]},{"name":"notes-library-v1","levels":[]},{"name":"links-v1","levels":[]},
+         {"name":"history-auto-summaries-v1","levels":[]},{"name":"history-auto-summaries-v2","levels":[]},
+         {"name":"routing-review-v1","levels":[]},{"name":"notes-v1","levels":[]},{"name":"notes-library-v1","levels":[]},{"name":"links-v1","levels":[]},
          {"name":"paired-session-input-v1","levels":[]},{"name":"paired-session-decisions-v1","levels":[]},
          {"name":"files-preview-person-v1","levels":[]}],
          "log":{"id":"l","head":3,"lost":0},"version":"\(ManagedHostVersions.pinned)","daemonProtocol":{"min":1,"max":1},
@@ -37,7 +38,8 @@ final class DaemonFeaturesTests: XCTestCase {
         XCTAssertEqual(features.features, ["events", "update", "history-turn-completion-v1",
                                            "local-forum-quotes-v1", "local-forum-quotes-origin-session-v1",
                                            "sessions-list-read-v1", "view-subscriptions-v1", "local-session-input-v1",
-                                           "history-auto-summaries-v1", "notes-v1", "notes-library-v1", "links-v1",
+                                           "history-auto-summaries-v1", "history-auto-summaries-v2", "routing-review-v1",
+                                           "notes-v1", "notes-library-v1", "links-v1",
                                            "paired-session-input-v1", "paired-session-decisions-v1", "files-preview-person-v1"])
         // Local features advertised by the pinned host in events_v2.rs. A newly required feature must
         // be present in the release that the installer actually supplies.
@@ -59,7 +61,8 @@ final class DaemonFeaturesTests: XCTestCase {
         let current = ManagedHostVersions.currentAndNewer
         let versions = older + current
         let complete = [turn, quotes, origin, "sessions-list-read-v1", "view-subscriptions-v1",
-                        "local-session-input-v1", "history-auto-summaries-v1"]
+                        "local-session-input-v1", "history-auto-summaries-v1",
+                        "history-auto-summaries-v2", "routing-review-v1"]
         // Every release adds four spellings. Compute each independent feature
         // combination once across all versions and check the results in order.
         let cases: [([String], String?)] = [
@@ -124,10 +127,41 @@ final class DaemonFeaturesTests: XCTestCase {
         }
     }
 
+    // spec[verify naming.compat.features]
+    func testOlderSummarySettingsRemainAvailableDuringAnIntelligenceUpdate() {
+        let prior = ["history-turn-completion-v1", "local-forum-quotes-v1", "local-forum-quotes-origin-session-v1",
+                     "sessions-list-read-v1", "view-subscriptions-v1", "local-session-input-v1", "history-auto-summaries-v1"]
+        let summaries = "history-auto-summaries-v2", routing = "routing-review-v1"
+        let target = ManagedHostVersions.pinned
+        func host(_ version: String, _ extra: [String], managed: Bool = true, pending: Bool = false) -> DaemonCapabilitySet {
+            let meta = DaemonFeatures(version: version, features: prior + extra,
+                                      updatePending: pending ? .init(version: target) : nil, liveSessions: 1)
+            return DaemonCapabilitySet(healthVersion: version, features: meta, managesDefaultHost: managed)
+        }
+
+        for advertised in [[], [summaries], [routing]] {
+            let old = host("0.7.74", advertised)
+            XCTAssertTrue(old.needsUpdate)
+            XCTAssertTrue(old.features?.features.contains(DaemonCapabilitySet.automaticSummaries) == true)
+            let staged = host("0.7.74", advertised, pending: true)
+            XCTAssertFalse(staged.needsUpdate)
+            XCTAssertTrue(staged.updateMessage?.contains("session finishes") == true)
+            let custom = host("0.7.74", advertised, managed: false)
+            XCTAssertFalse(custom.needsUpdate)
+            XCTAssertNil(custom.updateMessage)
+            let missing = host(target, advertised)
+            XCTAssertFalse(missing.needsUpdate)
+            XCTAssertTrue(missing.updateMessage?.contains(advertised.contains(summaries) ? "Routing" : "Summary model") == true)
+        }
+        let backport = host("0.7.74", [summaries, routing])
+        XCTAssertFalse(backport.needsUpdate)
+        XCTAssertNil(backport.updateMessage)
+    }
+
     func testManagedHostMissingOnlySessionInput() {
         let previous = ["history-turn-completion-v1", "local-forum-quotes-v1", "local-forum-quotes-origin-session-v1",
                         "sessions-list-read-v1", "view-subscriptions-v1", "local-session-vapor-approve-v1",
-                        "history-auto-summaries-v1"]
+                        "history-auto-summaries-v1", "history-auto-summaries-v2", "routing-review-v1"]
         let target = String(LocalDaemonDiscovery.pinnedRelease.dropFirst())
         func host(_ version: String, replies: Bool = false, managed: Bool = true, pending: Bool = false) -> DaemonCapabilitySet {
             let meta = DaemonFeatures(version: version, features: previous + (replies ? ["local-session-input-v1"] : []),

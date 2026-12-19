@@ -923,7 +923,7 @@ private struct SessionUpdates: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .vaporSessionSlots(tasks: store.state.filteredTasks, client: store.allowConnections ? store.client : nil,
-                               hostId: store.state.selectedHostId, visible: store.isMainWindowOpen)
+            .vaporSessionSlots(pool: store.state, client: store.allowConnections ? store.client : nil,
+                               visible: store.isMainWindowOpen)
     }
 }

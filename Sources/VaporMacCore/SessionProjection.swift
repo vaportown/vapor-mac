@@ -16,28 +16,53 @@ struct SessionProjectionSource: Equatable, Sendable {
     var rows: [TaskRecord] {
         didSet {
             revision = SessionListRevision()
+            replacement = nil
             ordered = false
         }
     }
     private(set) var revision = SessionListRevision()
+    private(set) var replacement: (base: SessionListRevision, offset: Int)?
 
-    // The public list can be set or edited directly. Only trust the order
-    // established by a previous event until the next such write.
+    // Only the tracked list and the event reducer establish order. Direct
+    // writes to the public list, including nested edits, invalidate it.
     private var ordered = false
 
-    mutating func update(_ task: TaskRecord, replacing index: Int?) {
-        let wasOrdered = ordered
-        Self.update(&rows, replacing: index, with: task, ordered: wasOrdered)
+    init(tracking tasks: [TaskRecord]) {
+        rows = PoolReducer.trackedTasks(tasks)
         ordered = true
     }
 
-    private static func update(_ rows: inout [TaskRecord], replacing index: Int?, with task: TaskRecord, ordered: Bool) {
+    // A refresh gets a new revision. Never carry a replay's last edit across
+    // the boundary between the temporary list and the displayed one.
+    mutating func replace(with source: Self) {
+        rows = source.rows
+        ordered = source.ordered
+    }
+
+    mutating func remove(at index: Int) {
+        let wasOrdered = ordered
+        rows.remove(at: index)
+        ordered = wasOrdered
+    }
+
+    mutating func update(_ task: TaskRecord, replacing index: Int?) {
+        let wasOrdered = ordered
+        let before = revision
+        let sameRow = wasOrdered && index.map {
+            SessionIdentity.same(rows[$0].id, task.id) && SessionIdentity.same(rows[$0].hostId, task.hostId)
+        } == true
+        let destination = Self.update(&rows, replacing: index, with: task, ordered: wasOrdered)
+        ordered = true
+        if sameRow, let destination { replacement = (before, destination) }
+    }
+
+    private static func update(_ rows: inout [TaskRecord], replacing index: Int?, with task: TaskRecord, ordered: Bool) -> Int? {
         let limit = PoolState.maxTrackedTasks
         guard ordered else {
             if let index { rows[index] = task } else { rows.append(task) }
             rows.sort(by: PoolReducer.precedes)
             if rows.count > limit { rows.removeLast(rows.count - limit) }
-            return
+            return nil
         }
 
         // Binary search the list without its old occupant. Match a stable sort:
@@ -54,15 +79,16 @@ struct SessionProjectionSource: Equatable, Sendable {
         }
         if let index, index == low {
             rows[index] = task
-            return
+            return low
         }
         if let index {
             rows.remove(at: index)
         } else if rows.count == limit {
-            if low == limit { return }
+            if low == limit { return nil }
             rows.removeLast()
         }
         rows.insert(task, at: low)
+        return low
     }
 
     init(rows: [TaskRecord]) { self.rows = rows }
@@ -81,13 +107,17 @@ private func sessionPositions(_ tasks: [TaskRecord]) -> [String: Int]? {
 }
 
 extension SessionGridLayout {
+    /// The tracked list and a second set of manager cards can share a document.
+    /// This bounds retained layout work independently of the host event limit.
+    package static let retainedRowLimit = 2 * PoolState.maxTrackedTasks
+
     /// spec[impl session.grid.stable-order]
     /// The base grid combines all three open buckets before applying marks and subject order.
     /// Latest is a separate projection. The caller must have the same marks and host
     /// and an unfiltered grid. The menu and search keep the presenter's own ordering.
     package func refreshingActivity(_ tasks: [TaskRecord], lookup: SessionMarks.Lookup,
                                     groupsBySubject: Bool, showingArchive: Bool) -> SessionGridLayout? {
-        guard !tasks.isEmpty, tasks.count <= PoolState.maxTrackedTasks,
+        guard !tasks.isEmpty, tasks.count <= Self.retainedRowLimit,
               var positions = sessionPositions(tasks) else { return nil }
         func refreshed(_ rows: [TaskRecord], recent: Bool = false) -> [TaskRecord]? {
             var result: [TaskRecord] = []

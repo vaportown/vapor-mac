@@ -352,6 +352,28 @@ public struct PoolState: Equatable, Sendable {
         _modify { yield &sessionSource.rows }
     }
     public var sessionListRevision: SessionListRevision { sessionSource.revision }
+
+    package mutating func installSessions(_ list: PreparedSessionList) {
+        sessionSource.replace(with: list.tracked)
+    }
+
+    mutating func installSessions(from refreshed: PoolState) {
+        sessionSource.replace(with: refreshed.sessionSource)
+    }
+
+    /// A single accepted event can move a row in the feed without changing
+    /// the grid order. Direct edits, insertions, and skipped revisions need
+    /// the complete list. No old task or chain of revisions is retained.
+    package var sessionReplacement: (base: SessionListRevision, row: TaskRecord)? {
+        guard let replacement = sessionSource.replacement else { return nil }
+        return (replacement.base, sessionSource.rows[replacement.offset])
+    }
+
+    package func changedSession(since previous: SessionListRevision) -> TaskRecord? {
+        guard let replacement = sessionReplacement, replacement.base == previous else { return nil }
+        return replacement.row
+    }
+
     public var projects: [ProjectInfo]
     public var hosts: [HostSummary]
     // A host catalog can outlive its socket. Keep cached names for offline views,
@@ -510,7 +532,7 @@ public enum PoolReducer {
 
     /// Replaces the tracked task list with deterministic sorting and cap (`maxTrackedTasks`).
     public static func setTasks(state: inout PoolState, tasks: [TaskRecord]) {
-        state.tasks = trackedTasks(tasks)
+        state.sessionSource = SessionProjectionSource(tracking: tasks)
     }
 
     /// Retain indices while deduplicating and sorting a complete history. Only
@@ -545,7 +567,7 @@ public enum PoolReducer {
     /// host must match too: another Mac may have a task with the same ID.
     public static func removeDismissedTask(state: inout PoolState, taskId: String, hostId: String?) {
         if case .found(let idx) = taskMatch(in: state.tasks, id: taskId, hostId: hostId) {
-            state.tasks.remove(at: idx)
+            state.sessionSource.remove(at: idx)
         }
     }
 
@@ -556,7 +578,10 @@ public enum PoolReducer {
     private static func taskMatch(in tasks: [TaskRecord], id: String, hostId: String?) -> TaskMatch {
         var candidate: Int?
         var multiple = false
-        for i in tasks.indices where SessionIdentity.same(tasks[i].id, id) {
+        // Reject unrelated IDs with Swift's fast string comparison. Canonically
+        // equivalent spellings can name different sessions, so a match must
+        // also have the same bytes.
+        for i in tasks.indices where tasks[i].id == id && SessionIdentity.same(tasks[i].id, id) {
             if SessionIdentity.same(tasks[i].hostId, hostId) { return .found(i) }
             if candidate != nil { multiple = true }
             candidate = i
@@ -696,13 +721,14 @@ public enum PoolReducer {
         case .taskUpdated(var task):
             let eventHost = task.hostId ?? hostId
             task.hostId = eventHost
+            let checkAttention = state.hasInitialSnapshot && task.needsYou
             let previousTask: TaskRecord?
             switch taskMatch(in: state.tasks, id: task.id, hostId: eventHost) {
             case .found(let idx):
                 guard task.updatedAtSecs >= state.tasks[idx].updatedAtSecs else {
                     return []
                 }
-                previousTask = state.tasks[idx]
+                previousTask = checkAttention ? state.tasks[idx] : nil
                 task.hostId = eventHost ?? state.tasks[idx].hostId
                 state.sessionSource.update(task, replacing: idx)
             case .missing:
@@ -711,6 +737,7 @@ public enum PoolReducer {
             case .ambiguous:
                 return []
             }
+            guard checkAttention else { return [] }
             let needsYouIntent = state.notificationPolicy.evaluateNeedsYou(
                 task: task,
                 previous: previousTask,

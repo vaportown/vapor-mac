@@ -155,6 +155,7 @@ FAMILIES = {
         ["UserDefaults", "NSUserDefaults", "AppStorage", "CFPreferences"],
         {DELEGATE, "Sources/VaporApp/ScopedSessionsWindow.swift", "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/MainWindow/WindowDragArea.swift",
          "Sources/VaporApp/NotificationLaunch.swift", "Sources/VaporApp/OnboardingWindow.swift",
+         "Sources/VaporApp/IntelligenceSettings.swift",
          "Sources/VaporApp/PanelShortcutController.swift", PERMISSIONS, "Sources/VaporApp/PoolStore+Identity.swift",
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporMacCore/KeychainTokenStore.swift", "Sources/VaporUI/LocalModelSettings.swift",
          "Sources/VaporUI/PanelSizes.swift",
@@ -370,6 +371,8 @@ DEFAULTS_KEYS = {
     "Sources/VaporApp/MainWindow/WindowDragArea.swift": {'"AppleActionOnDoubleClick"'},
     "Sources/VaporApp/NotificationLaunch.swift": {"key"},
     "Sources/VaporApp/OnboardingWindow.swift": {"OnboardingPolicy.completedKey"},
+    # One host identifier hides the invitation. No permissions, input, or model choice.
+    "Sources/VaporApp/IntelligenceSettings.swift": {"Self.hostKey"},
     "Sources/VaporApp/KeepAwakeController.swift": {"preferenceKey", "keepUnlockedPreferenceKey"},
     "Sources/VaporApp/PanelShortcutController.swift": {"PanelShortcutSetting.defaultsKey"},
     PERMISSIONS: {"Self.automationKey"},

@@ -15,6 +15,52 @@ final class SessionProjectionTests: XCTestCase {
                    facets: ["sample": .string(text)])
     }
 
+    // spec[verify session.grid.activity]
+    func testFirstEditAfterAListReadOrRemovalKeepsTheOtherSessions() throws {
+        let composed = "caf\u{e9}", decomposed = "cafe\u{301}"
+        let rows = [row("First", id: decomposed), row("Second", id: composed), row("Gone", id: "gone")]
+        var state = PoolState()
+        func edit(_ title: String) {
+            let before = state.sessionListRevision
+            let change = row(title, id: composed)
+            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(change), nowSecs: 10)
+            XCTAssertEqual(state.changedSession(since: before)?.title, title)
+            XCTAssertEqual(state.tasks.map(\.title), ["First", title])
+            XCTAssertEqual(state.tasks.map { Array($0.id.utf8) }, [Array(decomposed.utf8), Array(composed.utf8)])
+        }
+
+        // A socket removal raced the list read. The baseline must be replaced,
+        // but the first edit after replay has an identifiable predecessor.
+        let body = String(decoding: try JSONEncoder().encode(rows), as: UTF8.self)
+        var feed = SurfaceFeed()
+        func receive(_ json: String) throws {
+            let frame = try JSONDecoder().decode(SurfaceFrame.self, from: Data(json.utf8))
+            _ = feed.apply(frame, state: &state, now: 9)
+        }
+        let fresh = state.sessionListRevision
+        try receive(#"{"kind":"event","sequence":2,"body":{"type":"task_removed","task_id":"gone"}}"#)
+        try receive(#"{"kind":"http","sequence":3,"started_sequence":1,"status":200,"resource":"tasks","body":\#(body)}"#)
+        XCTAssertNotEqual(fresh, state.sessionListRevision)
+        XCTAssertNil(state.changedSession(since: fresh))
+        edit("After replay")
+
+        PoolReducer.setTasks(state: &state, tasks: Array(rows.prefix(2)))
+        edit("After refresh")
+        _ = PoolReducer.reduce(state: &state, event: .taskUpdated(rows[2]), nowSecs: 11)
+        let beforeRemoval = state.sessionListRevision
+        PoolReducer.removeDismissedTask(state: &state, taskId: "gone", hostId: nil)
+        XCTAssertNil(state.changedSession(since: beforeRemoval))
+        edit("After removal")
+
+        // Removing a row cannot establish order for a direct, unsorted write.
+        state.tasks = rows.reversed()
+        PoolReducer.removeDismissedTask(state: &state, taskId: "gone", hostId: nil)
+        let unproven = state.sessionListRevision
+        _ = PoolReducer.reduce(state: &state, event: .taskUpdated(rows[1]), nowSecs: 12)
+        XCTAssertNil(state.changedSession(since: unproven))
+        XCTAssertEqual(state.tasks.map(\.title), ["First", "Second"])
+    }
+
     /// spec[verify sync.compat.released-apps+2]
     func testEquivalentSpellingDoesNotReturnThePreviousPromptOrFacet() throws {
         let bridge = VaporAppCoreBridge(explicitLibraryPath: "/fixture/absent")
@@ -23,6 +69,35 @@ final class SessionProjectionTests: XCTestCase {
         let current = try XCTUnwrap(bridge.sessionGroups([second], query: "").working.first)
         XCTAssertEqual(Array(current.prompt.utf8), Array(second.prompt.utf8))
         XCTAssertEqual(Array(try XCTUnwrap(current.facets["sample"]?.stringValue).utf8), Array(second.prompt.utf8))
+    }
+
+    // spec[verify session.grid.stable-order]
+    func testOneKnownReplacementSurvivesSortingButNeverANestedEditOrSecondEvent() {
+        var state = PoolState(tasks: [row("start"), row("other", id: "two")])
+        func send(_ value: String) {
+            _ = PoolReducer.reduce(state: &state, event: .taskUpdated(row(value)), nowSecs: 5)
+        }
+        let unsorted = state.sessionListRevision
+        send("first")
+        XCTAssertNil(state.changedSession(since: unsorted))
+        let first = state.sessionListRevision
+        send("second")
+        let second = state.sessionListRevision
+        XCTAssertEqual(state.changedSession(since: first)?.prompt, "second")
+        XCTAssertNil(state.changedSession(since: second))
+        let branch = state
+        send("third")
+        XCTAssertNil(state.changedSession(since: first))
+        XCTAssertEqual(state.changedSession(since: second)?.prompt, "third")
+        XCTAssertEqual(branch.changedSession(since: first)?.prompt, "second")
+        state.tasks[0].facets["edited"] = .string("new")
+        XCTAssertNil(state.changedSession(since: second))
+        let edited = state.sessionListRevision
+        send("fourth")
+        XCTAssertNil(state.changedSession(since: edited))
+        let beforeAddition = state.sessionListRevision
+        _ = PoolReducer.reduce(state: &state, event: .taskUpdated(row("new", id: "added")), nowSecs: 6)
+        XCTAssertNil(state.changedSession(since: beforeAddition))
     }
 
     func testSDKListRevisionTracksNestedWritesButPreservesPoolValueSemantics() {

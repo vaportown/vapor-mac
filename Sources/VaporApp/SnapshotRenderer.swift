@@ -477,15 +477,14 @@ enum SnapshotRenderer {
         }
         let form = AutomaticSummaryForm { arguments in
             guard arguments == ["history", "auto-summaries", "status"] else { throw CocoaError(.userCancelled) }
-            return Data(#"{"enabled":true,"source":"claude","daily_microfuel":20000000,"per_turn_microfuel":2000000,"used_microfuel":19000000,"since":1}"#.utf8)
+            return Data(#"{"enabled":true,"source":"claude","daily_microfuel":20000000,"per_turn_microfuel":2000000,"used_microfuel":19000000,"since":1799222400}"#.utf8)
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(VaporTheme.panelBg)
         .environment(\.accessibilityEnabled, true)
         try renderPNG(view: form, to: allowance, size: CGSize(width: 394, height: 364)) { host in
-            let toggle = try element(in: host, id: "vapor.settings.summaries")
-            guard toggle.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
+            _ = try element(in: host, id: "vapor.summaries.edit", enabled: true)
             _ = try element(in: host, id: "vapor.settings.summaries.fuel")
             _ = try element(in: host, text: "Turn off summaries", enabled: true)
         }
@@ -501,10 +500,10 @@ enum SnapshotRenderer {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(VaporTheme.panelBg)
         .environment(\.accessibilityEnabled, true)
-        try renderPNG(view: setup, to: session, size: CGSize(width: 320, height: 390)) { host in
+        try renderPNG(view: setup, to: session, size: CGSize(width: 320, height: 470)) { host in
             let toggle = try element(in: host, id: "vapor.session.summaries.setup")
             guard reads == 0, toggle.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
-            _ = try element(in: host, text: "Send Claude Code to Claude Sonnet", enabled: true)
+            _ = try element(in: host, text: "Send to Claude Sonnet", enabled: true)
             guard reads == 1 else { throw CocoaError(.userCancelled) }
         }
         return [before.path, after.path, staged.path, allowance.path, session.path]
@@ -827,6 +826,11 @@ enum SnapshotRenderer {
                 ]
                 return makeMainWindow(store: s) { model, _ in
                     model.showSettings(.tools)
+                }
+            }),
+            ("36a-main-settings-intelligence.png", size, {
+                makeMainWindow(store: store(mainWindowTasks(nowSecs: baseNow))) { model, _ in
+                    model.showSettings(.intelligence)
                 }
             }),
             ("37-main-settings-general.png", size, {

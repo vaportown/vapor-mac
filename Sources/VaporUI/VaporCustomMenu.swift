@@ -145,10 +145,11 @@ public final class VaporOverlayCoordinator {
 
     public var isMenuOpen: Bool { activeMenu != nil || modelPicker != nil || hoverCard?.interactive == true }
 
-    public func showModelPicker(preference: Binding<SessionModelPreference>, openLocal: (@MainActor () -> Void)? = nil,
+    public func showModelPicker(preference: Binding<SessionModelPreference>, sourceFrame: CGRect? = nil,
+                                openLocal: (@MainActor () -> Void)? = nil,
                                 checkSupport: @escaping @MainActor () async -> Bool?) {
         dismiss()
-        modelPicker = VaporSessionModelPicker(preference: preference, openLocal: openLocal, checkSupport: checkSupport)
+        modelPicker = VaporSessionModelPicker(preference: preference, sourceFrame: sourceFrame, openLocal: openLocal, checkSupport: checkSupport)
     }
 
     @ObservationIgnored public var onSearchMenuDismiss: (() -> Void)?
@@ -649,7 +650,7 @@ public final class VaporViewHandle {
 
     /// Document and overlay can have different SwiftUI roots. Read their native
     /// coordinates on activation, including a scroll since the last layout.
-    @MainActor func bounds(in overlay: VaporViewHandle) -> CGRect? {
+    @MainActor package func bounds(in overlay: VaporViewHandle) -> CGRect? {
         guard let view, let host = overlay.view, view.window != nil, view.window === host.window,
               !view.bounds.isEmpty else { return nil }
         let rect = view.convert(view.bounds, to: host)
@@ -688,6 +689,12 @@ struct VaporViewHandleReader: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) { handle.view = uiView }
 }
 #endif
+
+extension View {
+    package func vaporMenuAnchor(_ handle: VaporViewHandle) -> some View {
+        background(VaporViewHandleReader(handle: handle))
+    }
+}
 
 private struct VaporHoverAnchorKey: PreferenceKey {
     static let defaultValue: CGRect = .zero
@@ -814,7 +821,7 @@ public struct VaporMenuOverlayHost: View {
             if let picker = coordinator.modelPicker {
                 #if os(macOS)
                 Color.clear.contentShape(Rectangle()).onTapGesture { coordinator.dismiss() }
-                VaporAnchoredCardLayout(anchor: coordinator.modelPickerAnchor, prefersAbove: false) {
+                VaporAnchoredCardLayout(anchor: picker.sourceFrame ?? coordinator.modelPickerAnchor, prefersAbove: false) {
                     VaporSessionModelPanel(picker: picker, dismiss: coordinator.dismiss).frame(width: 240)
                 }
                 #else

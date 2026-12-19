@@ -38,14 +38,14 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Compared the 60 labels and 25 paths in each theme with the README and dispatch code. The optional menu binding still starts off and suggests Option-Space. Command-O opens sessions and Command-Return sends from the menu. The new offline chat uses its own window or menu mode and text-only paste. Provider selection in Manage still opens a draft and dispatch chooses an eligible login at send time. Checked the Sparkle feed, signing key and postponement during active chat or recording. Vapor 0.7.70 uses the selected project and available Rex panes with a default cap of four. Terminal launches can run independently.",
-    "fingerprint": "d0e7e94de95ac36cc43ac01d863743d12993db82cc00d9da2babaf87dcc3f063"
+    "evidence": "Reviewed both diagram themes, shortcuts, and text alternatives against the window, menu handlers, and Sparkle settings. The setup replay shows the optional shortcut after the summary choice. The composer tests cover drafts, attachments, and provider selection. In Vapor v0.7.75 dispatch.rs defaults to four panes per Rex window. The direct terminal commands start in place. Summary configuration does not alter dispatch.",
+    "fingerprint": "2ace0c1e05a06c4b2e510a3b7f50ba6f32821fa3b527bb2691b7a4b87c6e3a54"
   },
   "dispatch.recovery": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "The model picker, queued, pending dispatch, identity, timeout, sequence and file tests passed. I checked the two-line café prompt, model refusal, unconfirmed card, Check launch and recovered session across the offscreen menu and window captures. The tests preserve the original selection through restart and exercise missing capabilities, stale replies, failed writes and connection changes. Checked the receipt capability and CLI arguments against the local caller and host guards in 0.7.70 model_dispatch.rs. state.rs looks up the receipt under the placement lock before launch. A lookup with no match stops there.",
-    "fingerprint": "e7b684c1042496e17096c8b4164510e283f6189a77fc7cae9fb79b69aafae43d"
+    "evidence": "The Mac model picker and pending launch suites passed, including mismatched receipts, timeout, restart, queued writes, and sequence changes. Replayed the two-line draft, model refusal, and Check launch. Both receipt features identify the local host. Vapor v0.7.75 model_dispatch.rs checks the caller and destination, then state.rs returns a matching receipt or a lookup failure before creating a pane.",
+    "fingerprint": "cd4a1d9894451ba58bd8e584bb657d3290e30ca7df902f3651f523b71bf5ea8a"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -56,26 +56,26 @@
   "host.install": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "All 20 installer tests passed with disposable directories and stubbed downloads. Checked the app-only, host-only and --with-vapor paths. Startup requires --start-new-host on a new installation. An existing managed pair or service does not enter that path.",
-    "fingerprint": "20c37be2040ae2b1459fa82bfdf4c633291b9f6f5578a2084bc07cd7918a6dd9"
+    "evidence": "Ran all 20 test-host-install.py fixtures with disposable destinations and stub downloads for v0.7.75. Compared the application, --host-only, and --with-vapor paths in install.sh. Only --start-new-host requests startup on a fresh installation. Managed services and partial pairs prevent that path.",
+    "fingerprint": "8ad1ec0c26feb799887e9f463dc49d04bdda34d55f9b587aa25cd8389028ff92"
   },
   "host.release": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "scripts/install.sh and LocalDaemonDiscovery select v0.7.70. I checked the bundled installer, versioned fallback and the fresh and update arguments. The 20 installer fixtures and the native host setup tests passed. The signed release archive and Swift bindings also match the pinned version.",
-    "fingerprint": "38e77fe0b76185b4920d80cb20d78b738043d0bae3c40610aee9e18a3642ec89"
+    "evidence": "Compared VAPOR_PINNED_RELEASE and LocalDaemonDiscovery.pinnedRelease with the Vapor v0.7.75 tag 97af7ddc. Both select v0.7.75. The 20 installer tests and 11 capability tests passed. The bundled and versioned Terminal commands start only a fresh host. The tag advertises summary model selection and routing review in events_v2.rs.",
+    "fingerprint": "20b6ed2786b4ded87af4a087a906bdf1354e177cd115005087d5c19909f8b6c7"
   },
   "host.update": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Traced Update daemon from the menu to the local managed host check, version comparison and explicit Terminal command. The installer tests cover a loaded service, running process, occupied port, current and newer binary pairs and an earlier unmanaged installation. Checked the offscreen 0.6.4 to 0.7.70 update prompt and the fresh setup separately.",
-    "fingerprint": "de71b8921648d878fe322fcc77f8d6f4e4aa0b55d0bef9f0ec7e8745718e26f7"
+    "evidence": "Followed Update daemon from ProviderLoginsSection through PoolStore.installLocalDaemon and hostInstallCommand to Terminal. The action requires the managed endpoint and the displayed version. The v0.7.75 installer tests passed for a loaded agent, running process, occupied port, unmanaged installation, and matching current and newer pairs.",
+    "fingerprint": "a1fd3192ba2f6390a8f20d12f47bd28022fa0e79d19fd87adf1aaa521cfe6684"
   },
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "On the combined reader and recording change, vlint 0.9.3 resolved 90 journeys, 40 commands, 396 sources and 622 image steps out of 628. The Tests map resolved reply-and-reconnect with 4 image steps. Offscreen Mac walks of panel-library, mission-notes, forum-return-to-list, spaces-return-to-list, apps-return-to-list, send-from-menu, read-session-chapters, session-work-windows and reply-and-reconnect each exited 0 and wrote their checkpoints to the directory vlint supplied. On the reader change, connected-withdrawn.png showed Disconnected with no chapter or draft, connected-restored.png showed the latest result above the unsent draft with Reply available, and session-original-withdrawn.png kept both labels hidden beside Try again with the draft intact. Nine focused Mac suites passed 136 tests, including 15 meeting tests. All 51 scope tests and 654 Cumulus cases passed. The iPhone simulator groups, including ios-meeting-notes, ios-history-restored and the boot recheck in replay-ios.sh, have not run on this change and wait for CI.",
-    "fingerprint": "8df56e6146f70ca114331789118a315b8376c77aa10844c75e26fd199d04ede0"
+    "evidence": "On ef5787c0 with Intelligence, vlint v0.9.3 mapped 91 journeys, 41 commands, 403 source files, and 637 image steps. It rejected version 2 and a missing action, accepted a note, and counted an extra step. Replayed 30 Mac Home journeys and four covering session windows, history, detail scrolling, and older previews. Verified 234 distinct PNG files. Traced VLINT_WALK_DIR through the window, compact prompt, iOS, and share replays. The simulator and display tests run on dedicated machines.",
+    "fingerprint": "04842e556ea01c36d9d336f9cdd59536fc73fe034d48acd5f1e557d0a73eb964"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -98,20 +98,20 @@
   "reset.request": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "ClaimResetHostSafetyTests passed for host selection, stale replies, and local sign-in. LoginReadingTests confirmed Claim reset appears once and Settings routes to browser setup. The manager offers Check for reset at 98 percent without an earned offer. Both reset paths call claimReset with the selected host and person as requester. The renewal and slot actions use separate endpoints.",
-    "fingerprint": "e0c38a6e5e7c90bf0816ff463b65ab96bb1fbd3f92c0f6a8f94da42a05b7ceb0"
+    "evidence": "Compared the Logins capture with ProviderLoginsSection and PoolStore on c5644dc3 with Intelligence. Check for reset requires 9,800 basis points without an offer. Claim reset appears with an offer. Both actions send the selected host and person mark. Reviewed submitted and restored notices. Request and host safety tests passed on synthetic inputs. The capture shows both estimates and all four tabs.",
+    "fingerprint": "997db06122e4815513e23688adce1213fd7b306b1d89cc14093631dfc8c3e49f"
   },
   "reset.sign-in": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "LoginReadingTests.testClaimAndOptionalBrowserSetupRemainAvailableThroughManage and the local sign-in host revalidation test in ClaimResetHostSafetyTests passed. The managed host and loopback browser gates remain. The Claude branch uses its harness ID and claude.ai/settings/usage with Return to agent. The Google branch applies only to Antigravity.",
-    "fingerprint": "55442947dc2f48188fe1abad3a007af8240b8cdf6f1afa986cb9a4a549ee55a1"
+    "evidence": "Replayed the Claude menu on c5644dc3 with Intelligence. Sign in to claude.ai appears after Claim reset. ProviderLoginsSection selects the Claude action on a local login with Browser. openBrowserSignIn verifies the host and login, then supplies the usage URL, daemon URL, and Return to agent prompt. The host safety tests passed with synthetic targets. No browser opened.",
+    "fingerprint": "9c47fa42e9e0ab6241bb87fd99dc0fed0e6ff3daf37ff8262f83633f90515c5a"
   },
   "review.scope": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Cumulus 0.16.0 matches the CI pin at 7ac3b29c. On tree 0e522b41, 655 cases, 10 phone probes, and 7 document probes passed. Verified that all 654 baseline cases remain equivalent, including the 6 replay edits run individually. The runner rejected a missed document change and an unexpected exit code on a quiet edit. A disposable checkout verified 17 guide edits, the new fixture reference, read-only evidence generation, the Accessibility qualifier, source-only filtering, shortcut defaults, split text, exclusions, an exact move, term additions and removals, a missing base, and unrelated headings. Required rejected failed and skipped detection.",
-    "fingerprint": "e1bb677b55699e1d04122cfe2bf926dd51f0777bac135aff561ebef49e31ec49"
+    "evidence": "Cumulus 0.16.0 at the CI pin 7ac3b29c and 0.18.0 each passed 649 cases, 18 image probes, and seven document probes. Compared all 674 inputs and expected results before and after moving eight iPhone image probes. A disposable checkout verified 18 command and guide edits, read-only review generation, the Accessibility qualifier and source filter, both shortcut defaults, two nearby headings, a split paragraph, exclusion and exact move, a missing base, and terms added and removed. Required rejected failed and skipped detection.",
+    "fingerprint": "c4e2275d663dd08f7df26f67f2e97990e625184e2cf308f49dc1b7aca6ae127d"
   },
   "rex.requirements": {
     "assessment": "supported",
@@ -122,14 +122,14 @@
   "rotation.handoff": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "In Vapor 0.7.70 swap.rs waits for replacement admission and checks the original input, native progress and refusal again before changing the writer. CodexHistory and Claude public_history retain at most 20 public turns. The optional staged transcript and terminal context can contain private information. Checked the Antigravity screen matcher for both quota notices, error ID, reset and editor state. The switch path checks fresh conversation evidence and does not start from a log line alone.",
-    "fingerprint": "d4527083290977e1e40a890cd6ae9d561817cfdd608aef7d7cc2532b8c04764b"
+    "evidence": "Vapor v0.7.75 swap.rs checks replacement readiness, drains the original, and checks input, progress, and refusal again. Claude public_history and CodexHistory limit public turns to 20. Transcript paths are optional. antigravity_screen.rs checks the notice, reset, error ID, and editor. The log check in swap.rs cannot authorize a switch alone.",
+    "fingerprint": "ef02202d4aeda849bee4bf8f0203a3590ed1fe5612f823236f91f4cb6d480c2d"
   },
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-18",
-    "evidence": "Checked the archive patch on top of c5644dc3. SessionGridAppTests, MainWindowKeysTests and OlderSessionTests passed for Stop, typing, host changes, confirmation, paging, search and cursors. In the v0.7.70 daemon, state/archive.rs rechecks the pane, update time and open questions. SessionArchive marks only a confirmed close. Unarchive edits local marks. SessionGridTests verified newest first and ties by host identity. Read the 24-row limit and footer separately. Compared the two archived cells, Unarchive menu, filtered build and return to Sessions in the offscreen replay. Retry filled the row beside report 25, then the preview opened under 26.",
-    "fingerprint": "e0d1756363fe83c09233d62568318cdc6900b59505167cc92058f5cbea144847"
+    "evidence": "Compared SessionGridAppTests, MainWindowKeysTests, and OlderSessionTests with SessionGrid and its archive menu. The host, connection, Stop, confirmation, typing, paging, filter, and retry cases passed. The grid orders local marks by archive time and reveals 24 at a time. In Vapor v0.7.75 state/archive.rs rechecks the owner, open questions, and original pane. Unarchive edits a local mark.",
+    "fingerprint": "35bb9733c55803062b4fb5c852ce3d971289ea2a73b08cce244aa80879b0bf2d"
   },
   "session.prompts": {
     "assessment": "supported",

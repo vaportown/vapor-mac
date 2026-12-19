@@ -77,14 +77,18 @@ public enum PermissionStatus: Equatable, Sendable {
 public enum OnboardingPage: Int, CaseIterable, Sendable {
     case welcome
     case install
+    case routing
     case permissions
+    case summaries
     case ready
 
     public var title: String {
         switch self {
         case .welcome: return "Welcome"
         case .install: return "Install"
+        case .routing: return "Routing"
         case .permissions: return "Permissions"
+        case .summaries: return "Summaries"
         case .ready: return "Try it"
         }
     }

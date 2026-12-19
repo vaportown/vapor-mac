@@ -650,7 +650,7 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn(command, (ROOT / "AGENTS.md").read_text())
         script = runpy.run_path(str(ROOT / "scripts/check-cumulus.py"))
         cases = json.loads(script["CASES"].read_bytes())
-        self.assertEqual(len(cases), 10)
+        self.assertEqual(len(cases), 18)
         documents = json.loads(script["DOCUMENT_CASES"].read_bytes())
         self.assertEqual(len(documents), 7)
         self.assertEqual(sum(not edit["expect"] for edit in documents.values()), 2)

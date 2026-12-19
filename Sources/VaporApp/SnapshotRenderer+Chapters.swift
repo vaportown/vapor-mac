@@ -423,14 +423,23 @@ extension SnapshotRenderer {
     static func chapterText(in node: AnyObject) -> [String] {
         guard let root = node as? NSObject else { return [] }
         var words: [String] = []
-        var pending = [root]
+        var pending: [(NSObject, String?)] = [(root, nil)]
         var seen = Set<ObjectIdentifier>()
-        while let item = pending.popLast() {
+        while let (item, parentValue) = pending.popLast() {
             guard seen.insert(ObjectIdentifier(item)).inserted else { continue }
-            for key in [#selector(NSView.accessibilityLabel), #selector(NSView.accessibilityValue)] {
-                if item.responds(to: key), let text = item.perform(key)?.takeUnretainedValue() as? String { words.append(text) }
+            func read(_ key: Selector) -> String? {
+                guard item.responds(to: key) else { return nil }
+                return item.perform(key)?.takeUnretainedValue() as? String
             }
-            pending.append(contentsOf: accessibilityChildren(of: item).reversed())
+            if let label = read(#selector(NSView.accessibilityLabel)) { words.append(label) }
+            let value = read(#selector(NSView.accessibilityValue))
+            if let value, !SessionIdentity.same(value, parentValue) { words.append(value) }
+            // AppKit can expose one selectable reply on the interaction
+            // view and its sole text child. Preserve separate sibling rows.
+            let children = accessibilityChildren(of: item)
+            for child in children.reversed() {
+                pending.append((child, children.count == 1 ? value : nil))
+            }
         }
         return words
     }

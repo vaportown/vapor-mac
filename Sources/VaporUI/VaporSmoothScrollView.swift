@@ -130,13 +130,6 @@ struct VaporNestedScrollKey: PreferenceKey {
     }
 }
 
-private struct VaporScrollHeightKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
-        value = max(value, nextValue())
-    }
-}
-
 private struct VaporScrollDocument<Content: View>: View {
     let content: Content
     let relay: VaporScrollHeightRelay
@@ -180,12 +173,9 @@ private struct VaporScrollDocument<Content: View>: View {
             .environment(\.vaporBlobSource, environment.vaporBlobSource)
             .environment(\.vaporSessionSlotProjection, environment.vaporSessionSlotProjection)
             #endif
-            .background(
-                GeometryReader { proxy in
-                    Color.clear.preference(key: VaporScrollHeightKey.self, value: proxy.size.height)
-                }
-            )
-            .onPreferenceChange(VaporScrollHeightKey.self) { [relay] height in
+            // Observe the document itself. Propagating a preference through
+            // every row also walks all the controls inside those rows.
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [relay] height in
                 Task { @MainActor in relay.onChange?(height) }
             }
     }

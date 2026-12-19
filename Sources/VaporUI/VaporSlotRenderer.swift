@@ -1062,6 +1062,7 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
         }
 
         var runtime: UUID?
+        var revision: SessionListRevision?
         var hosts: Set<Data?> = []
         var rows: [String: Entry] = [:]
 
@@ -1078,12 +1079,15 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
     struct Batch: Sendable {
         var projection = VaporSessionSlotProjection()
         var fallback = Fallback()
+        #if DEBUG
+        var encodedRows = 0
+        #endif
     }
 
-    @concurrent fileprivate static func load(tasks: [VaporTask], client: VaporClient?, hostId: String?,
+    @concurrent fileprivate static func load(input: SessionSlotLoader.Input, client: VaporClient?,
                                              previous: Fallback) async -> Batch {
         let runtime = client.flatMap { try? VaporAppCoreBridge.deviceRuntime(for: $0.mode) } ?? .shared
-        return await batch(tasks: tasks, hostId: hostId, remote: client?.mode.isCloudRelay == true,
+        return await batch(input: input, remote: client?.mode.isCloudRelay == true,
                            runtime: runtime, previous: previous) { ids, slots, target in
             // Paired devices evaluate approved offers locally. Only a loopback
             // daemon may project its own device-approved runtime.
@@ -1105,10 +1109,20 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
     static func batch(tasks: [VaporTask], hostId: String?, remote: Bool, runtime: VaporAppCoreBridge,
                       previous: Fallback, now: @Sendable () -> ContinuousClock.Instant = { .now },
                       read: @Sendable ([String], [VaporSlotId], String?) async -> [String: [String: JSONValue]]?) async -> Batch {
+        await batch(input: SessionSlotLoader.Input(records: tasks, mode: nil, host: hostId),
+                    remote: remote, runtime: runtime, previous: previous, now: now, read: read)
+    }
+
+    static func batch(input: SessionSlotLoader.Input, remote: Bool, runtime: VaporAppCoreBridge,
+                      previous: Fallback, now: @Sendable () -> ContinuousClock.Instant = { .now },
+                      read: @Sendable ([String], [VaporSlotId], String?) async -> [String: [String: JSONValue]]?) async -> Batch {
+        let tasks = input.records
+        let hostId = input.host
         let slots = VaporSlotId.allCases.filter { $0 != .workspacePages }
         var result = Batch()
         let revision = runtime.reusableSlotRuntime
         result.fallback.runtime = revision
+        result.fallback.revision = input.revision
         result.fallback.hosts = Set(tasks.map { $0.hostId.map { Data($0.utf8) } })
         let samePool = previous.runtime == revision && previous.hosts == result.fallback.hosts
         let encoder = JSONEncoder()
@@ -1141,9 +1155,24 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
                         // The plugin sees this record as JSON. Retain a local
                         // fingerprint, never another copy of its prompt.
                         let key = task.hostIdentity
+                        let time = now()
+                        // An adjacent reducer edit proves which other rows
+                        // still have the same bytes. A skipped edit or full
+                        // snapshot needs the fingerprint check below.
+                        if samePool, revision != nil, input.unchanged(key, since: previous.revision),
+                           let cached = previous.rows[key], time < cached.expires,
+                           cached.source == Source(task) {
+                            result.fallback.rows[key] = cached
+                            if !cached.slots.isEmpty {
+                                result.projection.sessions[key] = Row(source: cached.source, slots: cached.slots)
+                            }
+                            continue
+                        }
+                        #if DEBUG
+                        result.encodedRows += 1
+                        #endif
                         let input = VaporAppCoreBridge.SessionSlotInput(task, using: encoder)
                         let digest = revision.flatMap { _ in input.bytes.map { SHA256.hash(data: $0) } }
-                        let time = now()
                         if let digest, samePool, let cached = previous.rows[key],
                            time < cached.expires, cached.digest == digest {
                             result.fallback.rows[key] = cached
@@ -1182,10 +1211,39 @@ public extension EnvironmentValues {
 }
 
 struct SessionSlotLoader: ViewModifier {
-    struct Input: Equatable {
+    struct Input: Equatable, Sendable {
         let records: [VaporTask]
         let mode: RelayConnectionMode?
         let host: String?
+        fileprivate let revision: SessionListRevision?
+        fileprivate let replacement: (base: SessionListRevision, key: String,
+                                      source: VaporSessionSlotProjection.Source, working: Bool)?
+
+        init(records: [VaporTask], mode: RelayConnectionMode?, host: String?) {
+            self.records = records
+            self.mode = mode
+            self.host = host
+            revision = nil
+            replacement = nil
+        }
+
+        init(pool: PoolState, mode: RelayConnectionMode?) {
+            records = pool.filteredTasks
+            self.mode = mode
+            host = pool.selectedHostId
+            revision = pool.sessionListRevision
+            replacement = pool.sessionReplacement.map {
+                ($0.base, $0.row.hostIdentity, VaporSessionSlotProjection.Source($0.row),
+                 $0.row.state == .working && !$0.row.needsYou)
+            }
+        }
+
+        fileprivate func unchanged(_ key: String, since previous: SessionListRevision?) -> Bool {
+            guard let previous else { return false }
+            if revision == previous { return true }
+            guard let replacement else { return false }
+            return replacement.base == previous && replacement.key != key
+        }
 
         static func == (lhs: Self, rhs: Self) -> Bool {
             guard lhs.mode == rhs.mode, SessionIdentity.same(lhs.host, rhs.host),
@@ -1210,10 +1268,15 @@ struct SessionSlotLoader: ViewModifier {
         init(input: Input, grants: Int) {
             self.input = input
             self.grants = grants
-            // Visibility and the replacement read use the same records.
-            // A new request checks every binding again, including duplicates.
             draftHost = VaporSessionSlotProjection.draftHost(input.records, selected: input.host)
             sources = VaporSessionSlotProjection.sources(input.records, selectedHost: input.host)
+        }
+
+        fileprivate init(input: Input, grants: Int, draftHost: String?, sources: [String: VaporSessionSlotProjection.Source]) {
+            self.input = input
+            self.grants = grants
+            self.draftHost = draftHost
+            self.sources = sources
         }
 
         static func == (lhs: Request, rhs: Request) -> Bool {
@@ -1235,6 +1298,27 @@ struct SessionSlotLoader: ViewModifier {
         @ObservationIgnored private var grants: Int?
 
         @ObservationIgnored private var fallback = VaporSessionSlotProjection.Fallback()
+        @ObservationIgnored private var boundRevision: SessionListRevision?
+        @ObservationIgnored private var nextHostRead: ContinuousClock.Instant?
+
+        func request(_ input: Input, grants: Int) -> Request {
+            guard let boundRevision, SessionIdentity.same(host, input.host) else {
+                return Request(input: input, grants: grants)
+            }
+            // A single accepted replacement preserves every exact host and
+            // task ID. Membership, duplicates, and the draft host can't move.
+            if input.revision == boundRevision {
+                return Request(input: input, grants: grants, draftHost: draftHost, sources: bindings)
+            }
+            guard let replacement = input.replacement, replacement.base == boundRevision else {
+                return Request(input: input, grants: grants)
+            }
+            var next = bindings
+            if let old = next[replacement.key], old != replacement.source {
+                next[replacement.key] = replacement.source
+            }
+            return Request(input: input, grants: grants, draftHost: draftHost, sources: next)
+        }
 
         private func matches(_ request: Request) -> Bool {
             mode == request.input.mode && grants == request.grants
@@ -1263,7 +1347,14 @@ struct SessionSlotLoader: ViewModifier {
         // replacement read. A switch away and back needs a new reply.
         func begin(_ request: Request) -> UUID {
             let sameScope = matches(request)
-            if !sameScope || bindings != request.sources {
+            let rebound = !sameScope || bindings != request.sources
+            // Throttle only a known working row. Changes to grants, host,
+            // session identity, and requests for attention bypass the wait.
+            let edit = request.input.replacement
+            if rebound || edit?.base != boundRevision || edit?.working != true {
+                nextHostRead = nil
+            }
+            if rebound {
                 let retained = visible(request)
                 display = display.binding(request.sources, reset: !sameScope)
                 bindings = request.sources
@@ -1279,6 +1370,7 @@ struct SessionSlotLoader: ViewModifier {
             mode = request.input.mode
             host = request.input.host
             draftHost = request.draftHost
+            boundRevision = request.input.revision
             grants = request.grants
             let next = UUID()
             ticket = next
@@ -1288,6 +1380,21 @@ struct SessionSlotLoader: ViewModifier {
         func start(_ request: Request) -> (ticket: UUID, previous: VaporSessionSlotProjection.Fallback) {
             let ticket = begin(request)
             return (ticket, fallback)
+        }
+
+        func admitHostRead(_ id: UUID, now: () -> ContinuousClock.Instant = { .now },
+                           sleepUntil: (ContinuousClock.Instant) async throws -> Void = {
+                               try await ContinuousClock().sleep(until: $0)
+                           }) async -> Bool {
+            guard ticket == id, !Task.isCancelled else { return false }
+            if let nextHostRead, now() < nextHostRead {
+                do { try await sleepUntil(nextHostRead) } catch { return false }
+            }
+            guard ticket == id, !Task.isCancelled else { return false }
+            // Only an admitted read moves the deadline. A stream of
+            // headlines cannot keep deferring the next host request.
+            nextHostRead = now().advanced(by: .milliseconds(100))
+            return true
         }
 
         func publish(_ result: VaporSessionSlotProjection, ticket: UUID,
@@ -1312,10 +1419,16 @@ struct SessionSlotLoader: ViewModifier {
         input = active ? Input(records: tasks(), mode: client?.mode, host: hostId) : nil
     }
 
+    init(client: VaporClient?, visible: Bool, pool: () -> PoolState) {
+        let active = visible || client == nil
+        self.client = active ? client : nil
+        input = active ? Input(pool: pool(), mode: client?.mode) : nil
+    }
+
     @State private var publication = Publication()
     @State private var grantsRevision = 0
     func body(content: Content) -> some View {
-        let request = input.map { Request(input: $0, grants: grantsRevision) }
+        let request = input.map { publication.request($0, grants: grantsRevision) }
         content
             .environment(\.vaporSessionSlotProjection, request.map(publication.presented) ?? .init())
             .onReceive(NotificationCenter.default.publisher(for: .vaporDeviceExtensionsChanged)) { _ in grantsRevision &+= 1 }
@@ -1328,7 +1441,12 @@ struct SessionSlotLoader: ViewModifier {
                 let input = request.input
                 var read = publication.start(request)
                 repeat {
-                    let value = await VaporSessionSlotProjection.load(tasks: input.records, client: client, hostId: input.host,
+                    #if os(macOS)
+                    if client?.mode.isLocalLoopback == true {
+                        guard await publication.admitHostRead(read.ticket) else { return }
+                    }
+                    #endif
+                    let value = await VaporSessionSlotProjection.load(input: input, client: client,
                                                                      previous: read.previous)
                     guard !Task.isCancelled else { return }
                     publication.publish(value.projection, ticket: read.ticket, fallback: value.fallback)
@@ -1342,6 +1460,12 @@ struct SessionSlotLoader: ViewModifier {
                     #endif
                 } while !Task.isCancelled
             }
+    }
+}
+
+extension View {
+    package func vaporSessionSlots(pool: @autoclosure () -> PoolState, client: VaporClient?, visible: Bool) -> some View {
+        modifier(SessionSlotLoader(client: client, visible: visible, pool: pool))
     }
 }
 

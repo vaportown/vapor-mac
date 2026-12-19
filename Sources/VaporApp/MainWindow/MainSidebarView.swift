@@ -68,6 +68,9 @@ struct MainSidebarView: View {
                                 noAccounts(width: geometry.size.width)
                                     .padding(.horizontal, 12).padding(.bottom, 8)
                             }
+                            if showsComposer && !needsSetup {
+                                SummaryInvitation(store: store) { model.request(.settings(.intelligence), store: store) }
+                            }
                             VaporHairline(subtle: true)
                             sessionList
                         }
