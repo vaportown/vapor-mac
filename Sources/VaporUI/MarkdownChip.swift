@@ -23,14 +23,33 @@ struct MarkdownChip {
     private static let inset: CGFloat = 2.5
     private static let gap: CGFloat = 2.5
 
-    /// Reserve one mark and two insets without depending on the width of
-    /// a space in the chosen typeface. The label remains selectable text.
+    /// Reuse only the two blank runs around a link. The label, its
+    /// optical center, and its measured width belong to this occurrence.
+    struct Spacing {
+        let font: NSFont
+        let side: CGFloat
+        let leading: NSAttributedString
+        let trailing: NSAttributedString
+
+        init(_ attributes: [NSAttributedString.Key: Any], size: CGFloat) {
+            font = attributes[.font] as? NSFont ?? .systemFont(ofSize: size)
+            side = (font.pointSize * 0.88).rounded()
+            func space(_ character: String, width: CGFloat) -> NSAttributedString {
+                var adjusted = attributes
+                adjusted[.kern] = width - character.size(withAttributes: attributes).width
+                return NSAttributedString(string: character, attributes: adjusted)
+            }
+            leading = space("\u{00A0}", width: MarkdownChip.inset + side + MarkdownChip.gap)
+            trailing = space("\u{202F}", width: 3)
+        }
+    }
+
     init(link: MarkdownWebLink, label: String, attributes: [NSAttributedString.Key: Any],
-         size: CGFloat, in text: NSMutableAttributedString) {
+         spacing: Spacing, in text: NSMutableAttributedString) {
         self.link = link
         request = MarkdownLinkRequest(link)
-        let font = attributes[.font] as? NSFont ?? .systemFont(ofSize: size)
-        side = (font.pointSize * 0.88).rounded()
+        let font = spacing.font
+        side = spacing.side
         // Caps and digits sit higher than lowercase labels with descenders.
         // Bound the correction for punctuation, accents, and mixed scripts.
         let content = NSAttributedString(string: label, attributes: attributes)
@@ -39,14 +58,9 @@ struct MarkdownChip {
         centerAboveBaseline = bounds.isEmpty ? font.xHeight / 2
             : min(font.capHeight / 2, max(font.xHeight * 0.4, bounds.midY))
         let start = text.length
-        func space(_ character: String, width: CGFloat) {
-            var adjusted = attributes
-            adjusted[.kern] = width - character.size(withAttributes: attributes).width
-            text.append(NSAttributedString(string: character, attributes: adjusted))
-        }
-        space("\u{00A0}", width: Self.inset + side + Self.gap)
+        text.append(spacing.leading)
         text.append(content)
-        space("\u{202F}", width: 3)
+        text.append(spacing.trailing)
         range = NSRange(location: start, length: text.length - start)
         width = ceil(text.attributedSubstring(from: range).size().width)
     }

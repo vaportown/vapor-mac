@@ -21,6 +21,12 @@ final class MarkdownLinkView: NSTextView, @MainActor NSLayoutManagerDelegate {
     }
     private var spans = [MarkdownParagraph.Span]()
     private var style: MarkdownTextStyle?
+    // Bounded by the combinations of role and four flags in one style.
+    private struct Format {
+        let attributes: [NSAttributedString.Key: Any]
+        let spacing: MarkdownChip.Spacing?
+    }
+    private var formats: [MarkdownTextStyle.Traits: Format] = [:]
     private var enabled = true
     private(set) var chips = [MarkdownChip]()
     // A stack asks for the collapsed, ideal and fitted widths on each pass.
@@ -39,17 +45,30 @@ final class MarkdownLinkView: NSTextView, @MainActor NSLayoutManagerDelegate {
         guard self.spans != spans || self.style != style else { return }
         stopTrackingLink()
         self.spans = spans
-        self.style = style
+        if self.style != style {
+            formats.removeAll(keepingCapacity: true)
+            self.style = style
+        }
         measurements.removeAll(keepingCapacity: true)
         chips.removeAll(keepingCapacity: true)
         fragments.removeAll(keepingCapacity: true)
         let text = NSMutableAttributedString()
         for span in spans {
-            let attributes = style.attributes(for: span)
-            if let link = span.link {
-                chips.append(MarkdownChip(link: link, label: span.run.text, attributes: attributes, size: style.size, in: text))
+            let traits = style.traits(for: span)
+            let format: Format
+            if let saved = formats[traits] {
+                format = saved
             } else {
-                text.append(NSAttributedString(string: span.run.text, attributes: attributes))
+                let attributes = style.attributes(for: traits)
+                let spacing = traits.link ? MarkdownChip.Spacing(attributes, size: style.size) : nil
+                format = Format(attributes: attributes, spacing: spacing)
+                formats[traits] = format
+            }
+            if let link = span.link, let spacing = format.spacing {
+                chips.append(MarkdownChip(link: link, label: span.run.text,
+                                          attributes: format.attributes, spacing: spacing, in: text))
+            } else {
+                text.append(NSAttributedString(string: span.run.text, attributes: format.attributes))
             }
         }
         let paragraph = NSMutableParagraphStyle()

@@ -786,6 +786,262 @@ final class SessionSummaryCacheTests: XCTestCase {
         XCTAssertEqual(count, 3)
     }
 
+    private var localReplies: DaemonFeatures {
+        DaemonFeatures(version: "fixture", features: ["history-session-summaries-v2", "history-reply-excerpt-v1"], host: "studio")
+    }
+
+    // spec[verify session.grid.activity] spec[verify summary.final.fallback] spec[verify summary.reader.recovery]
+    func testScrollingReadsNewRepliesWithoutDelayingTheFullCheck() async {
+        var clock = ContinuousClock.now
+        var reads: [[String]] = []
+        var withdrawn = false
+        let cache = SessionSummaryCache(read: { query in
+            let ids = query.tasks.map(\.taskID)
+            reads.append(ids)
+            XCTAssertEqual(query.replyIDs, Set(ids))
+            if withdrawn { return Data(#"{"host_id":"studio","sessions":[]}"#.utf8) }
+            return try self.data(query, replies: query.replyIDs)
+        }, wait: { _ in }, now: { clock })
+        let grid = UUID()
+        let rows = (0..<28).map { task("t\($0)", session: "pane\($0)", state: .idle) }
+        for offset in 0...16 {
+            let visible = rows[offset..<(offset + 12)]
+            cache.setVisible(Set(visible.map(\.id)), in: grid)
+            cache.update(local: true, features: localReplies, tasks: rows)
+            if offset > 0 { XCTAssertNil(cache.summary(rows[offset - 1])) }
+            await cache.refresh?.value
+            XCTAssertEqual(visible.compactMap { cache.summary($0)?.replyExcerpt }.count, 12)
+            clock = clock.advanced(by: .seconds(1))
+        }
+        XCTAssertEqual(reads.count, 17)
+        XCTAssertEqual(reads.flatMap { $0 }, rows.map(\.id))
+        withdrawn = true
+        clock = clock.advanced(by: .seconds(2))
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(reads.count, 17)
+        clock = clock.advanced(by: .seconds(1))
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(reads.count, 18)
+        XCTAssertEqual(reads.last, rows.suffix(12).map(\.id))
+        XCTAssertTrue(rows.compactMap(cache.summary).isEmpty)
+    }
+
+    // spec[verify summary.reader.recovery] spec[verify session.grid.activity]
+    func testRapidScrollKeepsOnlyVerifiedNeighborsAcrossInterruptedReads() async {
+        var clock = ContinuousClock.now
+        var reads: [[String]] = []
+        let cache = SessionSummaryCache(read: { request in
+            reads.append(request.tasks.map(\.taskID))
+            return try self.data(request, latest: reads.count + 1, replies: request.replyIDs)
+        }, wait: { _ in }, now: { clock })
+        let grid = UUID()
+        var tasks = (0..<18).map { task("t\($0)", session: "s\($0)", state: .idle) }
+        func move(_ offset: Int) {
+            cache.setVisible(Set(tasks[offset..<(offset + 12)].map(\.id)), in: grid)
+            cache.update(local: true, features: localReplies, tasks: tasks)
+        }
+        move(0)
+        await cache.refresh?.value
+        // The middle row changes before the debounce finishes. Its old
+        // reply is only a placeholder until that revision has been read.
+        tasks[8] = task("t8", session: "s8", updated: 21, state: .idle)
+        for offset in 1...3 {
+            clock = clock.advanced(by: .milliseconds(60))
+            move(offset)
+        }
+        XCTAssertNil(cache.summary(tasks[2]))
+        await cache.refresh?.value
+        XCTAssertEqual(reads.map(\.count), [12, 4])
+        XCTAssertEqual(reads.last, ["t8", "t12", "t13", "t14"])
+        XCTAssertEqual(cache.summary(tasks[8])?.latest.turn, 3)
+        XCTAssertEqual(cache.summary(tasks[9])?.latest.turn, 2)
+        clock = clock.advanced(by: .milliseconds(19_820))
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(reads.last, tasks[3..<15].map(\.id))
+        XCTAssertEqual(reads.count, 3)
+    }
+
+    // spec[verify summary.reader.recovery] spec[verify session.grid.activity]
+    func testOneIdleRowChecksItsReplyThenFocusRefreshesTheWholeList() async {
+        var clock = ContinuousClock.now
+        var reads: [[String]] = []
+        let cache = SessionSummaryCache(read: { query in
+            reads.append(query.tasks.map(\.taskID))
+            return try self.data(query, replies: query.replyIDs)
+        }, wait: { _ in }, now: { clock })
+        var rows = [task("answer", session: "a"), task("other", session: "b", state: .idle)]
+        cache.setVisible(["answer", "other"], in: UUID())
+        cache.update(local: true, features: localReplies, tasks: rows)
+        await cache.refresh?.value
+        rows[0] = task("answer", session: "a", state: .idle)
+        cache.update(local: true, features: localReplies, tasks: rows)
+        await cache.refresh?.value
+        XCTAssertEqual(reads, [["answer", "other"], ["answer"]])
+        // The host may have returned the last exchange before the new one arrived.
+        clock = clock.advanced(by: .seconds(2))
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(reads.count, 3)
+        XCTAssertTrue(rows.allSatisfy { cache.summary($0)?.replyExcerpt != nil })
+        cache.update(local: true, features: localReplies, tasks: rows, force: true)
+        await cache.refresh?.value
+        XCTAssertEqual(reads.last, ["answer", "other"])
+    }
+
+    // spec[verify summary.reader.recovery] spec[verify session.grid.private]
+    func testFailedPartialReadClearsTheBatchAndDisconnectRejectsLateReplies() async {
+        let rows = [task("kept", session: "a", state: .idle), task("entering", session: "b")]
+        for disconnect in [false, true] {
+            let grid = UUID()
+            var reads: [[String]] = []
+            var loseAccess: (() -> Void)?
+            let cache = SessionSummaryCache(read: { query in
+                reads.append(query.tasks.map(\.taskID))
+                if reads.count == 2 {
+                    if !disconnect { return Data(#"{"host_id":"other","sessions":[]}"#.utf8) }
+                    loseAccess?()
+                }
+                return try self.data(query, replies: query.replyIDs)
+            }, wait: { _ in })
+            loseAccess = { [weak cache] in
+                cache?.update(local: false, features: self.localReplies, tasks: rows)
+            }
+            cache.setVisible(["kept"], in: grid)
+            cache.update(local: true, features: localReplies, tasks: rows)
+            await cache.refresh?.value
+            XCTAssertNotNil(cache.summary(rows[0]))
+            cache.setVisible(["kept", "entering"], in: grid)
+            cache.update(local: true, features: localReplies, tasks: rows)
+            await cache.refresh?.value
+            XCTAssertEqual(reads, [["kept"], ["entering"]])
+            XCTAssertTrue(rows.compactMap(cache.summary).isEmpty)
+            XCTAssertTrue(rows.compactMap(cache.chapterTitle).isEmpty)
+        }
+    }
+
+    // spec[verify summary.reader.recovery] spec[verify summary.final.fallback]
+    func testCompletionRetryRestoresIdleNeighborsClearedByAFailedPartialRead() async {
+        for otherPreview in [false, true] {
+            var clock = ContinuousClock.now
+            var reads: [[String]] = []
+            var finishing = false
+            var failed = false
+            let cache = SessionSummaryCache(read: { request in
+                let ids = request.tasks.map(\.taskID)
+                reads.append(ids)
+                if finishing, ids.contains("work"), !failed {
+                    failed = true
+                    if otherPreview { throw CocoaError(.fileReadUnknown) }
+                    return Data(#"{"host_id":"different","sessions":[]}"#.utf8)
+                }
+                if finishing, ids == ["preview"], reads.count == 4 {
+                    return try self.data(request, pending: true, preview: true)
+                }
+                return try self.data(request, latest: finishing ? 4 : 3)
+            }, wait: { delay in clock = clock.advanced(by: delay) }, now: { clock })
+            let idle = (1..<(otherPreview ? 32 : 2)).map { task("idle\($0)", session: "s\($0)", state: .idle) }
+            let preview = otherPreview ? [task("preview", session: "p")] : []
+            let active = task("work", session: "w")
+            let done = task("work", session: "w", state: .idle)
+            let batch = ([active] + idle).map(\.id)
+            cache.setVisible(Set(batch + preview.map(\.id)), in: UUID())
+            cache.update(local: true, features: localReplies, tasks: [active] + idle + preview)
+            await cache.refresh?.value
+            XCTAssertEqual(cache.summary(idle[0])?.latest.turn, 3)
+            finishing = true
+            cache.update(local: true, features: localReplies, tasks: [done] + idle + preview)
+            await cache.refresh?.value
+            if !otherPreview {
+                XCTAssertNil(cache.summary(idle[0]))
+                XCTAssertNil(cache.chapterTitle(idle[0]))
+                clock = clock.advanced(by: .seconds(2))
+                cache.recheckIfDue { true }
+                await cache.refresh?.value
+            }
+            let first = otherPreview ? [batch, ["preview"]] : [batch]
+            let second = otherPreview ? [["work"], ["preview"]] : [["work"]]
+            let expected = first + second + first
+            XCTAssertEqual(reads, expected)
+            XCTAssertEqual(cache.summary(done)?.latest.turn, 4)
+            XCTAssertEqual(cache.summary(idle[idle.count - 1])?.latest.turn, 4)
+            XCTAssertEqual(cache.chapterTitle(idle[0]), "Check build idle1")
+            clock = clock.advanced(by: .seconds(2))
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(reads, expected)
+        }
+    }
+
+    // spec[verify session.grid.activity] spec[verify summary.reader.recovery]
+    func testPendingAndReboundNeighborsStayInTheReadAcrossBatchBoundaries() async {
+        var reads: [[String]] = []
+        var clock = ContinuousClock.now
+        let cache = SessionSummaryCache(read: { query in
+            reads.append(query.tasks.map(\.taskID))
+            return try self.data(query, pending: true, following: ["t0"])
+        }, wait: { delay in clock = clock.advanced(by: delay) }, now: { clock })
+        var rows = (0..<35).map { task("t\($0)", session: "s\($0)", state: .idle) }
+        let grid = UUID()
+        cache.setVisible(Set(rows.prefix(33).map(\.id)), in: grid)
+        cache.update(local: true, features: localReplies, tasks: rows)
+        await cache.refresh?.value
+        XCTAssertEqual(reads.map(\.count), [32, 1])
+        let previous = rows[32]
+        rows[32] = task("t32", session: "new", state: .idle)
+        cache.setVisible(Set(rows.prefix(34).map(\.id)), in: grid)
+        cache.update(local: true, features: localReplies, tasks: rows)
+        XCTAssertNil(cache.summary(previous))
+        await cache.refresh?.value
+        XCTAssertEqual(Array(reads.suffix(2)), [["t0"], ["t32", "t33"]])
+        // A full read came due during the wait before the next request.
+        clock = clock.advanced(by: .milliseconds(19_800))
+        cache.setVisible(Set(rows.map(\.id)), in: grid)
+        cache.update(local: true, features: localReplies, tasks: rows)
+        await cache.refresh?.value
+        XCTAssertEqual(reads.map(\.count), [32, 1, 1, 2, 32, 3])
+        XCTAssertEqual(rows.compactMap(cache.summary).count, 35)
+    }
+
+    // spec[verify summary.final.fallback] spec[verify summary.turn.automatic]
+    func testAReplyCanArriveBeforeItsFirstSummaryWithoutAnotherTaskEvent() async throws {
+        for generated in [false, true] {
+            var clock = ContinuousClock.now
+            var reads: [[String]] = []
+            let cache = SessionSummaryCache(read: { request in
+                reads.append(request.tasks.map(\.taskID))
+                if reads.count == 1 {
+                    let quiet = try XCTUnwrap(SessionSummaryRequest(following: ["quiet"], in: request))
+                    return try self.data(quiet)
+                }
+                let original = reads.count == 2 || !generated
+                return try self.data(request, replies: original ? request.replyIDs : [])
+            }, wait: { _ in }, now: { clock })
+            let quiet = task("quiet", session: "q", state: .idle)
+            let done = task("answer", session: "a", state: .idle)
+            cache.setVisible(["answer", "quiet"], in: UUID())
+            for row in [task("answer", session: "a"), done] {
+                cache.update(local: true, features: localReplies, tasks: [row, quiet])
+                await cache.refresh?.value
+            }
+            XCTAssertEqual(cache.summary(done)?.replyExcerpt, "The package passed.")
+            clock = clock.advanced(by: .seconds(2))
+            cache.recheckIfDue { false }
+            XCTAssertEqual(reads.count, 2)
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(cache.summary(done)?.hasDigest, generated)
+            XCTAssertEqual(cache.summary(done)?.replyExcerpt == nil, generated)
+            clock = clock.advanced(by: .seconds(2))
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(reads, [["answer", "quiet"], ["answer"], ["answer"]])
+            XCTAssertNotNil(cache.summary(quiet))
+        }
+    }
+
     // spec[verify summary.final.fallback] spec[verify session.grid.activity]
     func testOnlyOnscreenSessionsCanRequestAndKeepLocalReplies() async throws {
         let host = DaemonFeatures(version: nil, features: ["history-session-summaries-v2", "history-reply-excerpt-v1"], host: "studio")

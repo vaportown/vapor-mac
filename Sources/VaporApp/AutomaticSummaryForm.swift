@@ -87,8 +87,12 @@ struct AutomaticSummaryForm: View {
         Text(policy.source == "all" ? "Claude Code, Codex, and Antigravity" : "Claude Code only")
         Text("For conversations started after \(Date(timeIntervalSince1970: Double(policy.since)).formatted(date: .abbreviated, time: .shortened)).")
         SummaryFuelUsage(policy: policy)
-        if let date = policy.lastGenerated, date > 0 {
-            Text("Last summary \(Date(timeIntervalSince1970: Double(date)).formatted(date: .abbreviated, time: .shortened))")
+        if let date = policy.lastGenerated {
+            if date > 0 {
+                Text("Last summary \(Date(timeIntervalSince1970: Double(date)).formatted(date: .abbreviated, time: .shortened))")
+            } else {
+                Text("No summaries with these settings yet.")
+            }
         }
         availability(policy)
     }
@@ -175,6 +179,10 @@ struct AutomaticSummaryForm: View {
             case "model": Text("The last check couldn’t find the selected model and effort. Vapor will check again.")
             case "capacity": Text("The last check found too little available capacity. Vapor will check again.")
             case "unavailable": Text("The last attempt didn’t produce a verified summary. Open the original reply in the session.")
+            case "" where policy.lastGenerated == 0 && policy.reserved == 0 && sessionProvider == nil:
+                Text(policy.source == "claude"
+                     ? "Finish a turn in a new Claude Code conversation to try summaries."
+                     : "Finish a turn in a new conversation to try summaries.")
             default: EmptyView()
             }
         }
