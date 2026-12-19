@@ -2,12 +2,36 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import AppKit
+import CoreText
 import SwiftUI
 import XCTest
 @testable import VaporUI
 
 @MainActor
 final class TypefaceSettingsTests: XCTestCase {
+    // spec[verify ui.design.site-and-app] spec[verify ui.tokens.single-source]
+    func testPreparingReadingTypeKeepsAChangeMadeDuringLaunch() async throws {
+        let suite = "VaporTypefaceSettingsTests." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("plexSerif", forKey: VaporTextRole.reading.defaultsKey)
+        let model = VaporAppearanceModel(defaults: defaults)
+        let selected = try XCTUnwrap(model.readingFace.postScriptName)
+        let preparation = model.prepareReadingFont()
+        model.setTypeface(.plexMono, for: .reading)
+        await preparation.value
+
+        // Asking the registry to resolve the face here would register it in the test.
+        let font = CTFontCreateWithName(selected as CFString, 11, nil)
+        XCTAssertEqual(CTFontCopyPostScriptName(font) as String, selected)
+        let resource = try XCTUnwrap(CTFontCopyAttribute(font, kCTFontURLAttribute) as? URL)
+        XCTAssertEqual(resource.lastPathComponent, "IBMPlexSerif-Regular.otf")
+        XCTAssertEqual(model.readingFace, .plexMono)
+        XCTAssertEqual(defaults.string(forKey: VaporTextRole.reading.defaultsKey), "plexMono")
+        XCTAssertEqual(model.typography.ui, .host)
+        XCTAssertEqual(model.typography.code, .host)
+    }
+
     func testNativeSettingsPersistEachRoleAndRestoreHostDefaults() throws {
         let suite = "VaporTypefaceSettingsTests." + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

@@ -11,6 +11,7 @@ import enum VaporUITokens.VaporTypeface
 import UIKit
 #else
 import AppKit
+import CoreText
 #endif
 
 /// The palette and mode in use on this device. `VaporTheme` reads its colors from here, and
@@ -106,6 +107,19 @@ public final class VaporAppearanceModel: Observable, @unchecked Sendable {
     }
 
     #if os(macOS)
+    // spec[impl ui.design.site-and-app] spec[impl ui.tokens.single-source]
+    /// Core Text reads the font's language metadata on the first draw. Prepare
+    /// the chosen reading face while the Mac app starts, before a reply arrives.
+    @discardableResult
+    package func prepareReadingFont() -> Task<Void, Never> {
+        let face = readingFace
+        return Task.detached(priority: .userInitiated) {
+            guard let name = face.registeredPostScriptName else { return }
+            let font = CTFontCreateWithName(name as CFString, 13, nil)
+            _ = CTFontCopySupportedLanguages(font)
+        }
+    }
+
     /// The mode as an AppKit appearance: windows, menus and title bars follow it.
     public var appearance: NSAppearance? {
         switch preference.mode {
