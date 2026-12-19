@@ -847,11 +847,12 @@ final class SessionRenderTests: XCTestCase {
 
     // spec[verify session.grid.reorder]
     func testDragFollowsACardToItsNewCellButNotItsReplacement() {
+        let now: UInt64 = 1_799_222_400
         let tasks = (0..<4).map { index in
             TaskRecord(id: "row-\(index)", prompt: "Review", title: "Review \(index)", provider: .codex, cwd: "/w",
-                       project: "Sample", rexSession: "", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 1)
+                       project: "Sample", rexSession: "", state: .working, headline: "", createdAtSecs: now, updatedAtSecs: now)
         }
-        let store = SnapshotRenderer.makeStore(nowSecs: 10, tasks: tasks)
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         let model = MainWindowModel(defaults: nil)
         let ids = tasks.map(\.hostIdentity)
         for direction in [LayoutDirection.leftToRight, .rightToLeft] {
