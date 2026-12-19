@@ -442,6 +442,12 @@ final class SessionRenderTests: XCTestCase {
         window.contentView = host
         defer { window.close() }
         let rows = model.layout(store).sessions
+#if DEBUG
+        let measurement = SessionGridMeasurement()
+        let previous = SessionGridMeasurement.active
+        SessionGridMeasurement.active = measurement
+        defer { SessionGridMeasurement.active = previous }
+#endif
         let samples: [(CGFloat, GridDensity, Int)] = [
             (1280, .standard, 4), (1280, .compact, 5), (1280, .large, 3),
             (641, .standard, 2), (592, .standard, 2), (591, .standard, 1), (303, .standard, 1),
@@ -465,6 +471,14 @@ final class SessionRenderTests: XCTestCase {
             // A queued prompt starts the fixed row. The next row reuses cells.
             let start = try cell(columns - 1)
             let end = try cell(2 * columns - 2)
+#if DEBUG
+            let frames = measurement.summaryFrames
+            XCTAssertEqual(Set(frames.keys), Set(rows.map(\.hostIdentity)))
+            let first = try XCTUnwrap(frames[rows[0].hostIdentity])
+            let nextRow = try XCTUnwrap(frames[rows[columns - 1].hostIdentity])
+            XCTAssertEqual(first.minX - nextRow.minX, try cell(0).minX - start.minX, accuracy: 1)
+            XCTAssertEqual(nextRow.minY - first.minY, try cell(0).maxY - start.maxY, accuracy: 1)
+#endif
             XCTAssertEqual(model.gridColumns, columns)
             XCTAssertEqual(start.minX - bounds.minX, 12, accuracy: 1)
             XCTAssertEqual(bounds.maxX - end.maxX, 12, accuracy: 1, "\(density) at \(width) pt")
@@ -483,16 +497,81 @@ final class SessionRenderTests: XCTestCase {
         }
     }
 
+#if DEBUG
+    // spec[verify session.grid.layout] spec[verify session.archive.list]
+    func testFirstPageKeepsVisibleCardsWhenClosedSessionsAppend() async throws {
+        _ = NSApplication.shared
+        let now: UInt64 = 1_799_222_400
+        let page = SessionGrid.recentPage
+        let tasks = (0..<(2 * page)).map { index in
+            TaskRecord(id: "done-\(index)", prompt: "Review", title: "Review \(index)", provider: .codex, cwd: "/w",
+                       project: "p", rexSession: "", state: .exited, headline: "", createdAtSecs: now - 100,
+                       updatedAtSecs: now - UInt64(index))
+        }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
+        for archived in [false, true] {
+            if archived { for task in tasks { store.marks.archive(task) } }
+            let model = MainWindowModel(defaults: nil)
+            model.showsArchive = archived
+            model.chooseDensity(.list)
+            let measurement = SessionGridMeasurement()
+            let previous = SessionGridMeasurement.active
+            SessionGridMeasurement.active = measurement
+            defer { SessionGridMeasurement.active = previous }
+            let view = SessionGridView(store: store, model: model, overlayCoordinator: VaporOverlayCoordinator())
+            let host = NSHostingView(rootView: view)
+            host.sizingOptions = []
+            let frame = CGRect(x: 0, y: 0, width: 390, height: 562)
+            let window = SessionMeasurementWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = host
+            defer { window.close() }
+            func settle() async {
+                for _ in 0..<8 {
+                    host.layoutSubtreeIfNeeded()
+                    await withCheckedContinuation { continuation in DispatchQueue.main.async { continuation.resume() } }
+                }
+            }
+            await settle()
+            let first = try XCTUnwrap(model.walkOrder(store).first)
+            let original = try XCTUnwrap(measurement.summaryFrames[first])
+            XCTAssertEqual(measurement.summaryFrames.count, page)
+            XCTAssertGreaterThan(measurement.placements, 0, "Start in the same grid that will hold the next page")
+            let mounts = measurement.avatarMounts
+            XCTAssertGreaterThan(mounts, 0)
+            if archived {
+                model.archiveShown += page
+            } else {
+                model.recentShown += page
+            }
+            await settle()
+            XCTAssertEqual(measurement.summaryFrames.count, tasks.count)
+            XCTAssertEqual(measurement.summaryFrames[first], original)
+            XCTAssertEqual(measurement.avatarMounts, mounts, "Appending below the clip must preserve the mounted cells")
+            XCTAssertFalse(window.isVisible)
+        }
+    }
+#endif
+
     // spec[verify ui.grid.assistive]
     func testExplicitRepeatRevealFindsTheSameRowAfterScrollingAway() async throws {
+        try await checkReveal(active: 100, recent: 0)
+    }
+
+    // spec[verify session.grid.layout] spec[verify ui.grid.assistive]
+    func testScrollingPastFixedSessionsKeepsTheVisibleSummaryFrames() async throws {
+        try await checkReveal(active: 10, recent: SessionGrid.recentPage)
+    }
+
+    private func checkReveal(active: Int, recent: Int) async throws {
         _ = NSApplication.shared
         let now: UInt64 = 1_799_222_400
         func task(_ index: Int, headline: String = "") -> TaskRecord {
             TaskRecord(id: "row-\(index)", prompt: "Sample", title: "Verify \(index)", provider: .codex, cwd: "/w",
-                       project: "p", rexSession: "", state: .working, headline: headline, createdAtSecs: now - 100,
-                       updatedAtSecs: now - UInt64(index))
+                       project: "p", rexSession: "", state: index < active ? .working : .exited, headline: headline,
+                       createdAtSecs: now - 100, updatedAtSecs: now - UInt64(index))
         }
-        let tasks = (0..<100).map { task($0) }
+        let tasks = (0..<(active + recent)).map { task($0) }
         let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         let model = MainWindowModel(defaults: nil)
         model.compactLayout = true
@@ -528,17 +607,22 @@ final class SessionRenderTests: XCTestCase {
             return nil
         }
         await layout()
-        let id = model.layout(store).sessions[68].hostIdentity
+        let list = model.layout(store)
+        let id = try XCTUnwrap(recent == 0 ? list.sessions.dropFirst(68).first : list.recent.last).hostIdentity
         let scroll = try XCTUnwrap(scrollView(host))
         let clip = scroll.contentView
 #if DEBUG
         let placements = measurement.placements
-        XCTAssertGreaterThan(placements, 0)
+        if recent == 0 { XCTAssertGreaterThan(placements, 0) }
+        let frames = measurement.summaryFrames
+        XCTAssertEqual(Set(frames.keys), Set(tasks.map(\.hostIdentity)))
+        let original = measurement.mappedFrames
         measurement.lastEdited = tasks[0].hostIdentity
         store.state.tasks[0] = task(0, headline: "An update while reading the grid")
         await layout()
         XCTAssertGreaterThan(measurement.lastEditedBodies, 0)
         XCTAssertEqual(measurement.placements, placements, "A headline edit must leave the mounted cells in place")
+        XCTAssertEqual(measurement.mappedFrames, original)
 #endif
         model.select(id, store: store, reveal: true)
         await layout()
@@ -547,6 +631,10 @@ final class SessionRenderTests: XCTestCase {
 #if DEBUG
         let measured = measurement.mappedFrames
         XCTAssertGreaterThanOrEqual(measured, tasks.count)
+        XCTAssertEqual(measurement.summaryFrames, frames)
+        let target = try XCTUnwrap(frames[id])
+        XCTAssertGreaterThanOrEqual(target.minY, initial - 1)
+        XCTAssertLessThanOrEqual(target.maxY, clip.bounds.maxY + 1)
 #endif
         clip.scroll(to: .zero)
         scroll.reflectScrolledClipView(clip)
@@ -1130,6 +1218,59 @@ final class SessionRenderTests: XCTestCase {
                 XCTAssertEqual(Dictionary(uniqueKeysWithValues: band.positions.map { ($0.key, $0.id) }), positions)
             }
         }
+    }
+
+    // spec[verify session.grid.layout] spec[verify session.grid.activity]
+    func testWiderGridAppendsOnlyTheCardsApproachingTheClip() {
+        let band = SessionGridBand()
+        let ids = (0..<70).map(String.init)
+        func document(_ count: Int, keep: Set<String> = []) -> SessionGridBand.Document {
+            .init(ids: Array(ids.prefix(count)), columns: 4, size: CGSize(width: 280, height: 120), gap: 8, keep: keep)
+        }
+        let page = SessionGrid.recentPage
+        var grid = document(page)
+        let clip = CGRect(x: 0, y: 0, width: grid.extent.width, height: 609)
+        func check(_ y: CGFloat, edit: Bool = false) {
+            let view = clip.offsetBy(dx: 0, dy: y)
+            band.update(clip: view, keyboard: false, pressed: false, edited: edit)
+            let buffered = view.insetBy(dx: 0, dy: -grid.step / 2)
+            let keys = Set(band.positions.map(\.key))
+            XCTAssertEqual(keys.count, band.positions.count)
+            XCTAssertTrue(grid.keep.isSubset(of: keys))
+            for i in grid.ids.indices where grid.rect(i, origin: .zero).intersects(buffered) {
+                XCTAssertTrue(keys.contains(grid.ids[i]), "Missing card \(i) at \(y)")
+            }
+        }
+        band.set(grid)
+        check(0)
+        let original = band.positions.map(\.id)
+        XCTAssertEqual(original.count, page)
+        grid = document(2 * page)
+        band.set(grid)
+        check(0, edit: true)
+        XCTAssertEqual(band.positions.map(\.id), original, "Keep the first page intact until the new cards approach")
+        for y in stride(from: CGFloat(32), through: 640, by: 32) {
+            let count = band.positions.count
+            check(y, edit: y == 64)
+            XCTAssertLessThanOrEqual(band.positions.count, count + 2, "Spread new positions over the scroll")
+        }
+        let rows = Int(ceil(clip.height / grid.step))
+        // A partial row and half a row on either side cover the next clip.
+        let capacity = (rows + 2) * grid.columns
+        XCTAssertLessThanOrEqual(band.positions.count, capacity, "Reuse the first rows that scrolled away")
+        let slots = Set(band.positions.map(\.id))
+        check(800)
+        check(128)
+        XCTAssertEqual(Set(band.positions.map(\.id)), slots)
+        grid = document(ids.count, keep: [ids[0], ids[69]])
+        band.set(grid)
+        for y in [640, 1_600, 145.5, 0] { check(y) }
+        band.update(clip: clip, keyboard: true, pressed: false)
+        XCTAssertTrue(band.keyboard)
+        grid = document(page)
+        band.set(grid)
+        check(0)
+        XCTAssertEqual(Set(band.positions.map(\.key)), Set(grid.ids))
     }
 
     // spec[verify session.grid.layout]
