@@ -801,16 +801,57 @@ final class SessionRenderTests: XCTestCase {
                 let edge = (5 + CGFloat(i) / CGFloat(columns)) * step
                 return [edge - 0.25, edge, edge + 0.25]
             }
-            for y in [0] + offsets + [bottom] + offsets.reversed() {
-                let clip = CGRect(x: 0, y: y, width: grid.extent.width, height: height)
-                band.update(clip: clip, keyboard: false, pressed: false)
-                let keys = Set(band.positions.map(\.key))
-                let buffered = clip.insetBy(dx: 0, dy: -step / 2)
-                let needed = ids.indices.filter { grid.rect($0, origin: .zero).intersects(buffered) }
-                XCTAssertTrue(needed.allSatisfy { keys.contains(ids[$0]) }, "columns \(columns), offset \(y)")
-                XCTAssertEqual(band.positions.count, 9 * columns)
+            for editing in [false, true] {
+                for y in [0] + offsets + [bottom] + offsets.reversed() {
+                    let clip = CGRect(x: 0, y: y, width: grid.extent.width, height: height)
+                    band.update(clip: clip, keyboard: false, pressed: false, edited: editing)
+                    let keys = Set(band.positions.map(\.key))
+                    let buffered = clip.insetBy(dx: 0, dy: -step / 2)
+                    let needed = ids.indices.filter { grid.rect($0, origin: .zero).intersects(buffered) }
+                    XCTAssertTrue(needed.allSatisfy { keys.contains(ids[$0]) }, "columns \(columns), offset \(y)")
+                    XCTAssertEqual(band.positions.count, 9 * columns)
+                }
             }
         }
+    }
+
+    // spec[verify session.grid.layout] spec[verify session.grid.activity]
+    func testLiveEditDefersOnlyASpareCardWithRoomBeyondBothEdges() {
+        let ids = (0..<100).map(String.init)
+        let band = SessionGridBand()
+        let document = SessionGridBand.Document(ids: ids, columns: 1, size: CGSize(width: 360, height: 52),
+                                                gap: 8, keep: [])
+        band.set(document)
+        func move(_ y: CGFloat, edit: Bool = true, pressed: Bool = false) -> Set<String> {
+            let clip = CGRect(x: 0, y: y, width: 360, height: 240)
+            band.update(clip: clip, keyboard: false, pressed: pressed, edited: edit)
+            let keys = Set(band.positions.map(\.key))
+            let buffered = clip.insetBy(dx: 0, dy: -document.step / 2)
+            for i in ids.indices where document.rect(i, origin: .zero).intersects(buffered) {
+                XCTAssertTrue(keys.contains(ids[i]), "Missing row \(i) at \(y)")
+            }
+            return keys
+        }
+        let start = Set(ids[0..<9]), next = Set(ids[1..<10])
+        XCTAssertEqual(move(224, edit: false), start)
+        XCTAssertEqual(move(240), start)
+        XCTAssertEqual(move(256, edit: false), next)
+        XCTAssertEqual(move(124, edit: false), next)
+        XCTAssertEqual(move(108), next)
+        XCTAssertEqual(move(92, edit: false), start)
+
+        // A stream of edits cannot run down the half-row margin.
+        XCTAssertEqual(move(224, edit: false), start)
+        XCTAssertEqual(move(240), start)
+        XCTAssertEqual(move(256), start)
+        XCTAssertEqual(move(272), next)
+        // Scroll jumps and a drag use the normal update even on a busy frame.
+        XCTAssertEqual(move(900), Set(ids[12..<21]))
+        XCTAssertEqual(move(0, edit: false), start)
+        XCTAssertEqual(move(224, edit: false), start)
+        XCTAssertTrue(move(240, pressed: true).contains(ids[9]))
+        band.finishDrag()
+        XCTAssertEqual(Set(band.positions.map(\.key)), next)
     }
 
     // spec[verify session.grid.layout]
