@@ -2,6 +2,12 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.104
+
+- In the menu bar, scroll through sessions and logins while work continues. Progress updates wait for a pause in scrolling. A new question still appears immediately. Closed sessions load in small groups near the end of the list.
+- Sessions open in Projects. Cards keep their names and positions as work progresses. Choose Topics for colored groups or Latest for activity order. Neither view rearranges Rex.
+- After a minute, session cards refresh their elapsed time only when the minute changes. This leaves more time for scrolling while a large grid is open.
+
 ## 0.14.103
 
 - Keep your place as Recent and Archived load more sessions. The order controls stay put when a question arrives or clears.
