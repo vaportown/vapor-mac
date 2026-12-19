@@ -92,6 +92,19 @@ final class PromptShareTests: XCTestCase {
         return nil
     }
 
+    // A cold activity service can leave the remote container blank past
+    // 40 seconds. Spend the remaining time only on that same sheet.
+    private func waitForActivityChoices(
+        now: () -> TimeInterval, waitForChoices: (TimeInterval) -> Bool, sameRemoteSheet: () -> Bool
+    ) -> Bool {
+        let deadline = now() + 90
+        if waitForChoices(40) { return now() <= deadline }
+        guard now() < deadline, sameRemoteSheet() else { return false }
+        let remaining = deadline - now()
+        guard remaining > 0, waitForChoices(remaining), now() <= deadline else { return false }
+        return sameRemoteSheet() && now() <= deadline
+    }
+
     // The simulator can drop a selection while the remote activity row is mounting.
     // Spend one launch deadline. Only the unchanged row may be selected again.
     private func waitForExtension<Point>(
@@ -116,6 +129,32 @@ final class PromptShareTests: XCTestCase {
 
     // spec[verify files.compose.system-share]
     func testOnlyAnUnchangedActivityRowGetsOneMoreSelection() {
+        func choices(on attempt: Int?, sheet: [Bool] = [true, true], read: TimeInterval = 0,
+                     budgets: [TimeInterval], expected: Bool = false, line: UInt = #line) {
+            var time: TimeInterval = 0
+            var waits: [TimeInterval] = []
+            var states = sheet.makeIterator()
+            let found = waitForActivityChoices(
+                now: { time },
+                waitForChoices: { seconds in
+                    waits.append(seconds)
+                    let ready = waits.count == attempt
+                    time += ready ? min(5, seconds) : seconds
+                    return ready
+                },
+                sameRemoteSheet: { time += read; return states.next() ?? false }
+            )
+            XCTAssertEqual(found, expected, line: line)
+            XCTAssertEqual(waits, budgets, line: line)
+        }
+        choices(on: 1, sheet: [], budgets: [40], expected: true)
+        choices(on: 2, read: 3, budgets: [40, 47], expected: true)
+        choices(on: nil, budgets: [40, 50])
+        choices(on: 2, sheet: [false], budgets: [40])
+        choices(on: 2, sheet: [true, false], budgets: [40, 50])
+        choices(on: 2, read: 50, budgets: [40])
+        choices(on: 2, read: 25, budgets: [40, 25])
+
         func check(direct: Bool = true, opensOnWait: Int? = nil, visible: [Bool] = [true, true],
                    stable: Bool = true, delay: TimeInterval = 1, stalled: Bool = false,
                    expected: Int = 0, line: UInt = #line) {
@@ -171,22 +210,32 @@ final class PromptShareTests: XCTestCase {
         let launchTimeout: TimeInterval = 40
         let window = app.windows.firstMatch
         let choices = app.collectionViews["activityCollectionView"]
+        let remote = window.otherElements["ShareSheet.RemoteContainerView"]
         let save = app.buttons["vapor.share.save"]
+        let cancel = app.buttons["vapor.share.cancel"]
         let source = app.buttons.matching(identifier: sample.rawValue)
         guard app.state == .runningForeground,
               // Two stable readings are required. One reading took five seconds on a hosted simulator.
               let sourcePoint = activityPoint(source, in: window, window: window, timeout: 15, minimumSide: 44),
-              app.state == .runningForeground, !choices.exists else {
+              app.state == .runningForeground, !choices.exists, !remote.exists, !save.exists, !cancel.exists else {
             let failure = "\(phase) sample was unavailable or covered."
             diagnoseShare(failure, in: app)
             if app.state == .runningForeground { capture("failed-share-source-" + phase) }
             XCTFail(failure)
             return save
         }
+        let bounds = window.frame
         sourcePoint.tap()
-        guard choices.waitForExistence(timeout: launchTimeout) else {
-            let remote = app.otherElements["ShareSheet.RemoteContainerView"].exists
-            let reason = remote ? "system share sheet opened without its choices" : "system share sheet missing"
+        let loaded = waitForActivityChoices(
+            now: { ProcessInfo.processInfo.systemUptime },
+            waitForChoices: { choices.waitForExistence(timeout: $0) },
+            sameRemoteSheet: {
+                app.state == .runningForeground && window.exists && window.frame == bounds
+                    && remote.exists && !app.alerts.firstMatch.exists && !save.exists && !cancel.exists
+            }
+        )
+        guard loaded, app.state == .runningForeground, choices.exists else {
+            let reason = remote.exists ? "system share sheet opened without its choices" : "system share sheet missing"
             let failure = "\(phase) \(reason)."
             diagnoseShare(failure, in: app)
             if app.state == .runningForeground { capture("failed-share-sheet-" + phase) }
@@ -222,7 +271,6 @@ final class PromptShareTests: XCTestCase {
                 row?.tap()
             }
         }
-        let cancel = app.buttons["vapor.share.cancel"]
         let found = waitForExtension(
             directRow: original != nil, timeout: launchTimeout, now: { ProcessInfo.processInfo.systemUptime },
             waitForSave: { save.waitForExistence(timeout: $0) },

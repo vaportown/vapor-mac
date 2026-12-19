@@ -665,6 +665,29 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('XCTAssertFalse(app.staticTexts["Time zone UTC"].exists)', after)
         self.assertIn('XCTAssertEqual(editor.value as? String, "Keep my draft")', after)
 
+    def test_prompt_history_types_once_after_the_search_keyboard_replaces_the_editor(self):
+        source = (ROOT / "ios/UITests/ComposerHistoryTests.swift").read_text()
+        test = source.split("func testSearchingPastPromptsPreservesTheNewDraft()", 1)[1].split("\n    }", 1)[0]
+        steps = [
+            'app.textViews["vapor.compose.prompt"]', 'enterText("Unsent rehearsal note", in: editor)',
+            "hideKeyboard.tap()", "hideKeyboard.waitForNonExistence(", "keyboard.waitForNonExistence(",
+            'app.textFields["vapor.composer.history.search"]', "openHistory(in: app)",
+            "assertVisible(search, in: app)", "tapSheetTarget(search,", "guard keyboard.waitForExistence(",
+            "!hideKeyboard.exists", r"search.wait(for: \.isHittable", "search.isEnabled",
+            'capture("failed-history-search-focus"', "return XCTFail(", "assertVisible(search, in: app, typing: true)",
+            'enterText("realy", in: search)', "assertVisible(match, in: app, typing: true)",
+            'capture("ios-recent-search"', "match.tap()",
+        ]
+        positions = [test.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(test.count("tapSheetTarget(search,"), 1)
+        self.assertEqual(test.count("enterText("), 2)
+        self.assertNotRegex(test, r"search\.tap\(|\.typeText\(|\.swipe|\b(?:while|repeat)\b")
+        self.assertEqual(test.count('XCTAssertEqual(editor.value as? String, "Unsent rehearsal note")'), 2)
+        helper = source.split("private func enterText(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(helper.count(".typeText("), 1)
+        self.assertIn("XCTAssertEqual(editor.value as? String, text,", helper)
+
     def test_draft_recovery_sends_once_to_a_settled_enabled_button(self):
         source = (ROOT / "ios/UITests/PromptDraftRecoveryTests.swift").read_text()
         self.assertNotIn('app.buttons["ios.prompt.send"].tap()', source)
@@ -856,7 +879,23 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(launch.count("activityPoint(source, in: window, window: window, timeout: 15, minimumSide: 44)"), 1)
         self.assertEqual(launch.count(".tap()"), 1)
         self.assertNotRegex(launch, r"\b(for|while|repeat)\b")
-        self.assertLess(launch.index("sourcePoint.tap()"), launch.index("choices.waitForExistence(timeout: launchTimeout)"))
+        self.assertLess(launch.index("sourcePoint.tap()"), launch.index("waitForActivityChoices("))
+        self.assertIn('app.collectionViews["activityCollectionView"]', launch)
+        self.assertIn('window.otherElements["ShareSheet.RemoteContainerView"]', launch)
+        self.assertIn("waitForChoices: { choices.waitForExistence(timeout: $0) }", launch)
+        self.assertIn("guard loaded, app.state == .runningForeground, choices.exists", launch)
+        sheet = launch.split("sameRemoteSheet: {", 1)[1].split("\n            }", 1)[0]
+        for check in ("app.state == .runningForeground", "window.exists", "window.frame == bounds",
+                      "remote.exists", "!app.alerts.firstMatch.exists", "!save.exists", "!cancel.exists"):
+            self.assertIn(check, sheet)
+        helper = source.split("private func waitForActivityChoices(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("let deadline = now() + 90", helper)
+        self.assertIn("if waitForChoices(40)", helper)
+        self.assertLess(helper.index("guard now() < deadline, sameRemoteSheet()"),
+                        helper.index("let remaining = deadline - now()"))
+        self.assertIn("remaining > 0, waitForChoices(remaining)", helper)
+        self.assertIn("return sameRemoteSheet() && now() <= deadline", helper)
+        self.assertNotRegex(helper, r"\.tap\(|\b(?:for|while|repeat)\b")
         self.assertIn('capture("failed-share-sheet-" + phase)', launch)
         self.assertNotRegex(source, r'\b(?:share|link)\.tap\(\)|app\.buttons\["vapor\.fixture\.share-')
 
