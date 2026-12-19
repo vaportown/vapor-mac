@@ -16,6 +16,36 @@ final class SessionProjectionTests: XCTestCase {
     }
 
     // spec[verify session.grid.activity]
+    func testIdenticalEventCountsForReplayWhenAListReadFinishesLate() throws {
+        var state = PoolState(), feed = SurfaceFeed()
+        func receive(_ json: String) throws -> SurfaceUpdate {
+            let frame = try JSONDecoder().decode(SurfaceFrame.self, from: Data(json.utf8))
+            return feed.apply(frame, state: &state, now: 9)
+        }
+        func event(_ sequence: Int) throws -> SurfaceUpdate {
+            try receive("""
+            {"kind":"event","sequence":\(sequence),"body":{"type":"task_updated","host_id":"studio",
+             "id":"one","prompt":"Read","title":"Read","provider":"codex","cwd":"/work","project":"app",
+             "rex_session":"one","state":"working","headline":"Reading files","created_at_secs":1,"updated_at_secs":2}}
+            """)
+        }
+
+        XCTAssertTrue(try event(1).confirmedTasks)
+        let revision = state.sessionListRevision
+        let current = try XCTUnwrap(state.tasks.first)
+        XCTAssertTrue(try event(2).confirmedTasks)
+        XCTAssertEqual(state.sessionListRevision, revision)
+
+        // The second event landed while the empty list was in flight.
+        XCTAssertTrue(try receive(#"{"kind":"http","sequence":3,"started_sequence":1,"status":200,"resource":"tasks","body":[]}"#).loadedSessionList)
+        XCTAssertEqual(state.tasks, [current])
+        XCTAssertNotEqual(state.sessionListRevision, revision)
+        XCTAssertNil(state.changedSession(since: revision))
+        XCTAssertTrue(try receive(#"{"kind":"http","sequence":4,"started_sequence":3,"status":200,"resource":"tasks","body":[]}"#).loadedSessionList)
+        XCTAssertTrue(state.tasks.isEmpty)
+    }
+
+    // spec[verify session.grid.activity]
     func testFirstEditAfterAListReadOrRemovalKeepsTheOtherSessions() throws {
         let composed = "caf\u{e9}", decomposed = "cafe\u{301}"
         let rows = [row("First", id: decomposed), row("Second", id: composed), row("Gone", id: "gone")]

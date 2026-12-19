@@ -199,6 +199,44 @@ final class NeedsYouAndProjectsTests: XCTestCase {
 
     // MARK: - Badge
 
+    // spec[verify session.grid.scale]
+    func testRemindersMatchTheSessionPresenterWithoutGroupingUnrelatedRows() {
+        let working = (0..<PoolState.maxTrackedTasks).map { task("row-\($0)", state: .working) }
+        let ask = TaskAttention(kind: .permission, message: "Read this file?", sinceSecs: 1_012)
+        let earlier = TaskAttention(kind: .permission, message: "Read this log?", sinceSecs: 1_010)
+        let first = task("first", state: .working, attention: earlier)
+        let later = task("later", state: .waiting, attention: ask)
+        var remote = later
+        remote.hostId = "other"
+        let legacy = task("legacy", state: .waiting)
+        let ended = task("done", state: .exited, attention: ask)
+        func compare(_ rows: [TaskRecord], projects: Bool, line: UInt = #line) {
+            let source = SessionProjectionSource(rows: rows)
+            let expected = VaporAppCoreBridge.shared.sessionGroups(source, query: "").needsYou
+            XCTAssertEqual(source.unambiguousRequests, projects ? nil : expected, line: line)
+            XCTAssertEqual(PoolState(tasks: rows, selectedHostId: "other").needsYouTasks, expected, line: line)
+        }
+        compare(working, projects: false)
+        compare([legacy, ended], projects: false)
+        compare([later, legacy, ended], projects: false)
+        compare([remote, legacy, ended, first], projects: false)
+        compare([first, later, remote], projects: true)
+        compare([later, task("café", state: .idle, attention: ask),
+                 task("cafe\u{301}", state: .waiting, attention: ask)], projects: true)
+        compare([task("future", state: .unknown("future"), attention: ask)], projects: true)
+        compare([task("future", state: .unknown("working"), attention: ask)], projects: true)
+        compare([], projects: true)
+
+        let states: [TaskState] = [.launching, .working, .waiting, .idle, .failed, .exited]
+        let mixed = working.indices.map { index in
+            let request = TaskAttention(kind: .permission, message: "Review?", sinceSecs: UInt64(working.count - index))
+            var row = task("case-\(index)", state: states[index % states.count], attention: request)
+            row.hostId = index.isMultiple(of: 3) ? "other" : nil
+            return row
+        }
+        compare(mixed, projects: false)
+    }
+
     func testBadgeCountsOnlySessionsWaitingOnAPerson() {
         let ask = TaskAttention(kind: .permission, message: "Allow Bash: cargo test", sinceSecs: 1_010)
         var state = connectedState(tasks: [

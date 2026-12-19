@@ -51,6 +51,10 @@ struct SessionProjectionSource: Equatable, Sendable {
         let sameRow = wasOrdered && index.map {
             SessionIdentity.same(rows[$0].id, task.id) && SessionIdentity.same(rows[$0].hostId, task.hostId)
         } == true
+        // spec[impl session.grid.scale]
+        // Replaying an identical event preserves the ordered list. A direct
+        // write invalidates order, so even a matching row then needs a sort.
+        if sameRow, let index, rows[index].sameSurfaceRecord(as: task) { return }
         let destination = Self.update(&rows, replacing: index, with: task, ordered: wasOrdered)
         ordered = true
         if sameRow, let destination { replacement = (before, destination) }
@@ -89,6 +93,25 @@ struct SessionProjectionSource: Equatable, Sendable {
         }
         rows.insert(task, at: low)
         return low
+    }
+
+    // spec[impl session.grid.scale]
+    // Badge and reminder updates need requests across all hosts, without
+    // project labels or the other sections. Leave unknown states and tied
+    // timestamps to the presenter. An empty list also clears its caches.
+    var unambiguousRequests: [TaskRecord]? {
+        guard !rows.isEmpty else { return nil }
+        var waiting: [TaskRecord] = []
+        for row in rows where row.attention != nil {
+            if case .unknown = row.state { return nil }
+            if row.needsYou { waiting.append(row) }
+        }
+        guard waiting.count > 1 else { return waiting }
+        waiting.sort(by: TaskPresentation.waitedLonger)
+        for i in waiting.indices.dropFirst() where waiting[i - 1].attention?.sinceSecs == waiting[i].attention?.sinceSecs {
+            return nil
+        }
+        return waiting
     }
 
     init(rows: [TaskRecord]) { self.rows = rows }

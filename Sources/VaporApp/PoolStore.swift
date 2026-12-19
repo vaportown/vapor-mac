@@ -108,7 +108,10 @@ final class PoolStore {
                                                 marksRevision: inputs.marksRevision, archived: inputs.archived,
                                                 query: inputs.query, titleRevision: inputs.titleRevision)
         if let changed = state.changedSession(since: inputs.revision),
-           arrangement.replaceOpenSession(changed, inputs: current) { return }
+           let old = arrangement.replaceOpenSession(changed, inputs: current) {
+            gridInputs?.advance(from: inputs.revision, to: current.revision, replacing: old, with: changed)
+            return
+        }
         let refreshed = inputs.titleRevision == nil
             ? arrangement.refreshingActivity(state.filteredTasks, lookup: marks.lookup)
             : arrangement.refreshingSearch(state.filteredTasks, lookup: marks.lookup, summaries: summaries)
@@ -181,6 +184,7 @@ final class PoolStore {
         let pool: AccountInputs
         let projects: Set<Data>
         private let claims: Set<MissionClaim>
+        private var revision: SessionListRevision
 
         // spec[impl mission.grid.section]
         // A change of owner can move a live session onto or off a Mission
@@ -206,12 +210,28 @@ final class PoolStore {
             pool = AccountInputs(state)
             projects = Set(state.tasks.map { Data($0.project.utf8) })
             claims = Set(state.tasks.compactMap(MissionClaim.init))
+            revision = state.sessionListRevision
         }
 
-        func matches(_ state: PoolState) -> Bool {
-            pool.matches(state)
-                && projects == Set(state.tasks.map { Data($0.project.utf8) })
-                && claims == Set(state.tasks.compactMap(MissionClaim.init))
+        // spec[impl session.grid.scale] spec[impl mission.grid.section]
+        // replaceOpenSession checked the project spelling and the row's identity.
+        // Reuse the two sets only when this edit also keeps the same owner.
+        mutating func advance(from base: SessionListRevision, to next: SessionListRevision,
+                              replacing old: TaskRecord, with task: TaskRecord) {
+            guard revision == base, MissionClaim(old) == MissionClaim(task) else { return }
+            revision = next
+        }
+
+        @MainActor mutating func matches(_ state: PoolState) -> Bool {
+            guard pool.matches(state) else { return false }
+            if revision == state.sessionListRevision { return true }
+            #if DEBUG
+            SessionGridMeasurement.active?.membershipScans += 1
+            #endif
+            guard projects == Set(state.tasks.map { Data($0.project.utf8) }),
+                  claims == Set(state.tasks.compactMap(MissionClaim.init)) else { return false }
+            revision = state.sessionListRevision
+            return true
         }
     }
 
