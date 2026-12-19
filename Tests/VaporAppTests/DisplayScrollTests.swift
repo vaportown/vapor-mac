@@ -717,6 +717,7 @@ final class DisplayScrollTests: XCTestCase {
             throw XCTSkip("The scheduled display did not report a refresh rate")
         }
 
+        let priorWindowCount = app.windows.count
         let originalPolicy = app.activationPolicy()
         _ = app.setActivationPolicy(.regular)
         app.finishLaunching()
@@ -826,6 +827,7 @@ final class DisplayScrollTests: XCTestCase {
         let samples = probe.intervals
         var receipt = cadence.stats(samples)
         receipt["eligible"] = true
+        receipt["priorWindowCount"] = priorWindowCount
         receipt["maximumDisplayHz"] = display.maximumFramesPerSecond
         receipt["requestedHz"] = cadence.hz
         receipt["measuredIntervalsMs"] = samples
@@ -998,6 +1000,7 @@ final class DisplayScrollTests: XCTestCase {
             }
             var result = cadence.stats(pass.intervals)
             result["positions"] = pass.positions
+            result["documentHeights"] = pass.documentHeights
             result["scrollPointsTraversed"] = zip(pass.positions, pass.positions.dropFirst()).reduce(CGFloat.zero) {
                 $0 + abs($1.1 - $1.0)
             }
@@ -1010,6 +1013,13 @@ final class DisplayScrollTests: XCTestCase {
             try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys]).write(to: output, options: .atomic)
             XCTAssertEqual(pass.intervals.count, 2 * cadence.hz)
             XCTAssertTrue(pass.visible)
+            // spec[verify session.menu-bar.summaries]
+            // A prefetch can extend the document between two callbacks.
+            // Compare both heights of the interval with its scroll position.
+            XCTAssertEqual(pass.documentHeights.count, pass.intervals.count + 1)
+            let initial = try XCTUnwrap(pass.documentHeights.first)
+            XCTAssertGreaterThan(initial, 0)
+            XCTAssertGreaterThan(try XCTUnwrap(pass.documentHeights.last), initial)
             let peak = try XCTUnwrap(pass.positions.max())
             XCTAssertGreaterThan(peak, list.contentView.bounds.height / 2)
             XCTAssertLessThan(try XCTUnwrap(pass.positions.last), peak / 2)
@@ -1028,6 +1038,7 @@ private final class MenuWheelPass: NSObject {
     private(set) var timings = ScrollTimings()
     var intervals: [Double] { timings.intervals }
     private(set) var positions: [CGFloat] = []
+    private(set) var documentHeights: [CGFloat] = []
     private(set) var visible = true
 
     init(scroll: NSScrollView, hz: Int) throws {
@@ -1049,6 +1060,7 @@ private final class MenuWheelPass: NSObject {
         timings.sample(at: CACurrentMediaTime(), cpu: clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID))
         visible = visible && scroll.window?.occlusionState.contains(.visible) == true
         positions.append(scroll.contentView.bounds.minY)
+        documentHeights.append(scroll.documentView?.bounds.height ?? 0)
         guard intervals.count < 2 * hz else { link.invalidate(); return }
         scroll.contentView.scrollWheel(with: intervals.count < hz ? down : up)
     }

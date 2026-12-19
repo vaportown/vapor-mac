@@ -281,8 +281,13 @@ private struct SessionGridDocument: View {
                 ForEach(missions, id: \.gridKey) { mission in
                     let host = isLocal ? nil : snapshot.uniqueHost(mission.gridKey.host)?.name ?? mission.gridKey.host
                     let manager = sections.manager(for: mission.gridKey, rows: rows)
-                    MissionGridCell(item: mission, host: host, density: density, manager: manager,
-                                    scope: actionScope, store: store, model: model, overlayCoordinator: overlayCoordinator)
+                    // Like session rows, these positions belong to the grid. Moving the
+                    // highlight or changing a status cannot resize the adjoining cards.
+                    Color.clear.frame(width: cellSize.width, height: cellSize.height)
+                        .overlay {
+                            MissionGridCell(item: mission, host: host, density: density, manager: manager,
+                                            scope: actionScope, store: store, model: model, overlayCoordinator: overlayCoordinator)
+                        }
                 }
             }
             .onDrop(of: [MissionGridDrag.contentType], delegate: MissionGridDestination(
@@ -716,8 +721,7 @@ private struct MissionGridCell: View {
         let grid = model.missionGrid
         let mission = item.mission
         let key = item.gridKey
-        let selected = manager.map { model.pane == .sessions && model.selection == $0.hostIdentity }
-            ?? (model.missionCursor?.key == key && model.focusedMission(store) == key)
+        let selected = model.highlightsMission(key, manager: manager, store: store)
         let details = manager.map { (task: $0, display: store.display($0)) }
         let card = VaporMissionCell(mission, host: host, density: density, selected: selected || model.pane == .mission(key),
                                     pinned: grid.isPinned(key), managerModel: manager?.model, needsYou: manager?.needsYou == true,

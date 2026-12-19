@@ -203,6 +203,66 @@ final class RowMarkMemory {
     }
 }
 
+// spec[impl ui.motion.reduced]
+/// A row can change while the list is moving. Animate the tint on its
+/// own layer so each step of the fade can run without laying out the list.
+private struct SessionChangeTint: NSViewRepresentable {
+    let id: UUID
+    let tint: Color
+
+    final class Backdrop: NSView {
+        private let fill = CALayer()
+        private var current: UUID?
+
+        override init(frame: NSRect) {
+            super.init(frame: frame)
+            wantsLayer = true
+            setAccessibilityElement(false)
+            fill.frame = bounds
+            fill.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
+            fill.cornerRadius = 6
+            fill.cornerCurve = .continuous
+            fill.opacity = 0
+            layer?.addSublayer(fill)
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        func show(_ id: UUID, color: CGColor) {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            defer { CATransaction.commit() }
+            fill.backgroundColor = color
+            guard current != id else { return }
+            current = id
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = 0.16
+            fade.toValue = 0
+            fade.duration = SessionListMotion.flashDuration
+            fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            fill.add(fade, forKey: "sessionChange")
+        }
+
+        func clear() {
+            current = nil
+            fill.removeAnimation(forKey: "sessionChange")
+        }
+    }
+
+    func makeNSView(context: Context) -> Backdrop { Backdrop(frame: .zero) }
+
+    func updateNSView(_ view: Backdrop, context: Context) {
+        view.show(id, color: tint.resolve(in: context.environment).cgColor)
+    }
+
+    static func dismantleNSView(_ view: Backdrop, coordinator: ()) {
+        view.clear()
+    }
+}
+
 /// Tints a row briefly whenever its state changes, so the eye lands on the row that just
 /// moved on, including after it moved to another section. Rows already listed when the
 /// list first appears stay still.
@@ -215,33 +275,41 @@ struct StateChangeFlash: ViewModifier {
         let trigger: String
     }
 
-    @State private var strength: Double = 0
-    @State private var owner: String?
+    private struct Pulse {
+        let key: String?
+        let id = UUID()
+    }
+
+    @State private var pulse: Pulse?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(tint.opacity(owner == key ? 0.16 * strength : 0))
-                    .allowsHitTesting(false)
-            )
+            .background {
+                if let pulse, pulse.key == key, !reduceMotion {
+                    SessionChangeTint(id: pulse.id, tint: tint)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                        .transition(.identity)
+                        .onDisappear {
+                            if self.pulse?.id == pulse.id { self.pulse = nil }
+                        }
+                        .task(id: pulse.id) {
+                            try? await Task.sleep(for: .seconds(SessionListMotion.flashDuration))
+                            guard !Task.isCancelled, self.pulse?.id == pulse.id else { return }
+                            self.pulse = nil
+                        }
+                }
+            }
             .onChange(of: Signal(key: key, trigger: trigger), initial: true) { previous, current in
                 // A reused view can show a different session on the next frame.
                 // Only a change in that session's own history merits a flash.
-                if previous.key != current.key, owner != nil { owner = nil }
+                if previous.key != current.key, pulse != nil { pulse = nil }
                 let changed = key.map { RowMarkMemory.shared.update($0, mark: trigger) } ?? false
-                if changed || (previous.key == current.key && previous.trigger != current.trigger) {
-                    owner = key
-                    flash()
+                if !reduceMotion && (changed || (previous.key == current.key && previous.trigger != current.trigger)) {
+                    pulse = Pulse(key: key)
                 }
             }
-    }
-
-    private func flash() {
-        guard !reduceMotion else { return }
-        strength = 1
-        withAnimation(.easeOut(duration: SessionListMotion.flashDuration)) { strength = 0 }
     }
 }
 
