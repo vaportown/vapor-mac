@@ -12,6 +12,7 @@ struct MenuSessionsView: View {
     let overlayCoordinator: VaporOverlayCoordinator
     let rows: [SessionListSection]
 
+    @Environment(\.sessionScroll) private var sessionScroll
     @State private var shownRecent = TaskPresentation.recentLimit
     @State private var foldedRecent = false
     @State private var selection: MenuSessionTarget?
@@ -62,6 +63,21 @@ struct MenuSessionsView: View {
                                                marksRevision: marksRevision, rows: sections)
         }
         return sections
+    }
+
+    // spec[impl session.menu-bar.summaries]
+    // The footer starts prefetching half a viewport before it comes into
+    // view. Grow in smaller groups while there is space to keep scrolling.
+    // An edge jump, the button, and keyboard navigation use a full page.
+    private var closedStep: Int {
+        guard let scroll = sessionScroll?.controller.scrollView, let document = scroll.documentView else {
+            return MenuSessionTarget.pageSize
+        }
+        let visible = scroll.contentView.bounds
+        guard !visible.isEmpty, document.bounds.maxY - visible.maxY > visible.height / 2 else {
+            return MenuSessionTarget.pageSize
+        }
+        return 3
     }
 
     /// Rows name their Mac only when there is more than one to tell apart.
@@ -133,7 +149,11 @@ struct MenuSessionsView: View {
                 .transition(SessionListMotion.row)
             }
             if folds, !foldedRecent, shownRecent < items.count {
-                VaporPageFooter("More closed sessions", limit: $shownRecent, step: MenuSessionTarget.pageSize)
+                let cursor = shownRecent
+                VaporPageFooter("More closed sessions", id: cursor) {
+                    guard !foldedRecent, shownRecent == cursor else { return }
+                    shownRecent += closedStep
+                }
             }
         }
         .padding(.horizontal, 6)

@@ -475,9 +475,16 @@ final class SessionGridWheelTests: XCTestCase {
         try await verifyMenuScroll(closed: 20)
     }
 
-    private func verifyMenuScroll(closed: Int) async throws {
+    // spec[verify session.menu-bar.summaries] spec[verify session.menu-bar.opens-app]
+    func testApproachingClosedPrefetchesPartOfAPageAndAnEdgeJumpLoadsTheRest() async throws {
+        for linked in [false, true] {
+            try await verifyMenuScroll(closed: 20, approach: true, linked: linked)
+        }
+    }
+
+    private func verifyMenuScroll(closed: Int, approach: Bool = false, linked: Bool = false) async throws {
         _ = NSApplication.shared
-        let host = MenuScrollFixture.host(closed: closed)
+        let host = MenuScrollFixture.host(linked: linked, closed: closed)
         let rect = MenuScrollFixture.rect
         let window = FixtureWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
@@ -499,8 +506,22 @@ final class SessionGridWheelTests: XCTestCase {
         }
         let first = controls()
         XCTAssertEqual(first.count, 10 + TaskPresentation.recentLimit)
+        if approach {
+            // The footer enters the prefetch margin before the clip reaches it.
+            let position = document.frame.height - clip.bounds.height * 1.5 - 10
+            for y in [position, 0] {
+                clip.scroll(to: NSPoint(x: 0, y: y))
+                scroll.reflectScrolledClipView(clip)
+                await settle(host)
+                XCTAssertEqual(controls().count, first.count + 3)
+                XCTAssertEqual(MenuScrollFixture.linkCount(in: host), linked ? first.count + 3 : 0)
+                XCTAssertTrue(first.allSatisfy { $0.isDescendant(of: document) })
+                XCTAssertEqual(clip.bounds.minY, y, accuracy: 1)
+            }
+        }
         if closed > TaskPresentation.recentLimit {
-            for count in [10 + TaskPresentation.recentLimit + 12, 10 + closed] {
+            let counts = approach ? [10 + closed] : [10 + TaskPresentation.recentLimit + 12, 10 + closed]
+            for count in counts {
                 let before = document.frame.height
                 let edge = before - clip.bounds.height
                 clip.scroll(to: NSPoint(x: 0, y: edge))
@@ -508,6 +529,7 @@ final class SessionGridWheelTests: XCTestCase {
                 await settle(host)
                 XCTAssertTrue(first.allSatisfy { $0.isDescendant(of: document) })
                 XCTAssertEqual(controls().count, count)
+                XCTAssertEqual(MenuScrollFixture.linkCount(in: host), linked ? count : 0)
                 XCTAssertEqual(clip.bounds.minY, edge, accuracy: 1)
                 XCTAssertGreaterThan(document.frame.height, before)
             }
