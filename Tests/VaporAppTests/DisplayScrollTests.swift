@@ -93,6 +93,15 @@ private func visibleRow(in clip: CGRect, documentHeight: CGFloat, count: Int) ->
     return index
 }
 
+private struct AppKitWork {
+    var nextEventMs = 0.0
+    var sendEventMs = 0.0
+    var updateWindowsMs = 0.0
+    var wallMs = 0.0
+    var calls = 0
+    var acrossMoves = 0
+}
+
 #if DEBUG
 /// Keep the first traversal separate from the later edit trials. A move can
 /// return before SwiftUI paints. Leave its counters attached until the next
@@ -100,20 +109,25 @@ private func visibleRow(in clip: CGRect, documentHeight: CGFloat, count: Int) ->
 @MainActor
 private final class FirstScrollWork {
     private let steps: [SessionGridMeasurement]
+    private var appKit: [AppKitWork]
+    private var current: Int?
     private var moveMs: [Double] = []
     private var complete = false
 
     init(frames: Int) {
         steps = (0..<frames).map { _ in SessionGridMeasurement() }
+        appKit = Array(repeating: AppKitWork(), count: frames)
         moveMs.reserveCapacity(frames)
     }
 
     func begin(_ index: Int) -> Bool {
         guard steps.indices.contains(index), index == moveMs.count else {
             SessionGridMeasurement.active = nil
+            current = nil
             complete = index == steps.count && moveMs.count == steps.count
             return false
         }
+        current = index
         SessionGridMeasurement.active = steps[index]
         return true
     }
@@ -123,9 +137,31 @@ private final class FirstScrollWork {
         moveMs.append(Double(end - start) / 1_000_000)
     }
 
+    // AppKit can deliver a display callback inside an event. Keep an
+    // overlapping call out of both totals and flag the move it started in.
+    func event<T>(_ field: WritableKeyPath<AppKitWork, Double>,
+                  stamp: () -> (UInt64, Double) = { (clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID), CACurrentMediaTime()) },
+                  _ perform: () -> T) -> T {
+        guard let index = current else { return perform() }
+        let (cpu, start) = stamp()
+        let result = perform()
+        let (endCPU, end) = stamp()
+        if current != index {
+            appKit[index].acrossMoves += 1
+        } else if endCPU >= cpu, end >= start {
+            appKit[index][keyPath: field] += Double(endCPU - cpu) / 1_000_000
+            appKit[index].wallMs += (end - start) * 1_000
+            appKit[index].calls += 1
+        }
+        return result
+    }
+
     func report() -> [String: Any]? {
         guard complete else { return nil }
-        return ["moveMs": moveMs, "rebinds": steps.map(\.rebinds), "cellBodies": steps.map(\.cellBodies),
+        return ["nextEventMs": appKit.map(\.nextEventMs), "sendEventMs": appKit.map(\.sendEventMs),
+                "updateWindowsMs": appKit.map(\.updateWindowsMs), "eventWallMs": appKit.map(\.wallMs),
+                "eventCalls": appKit.map(\.calls), "eventsAcrossMoves": appKit.map(\.acrossMoves),
+                "moveMs": moveMs, "rebinds": steps.map(\.rebinds), "cellBodies": steps.map(\.cellBodies),
                 "mappedFrames": steps.map(\.mappedFrames), "placements": steps.map(\.placements),
                 "avatarMounts": steps.map(\.avatarMounts), "composerBodies": steps.map(\.composerBodies),
                 "mapControlsBodies": steps.map(\.mapControlsBodies), "harnessStatusBodies": steps.map(\.harnessStatusBodies)]
@@ -345,6 +381,38 @@ final class DisplayScrollTests: XCTestCase {
         XCTAssertNil(interrupted.report())
     }
 
+    // spec[verify session.grid.layout]
+    func testFirstPassAttributesOnlyCompleteAppKitCallsToTheCurrentMove() throws {
+        let trace = FirstScrollWork(frames: 2)
+        defer { SessionGridMeasurement.active = nil }
+        var times: [(UInt64, Double)] = [(0, 0), (500_000, 0.25), (2_000_000, 1), (2_250_000, 1.25),
+                                        (3_000_000, 2), (4_000_000, 3), (5_000_000, 4), (6_000_000, 4.5)]
+        func stamp() -> (UInt64, Double) {
+            guard !times.isEmpty else { XCTFail("Clock read outside a move"); return (0, 0) }
+            return times.removeFirst()
+        }
+        XCTAssertEqual(trace.event(\.nextEventMs, stamp: stamp) { 1 }, 1)
+        XCTAssertTrue(trace.begin(0))
+        trace.moved(from: 0, to: 0)
+        trace.event(\.nextEventMs, stamp: stamp) {}
+        trace.event(\.nextEventMs, stamp: stamp) {}
+        trace.event(\.sendEventMs, stamp: stamp) {
+            XCTAssertTrue(trace.begin(1))
+            trace.moved(from: 0, to: 0)
+        }
+        trace.event(\.updateWindowsMs, stamp: stamp) {}
+        XCTAssertFalse(trace.begin(2))
+        XCTAssertEqual(trace.event(\.sendEventMs, stamp: stamp) { 2 }, 2)
+        XCTAssertTrue(times.isEmpty)
+        let report = try XCTUnwrap(trace.report())
+        XCTAssertEqual(report["nextEventMs"] as? [Double], [0.75, 0])
+        XCTAssertEqual(report["sendEventMs"] as? [Double], [0, 0])
+        XCTAssertEqual(report["updateWindowsMs"] as? [Double], [0, 1])
+        XCTAssertEqual(report["eventWallMs"] as? [Double], [500, 500])
+        XCTAssertEqual(report["eventCalls"] as? [Int], [2, 1])
+        XCTAssertEqual(report["eventsAcrossMoves"] as? [Int], [1, 0])
+    }
+
     func testPairedScrollSamplesThePreviousMoveAndExcludesWarmup() throws {
         let trace = ScrollTrace(frames: 120, shift: 0)
         let shifted = ScrollTrace(frames: 120, shift: 1)
@@ -419,11 +487,22 @@ final class DisplayScrollTests: XCTestCase {
         defer { _ = app.setActivationPolicy(originalPolicy) }
         // Command-line XCTest drives a CF run loop. Deliver AppKit's window-server
         // events just as NSApplication.run does in the shipping app.
+#if DEBUG
+        let first = FirstScrollWork(frames: cadence.framesPerPass)
+#endif
+        func measure<T>(_ field: WritableKeyPath<AppKitWork, Double>, _ perform: () -> T) -> T {
+#if DEBUG
+            first.event(field, perform)
+#else
+            perform()
+#endif
+        }
         func deliverAppEvents() {
-            while let event = app.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) {
-                app.sendEvent(event)
+            func next() -> NSEvent? { app.nextEvent(matching: .any, until: Date(), inMode: .default, dequeue: true) }
+            while let event = measure(\.nextEventMs, next) {
+                measure(\.sendEventMs) { app.sendEvent(event) }
             }
-            app.updateWindows()
+            measure(\.updateWindowsMs) { app.updateWindows() }
         }
         let now: UInt64 = 1_765_000_600
         func task(_ index: Int, headline: String) -> TaskRecord {
@@ -490,7 +569,6 @@ final class DisplayScrollTests: XCTestCase {
             return store.state.tasks[index].hostIdentity
         }
 #if DEBUG
-        let first = FirstScrollWork(frames: cadence.framesPerPass)
         probe.firstPass = first
         defer { SessionGridMeasurement.active = nil }
 #endif
