@@ -1,1 +1,1 @@
-- Scroll through a busy session list with less work per update. Vapor reuses the list when the host repeats an event and checks the edited session for changes to its project and Mission.
+- Scroll through a busy session list with less work per update. Vapor reuses unchanged rows and checks for requests that need you without grouping unrelated sessions when the requests have distinct wait times.

@@ -184,6 +184,48 @@ final class SessionSlotScopeTests: XCTestCase {
     }
 
     #if DEBUG
+    // spec[verify session.grid.scale] spec[verify sync.compat.released-apps+2]
+    func testAdjacentActivityRetainsControlsUntilTheBindingOrHostSetChanges() async throws {
+        let original = task("studio")
+        let other = task("studio", id: "two")
+        var pool = PoolState()
+        PoolReducer.setTasks(state: &pool, tasks: [original, other, task("remote", id: "three")])
+        let publication = SessionSlotLoader.Publication()
+        func request(_ edit: VaporTask? = nil) -> SessionSlotLoader.Request {
+            if let edit { _ = PoolReducer.reduce(state: &pool, event: .taskUpdated(edit), nowSecs: 9) }
+            return publication.request(.init(pool: pool, mode: nil), grants: 0)
+        }
+        let initial = request()
+        let ticket = publication.begin(initial)
+        let batch = await VaporSessionSlotProjection.batch(input: initial.input, remote: true,
+            runtime: VaporAppCoreBridge(), previous: .init()) { _, _, _ in nil }
+        let cached = try XCTUnwrap(batch.fallback.rows[original.hostIdentity])
+        let kept = try XCTUnwrap(batch.fallback.rows[other.hostIdentity])
+        let reply = await read(pool.tasks, host: nil)
+        publication.publish(reply, ticket: ticket, fallback: batch.fallback)
+        let label = VaporViewNode.badgePill(text: "Second")
+        let baseline = publication.filterPasses
+        for time in 3...6 {
+            let next = request(task("studio", headline: "Reading file \(time)", updated: UInt64(time)))
+            XCTAssertEqual(publication.presented(next).node(.sessionRowBadges, task: original), label)
+            XCTAssertTrue(publication.start(next).previous.rows[original.hostIdentity] === cached)
+        }
+        XCTAssertEqual(publication.filterPasses, baseline)
+        let replacement = task("studio", native: "new", updated: 7)
+        let changed = request(replacement)
+        XCTAssertEqual(publication.presented(changed).node(.sessionRowBadges, task: original), .defaultSlot)
+        let before = publication.start(changed)
+        XCTAssertNil(before.previous.rows[original.hostIdentity])
+        XCTAssertTrue(before.previous.rows[other.hostIdentity] === kept)
+        XCTAssertGreaterThan(publication.filterPasses, baseline)
+
+        // The draft host and the unambiguous bindings can both stay the same
+        // while two ambiguous rows introduce a third host.
+        let ambiguous = task("elsewhere", id: "duplicate")
+        pool.tasks += [ambiguous, ambiguous]
+        XCTAssertTrue(publication.start(request()).previous.rows.isEmpty)
+    }
+
     // spec[verify session.grid.scale]
     func testOneAcceptedEventEncodesOnlyThatDeviceRowAndSkippedEventsRecheckTheList() async throws {
         typealias Projection = VaporSessionSlotProjection

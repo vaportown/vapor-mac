@@ -466,7 +466,7 @@ public struct PoolState: Equatable, Sendable {
 
     /// Tasks stopped on a request only a person can answer, oldest request first.
     public var needsYouTasks: [TaskRecord] {
-        VaporAppCoreBridge.shared.sessionGroups(sessionSource, query: "").needsYou
+        sessionSource.unambiguousRequests ?? VaporAppCoreBridge.shared.sessionGroups(sessionSource, query: "").needsYou
     }
 
     /// High-level badge state for the menu bar icon.

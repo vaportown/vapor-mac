@@ -570,12 +570,6 @@ final class DisplayScrollTests: XCTestCase {
         }
 #if DEBUG
         probe.firstPass = first
-        let comparison = environment["GITHUB_ACTIONS"] == "true" ? environment["VAPOR_SCROLL_STARTUP"] : nil
-        if let comparison {
-            XCTAssertTrue(["stationary", "moving"].contains(comparison))
-            probe.stationary = comparison == "stationary"
-            try Data().write(to: output.appendingPathExtension("ready"), options: .withoutOverwriting)
-        }
         defer { SessionGridMeasurement.active = nil }
 #endif
         let link = host.displayLink(target: probe, selector: #selector(ScrollDisplayProbe.tick))
@@ -584,23 +578,6 @@ final class DisplayScrollTests: XCTestCase {
         link.add(to: .main, forMode: .common)
         defer { link.invalidate() }
         let start = ContinuousClock.now
-#if DEBUG
-        // Separate CI processes exercise the first two seconds with and without movement.
-        if comparison != nil {
-            while probe.intervals.count < cadence.framesPerPass, ContinuousClock.now - start < .seconds(10) {
-                deliverAppEvents()
-                try await Task.sleep(for: .milliseconds(25))
-            }
-            link.invalidate()
-            XCTAssertGreaterThanOrEqual(probe.intervals.count, cadence.framesPerPass)
-            XCTAssertEqual(probe.distance == 0, probe.stationary)
-            XCTAssertTrue(probe.visible)
-            let brief: [String: Any] = ["mainThreadMs": probe.mainThreadMs, "measuredIntervalsMs": probe.intervals,
-                                        "visibleThroughout": probe.visible, "eligible": true, "distance": probe.distance]
-            try JSONSerialization.data(withJSONObject: brief).write(to: output)
-            return
-        }
-#endif
         while probe.intervals.count < cadence.total, ContinuousClock.now - start < .seconds(30) {
             deliverAppEvents()
             try await Task.sleep(for: .milliseconds(25))
@@ -840,7 +817,6 @@ private final class ScrollDisplayProbe: NSObject {
     private let ids: [String]
 #if DEBUG
     var firstPass: FirstScrollWork?
-    var stationary = false
     var trace: ScrollTrace?
 #endif
     let changeHeadline: (Int, Int) -> String?
@@ -867,10 +843,6 @@ private final class ScrollDisplayProbe: NSObject {
         guard let move = run.advance(at: CACurrentMediaTime(), cpu: cpu) else { return }
 #if DEBUG
         if let firstPass, !firstPass.begin(run.intervals.count) { self.firstPass = nil }
-        if stationary {
-            firstPass?.moved(from: cpu, to: cpu)
-            return
-        }
         if let trace, !trace.sample(cpu: cpu) {
             link.invalidate()
             return

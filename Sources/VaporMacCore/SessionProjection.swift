@@ -95,6 +95,25 @@ struct SessionProjectionSource: Equatable, Sendable {
         return low
     }
 
+    // spec[impl session.grid.scale]
+    // Badge and reminder updates need requests across all hosts, without
+    // project labels or the other sections. Leave unknown states and tied
+    // timestamps to the presenter. An empty list also clears its caches.
+    var unambiguousRequests: [TaskRecord]? {
+        guard !rows.isEmpty else { return nil }
+        var waiting: [TaskRecord] = []
+        for row in rows where row.attention != nil {
+            if case .unknown = row.state { return nil }
+            if row.needsYou { waiting.append(row) }
+        }
+        guard waiting.count > 1 else { return waiting }
+        waiting.sort(by: TaskPresentation.waitedLonger)
+        for i in waiting.indices.dropFirst() where waiting[i - 1].attention?.sinceSecs == waiting[i].attention?.sinceSecs {
+            return nil
+        }
+        return waiting
+    }
+
     init(rows: [TaskRecord]) { self.rows = rows }
 
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.rows == rhs.rows }

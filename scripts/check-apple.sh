@@ -56,7 +56,4 @@ for suite, cmd, code, out in results:
         raise subprocess.CalledProcessError(code, cmd)
 PY
   xcrun xctest "$products/VaporAppTests.xctest"
-  if [ "${GITHUB_ACTIONS:-}" = true ] && [ "${RUNNER_OS:-}" = macOS ] && [ -n "${VAPOR_SCROLL_RECEIPT:-}" ] && [ "$configuration" = debug ]; then
-    python3 -IB scripts/probe-scroll-start.py "$products/VaporAppTests.xctest"
-  fi
 fi

@@ -1315,6 +1315,9 @@ struct SessionSlotLoader: ViewModifier {
         @ObservationIgnored private var fallback = VaporSessionSlotProjection.Fallback()
         @ObservationIgnored private var boundRevision: SessionListRevision?
         @ObservationIgnored private var nextHostRead: ContinuousClock.Instant?
+        #if DEBUG
+        @ObservationIgnored private(set) var filterPasses = 0
+        #endif
 
         func request(_ input: Input, grants: Int) -> Request {
             guard let boundRevision, SessionIdentity.same(host, input.host) else {
@@ -1344,6 +1347,9 @@ struct SessionSlotLoader: ViewModifier {
         private func eligible(_ projection: VaporSessionSlotProjection, for request: Request) -> VaporSessionSlotProjection {
             guard matches(request) else { return .init() }
             var current = projection
+            #if DEBUG
+            filterPasses += 1
+            #endif
             current.retain(request.sources)
             return current
         }
@@ -1355,7 +1361,12 @@ struct SessionSlotLoader: ViewModifier {
         }
 
         func presented(_ request: Request) -> VaporSessionSlotProjection {
-            eligible(display, for: request)
+            // spec[impl session.grid.scale]
+            // Read the observed display even on a miss. Its live controls are
+            // bound to these sources in begin, before a host reply can arrive.
+            let current = display
+            if matches(request), bindings == request.sources { return current }
+            return eligible(current, for: request)
         }
 
         // Reuse unaffected rows, but discard withdrawn bindings before a
@@ -1377,10 +1388,17 @@ struct SessionSlotLoader: ViewModifier {
             }
             // Another update may supersede this read before it can publish.
             // Keep eligible rows from the last completed read across that gap.
-            if sameScope {
-                fallback.retain(request.input.records, matching: request.sources)
-            } else {
+            // A single accepted edit keeps every host, including hosts with
+            // ambiguous rows that do not appear in the source dictionary.
+            let sameMembers = boundRevision != nil
+                && (edit?.base == boundRevision || request.input.revision == boundRevision)
+            if !sameScope {
                 fallback = VaporSessionSlotProjection.Fallback()
+            } else if rebound || !sameMembers {
+                #if DEBUG
+                filterPasses += 1
+                #endif
+                fallback.retain(request.input.records, matching: request.sources)
             }
             mode = request.input.mode
             host = request.input.host
