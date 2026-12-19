@@ -357,6 +357,8 @@ The compact window scrolls through 100 synthetic sessions at the display’s rep
 
 The receipt records main-thread display-link intervals, the maximum refresh rate, distance, visibility, changed rows, and each update’s zero-based sample index. These timings apply to Debug builds. A runner without a reported rate records that condition and skips the measurement.
 
+For a pause on the first pass, compare `firstRunLoop` with `measuredIntervalsMs` and `mainThreadMs` at the same index. All four arrays use milliseconds. `observerMs` and `observerCPU` cover elapsed time and main-thread CPU between the early and late callbacks before a wait. `waitMs` and `waitCPU` cover the next span through wake-up. A display callback splits either span at the sample boundary. A nested loop suspends the outer phase until it returns. The wait can include work. These spans can overlap the AppKit calls in `firstPass`, so keep those measurements separate.
+
 For a window with Missions, use `trackedMixed`. Its 84 sessions and 16 Mission managers fill the 100 records the Mac tracks. The earlier `mixed` stress test keeps all 100 sessions and adds 16 managers. Both passes edit the same rows. Compare `mainThreadMs` at `editIndices` and check `retainedEdits` to see how many edits kept the grid layout. A missing pass means the comparison did not finish.
 
 ## Rust SDK parity
