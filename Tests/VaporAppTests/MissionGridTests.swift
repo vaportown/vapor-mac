@@ -1306,6 +1306,26 @@ private actor DeferredMissionPage {
         XCTAssertEqual((try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? NSNumber)?.intValue, 0o600)
     }
 
+    func testPlacementTiesFollowObservationOrderOnRefreshAndCurrentOrderOnMove() throws {
+        let rows = try missionPage("café", id: "shared").missions
+            + missionPage("cafe\u{301}", id: "shared").missions
+            + missionPage("mac", ids: ["free-a", "free-b", "free-c", "placed-a", "placed-b"]).missions
+        let keys = rows.map(\.gridKey)
+        guard Set(keys).count == 7 else { return XCTFail("The two hosts must keep distinct placements") }
+        let placements: [String: [String: Any]] = [
+            keys[0].subject: ["pinned": true, "grid_key": "V"],
+            keys[1].subject: ["pinned": true, "grid_key": "V"],
+            keys[5].subject: ["pinned": false, "grid_key": "a"],
+            keys[6].subject: ["pinned": false, "grid_key": "Z"]
+        ]
+        let data = try JSONSerialization.data(withJSONObject: ["version": 1, "marks": placements])
+        let saved = try JSONDecoder().decode(MissionGridMarks.self, from: data)
+        let observed = [keys[0]: 4, keys[1]: 3, keys[2]: 0, keys[4]: -1, keys[5]: -2, keys[6]: 5]
+        XCTAssertEqual(saved.arrange(rows, observed: observed).map(\.gridKey), [1, 0, 4, 2, 3, 6, 5].map { keys[$0] })
+        XCTAssertEqual(saved.arrange(rows).map(\.gridKey), [0, 1, 2, 3, 4, 6, 5].map { keys[$0] })
+        XCTAssertEqual(MissionGridMarks().arrange(rows).map(\.gridKey), keys)
+    }
+
     func testNewFirstPageRowsEnterBeforeUnpinnedWhileLaterPagesAndOtherAccountsKeepTheirPlace() async throws {
         let grid = MissionGrid()
         let source = scope(host: "a")

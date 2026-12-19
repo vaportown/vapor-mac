@@ -54,6 +54,16 @@ final class MissionWireTests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(try read().lastSummary)
         row.removeValue(forKey: "last_result")
         XCTAssertNil(try read().lastSummary)
+
+        // Compare bytes, including a result with a different Unicode spelling.
+        row["last_summary"] = .string("é")
+        for result in ["", "  \t", "é", "e\u{301}", "a b", "🪚", "ab\n", "\u{a0}ab", "\u{3000}abc\r\n"] {
+            row["last_result"] = .string(result)
+            let trimmed = result.trimmingCharacters(in: .whitespacesAndNewlines)
+            let decoded = try read()
+            XCTAssertEqual(decoded.lastSummary, trimmed.utf8.count > 2 ? "é" : nil, result.debugDescription)
+            XCTAssertEqual(decoded.lastResult.map { Array($0.utf8) }, Array(result.utf8))
+        }
     }
 
     func testExactFuelFractionsAndLimits() {

@@ -135,6 +135,17 @@ public struct VaporMission: Codable, Equatable, Identifiable, Sendable {
 extension VaporMission {
     fileprivate static let localSummaryKey = CodingUserInfoKey(rawValue: "town.vapor.local-mission-summary")!
 
+    /// Most results arrive without padding. Comparing a short summary with
+    /// one of those results only needs the byte count and two edge scalars.
+    private static func isShorter(_ summary: String, than result: String) -> Bool {
+        let bytes = summary.utf8.count
+        let spaces = CharacterSet.whitespacesAndNewlines
+        guard result.utf8.count > bytes else { return false }
+        if let start = result.unicodeScalars.first, let end = result.unicodeScalars.last,
+           !spaces.contains(start), !spaces.contains(end) { return true }
+        return result.trimmingCharacters(in: spaces).utf8.count > bytes
+    }
+
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = try values.decode(String.self, forKey: .id)
@@ -157,7 +168,7 @@ extension VaporMission {
         else { return }
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty, text.utf8.count <= 512,
-              text.utf8.count < lastResult.trimmingCharacters(in: .whitespacesAndNewlines).utf8.count,
+              Self.isShorter(text, than: lastResult),
               !text.unicodeScalars.contains(where: { $0.properties.generalCategory == .control || $0 == "\u{2028}" || $0 == "\u{2029}" }),
               SessionChapters.isGenerated(text) else { return }
         lastSummary = text

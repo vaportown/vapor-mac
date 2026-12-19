@@ -23,17 +23,26 @@ struct MissionGridMarks: Codable {
 
     func pinned(_ subject: String) -> Bool { marks[subject]?.pinned == true }
 
-    func arrange(_ rows: [VaporMission]) -> [VaporMission] {
-        rows.enumerated().sorted { left, right in
-            let l = marks[left.element.gridKey.subject], r = marks[right.element.gridKey.subject]
+    func arrange(_ rows: [VaporMission], observed: [MissionGridKey: Int] = [:]) -> [VaporMission] {
+        guard rows.count > 1, !marks.isEmpty || !observed.isEmpty else { return rows }
+        // Resolve each host and placement once. Refresh breaks ties by first sight.
+        // A move has no observation ranks and keeps the current order for ties.
+        var order = rows.indices.map { index in
+            let key = rows[index].gridKey
+            return (index: index, mark: marks[key.subject], rank: observed[key] ?? 0)
+        }
+        order.sort { left, right in
+            let l = left.mark, r = right.mark
             if (l?.pinned == true) != (r?.pinned == true) { return l?.pinned == true }
             if l?.gridKey != r?.gridKey {
                 guard let l else { return true }
                 guard let r else { return false }
                 return FractionalKey.precedes(l.gridKey, r.gridKey)
             }
-            return left.offset < right.offset
-        }.map(\.element)
+            if left.rank != right.rank { return left.rank < right.rank }
+            return left.index < right.index
+        }
+        return order.map { rows[$0.index] }
     }
 
     mutating func move(_ subject: String, onto target: String?, rows: [VaporMission]) -> Bool {
@@ -94,9 +103,7 @@ struct MissionGridMarks: Codable {
         guard flock(lock, LOCK_EX | LOCK_NB) == 0 else { throw CocoaError(.fileLocking) }
         var latest = try load(url)
         if change(&latest) {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.sortedKeys]
-            try SessionMarksFile.writePrivately(encoder.encode(latest), to: url)
+            try SessionMarksFile.writePrivately(JSONEncoder().encode(latest), to: url)
         }
         return latest
     }
