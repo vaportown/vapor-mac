@@ -1,1 +1,0 @@
-- Reduce the pause when the session list first shows a question, reply, or summary after you open Vapor.
