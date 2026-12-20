@@ -1241,6 +1241,30 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('toEqual: "Current turn"', helper)
         self.assertIn('app.buttons["ios.preview.next"]', helper)
 
+    def test_tab_change_uses_the_reviewed_button_once_and_waits_for_actual_revocation(self):
+        preview = (ROOT / "Sources/VaporIOS/IOSAppDesign.swift").read_text()
+        self.assertIn('Button("Change tabs on Mac") { withdrawn = true }', preview)
+        self.assertIn('accessibilityValue(Text(withdrawn ? "Changed on Mac" : "Under review"))', preview)
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        test = source.split("func testReviewSessionTabsAfterAChangeAndKeepPersonalEdits()", 1)[1].split("\n    }", 1)[0]
+        steps = test.split("        review()\n", 1)[1].split('tap("ios.design.retry")', 1)[0]
+        self.assertEqual(steps.count(".tap()"), 1)
+        self.assertNotRegex(steps, r"\b(?:while|repeat|tapSheetTarget)\b|(?<!\.)\btap\(")
+        before, after = steps.split("change.tap()", 1)
+        for check in ('app.buttons["ios.layout.change"]', 'checkpoint("ios-layout-review"', "scope.exists",
+                      "use.isEnabled", "change.isEnabled", 'change.value as? String == "Under review"',
+                      "!issue.exists", "app.state == .runningForeground", "assertSheetTarget(change,",
+                      "frame.contains(reviewFrame)", 'change.label == "Change tabs on Mac"'):
+            self.assertIn(check, before)
+        for check in ('"Your tabs are unchanged"', "issue.exists", "!use.exists", "!change.exists",
+                      "!scope.exists", "preview.allSatisfy", "retry.isHittable", "retry.isEnabled",
+                      'waitForSheetValue(', '"Scan a new code"', "return retry.label",
+                      'checkpoint("ios-layout-did-not-change"', 'checkpoint("ios-layout-changed"', "XCTFail("):
+            self.assertIn(check, after)
+        self.assertLess(after.index("guard changed else"), after.index('checkpoint("ios-layout-changed"'))
+        self.assertNotIn("return acknowledged", after)
+        self.assertNotIn("|| acknowledged", after)
+
     def test_layout_expands_once_and_confirms_the_restricted_guide_before_editing(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         test = source.split("func testReviewSessionTabsAfterAChangeAndKeepPersonalEdits()", 1)[1].split("\n    }", 1)[0]
@@ -1801,7 +1825,15 @@ class CIScopeTests(unittest.TestCase):
             position = first.index(check, position) + len(check)
         self.assertEqual(body.count("app.launch()"), 2)
         self.assertEqual(body.count('tap("notification-form-confirm")'), 1)
-        self.assertEqual(body.count('tap("ios.question.resume")'), 1)
+        self.assertNotIn('tap("ios.question.resume")', body)
+        resumed = body.split('checkpoint("ios-question-reopened", in: app)', 1)[1]
+        self.assertEqual(resumed.count(".tap()"), 1)
+        position = 0
+        for check in ("app.state == .runningForeground", "assertSheetTarget(resume,", "app.frame.contains(",
+                      "resume.isEnabled", 'resume.label == "Check last answer"', "resume.tap()",
+                      "guard result.wait(", 'checkpoint("ios-question-did-not-resolve", in: app)', "return XCTFail("):
+            position = resumed.index(check, position) + len(check)
+        self.assertIn("addTeardownBlock { try QuestionFrame.endGroup(startingAt: name) }", source)
         for step in ("review", "check", "reopened", "received"):
             self.assertEqual(body.count('checkpoint("ios-question-' + step + '", in: app) {'), 1)
         forum = source.split("func testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal()", 1)[1].split("\n    }", 1)[0]
@@ -1812,6 +1844,23 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("XCTAttachment(screenshot: XCUIScreen.main.screenshot())", capture)
         self.assertLess(capture.index("app.state == .runningForeground"), capture.index("QuestionFrame.request(name)"))
         self.assertLess(capture.index("add(image)"), capture.rindex("app.state == .runningForeground"))
+
+    def test_turn_image_stops_at_the_first_missing_screen_after_one_scoped_tap(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        body = source.split("func testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage()", 1)[1].split("\n    }", 1)[0]
+        tap = body.split("func tap(", 1)[1].split("\n        }", 1)[0]
+        self.assertNotIn("app.swipe", body)
+        self.assertNotIn(".tap()", tap)
+        self.assertEqual(tap.count("tapSheetTarget("), 1)
+        for step in ("app.scrollViews.containing(.button", "revealTurnContent(", "button.isEnabled"):
+            self.assertLess(tap.index(step), tap.index("tapSheetTarget("))
+        self.assertIn('checkpoint("ios-turn-image-failed-', body)
+        self.assertEqual(body.count('try tap("scan")'), 1)
+        after = body.split('try tap("scan")', 1)[1].split('try review("sample")', 1)[0]
+        self.assertIn('guard app.staticTexts["ios.turnImage.instructions"].waitForExistence', after)
+        self.assertIn("throw failed(", after)
+        for screen in ("confirm", "image", "problem"):
+            self.assertIn("guard " + screen + ".wait(", body)
 
     def test_turn_image_holds_the_screen_for_every_capture_and_keeps_the_rotation_diagnostic(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
@@ -1845,6 +1894,9 @@ class CIScopeTests(unittest.TestCase):
         checks += [((recovery,), failure) for failure in errors]
         checks += [((resumed,), ""), ((resumed,), "missing")]
         checks += [((case, forum), ""), ((forum, case), ""), ((case, forum), "interleave")]
+        # The method failed after reopening. XCTest still runs the independent
+        # forum case. Its images must survive while the missing receipt stays red.
+        checks += [((case, forum), "ended"), ((case, forum), "ended-error")]
         draft = "PromptDraftRecoveryTests"
         meeting = draft + "/testInterruptedMeetingSaveOpensTheReviewedTranscriptAndPreservesPrompt"
         checks += [((test,), failure) for test in (draft, meeting) for failure in errors]
@@ -1901,6 +1953,9 @@ class CIScopeTests(unittest.TestCase):
                     names.extend(frames)
                 if failure == "interleave":
                     names[1] = expected[cases[1]][0]
+                ended = failure in ("ended", "ended-error")
+                if ended:
+                    names.remove("ios-question-received")
                 actions = []
 
                 def run(args, *, timeout, **options):
@@ -1923,6 +1978,10 @@ class CIScopeTests(unittest.TestCase):
                         receipt = frames / (nonce + ".accepted")
                         if failure == "stale": response.write_bytes(b"\x89PNG\r\n\x1a\nold")
                         if failure == "stale-receipt": receipt.write_bytes(b"old")
+                        if failure == "interleave" and cases[0] == case and i == 1:
+                            (frames / "finished").write_text("ios-forum-image-copy")
+                        if ended and name == "ios-forum-image-copy":
+                            (frames / "finished").write_text("ios-question-review")
                         data = {"device": phone if failure != "device" else "booted",
                                 "name": name if failure != "unexpected" else names[-1], "nonce": nonce}
                         request = frames / "writing"
@@ -1940,13 +1999,13 @@ class CIScopeTests(unittest.TestCase):
                             self.assertFalse(receipt.exists())
                         else:
                             self.assertEqual(receipt.read_text(), json.dumps(data))
-                        if failure and failure != "assertion" and (failure != "interleave" or i == 1): break
+                        if failure and not ended and failure != "assertion" and (failure != "interleave" or i == 1): break
                         self.assertEqual(response.read_bytes(), b"\x89PNG\r\n\x1a\nframe")
-                    return subprocess.CompletedProcess(args, 65 if failure == "assertion" else 0, "", "")
+                    return subprocess.CompletedProcess(args, 65 if failure in ("assertion", "ended-error") else 0, "", "")
 
                 with patch("subprocess.run", run):
                     result = scope["run_prebuilt"](command, Path(folder, "result"), phone)
-                if failure == "assertion":
+                if failure in ("assertion", "ended-error"):
                     self.assertEqual(result.returncode, 65)
                 else:
                     self.assertEqual(result.returncode == 0, not failure)
