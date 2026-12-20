@@ -85,6 +85,29 @@ class ReportTests(unittest.TestCase):
             scrollPointsTraversed=720)
         return sample
 
+    def test_isolated_release_reports_every_reader_without_scoring_a_slow_display(self):
+        samples = [self.with_reader(60) for _ in range(3)]
+        samples[0]["reader"]["measuredIntervalsMs"][0] = 210
+        text = report(samples, isolated_release=True)
+        self.assertIn("| Isolated | Reader from selection | 1 | 1/372 |", text)
+        self.assertIn("| Isolated | Reader wheel and reply | 48 |", text)
+        self.assertIn("| Isolated 3 | 60.00 |", text)
+        self.assertEqual(text.count("| Unscored |"), 3)
+        self.assertIn("Presentation was not measured", text)
+        self.assertNotIn("Fresh runs cover", text)
+        self.assertNotIn("Suite", text)
+
+    def test_isolated_release_rejects_missing_or_mixed_measurements(self):
+        sample = self.with_reader()
+        for invalid in (dict(sample, configuration="debug"), self.with_targets(),
+                        dict(eligible=False, maximumDisplayHz=0), dict(sample, freshProcess=sample)):
+            with self.assertRaisesRegex(ValueError, "isolated Release"):
+                report([invalid], isolated_release=True)
+        damaged = copy.deepcopy(sample)
+        damaged["reader"]["measuredIntervalsMs"].pop()
+        with self.assertRaises(ValueError):
+            report([sample, damaged], isolated_release=True)
+
     def test_reader_pairs_each_live_reply_with_its_wheel_and_keeps_layout_delay(self):
         sample = self.with_reader()
         sample["freshProcess"] = copy.deepcopy(sample)
