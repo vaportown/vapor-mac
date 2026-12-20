@@ -36,22 +36,35 @@ final class OpenCodeTerminalTests: XCTestCase {
         let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [], mode: .local(.defaultLocal))
         XCTAssertFalse(store.allowConnections)
         let handoff = store.openCodeHandoff
-        for switchHost in [true, false] {
+        enum Leave: CaseIterable { case host, window, pane, section }
+        let navigation = MainWindowModel(defaults: nil)
+        navigation.showSettings(.general)
+        for leave in Leave.allCases {
             store.isMainWindowOpen = true
-            let visit = store.windowToolVisit
-            let result = await handoff.request(current: { store.windowToolVisit == visit }) {
-                if switchHost {
+            let visit = try XCTUnwrap(OpenCodeVisit(store, in: navigation))
+            let result = await handoff.request(current: { OpenCodeVisit(store, in: navigation) == visit }) {
+                switch leave {
+                case .host:
                     store.connectionModeOverride = .local(alternate)
-                    XCTAssertFalse(store.usesManagedHostEndpoint)
+                    XCTAssertNil(OpenCodeVisit(store, in: navigation))
                     store.connectionModeOverride = .local(.defaultLocal)
-                } else {
+                case .window:
                     store.isMainWindowOpen = false
                     store.isMainWindowOpen = true
+                case .pane:
+                    navigation.pane = .sessions
+                    XCTAssertNil(OpenCodeVisit(store, in: navigation))
+                    navigation.showSettings(.general)
+                case .section:
+                    navigation.settingsSection = .accounts
+                    XCTAssertNil(OpenCodeVisit(store, in: navigation))
+                    navigation.settingsSection = .general
                 }
                 return .requested
             }
             XCTAssertNil(result)
             XCTAssertTrue(store.usesManagedHostEndpoint)
+            XCTAssertNotEqual(try XCTUnwrap(OpenCodeVisit(store, in: navigation)), visit)
             guard case .check(let id) = handoff.state else { return XCTFail("Lost the terminal request") }
             handoff.acknowledge(id)
             XCTAssertEqual(handoff.state, .ready)

@@ -909,6 +909,7 @@
       "after": "The replay starts a live client.",
       "expect": ["opencode.setup"]
     },
+    "opencode.setup.revisit": {"path": "Sources/VaporApp/MainWindow/MainWindowModel.swift", "before": "if oldValue == .general && settingsSection != .general { generalSettingsVisit &+= 1 }", "after": "if false { generalSettingsVisit &+= 1 }", "expect": ["opencode.setup"], "expectBroken": ["opencode.setup"]},
     "opencode.setup.service-wire": {"path": "Sources/VaporApp/OpenCodeTerminal.swift", "before": "source == .local ? \"local\" : \"auto\"", "after": "source == .local ? \"auto\" : \"local\"", "expect": ["opencode.setup"], "expectBroken": ["opencode.setup"]},
     "opencode.setup.hidden-receipt": {"path": "Sources/VaporApp/OpenCodeTerminal.swift", "before": "if result == .unconfirmed || (result == .requested && !visible) {", "after": "if result == .unconfirmed && visible {", "expect": ["opencode.setup"], "expectBroken": ["opencode.setup"]},
     "opencode.setup.stale-confirmation": {"path": "Sources/VaporApp/OpenCodeTerminal.swift", "before": "guard state == .check(request) else { return }", "after": "guard needsCheck else { return }", "expect": ["opencode.setup"], "expectBroken": ["opencode.setup"]},

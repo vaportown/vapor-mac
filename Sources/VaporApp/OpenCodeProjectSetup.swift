@@ -12,6 +12,8 @@ struct OpenCodeProjectSetup: View {
     typealias Launch = @MainActor (OpenCodeSource, NearbyFolder.Root, @MainActor () -> Bool) async -> OpenCodeTerminal.Status
 
     let store: PoolStore
+    @Environment(MainWindowModel.self) private var navigation: MainWindowModel?
+    private var currentVisit: OpenCodeVisit? { OpenCodeVisit(store, in: navigation) }
     var choose: (() -> URL)? = nil
     var inspect: (URL) async throws -> NearbyFolder.Root = OpenCodeTerminal.inspect
     var launch: Launch = { source, project, current in
@@ -21,24 +23,21 @@ struct OpenCodeProjectSetup: View {
     private struct Job {
         enum Step { case select(URL), start(OpenCodeSource, NearbyFolder.Root) }
         let step: Step
-        let visit: UInt64
+        let visit: OpenCodeVisit
         let id = UUID()
     }
 
     @State private var expanded = false
     @State private var picking = false
-    @State private var pickerVisit: UInt64?
+    @State private var pickerVisit: OpenCodeVisit?
     @State private var job: Job?
     @State private var project: NearbyFolder.Root?
-    @State private var projectVisit: UInt64?
+    @State private var projectVisit: OpenCodeVisit?
     @State private var status: Status?
     @State private var service: OpenCodeSource?
 
     var body: some View {
-        // AppKit may retain the view after closing Settings. The visit ends
-        // both on close and when the connection changes, even on a fast return.
-        let visit = store.windowToolVisit
-        if store.usesManagedHostEndpoint, !store.openCodeHandoff.needsCheck {
+        if let visit = currentVisit, !store.openCodeHandoff.needsCheck {
             VaporDisclosure("Open a project in Terminal", expanded: $expanded, identifier: "vapor.opencode.project") {
                 VStack(alignment: .leading, spacing: 7) {
                     if let project {
@@ -72,8 +71,8 @@ struct OpenCodeProjectSetup: View {
                     } else {
                         Text("Choose a folder on this Mac. You’ll review it before opening a separate terminal.")
                         Button("Choose project folder…") {
-                            guard job == nil, !picking, store.usesManagedHostEndpoint,
-                                  visit == store.windowToolVisit, store.openCodeHandoff.state == .ready else { return }
+                            guard job == nil, !picking, visit == currentVisit,
+                                  store.openCodeHandoff.state == .ready else { return }
                             if let choose { submit(.select(choose())) }
                             else {
                                 pickerVisit = visit
@@ -90,7 +89,7 @@ struct OpenCodeProjectSetup: View {
                 .disabled(store.openCodeHandoff.state != .ready)
             }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
-                guard pickerVisit == visit, visit == store.windowToolVisit else { return }
+                guard pickerVisit == visit, visit == currentVisit else { return }
                 pickerVisit = nil
                 if case .success(let url) = result { submit(.select(url)) }
             }
@@ -109,7 +108,7 @@ struct OpenCodeProjectSetup: View {
     }
 
     private func submit(_ step: Job.Step) {
-        guard expanded, job == nil, store.usesManagedHostEndpoint, store.openCodeHandoff.state == .ready else { return }
+        guard expanded, job == nil, let visit = currentVisit, store.openCodeHandoff.state == .ready else { return }
         // An old accessibility action may outlive the button that offered
         // it. In particular, don't repeat an unconfirmed terminal request.
         switch step {
@@ -117,19 +116,18 @@ struct OpenCodeProjectSetup: View {
             guard project == nil, status == nil || status == .changed else { return }
             service = nil
         case .start(let source, let root):
-            guard project === root, projectVisit == store.windowToolVisit,
+            guard project === root, projectVisit == visit,
                   status == nil || status == .busy || status == .reviewRequired || status == .blocked
             else { return }
             service = source
         }
         status = nil
-        job = Job(step: step, visit: store.windowToolVisit)
+        job = Job(step: step, visit: visit)
     }
 
     private func perform(_ request: Job) async {
         func current() -> Bool {
-            !Task.isCancelled && expanded && job?.id == request.id && store.usesManagedHostEndpoint
-                && store.windowToolVisit == request.visit
+            !Task.isCancelled && expanded && job?.id == request.id && currentVisit == request.visit
         }
         guard current() else { return }
         switch request.step {

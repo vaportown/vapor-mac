@@ -147,6 +147,7 @@ final class MainWindowModel {
     var pane: MainPane = .sessions {
         didSet {
             if pane != oldValue { forumImageVisit &+= 1 }
+            if oldValue == .settings && pane != .settings { generalSettingsVisit &+= 1 }
             if pane != .forum { forumBack = nil }
             if pane != .sessions {
                 missionCursor = nil
@@ -158,7 +159,13 @@ final class MainWindowModel {
             if case .mission = oldValue, pane != oldValue { refreshMissions() }
         }
     }
-    var settingsSection: MainSettingsSection = .accounts
+    // General can disappear and return before SwiftUI draws another frame.
+    private(set) var generalSettingsVisit: UInt64 = 0
+    var settingsSection: MainSettingsSection = .accounts {
+        didSet {
+            if oldValue == .general && settingsSection != .general { generalSettingsVisit &+= 1 }
+        }
+    }
     // A card reads only its own highlight. Observing selection here would
     // rebuild the inputs for every mounted card on each arrow press.
     subscript(highlighted id: String) -> Bool {

@@ -51,6 +51,8 @@ extension SnapshotRenderer {
         var calls: [OpenCodeSource] = []
         var picked = 0
         var clipboard = false
+        let navigation = MainWindowModel(defaults: nil)
+        navigation.showSettings(.general)
 
         func view() -> some View {
             VStack(alignment: .leading, spacing: 6) {
@@ -72,6 +74,7 @@ extension SnapshotRenderer {
             .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(VaporTheme.panelBg)
+            .environment(navigation)
             .transaction { $0.disablesAnimations = true }
             .environment(\.accessibilityEnabled, true)
         }
@@ -92,6 +95,15 @@ extension SnapshotRenderer {
         }
         try renderPNG(view: view(), to: files[2], size: compact) { host in
             try press("project", in: host)
+            try pick(in: host)
+            let stale = try element(in: host, id: "vapor.opencode.open.paid", enabled: true)
+            navigation.settingsSection = .accounts
+            navigation.settingsSection = .general
+            _ = stale.accessibilityPerformPress?()
+            _ = try element(in: host, id: "vapor.opencode.project", enabled: true, excluding: "vapor.opencode.folder")
+            if (try? element(in: host, id: "vapor.opencode.choose", enabled: true, timeout: .zero)) == nil {
+                try press("project", in: host)
+            }
             try pick(in: host)
             guard calls.isEmpty else { throw failure("Choosing a folder launched a client") }
             try writePNG(host, to: files[0], size: compact)
@@ -116,7 +128,7 @@ extension SnapshotRenderer {
                 _ = try element(in: host, id: "vapor.opencode.checked", enabled: true,
                                 excluding: "vapor.opencode." + action)
             }
-            guard calls == [.paid, .local, .paid], picked == 2, !clipboard else {
+            guard calls == [.paid, .local, .paid], picked == 3, !clipboard else {
                 throw failure("Leaving General repeated setup")
             }
         }
@@ -138,7 +150,7 @@ extension SnapshotRenderer {
             _ = try element(in: host, text: "This CLI couldn’t confirm support for opening Terminal. Use a copy command above or update the Vapor CLI.")
             _ = try element(in: host, id: "vapor.opencode.local", enabled: true)
         }
-        guard !clipboard, picked == 3, calls == [.paid, .local, .paid, .local],
+        guard !clipboard, picked == 4, calls == [.paid, .local, .paid, .local],
               store.dispatchPrompt == "Keep this draft", store.state.accounts.isEmpty, !store.allowConnections
         else { throw failure("Terminal review changed the draft, clipboard or logins") }
         return files.map(\.path)

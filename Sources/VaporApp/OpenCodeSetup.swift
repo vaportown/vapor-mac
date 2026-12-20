@@ -25,6 +25,21 @@ enum OpenCodeSource: String, Sendable {
     }
 }
 
+/// Welcome is separate from the main window's General page.
+struct OpenCodeVisit: Equatable {
+    private let window: UInt64
+    private let general: UInt64?
+
+    @MainActor init?(_ store: PoolStore, in navigation: MainWindowModel?) {
+        window = store.windowToolVisit
+        general = navigation?.generalSettingsVisit
+        guard store.usesManagedHostEndpoint else { return nil }
+        if let navigation {
+            guard navigation.pane == .settings, navigation.settingsSection == .general else { return nil }
+        }
+    }
+}
+
 /// The person runs the command in a project they choose. Opening setup
 /// never probes a client, signs in, or sends the current draft.
 struct OpenCodeSetup: View {
@@ -36,6 +51,8 @@ struct OpenCodeSetup: View {
     }
 
     private typealias Source = OpenCodeSource
+    @Environment(MainWindowModel.self) private var navigation: MainWindowModel?
+    private var currentVisit: OpenCodeVisit? { OpenCodeVisit(store, in: navigation) }
 
     @State private var result: (source: Source, copied: Bool)?
 
@@ -48,8 +65,7 @@ struct OpenCodeSetup: View {
     }
 
     var body: some View {
-        let visit = store.windowToolVisit
-        if store.usesManagedHostEndpoint {
+        if let visit = currentVisit {
             VStack(alignment: .leading, spacing: 5) {
                 Text("Use OpenCode in Terminal")
                     .font(VaporFont.regular(13)).foregroundStyle(VaporTheme.ink)
@@ -72,7 +88,7 @@ struct OpenCodeSetup: View {
                     Text("If OpenCode is waiting, continue in that window.")
                         .fixedSize(horizontal: false, vertical: true)
                     Button("I checked Terminal") {
-                        guard store.usesManagedHostEndpoint, visit == store.windowToolVisit else { return }
+                        guard visit == currentVisit else { return }
                         store.openCodeHandoff.acknowledge(request)
                     }
                     .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
@@ -96,9 +112,8 @@ struct OpenCodeSetup: View {
     // spec[impl ui.button.effect]
     private func copyButton(_ source: Source) -> some View {
         let copied = result?.source == source && result?.copied == true
-        return Button { [visit = store.windowToolVisit] in
-            guard store.usesManagedHostEndpoint, visit == store.windowToolVisit,
-                  store.openCodeHandoff.state == .ready else { return }
+        return Button { [visit = currentVisit] in
+            guard let visit, visit == currentVisit, store.openCodeHandoff.state == .ready else { return }
             result = (source, write(source.command))
         } label: {
             HStack(spacing: 5) {
