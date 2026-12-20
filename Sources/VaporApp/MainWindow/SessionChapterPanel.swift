@@ -449,12 +449,18 @@ struct LastReply: View {
     fileprivate let text: String
     fileprivate let rowID: String
     private let original: OriginalTurnRequest?
+    private struct Conversation: Hashable {
+        let host: Data
+        let selection: SessionSummaryRequest.Selection
+    }
+    private let conversation: Conversation
 
     init?(_ summary: SessionSummary?, request: SessionChapterRequest?) {
         guard let summary, let reply = summary.replyTurn else { return nil }
         text = reply.summary
         rowID = "latest.\(reply.turn).\(reply.exchangeID)"
         original = request?.originalReply(summary)
+        conversation = Conversation(host: Data(summary.hostID.utf8), selection: summary.selection)
     }
 
     var body: some View {
@@ -465,7 +471,7 @@ struct LastReply: View {
         } else {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Latest reply").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-                VaporMarkdown(text, size: 13)
+                VaporMarkdown.replyExcerpt(text, size: 13, row: Data(rowID.utf8)).id(conversation)
             }
             .privacySensitive()
         }
