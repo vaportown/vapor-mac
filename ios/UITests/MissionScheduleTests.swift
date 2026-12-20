@@ -38,9 +38,25 @@ final class MissionScheduleTests: XCTestCase {
             image.lifetime = .keepAlways
             add(image)
         }
-        func capture(_ name: String) {
-            XCTAssertEqual(app.state, .runningForeground)
-            attachScreen(name)
+        func capture(_ name: String, showing: () -> Bool) {
+            guard app.state == .runningForeground, showing() else {
+                return XCTFail("The schedule changed before \(name).")
+            }
+            do {
+                if let png = try QuestionFrame.request(name) {
+                    let image = XCTAttachment(data: png, uniformTypeIdentifier: "public.png")
+                    image.name = name
+                    image.lifetime = .keepAlways
+                    add(image)
+                } else {
+                    attachScreen(name)
+                }
+            } catch {
+                return XCTFail("Could not capture \(name). \(error)")
+            }
+            guard app.state == .runningForeground, showing() else {
+                return XCTFail("The schedule changed during \(name).")
+            }
         }
         func target(_ id: String, _ name: String) -> XCUIElement {
             let button = app.buttons[id]
@@ -98,12 +114,12 @@ final class MissionScheduleTests: XCTestCase {
             XCTAssertEqual(notice.label, "The preview closed. Your draft is still here. Helper used 0.375 fuel.")
         }
         XCTAssertTrue(scan.isHittable)
-        capture("ios-interval-draft")
+        capture("ios-interval-draft") { scan.isHittable && draft.exists && !request.exists }
         preview("C64D210B")
         tapSheetTarget(target("vapor.schedule.close", "Close"), in: app, "Close")
         guard openSchedule() else { return }
         closedPreview()
-        capture("ios-interval-return")
+        capture("ios-interval-return") { scan.isHittable && draft.exists && !match.exists }
 
         preview("B65F3B18")
         guard pressHomeToBackground(app, retry: .openSimulatorSettings) else {
@@ -112,7 +128,7 @@ final class MissionScheduleTests: XCTestCase {
         app.activate()
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
         closedPreview()
-        capture("ios-interval-resume")
+        capture("ios-interval-resume") { scan.isHittable && draft.exists && !match.exists }
 
         preview("78DCA974")
         XCTAssertEqual(app.staticTexts["vapor.schedule.before"].label, "Before · 1 hour")
@@ -121,7 +137,7 @@ final class MissionScheduleTests: XCTestCase {
         XCTAssertEqual(app.staticTexts["vapor.schedule.usage"].label, "Helper used 0.375 fuel.")
         assertTapTarget(app.buttons["vapor.schedule.discard"])
         XCTAssertFalse(draft.exists)
-        capture("ios-interval-review")
+        capture("ios-interval-review") { request.isHittable && match.label == "Match 78DCA974" }
         tapSheetTarget(request, in: app, "Ask Mac to save")
 
         let check = target("vapor.schedule.check", "Check Mission")
@@ -129,7 +145,9 @@ final class MissionScheduleTests: XCTestCase {
         XCTAssertTrue(notice.label.contains("0.375 fuel"))
         XCTAssertFalse(request.exists)
         XCTAssertFalse(scan.exists)
-        capture("ios-interval-pending")
+        capture("ios-interval-pending") {
+            check.isHittable && !request.exists && notice.label.hasPrefix("Couldn’t confirm the save.")
+        }
         tapSheetTarget(check, in: app, "Check Mission")
         // One slow accessibility snapshot can outlast the read itself.
         // Wait for the saved value without repeating Check Mission.
@@ -140,7 +158,7 @@ final class MissionScheduleTests: XCTestCase {
             read: { current.exists ? current.label : nil }
         )
         guard refreshed else {
-            capture("ios-mission-check-failed")
+            attachScreen("ios-mission-check-failed")
             return XCTFail("Check Mission did not show the saved two-hour interval.")
         }
         XCTAssertEqual(current.label, "Current interval · 2 hours")
@@ -150,7 +168,9 @@ final class MissionScheduleTests: XCTestCase {
         XCTAssertEqual(draft.value as? String, "Check every two hours.")
         XCTAssertFalse(check.exists)
         XCTAssertFalse(request.exists)
-        capture("ios-interval-checked")
+        capture("ios-interval-checked") {
+            !check.exists && !request.exists && current.label == "Current interval · 2 hours"
+        }
         tapSheetTarget(target("vapor.schedule.close", "Close"), in: app, "Close")
         XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 8))
         XCTAssertFalse(check.exists)
