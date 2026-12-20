@@ -608,6 +608,44 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertThrowsError(try run(.failed, at: [64]))
     }
 
+    // A cold URLSession can still be delivering the simulated first reply.
+    // Only a visible check gets the remainder of the relay request budget.
+    private func waitForAccessFailure(now: () -> TimeInterval, waitForFailure: (TimeInterval) -> Bool,
+                                      checking: () -> Bool, unavailable: () -> Bool) -> Bool {
+        let deadline = now() + 15
+        if !waitForFailure(5), now() < deadline, checking() {
+            let remaining = deadline - now()
+            guard remaining > 0, waitForFailure(remaining) else { return false }
+        }
+        // The reply may have arrived during the check of the disabled button.
+        return now() <= deadline && unavailable() && now() <= deadline
+    }
+
+    func testOnlyCheckingCanUseTheRemainingAccessBudget() {
+        func verify(_ reply: TimeInterval, pending: Bool, inspection: TimeInterval = 0,
+                    waits expected: [TimeInterval], result: Bool) {
+            var elapsed: TimeInterval = 0
+            var waits: [TimeInterval] = []
+            let failed = waitForAccessFailure(now: { elapsed }, waitForFailure: { budget in
+                waits.append(budget)
+                elapsed = min(elapsed + budget, reply)
+                return elapsed >= reply
+            }, checking: {
+                elapsed += inspection
+                return pending && elapsed < reply
+            }, unavailable: { elapsed >= reply })
+            XCTAssertEqual(failed, result)
+            XCTAssertEqual(waits, expected)
+        }
+        verify(1, pending: false, waits: [5], result: true)
+        verify(6, pending: false, waits: [5], result: false)
+        verify(6, pending: true, inspection: 2, waits: [5], result: true)
+        verify(15, pending: true, inspection: 3, waits: [5, 7], result: true)
+        verify(16, pending: true, inspection: 3, waits: [5, 7], result: false)
+        verify(16, pending: true, inspection: 10, waits: [5], result: false)
+        verify(16, pending: true, inspection: 11, waits: [5], result: false)
+    }
+
     // spec[verify ui.empty.next-action]
     func testAccessRetryThenSwitchMacAndChooseADifferentDestinationForTheDraft() {
         launch("access-retry")
@@ -629,7 +667,16 @@ final class CompanionRecoveryTests: XCTestCase {
             return XCTFail("Sessions did not keep the initial access check ready.")
         }
         tapSheetTarget(refresh, in: app, "Refresh Cloud Relay access")
-        guard unavailable.waitForExistence(timeout: 5) else {
+        let failed = waitForAccessFailure(
+            now: { ProcessInfo.processInfo.systemUptime },
+            waitForFailure: { unavailable.waitForExistence(timeout: $0) },
+            checking: {
+                self.app.state == .runningForeground && sessions.isSelected && blocked.exists
+                    && refresh.exists && !refresh.isEnabled
+            },
+            unavailable: { unavailable.exists }
+        )
+        guard failed, app.state == .runningForeground, sessions.isSelected, unavailable.exists, refresh.isEnabled else {
             capture("ios-access-refresh-failed")
             return XCTFail("The first Cloud Relay refresh did not show the unavailable plan.")
         }

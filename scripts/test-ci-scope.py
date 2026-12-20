@@ -933,11 +933,16 @@ class CIScopeTests(unittest.TestCase):
     def test_schedule_draft_requires_one_live_edit_press_before_inspecting_the_draft(self):
         source = (ROOT / "ios/UITests/MissionScheduleTests.swift").read_text()
         start = source.split("func openSchedule() -> Bool {", 1)[1].split("guard openSchedule()", 1)[0]
-        self.assertEqual(start.count("start.press(forDuration: 0.15)"), 1)
-        self.assertNotRegex(start, r"\.tap\(|\b(?:while|repeat)\b")
-        for check in ("waitForToolbarButton(start,", "assertSheetTarget(start,", "app.frame.contains(frame)",
-                      "start.isEnabled", "start.isHittable", "start.frame == frame"):
-            self.assertIn(check, start.split("start.press(", 1)[0])
+        self.assertEqual(start.count("pressConfirmedButton("), 1)
+        self.assertNotRegex(start, r"\.(?:tap|press)\(|tapSheetTarget\(|\b(?:while|repeat)\b")
+        position = 0
+        for step in ("waitForToolbarButton(start, in: app, timeout: 12)",
+                     'pressConfirmedButton(start, in: app, "Edit schedule", current:',
+                     'start.label == "Edit schedule" && !draft.exists',
+                     'attachScreen("schedule-edit-unavailable")', "return false"):
+            position = start.index(step, position) + len(step)
+        self.assertEqual(source.count("guard openSchedule() else { return }"), 2)
+        self.assertIn("guard draft.waitForExistence(timeout: 8)", source)
         self.assertIn('attachScreen("schedule-draft-missing")', source)
         self.assertIn('XCTAssertEqual(draft.value as? String, "Check every two hours.")', source)
 
@@ -1706,10 +1711,26 @@ class CIScopeTests(unittest.TestCase):
                      '["ios.accessBanner"]', '["ios.access.unavailable"]', "sessions.isSelected", "sessions.isEnabled",
                      "blocked.exists", "!unavailable.exists", "tapSheetTarget(sessions,", 'button("ios.access.refresh")',
                      "app.state == .runningForeground", "sessions.isSelected", "blocked.exists", "!unavailable.exists",
-                     "refresh.isEnabled", "tapSheetTarget(refresh,", "guard unavailable.waitForExistence(timeout: 5)",
+                     "refresh.isEnabled", "tapSheetTarget(refresh,", "waitForAccessFailure(",
+                     "ProcessInfo.processInfo.systemUptime", "unavailable.waitForExistence(timeout: $0)",
+                     "app.state == .runningForeground", "sessions.isSelected", "blocked.exists", "refresh.exists",
+                     "!refresh.isEnabled", "unavailable.exists", "guard failed", "app.state == .runningForeground",
+                     "sessions.isSelected", "unavailable.exists", "refresh.isEnabled",
                      'capture("ios-access-refresh-failed")', "return XCTFail",
                      'XCTAssertFalse(app.buttons["vapor.sessions.row.studio:studio-review"].exists)'):
             position = start.index(step, position) + len(step)
+
+    def test_one_access_reply_budget_requires_visible_progress(self):
+        source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
+        self.assertIn("func testOnlyCheckingCanUseTheRemainingAccessBudget()", source)
+        helper = source.split("private func waitForAccessFailure(", 1)[1].split("\n    }", 1)[0]
+        self.assertNotRegex(helper, r"\b(?:repeat|while|sleep)\b|\.(?:tap|press)\(|tapSheetTarget\(")
+        self.assertEqual(helper.count("waitForFailure("), 2)
+        position = 0
+        for step in ("let deadline = now() + 15", "!waitForFailure(5)", "now() < deadline",
+                     "checking()", "let remaining = deadline - now()", "remaining > 0",
+                     "waitForFailure(remaining)", "unavailable()", "now() <= deadline"):
+            position = helper.index(step, position) + len(step)
 
     def test_access_settings_opens_from_the_unavailable_card_in_one_touch(self):
         source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
