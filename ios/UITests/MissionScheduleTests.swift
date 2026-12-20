@@ -103,8 +103,14 @@ final class MissionScheduleTests: XCTestCase {
         let match = app.staticTexts["vapor.schedule.match"]
         let request = app.buttons["vapor.schedule.confirm"]
         func preview(_ code: String) {
-            tapSheetTarget(target("vapor.schedule.scan", "Scan Mac code"), in: app, "Scan Mac code")
-            let simulated = target("vapor.schedule.fixture", "Use simulated Mac code")
+            // A short tap after a slow screen capture can leave the draft
+            // unchanged. Hold the settled control briefly, never rescan.
+            tapSheetTarget(target("vapor.schedule.scan", "Scan Mac code"), in: app, "Scan Mac code", briefPress: true)
+            let simulated = app.buttons["vapor.schedule.fixture"]
+            guard simulated.wait(for: \.isHittable, toEqual: true, timeout: 10), simulated.isEnabled else {
+                attachScreen("schedule-scanner-missing")
+                return XCTFail("One press on Scan Mac code did not present the simulated scanner.")
+            }
             tapSheetTarget(simulated, in: app, "Use simulated Mac code")
             XCTAssertTrue(request.wait(for: \.isHittable, toEqual: true, timeout: 8))
             XCTAssertTrue(request.isEnabled)
