@@ -26,6 +26,7 @@ struct SessionInputControl: View {
     @State private var checked = false
     @State private var refresh = 0
     @State private var correction: String?
+    @State private var visit: (reader: ObjectIdentifier, previousID: String?)?
 
     private struct Read: Equatable {
         let state: TaskState?
@@ -41,17 +42,20 @@ struct SessionInputControl: View {
     var body: some View {
         let active = visible && accepting
         let turn = visible ? editor.followUp(in: state) : nil
+        let reader = visible && boundedFeedback ? ObjectIdentifier(editor) : nil
+        let latest = reader != nil && reader == visit?.reader ? editor.submittedReplyID : nil
+        let outgoingID = latest != visit?.previousID ? latest : nil
         VStack(alignment: .leading, spacing: 6) {
             if boundedFeedback && (!editor.items.isEmpty || editor.receiptError != nil || editor.browserAttachment != nil || editor.needsStatusCheck) {
                 // Keep a pile of receipts or a large attachment review from
                 // displacing the editor or the entire conversation.
                 ViewThatFits(in: .vertical) {
-                    feedback.fixedSize(horizontal: false, vertical: true)
-                    VaporSmoothScrollView { feedback }
+                    feedback(outgoingID).fixedSize(horizontal: false, vertical: true)
+                    VaporSmoothScrollView { feedback(outgoingID) }
                 }
                 .frame(maxHeight: 126)
             } else {
-                feedback
+                feedback(nil)
             }
             if visible, let phoneAccess {
                 SessionPhonePanel(service: phoneAccess)
@@ -65,6 +69,15 @@ struct SessionInputControl: View {
         .buttonStyle(VaporActionButtonStyle(compact: true))
         .privacySensitive()
         .onChange(of: editor.browserAttachment?.reference) { _, _ in correction = nil }
+        // Read a new message and its receipt from the same render pass.
+        // A confirmation already present when opening belongs to history.
+        .onChange(of: reader, initial: true) { _, activeReader in
+            visit = activeReader.map { ($0, editor.submittedReplyID) }
+        }
+        .onChange(of: state) { old, next in
+            if old == .working && next != .working { visit?.previousID = editor.submittedReplyID }
+        }
+        .onDisappear { visit = nil }
         .task(id: Read(state: active ? state : nil, refresh: refresh,
                        request: active ? editor.readRequest : 0)) {
             guard active else { return }
@@ -76,10 +89,10 @@ struct SessionInputControl: View {
         }
     }
 
-    private var feedback: some View {
+    private func feedback(_ outgoingID: String?) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(editor.items) { item in
-                receipt(item)
+                receipt(item, outgoing: item.id == outgoingID)
             }
             if editor.needsStatusCheck {
                 Text("Check status or dismiss to continue. Dismiss won’t cancel the reply.").font(VaporFont.reading(11.5))
@@ -231,7 +244,7 @@ struct SessionInputControl: View {
         Task { await editor.send(request, while: current) }
     }
 
-    private func receipt(_ item: SessionInput.Item) -> some View {
+    private func receipt(_ item: SessionInput.Item, outgoing: Bool) -> some View {
         let sending = editor.sending == item.id
         let operation = editor.operation(item)
         let automatic = editor.checksStatus(of: item)
@@ -239,10 +252,28 @@ struct SessionInputControl: View {
         let label = confirming ? "Checking delivery…" : item.steering && item.phase == .refused
             ? "Steer refused. Nothing queued." : item.phase.label
         return VStack(alignment: .leading, spacing: 4) {
+            if outgoing {
+                VaporConversationRequest {
+                    Text(verbatim: item.text)
+                        .font(VaporFont.reading(13)).foregroundStyle(VaporTheme.ink)
+                        .lineLimit(2).textSelection(.enabled)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(verbatim: item.text))
+                .accessibilityIdentifier("vapor.session.input.submitted")
+            }
             HStack(spacing: 6) {
+                if outgoing { Spacer(minLength: 0) }
                 Text(sending ? "Sending…" : label)
                     .foregroundStyle(VaporTheme.ink)
                     .accessibilityIdentifier("vapor.session.input.status")
+                if item.hasBrowserContext && (outgoing || item.phase != .submitted) {
+                    VaporGlyphIcon(glyph: .paperclip, size: 12)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Browser context")
+                        .accessibilityIdentifier("vapor.session.input.attached")
+                        .help("Browser context")
+                }
                 if item.unsettled {
                     if !automatic && !sending {
                         Button("Check status") { Task { await editor.check(item, while: current) } }
@@ -257,6 +288,7 @@ struct SessionInputControl: View {
                 }
                 if item.phase != .queued {
                     Button("Dismiss") { editor.dismiss(item) }.disabled(operation != nil)
+                        .accessibilityIdentifier("vapor.session.input.dismiss")
                 }
             }
             if item.text.isEmpty && item.phase == .queued {

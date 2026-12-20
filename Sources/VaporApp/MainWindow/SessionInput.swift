@@ -50,10 +50,14 @@ final class SessionInput {
     }
     struct Item: Identifiable, Equatable {
         let id: String
+        // Keep exactly what the person typed. Never infer an attachment
+        // by trimming or parsing a command they may have typed themselves.
         let text: String
         var phase: Phase
         var offerID: UUID?
         var steering = false
+        fileprivate var attachedRequest: String?
+        var hasBrowserContext: Bool { attachedRequest != nil }
         var unsettled: Bool { phase == .queued || phase == .unknown }
     }
 
@@ -67,6 +71,13 @@ final class SessionInput {
     private var reading: UUID?
     private(set) var readRequest = 0
     private(set) var items: [Item] = []
+    // A new confirmation can show a short outgoing message in the open
+    // reader. Removing a later receipt cannot promote an older one.
+    private var latestSendID: String?
+    var submittedReplyID: String? {
+        guard let latestSendID, let last = items.last, last.id == latestSendID, last.phase == .submitted else { return nil }
+        return latestSendID
+    }
     enum Operation: String { case send, status, cancel }
     private struct Request: Equatable {
         let operation: Operation
@@ -173,7 +184,7 @@ final class SessionInput {
     fileprivate var pendingDraftID: String? {
         guard !items.isEmpty, Self.fits(draft) else { return nil }
         let text = replyText
-        return items.first { $0.unsettled && $0.text.utf8.elementsEqual(text.utf8) }?.id
+        return items.first { $0.unsettled && ($0.attachedRequest ?? $0.text).utf8.elementsEqual(text.utf8) }?.id
     }
 
     // A lost reply must keep blocking the same draft after an eviction.
@@ -249,6 +260,7 @@ final class SessionInput {
     }
 
     func invalidate() {
+        latestSendID = nil
         removeBrowserAttachment()
         reading = nil
         offer = nil
@@ -370,9 +382,11 @@ final class SessionInput {
             return
         }
         receiptError = nil
+        latestSendID = id
         items.removeAll { $0.phase == .submitted }
         let steering = displayed.timing == .steer
-        items.append(Item(id: id, text: request.text, phase: .unknown, offerID: offerID, steering: steering))
+        items.append(Item(id: id, text: draft, phase: .unknown, offerID: offerID, steering: steering,
+                          attachedRequest: browserAttachment == nil ? nil : request.text))
         if steering {
             steeringDraftID = id
         } else {
@@ -500,6 +514,7 @@ final class SessionInput {
         guard item.phase != .queued, busy[item.id] == nil, items.contains(item) else { return }
         schedules[item.id] = nil
         if item.unsettled { forget(item.id) }
+        if latestSendID == item.id { latestSendID = nil }
         items.removeAll { $0 == item }
     }
 }
