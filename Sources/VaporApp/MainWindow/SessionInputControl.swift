@@ -20,7 +20,9 @@ struct SessionInputControl: View {
     let current: @MainActor () -> Bool
     var openInRex: (() -> Void)?
     var phoneAccess: SessionPhoneAccess?
-    @FocusState private var writing: Bool
+    @State private var writing = false
+    @State private var textWidth: CGFloat = 0
+    @State private var focusRequest = 0
     @State private var checked = false
     @State private var refresh = 0
     @State private var correction: String?
@@ -105,58 +107,98 @@ struct SessionInputControl: View {
 
     private var prompt: some View {
         let checking = !checked || editor.loading
+        let keyboard = SessionInput.Keyboard(editor)
         let request = editor.intent
         let showSteer = state == .working && editor.offersSteering
         let steer = showSteer ? editor.steerIntent : nil
         let queue = editor.timing == .queue
         let title = queue ? "Queue" : "Reply"
         let prompt = queue ? "Queue for the next turn" : "Reply to this session"
+        let editable = editor.timing != nil || !editor.draft.isEmpty || writing
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        let hint = showSteer ? "Return queues the next turn. Steer now updates this one."
+            : "Waits up to 1 hour for an empty prompt."
         return VStack(alignment: .leading, spacing: 5) {
-            HStack(spacing: 6) {
-                if editor.timing != nil || !editor.draft.isEmpty || writing {
-                    TextField(prompt, text: $editor.draft)
-                        .textFieldStyle(.plain)
-                        .font(VaporFont.code(12))
-                        .foregroundStyle(VaporTheme.ink)
-                        .padding(.horizontal, 8)
-                        .frame(minWidth: 68, minHeight: 28)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(VaporTheme.fieldBg))
-                        .accessibilityIdentifier("vapor.session.input.text")
-                        .accessibilityLabel(prompt)
+            VStack(alignment: .leading, spacing: 6) {
+                if editable {
+                    HStack(alignment: .top, spacing: 7) {
+                        VaporGlyphIcon(glyph: .chevronRight, size: 12)
+                            .fixedSize()
+                            .foregroundStyle(writing || editor.canSubmit ? VaporTheme.accent : VaporTheme.inkSubtle)
+                            .padding(.top, 2)
+                        VaporComposerTextArea(
+                            text: Binding(get: { editor.draft }, set: { keyboard.type($0) }),
+                            placeholder: prompt, isEnabled: true, focusRequest: focusRequest,
+                            onFocusChange: { writing = $0 }, onSubmit: { submit(keyboard.intent) },
+                            onAttach: { _ in }, onNotice: { correction = $0 },
+                            onWidthChange: { if textWidth != $0 { textWidth = $0 } },
+                            onDropTargetChange: { _ in }, destination: .sessionReply
+                        )
+                        .frame(height: replyHeight)
                         .onChange(of: editor.draft) { _, _ in correction = nil }
-                        .onSubmit { submit(request) }
-                        .focused($writing)
+                    }
                 }
-                if editor.timing != nil {
-                    if showSteer {
-                        Button("Steer now") { submit(steer) }
+                HStack(spacing: 6) {
+                    if editable {
+                        let count = editor.draft.utf8.count
+                        let limit = editor.remainingDraftBytes
+                        if limit - count < 80 {
+                            Text("\(count)/\(limit)")
+                                .font(VaporFont.regular(10)).monospacedDigit()
+                                .foregroundStyle(count > limit ? VaporTheme.ink : VaporTheme.inkMuted)
+                                .accessibilityLabel("\(count) of \(limit) bytes")
+                        }
+                    }
+                    Spacer(minLength: 0)
+                    if editor.timing != nil {
+                        if showSteer {
+                            Button("Steer now") { submit(steer) }
+                                .fixedSize()
+                                .disabled(!editor.canSubmit)
+                                .help("Send this instruction to the running turn.")
+                                .accessibilityHint("Send this instruction to the running turn.")
+                                .accessibilityIdentifier("vapor.session.input.steer")
+                        }
+                        Button(title) { submit(request) }
+                            .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
                             .fixedSize()
                             .disabled(!editor.canSubmit)
-                            .accessibilityHint("Send this instruction to the running turn.")
-                            .accessibilityIdentifier("vapor.session.input.steer")
-                    }
-                    Button(title) { submit(request) }
-                        .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
-                        .fixedSize()
-                        .disabled(!editor.canSubmit)
-                        .accessibilityIdentifier("vapor.session.input.send")
-                } else if checking {
-                    Text("Checking session…")
-                } else {
-                    if editor.draft.isEmpty, !writing, editor.items.isEmpty, let openInRex {
-                        Button("Open in Rex") {
-                            guard current() else { return }
-                            openInRex()
+                            .help(queue ? hint : "Return sends your reply.")
+                            .accessibilityHint(queue ? hint : "Return sends your reply.")
+                            .accessibilityIdentifier("vapor.session.input.send")
+                    } else if checking {
+                        Text("Checking session…")
+                    } else {
+                        if !editable, editor.items.isEmpty, let openInRex {
+                            Button("Open in Rex") {
+                                guard current() else { return }
+                                openInRex()
+                            }
+                            .fixedSize()
+                            .accessibilityIdentifier("vapor.session.input.openRex")
                         }
-                        .fixedSize()
-                        .accessibilityIdentifier("vapor.session.input.openRex")
+                        Button("Check session") { checked = false; refresh += 1 }
+                            .fixedSize()
+                            .accessibilityIdentifier("vapor.session.input.retry")
                     }
-                    Button("Check session") { checked = false; refresh += 1 }
-                        .fixedSize()
-                        .accessibilityIdentifier("vapor.session.input.retry")
+                }
+                .frame(minHeight: 24)
+            }
+            .padding(.horizontal, editable ? 10 : 0)
+            .padding(.vertical, editable ? 8 : 0)
+            .background {
+                if editable {
+                    shape.fill(VaporTheme.fieldBg).contentShape(Rectangle())
+                        .onTapGesture { focusRequest &+= 1 }
                 }
             }
-            .frame(minHeight: 28)
+            .overlay {
+                if editable {
+                    shape.strokeBorder(writing ? VaporTheme.focusRing : VaporTheme.ruleSubtle,
+                                       lineWidth: writing ? 1 : 0.5)
+                        .allowsHitTesting(false)
+                }
+            }
             if let correction, editor.timing != nil {
                 Text(correction).font(VaporFont.reading(11.5))
                     .fixedSize(horizontal: false, vertical: true)
@@ -168,13 +210,16 @@ struct SessionInputControl: View {
                 if editor.timing != nil && !editor.canSubmit && !editor.draft.isEmpty && editor.sending == nil
                     && !editor.checkingBrowser && editor.browserAttachment?.available != false {
                     Text("Check the pending replies before sending another.").font(VaporFont.reading(11.5))
-                } else if queue {
-                    Text(showSteer ? "Return queues the next turn. Steer now updates this one."
-                                   : "Waits up to 1 hour for an empty prompt.").font(VaporFont.reading(11.5))
-                        .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
+    }
+
+    private var replyHeight: CGFloat {
+        let minimum = 2 * VaporComposerMetrics.lineHeight
+        // The host accepts one logical instruction. It can wrap visually
+        // and scroll here without displacing the conversation.
+        return max(minimum, min(90, VaporComposerMetrics.height(for: editor.draft, width: textWidth)))
     }
 
     private func submit(_ request: SessionInput.Intent?) {

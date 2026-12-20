@@ -2025,16 +2025,33 @@ final class SessionRowActionTests: XCTestCase {
 
         var remaining = text
         if let save {
-            // The first character removes the validation message and enables
-            // Save. Wait for both the edit and the changed controls before
-            // sending the rest of the name. The prompt has no such transition.
+            // A valid first letter must enable Save without dismissing the
+            // keyboard or moving the rest of the form. Never refocus the
+            // field or repeat input to complete a failed edit.
             let first = String(text.prefix(1))
+            let guidance = app.staticTexts["vapor.panel.name-guidance"]
+            let hide = app.buttons["vapor.form.hide-keyboard"]
             guard text.count > 1, save.exists, save.wait(for: \.isEnabled, toEqual: false, timeout: 6),
-                  typeOnce(first, expected: first),
-                  save.wait(for: \.isEnabled, toEqual: true, timeout: 6),
-                  keyboard.exists, field.isHittable, field.value as? String == first else {
+                  guidance.exists, hide.exists else {
+                checkpoint("ios-layout-name-empty", in: app)
+                return XCTFail("Expected name guidance and disabled Save after Clear.", file: file, line: line)
+            }
+            let height = guidance.frame.height
+            guard typeOnce(first, expected: first) else {
                 checkpoint("ios-layout-name-start", in: app)
+                return XCTFail("Expected only the first letter of the tab name.", file: file, line: line)
+            }
+            guard save.wait(for: \.isEnabled, toEqual: true, timeout: 6) else {
+                checkpoint("ios-layout-name-save", in: app)
                 return XCTFail("Expected the first character to enable Save in the tab editor.", file: file, line: line)
+            }
+            guard keyboard.exists, hide.exists, hide.isHittable, field.isHittable, field.value as? String == first else {
+                checkpoint("ios-layout-name-focus", in: app)
+                return XCTFail("Expected the tab name to keep keyboard focus after the first letter.", file: file, line: line)
+            }
+            guard height > 0, guidance.exists, abs(guidance.frame.height - height) < 1 else {
+                checkpoint("ios-layout-name-guidance", in: app)
+                return XCTFail("Expected the tab name guidance to stay in place during editing.", file: file, line: line)
             }
             remaining = String(text.dropFirst())
         }

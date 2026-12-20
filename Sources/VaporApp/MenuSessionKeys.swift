@@ -93,7 +93,8 @@ final class MenuSessionFocus {
 
     func leavePrompt(_ store: PoolStore, window: NSWindow) -> Bool {
         guard store.isConnected, !store.browsingPromptHistory,
-              let editor = window.firstResponder as? VaporComposerTextView, !editor.hasMarkedText() else { return false }
+              let editor = window.firstResponder as? VaporComposerTextView,
+              !editor.isSessionReply, !editor.hasMarkedText() else { return false }
         let sections = MenuSessionsView.sections(in: store)
         guard !sections.active.isEmpty || !sections.closed.isEmpty,
               window.makeFirstResponder(nil) else { return false }
