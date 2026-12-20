@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "Eight pinned Mac journeys passed 87 checkpoints on the conversation reader, continuous reading, reply editor, panels and changing window widths. Inspected narrow requests, pending and completed answers, an attached original, the distinct previous chapter and the held scroll position. The six accessibility combinations retain a single spoken summary cue through history and compact projections. SessionWindowReplayTests exercised all four cases under the designated journey, including the narrow and 2,000-session views. The separate OpenCode setup change adds project handoff checks and leaves these reader projections unchanged.",
-    "fingerprint": "4a8a3f732beb5a66995b5af6143ea802e65f9876e84d834c41b58eccdd15db1d"
+    "evidence": "Reviewed scripts/replay-ios.sh after the Apps capture in job 156420730940. The runner saves the prior scenario only after validation. Checked all 32 process identifiers and 31 images in the prior successful replay, job 156424461085. Inspected the four Apps screens, including the empty library and the share preview. All 20 simulator stop cases retain the original launch and test the deadline, ownership and unchanged checkpoint. The map e5a7a077261b passed vlint 0.9.3. On iOS 17 and 26 all 210 named checkpoints agree with the static and XCTest plans. Session work windows, model and compact reader checkpoint names also match. The runner still writes to VLINT_WALK_DIR. The updated iPhone replay runs only on a dedicated simulator.",
+    "fingerprint": "ba62b7f43a72b0b26f8cf110391a8be801993b35fd95db30f8e61248ec61a979"
   },
   "mac.minimum": {
     "assessment": "supported",

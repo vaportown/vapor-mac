@@ -14,6 +14,14 @@ final class SubmittedPromptReading: ObservableObject {
         let collapsible: Bool
         // spec[ref markdown.text.invisible-shown]
         lazy var original = markdownSource(source: source.text)
+        // Show the source switch whenever formatting, spacing or a
+        // preview might make the visible request differ from its source.
+        #if os(macOS)
+        lazy var inlineCopy = !collapsible && MarkdownPreview.Input(source.text).plainText != nil &&
+            !source.text.contains("  ")
+        #else
+        let inlineCopy = false
+        #endif
 
         init(_ source: MarkdownSource, fold: Bool) {
             self.source = source
@@ -126,10 +134,21 @@ private struct PromptBody: View {
                 passage.accessibilityAddTraits(.isHeader)
                 actions
             } else if inConversation {
-                VaporConversationRequest { passage }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel("Submitted prompt")
-                actions.frame(maxWidth: .infinity, alignment: .trailing)
+                VaporConversationRequest {
+                    if document.inlineCopy {
+                        HStack(alignment: .top, spacing: 6) {
+                            passage
+                            copyButton(inline: true).fixedSize()
+                        }
+                    } else {
+                        passage
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Submitted prompt")
+                if !document.inlineCopy {
+                    actions.frame(maxWidth: .infinity, alignment: .trailing)
+                }
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("Prompt").font(VaporFont.regular(labelSize)).foregroundStyle(VaporTheme.inkMuted)
@@ -170,7 +189,6 @@ private struct PromptBody: View {
 
     private var actions: some View {
         let action = original ? "Show formatted" : "Show original"
-        let copyTarget = inConversation ? max(20, touch) : touch
         return VaporActionRow {
             if document.collapsible {
                 Button {
@@ -190,22 +208,28 @@ private struct PromptBody: View {
             }
             .accessibilityLabel(inConversation ? action + " prompt" : action)
             .accessibilityIdentifier("vapor.prompt.original")
-            Button {
-                copy(document.source.text)
-                copied = true
-            } label: {
-                HStack(spacing: 4) {
-                    VaporGlyphIcon(glyph: copied ? .check : .copy, size: labelSize).accessibilityHidden(true)
-                    if !inConversation || copied { Text(copied ? "Copied" : "Copy") }
-                }
-                .foregroundStyle(copied ? VaporTheme.ok : VaporTheme.inkMuted)
-                .frame(minWidth: copyTarget, minHeight: copyTarget).contentShape(Rectangle())
-            }
-            .help("Copy prompt")
-            .accessibilityLabel(copied ? "Prompt copied" : "Copy prompt")
-            .accessibilityHint("Copies the original prompt, including formatting.")
-            .accessibilityIdentifier("vapor.main.detail.copyPrompt")
+            copyButton(inline: false)
         }
         .buttonStyle(.plain).font(VaporFont.regular(labelSize)).foregroundStyle(VaporTheme.inkMuted)
+    }
+
+    private func copyButton(inline: Bool) -> some View {
+        let target = inConversation ? max(20, touch) : touch
+        return Button {
+            copy(document.source.text)
+            copied = true
+        } label: {
+            HStack(spacing: 4) {
+                VaporGlyphIcon(glyph: copied ? .check : .copy, size: labelSize).accessibilityHidden(true)
+                if !inConversation || (copied && !inline) { Text(copied ? "Copied" : "Copy") }
+            }
+            .foregroundStyle(copied ? VaporTheme.ok : VaporTheme.inkMuted)
+            .frame(minWidth: target, minHeight: target).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help("Copy prompt")
+        .accessibilityLabel(copied ? "Prompt copied" : "Copy prompt")
+        .accessibilityHint("Copies the original prompt, including formatting.")
+        .accessibilityIdentifier("vapor.main.detail.copyPrompt")
     }
 }
