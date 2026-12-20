@@ -85,6 +85,7 @@ struct AutomaticSummaryForm: View {
             .font(VaporFont.regular(13)).foregroundStyle(VaporTheme.ink)
         if policy.selection != "sonnet" { Text(verbatim: policy.selection) }
         Text(policy.source == "all" ? "Claude Code, Codex, and Antigravity" : "Claude Code only")
+        SummaryBackupOrder(backups: policy.backups)
         Text("For conversations started after \(Date(timeIntervalSince1970: Double(policy.since)).formatted(date: .abbreviated, time: .shortened)).")
         SummaryFuelUsage(policy: policy)
         if let date = policy.lastGenerated {
@@ -114,18 +115,24 @@ struct AutomaticSummaryForm: View {
         if !policy.enabled {
             Text("Summaries recommended")
                 .font(VaporFont.regular(13)).foregroundStyle(VaporTheme.ink)
-            Text("One call per completed turn gives you a short summary, a session title, and a running chapter summary.")
+            Text("A completed turn can give you a short summary, a session title, and a running chapter summary.")
         } else {
             Text("Changing these settings starts a new eligibility period. Earlier conversations keep their replies and saved summaries.")
         }
         Toggle("Include Codex and Antigravity", isOn: $model.includeOthers)
             .toggleStyle(VaporToggleStyle())
-            .accessibilityIdentifier("vapor.summaries.sources")
-        Text("For new \(model.includeOthers ? "Claude Code, Codex, and Antigravity" : "Claude Code") conversations on this Mac, Claude Sonnet receives scrubbed requests and replies, attachment labels, the turn number, and recent chapter summaries. Files stay on this Mac.")
+            .accessibilityRepresentation {
+                Toggle("Include Codex and Antigravity", isOn: $model.includeOthers)
+                    .accessibilityIdentifier("vapor.summaries.sources")
+            }
+        Text("For new \(model.includeOthers ? "Claude Code, Codex, and Antigravity" : "Claude Code") conversations on this Mac, Vapor can send scrubbed requests and replies, attachment labels, the turn number, and recent chapter summaries to Claude Sonnet\(model.backups.isEmpty ? "" : " or a selected backup"). Files stay on this Mac.")
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityIdentifier("vapor.summaries.consent")
+        if !model.offeredBackups.isEmpty {
+            SummaryBackupPicker(model: model)
+        }
         if let allowance = model.allowance {
-            Text("Up to \(allowance.perTurn) fuel per turn and \(allowance.daily) per UTC day. \(model.effort.capitalized) reasoning effort.")
+            Text("Reserve \(allowance.perTurn) fuel per turn from \(allowance.daily) per UTC day. \(model.effort.capitalized) reasoning effort.")
                 .foregroundStyle(VaporTheme.ink)
         } else {
             Text("Use whole numbers. Allow 1 to 100 fuel per turn and up to 10,000 per day. The daily limit must cover a turn.")
@@ -164,9 +171,20 @@ struct AutomaticSummaryForm: View {
             }
         } else if model.supportsSelection && (model.checkingModels || !model.checkedModels) {
             Text("Checking available models…")
-        } else if model.supportsSelection && !model.canSend {
+        } else if policy.enabled && !editing && !policy.hasRoomForTurn {
+            // SummaryFuelUsage already explains the pause.
+            EmptyView()
+        } else if policy.enabled && !editing && policy.lastIssue == "unavailable" {
+            if sessionProvider == nil { Text(AutomaticSummaries.Policy.unavailableNotice) }
+        } else if model.canEditWithoutClaude && !model.choices.contains(model.effort) {
+            Text(model.backups.isEmpty
+                 ? "You can remove all backups now. Summaries will wait for Claude."
+                 : "Sonnet isn’t available now. Vapor will check the selected backups when a turn qualifies.")
+        } else if model.supportsSelection && !model.canSend && model.backups.isEmpty {
             if model.catalog?.availability == "sign_in" {
-                Text("Add a Claude Code login to use summaries. Original replies work without a summary model.")
+                Text(model.offeredBackups.isEmpty
+                     ? "Add a Claude Code login to use summaries. Original replies work without a summary model."
+                     : "Add a Claude Code login or select a backup. Original replies are always available.")
                 Button("Open Logins", action: openLogins)
             } else {
                 Text(model.catalog?.availability == "limited"
@@ -176,9 +194,10 @@ struct AutomaticSummaryForm: View {
             }
         } else if policy.enabled && !editing && policy.hasRoomForTurn {
             switch policy.lastIssue {
+            case "model" where !policy.backups.isEmpty:
+                Text("No selected helper was available at the last check. Vapor will check again.")
             case "model": Text("The last check couldn’t find the selected model and effort. Vapor will check again.")
             case "capacity": Text("The last check found too little available capacity. Vapor will check again.")
-            case "unavailable": Text("The last attempt didn’t produce a verified summary. Open the original reply in the session.")
             case "" where policy.lastGenerated == 0 && policy.reserved == 0 && sessionProvider == nil:
                 Text(policy.source == "claude"
                      ? "Finish a turn in a new Claude Code conversation to try summaries."
@@ -189,7 +208,7 @@ struct AutomaticSummaryForm: View {
     }
 
     @ViewBuilder private func decisions(_ policy: AutomaticSummaries.Policy) -> some View {
-        Button(model.includeOthers ? "Send all three to Claude Sonnet" : "Send to Claude Sonnet") {
+        Button(decisionTitle) {
             commit(enabled: true)
         }
         .buttonStyle(VaporActionButtonStyle(variant: .inverted, compact: true))
@@ -202,6 +221,12 @@ struct AutomaticSummaryForm: View {
                 .disabled(model.busy)
                 .accessibilityIdentifier("vapor.summaries.decline")
         }
+    }
+
+    private var decisionTitle: String {
+        if !model.backups.isEmpty { return "Allow Sonnet and selected backups" }
+        if model.policy?.backups.isEmpty == false { return "Use only Claude Sonnet" }
+        return model.includeOthers ? "Send all three to Claude Sonnet" : "Send to Claude Sonnet"
     }
 
     private func commit(enabled: Bool) {
@@ -242,7 +267,9 @@ private struct SummaryModelPicker: View {
             ForEach(model.catalog?.models ?? [], id: \.model) { option in
                 choice(option.model, selected: model.selection == option.model) { model.selection = option.model }
             }
-            if model.choices.count == 1, let only = model.choices.first, only == model.effort {
+            if model.choices.isEmpty && !model.offeredBackups.isEmpty && model.selection == "sonnet" {
+                choice("Low effort", selected: model.effort == "low") { model.effort = "low" }
+            } else if model.choices.count == 1, let only = model.choices.first, only == model.effort {
                 Text("Reasoning effort · \(only.capitalized)")
             } else if !model.choices.isEmpty {
                 Text("Reasoning effort").font(VaporFont.regular(12)).foregroundStyle(VaporTheme.ink)

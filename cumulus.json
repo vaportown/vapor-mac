@@ -419,7 +419,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/keyboard-sessions/steps", "each": "/image", "equals": ["keyboard-edit.png", "keyboard-grid.png", "keyboard-resume.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/keyboard-sessions/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/system-settings-recovery/run", "equals": ["scripts/replay-home.sh"]},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/system-settings-recovery/steps", "each": "/image", "equals": ["settings-check.png", "settings-confirmed.png", "settings-summary-update.png", "settings-summary-allowance.png", "session-summary-setup.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/system-settings-recovery/steps", "each": "/image", "equals": ["settings-check.png", "settings-confirmed.png", "settings-summary-update.png", "settings-summary-allowance.png", "summary-no-backups.png", "summary-local-backup.png", "summary-backup-order.png", "session-summary-setup.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/system-settings-recovery/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/system-settings-recovery/steps", "each": "/expect"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/session-grid/run", "equals": ["scripts/replay-home.sh"]},

@@ -12,7 +12,7 @@ import unittest
 from unittest.mock import Mock
 
 INSTALL = Path(__file__).with_name("install.sh").resolve()
-HOST = "0.7.79"
+HOST = "0.7.81"
 HOST_PATCH = int(HOST.rsplit(".", 1)[1])
 PREFLIGHT = False
 
@@ -66,11 +66,13 @@ class NativeHostRestarts(unittest.TestCase):
         # v0.7.75 advertises summary model selection and routing review.
         # v0.7.76 checks weekly capacity before the first automatic summary.
         # v0.7.79 supports the explicit Ollama and OpenRouter commands in setup.
+        # v0.7.80 recovers OpenCode drafts and keeps local choices separate from a pending charge.
+        # v0.7.81 can offer another installed Ollama model after an incompatible choice.
         # This checks our default installer only. Connected hosts advertise
         # their own capabilities in /v2/meta, including on older backports.
         pin, = re.findall(r'^VAPOR_PINNED_RELEASE="v([^"]+)"$', INSTALL.read_text(), re.MULTILINE)
         self.assertRegex(pin, r"^(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}$")
-        self.assertGreaterEqual(tuple(map(int, pin.split("."))), (0, 7, 79))
+        self.assertGreaterEqual(tuple(map(int, pin.split("."))), (0, 7, 81))
         self.assertEqual(pin, HOST)
 
     def test_apple_discovery_and_managed_host_fixtures_cover_the_installer_boundary(self):

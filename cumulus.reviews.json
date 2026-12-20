@@ -38,14 +38,14 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "Above 73b35898 I compared both SVG label sets, the README and alt text with the menu and window shortcuts, setup checks, picker, Sparkle, Rex signature and Finder handoff. At v0.7.79 dispatch.rs still defaults to four Rex panes. Direct terminal commands stay there. All 26 picker, 22 setup and 7 Rex distribution tests passed. Six ComposerViewport tests and 13 keyboard tests cover the shared editor. The main field still accepts attachments and multiline drafts. Only focused replies can submit to their session. Window dispatch refuses reply and offline destinations and ambiguous editors.",
-    "fingerprint": "875635ca244c7466e011c9c68676dd0b81b6bf0243f1d3affba18f26f0753ece"
+    "evidence": "Compared both SVG label sets, README and alt text with setup and distribution, the picker and shortcuts in both windows. Dispatch still defaults to four Rex panes on 864030d0. The setup buttons copy a command and neither calls the dispatcher. Terminal commands stay in the terminal. All picker, setup, distribution and keyboard tests passed. Only the session reply accepts input for its own target. The main editor still takes attachments and multiple lines. Window dispatch refuses offline and reply destinations and ambiguous editors.",
+    "fingerprint": "063337ccead6e66bf4f0e587c32636aed09bb81dd03c2901afe412bd2bddbf28"
   },
   "dispatch.recovery": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "Compared the pending, refusal, timeout, missing and ambiguous launch checkpoints. Model picker, timeout, queue, sequence, file, connection, ordering and receipt tests passed against local fixtures, including restart and another host. The draft stays associated with its original host and request. At adf2d761 model_dispatch.rs requires the local caller and state.rs checks the stored receipt before selecting a pane. A lookup cannot start work. Neither OpenCode choice calls this API.",
-    "fingerprint": "3db0d1daecae07479429535be1e2fa7b26428ce32ea1c0e601b3bede0f3f55d6"
+    "evidence": "Compared the pending, refusal, timeout, missing and ambiguous launch checkpoints. Model picker, timeout, queue, sequence, file, connection, ordering and receipt tests passed against local fixtures, including restart and another host. The draft stays associated with its original host and request. At 864030d0 model_dispatch.rs requires the local caller and state.rs checks the stored receipt before selecting a pane. A lookup cannot start work. Neither OpenCode choice calls this API. The 0.7.81 proposal checks for peer answers are separate from launch receipt lookup.",
+    "fingerprint": "c09f1e9ca662a71b7d18de9ce4575915e6dc196ad44d8c33c638de14df3a5a06"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -56,26 +56,26 @@
   "host.install": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "Ran all 20 installer cases with private homes, stub services and downloads for 0.7.79 plus four HostInstallation cases. Compared app-only, --with-vapor and --host-only. Both launch paths require a fresh install plus --start-new-host before starting a service. A partial or already managed installation cannot be claimed by a fresh install.",
-    "fingerprint": "ad93d902548493ef2ccc9f2aca311ace3cd78b52bdf575ab13067479e692e1b9"
+    "evidence": "Ran all 20 installer cases with private homes, stub services and downloads for 0.7.81 plus four HostInstallation cases. Compared app-only, --with-vapor and --host-only. Both launch paths require a fresh install plus --start-new-host before starting a service. A partial or already managed installation cannot be claimed by a fresh install.",
+    "fingerprint": "4fd5e7009b6e83348002bf728bc26aab7dc5d9cc89929c8acb30d09f09446686"
   },
   "host.release": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "The shell and Swift pins agree on v0.7.79 for fresh and managed hosts at 5ea30dac. The updater signature, listed digest and source commit adf2d761 matched the signed Apple Silicon archive. All 20 disposable installer and 11 DaemonFeatures cases passed. Existing local hosts still report their own features.",
-    "fingerprint": "3c08082cad3e0313c68564f26919a504f3afe62d2b283babd291271ddb035187"
+    "evidence": "Swift discovery and the shell installer now agree on v0.7.81. Verified the signed updater manifest, four archive sizes, digests and source stamp 864030d0, then ran both Mac binaries and 13 exercises with the signed host. All 20 isolated installer and 11 feature cases passed. The pin serves fresh and managed installs. Existing hosts still report their own capabilities.",
+    "fingerprint": "ae5a83f9e292340282b85784a72d97c2d4b27f0716cdcc433ce4b3e61d98bb02"
   },
   "host.update": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "Followed the managed endpoint and version checks in setup, PoolStore.installLocalDaemon, TerminalLauncher, LocalDaemonDiscovery and install.sh to the stopped-host v0.7.79 command. The fixtures reject loaded services, active processes and occupied ports, stage eligible older installs and leave current or newer pairs alone. Copying OpenCode commands changes none of them.",
-    "fingerprint": "557ca01e6b57652dfad8a5e6f07f858793094a19943e4fe64582e8d6dece05fb"
+    "evidence": "Followed the managed endpoint and version checks in setup, PoolStore.installLocalDaemon, TerminalLauncher, LocalDaemonDiscovery and install.sh to the stopped-host v0.7.81 command. The fixtures reject loaded services, active processes and occupied ports, stage eligible older installs and leave current or newer pairs alone. Copying OpenCode commands changes none of them.",
+    "fingerprint": "08c8e1cd4a0c5365d4ac4ac9931964fa5a005400e71df73503f6578ed7e5e35d"
   },
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "Checked the paired 320, 360 and 560 point readers including request order, selection, retained draft, one visible result and explicit session details. Seven pinned offscreen journeys passed, covering 94 distinct images across the five shared outputs. The retained reading position, late edits, current browser request, first local question and access withdrawal all remained covered. Verified editor, browser, approvals and store tests against the integrated reader. The following main update 387992fb changes only iPhone recovery tests.",
-    "fingerprint": "5a69d0786d246e86d46c2fdaf81bc55dded2de08dc1a5c6369a12d23f8e19942"
+    "evidence": "The offscreen Mac Settings, Welcome and session chapter journeys passed all 50 checkpoints. Inspected fresh reviews at 380, 320 and 552 points. With Claude unavailable, no additional source or backup is selected on entry, a local-only review excludes OpenRouter and reverse toggle order still displays Codex, Antigravity, OpenCode. The fixture fails on any write. The legacy host review still offers originals without backup controls. Seven focused suites passed 148 tests.",
+    "fingerprint": "61ec05bb2f244eafd3e06984b918bc967175d62d74db7b8ef6a059e049ec4ed1"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -86,8 +86,8 @@
   "opencode.setup": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "At 5ea30dac, inspected the explicit v0.7.79 commands against the signed release and the loopback OpenCode 2.6.4 journeys at 60 and 120 columns. The local and custom endpoint test and six offscreen journeys passed. At 320 points the refused copy leaves the complete local command on its own line. After retry and a separately billed selection the exact two commands reached the injected writer, with one confirmation each, an unchanged draft, no login change and no automatic launch.",
-    "fingerprint": "6d1b7897f1124e606d2ba31015a3e0346d8700d43f865824f98664bcab9637ed"
+    "evidence": "Verified both explicit commands at v0.7.81 with signed local clients and a loopback OpenCode 2.6.4 fixture at 60 and 120 columns. Checked wrong-provider refusals, changed models, the 0.7.79 command floor, managed and custom endpoints, and copy recovery at 320 points. The failed copy preserves the command. A retry and separate OpenRouter choice each confirm the exact copied command once, without launch, new login or a changed draft. A real local Ollama reply failed the requested answer check, so the run establishes transport only. No paid model or checkout was used.",
+    "fingerprint": "881435bdf7899e18d359e9bffab1c08b7a3cdc22c32d02021b12e262460a7392"
   },
   "panel.controls": {
     "assessment": "supported",
@@ -128,14 +128,14 @@
   "rotation.handoff": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "At adf2d761, swap.rs tests readiness of the replacement then checks the original pane, transcript watermark, input and latest refusal before committing. The optional Claude and Codex history readers select completed public turns. Antigravity requires current refusal evidence, including the terminal state and a matching, current error. The new commands enter a separate supervised OpenCode client. They neither join a rotation nor import its draft.",
-    "fingerprint": "31712d0955b8a00a103c2cbf4dab1472606af37761253579c2753f2ea3d88317"
+    "evidence": "At 864030d0, swap.rs tests readiness of the replacement then checks the original pane, transcript watermark, input and latest refusal before committing. The optional Claude and Codex history readers select completed public turns. Antigravity requires current refusal evidence, including the terminal state and a matching, current error. The new commands enter a separate supervised OpenCode client. They neither join a rotation nor import its draft. The existing guard also excludes replacements at the same model limit. A complete terminal report cannot suppress Enter by racing the input classification.",
+    "fingerprint": "f86a83454cb3705454e554d1113e1b15f5ba74f3091c3e73a1075d1ad3f68b2c"
   },
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "Verified stop, working session visibility, host confirmation, menu and keyboard handling in 41 grid, 13 keyboard and 16 older-session cases. Checked the archive images, retry, continuation and Report 26 preview. The host, wrapper and capability checks precede the mark. At adf2d761 state/archive.rs requires pane ownership and confirmed closure or a missing closed task pane. Unarchive clears the mark without relaunch. Reviewed mark order, 24-row paging and host, filter and cursor retention.",
-    "fingerprint": "4a39e44dccbc7808d806b7313dd61ee806fdeada2fba3a82b15c428c7049edf8"
+    "evidence": "Verified stop, working session visibility, host confirmation, menu and keyboard handling in 41 grid, 13 keyboard and 16 older-session cases. Checked the archive images, retry, continuation and Report 26 preview. The host, wrapper and capability checks precede the mark. At 864030d0 state/archive.rs requires pane ownership and confirmed closure or a missing closed task pane. Unarchive clears the mark without relaunch. Reviewed mark order, 24-row paging and host, filter and cursor retention.",
+    "fingerprint": "507aa64414e48ccc537d74d2ea8066562017e2b9bec380e85ce2e47a4bf7e18c"
   },
   "session.prompts": {
     "assessment": "supported",
