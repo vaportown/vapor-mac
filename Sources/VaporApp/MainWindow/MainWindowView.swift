@@ -196,6 +196,7 @@ struct MainWindowView: View {
         .environment(\.panelSizes, model.panelSizes)
         .environment(\.panelLibrary, panelLibrary)
         .environment(\.meetingNotes, store.meetingNotes(.mac))
+        .environment(\.missionBrowserSource, missionBrowser)
         .environment(\.missionConversation, missionConversation)
         .environment(\.vaporFieldQuoteAccess, fieldQuoteAccess)
         .environment(\.vaporQuoteRecovery, quoteRecovery)

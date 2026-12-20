@@ -651,6 +651,27 @@
         "Tests/VaporAppTests/PanelFileTests.swift"
       ]
     },
+    "mission-browser": {
+      "title": "Review the current session from a Mission Browser pin",
+      "start": "Use full Xcode and Metal on a Mac. The offscreen Mission panel uses a synthetic host, session and tab. Activation is prohibited. The replay never starts Vapor Browser.",
+      "steps": [
+        {"action": "At 320 points, open Review onboarding and choose the Browser pin.", "expect": "The panel explains why it cannot confirm the original tab. Review current session selects the active pass in Vapor without showing a page.", "image": "mission-browser-320-current.png"},
+        {"action": "Replace the document, switch the active pass and close the tab on separate attempts.", "expect": "The late review stops. The Mission says no matching session is available on this Mac.", "image": "mission-browser-320-unavailable.png"},
+        {"action": "Restore the session and remove the pin on the host during review.", "expect": "The panel returns to the app list. The old action cannot open a session.", "image": "mission-browser-320-removed.png"},
+        {"action": "At 688 points, open the same Mission.", "expect": "The action offers the current session. The tab address and profile stay private.", "image": "mission-browser-688-current.png"},
+        {"action": "Repeat the document and pass changes. Close the tab and leave another open.", "expect": "The stale selection cannot open a replacement session.", "image": "mission-browser-688-unavailable.png"},
+        {"action": "Remove the pin during the next review.", "expect": "The app list replaces the Browser panel.", "image": "mission-browser-688-removed.png"}
+      ],
+      "run": ["scripts/check-apple.sh", "debug", "VaporAppTests.MissionBrowserSessionTests"],
+      "sources": [
+        "Sources/VaporApp/MainWindow/MainWindowView.swift",
+        "Sources/VaporApp/MainWindow/MissionBrowserSession.swift",
+        "Sources/VaporUI/VaporMissionWorkspace.swift",
+        "Sources/VaporUI/VaporFieldDetail.swift",
+        "Sources/VaporUI/MissionBrowserReview.swift",
+        "Tests/VaporAppTests/MissionBrowserSessionTests.swift"
+      ]
+    },
     "mission-notes": {
       "title": "Read a private session note while reviewing a Mission",
       "start": "Use the offscreen Mac Mission reader with a synthetic project and a private 70-minute meeting. Repeat the same actions at 320 and 560 points.",

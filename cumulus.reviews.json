@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "Eight pinned Mac journeys passed 87 checkpoints on the conversation reader, continuous reading, reply editor, panels and changing window widths. Inspected narrow requests, pending and completed answers, an attached original, the distinct previous chapter and the held scroll position. The six accessibility combinations retain a single spoken summary cue through history and compact projections. SessionWindowReplayTests exercised all four cases under the designated journey, including the narrow and 2,000-session views. The separate OpenCode setup change adds project handoff checks and leaves these reader projections unchanged.",
-    "fingerprint": "4a8a3f732beb5a66995b5af6143ea802e65f9876e84d834c41b58eccdd15db1d"
+    "evidence": "On map d9bb67904ae5, vlint 0.9.3 map and map --summary passed. Version 2 and a missing action failed. A note and an extra step worked. Compared documented runners and VLINT_WALK_DIR paths with the session windows, compact composer and 210 iPhone checkpoints in the iOS 17 and 26 test plans. Verified the hashes of 36 prior offscreen images from 8d98fd01. The four relevant journey sequences, their application sources and the named reader test stayed unchanged. Two new reply checkpoints in a separate test changed that test file. A changed pass, document, tab or removed pin blocks session review. The current session action grants no page access. Simulator and visible tests stay on dedicated runners.",
+    "fingerprint": "152b5c5dbbadb3ce4b6386d19f39cd878fdd4320463abbbd8d00bf26f91bb00a"
   },
   "mac.minimum": {
     "assessment": "supported",
