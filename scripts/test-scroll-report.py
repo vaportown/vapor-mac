@@ -19,11 +19,68 @@ report = runpy.run_path(str(Path(__file__).with_name("scroll-report.py")))["repo
 
 
 class DisplayBuildTests(unittest.TestCase):
+    def test_all_macos_test_routes_keep_the_session_boundary_without_caller_credentials(self):
+        launcher = runpy.run_path(str(Path(__file__).with_name("run-xctest.py")))
+        runner = Path(__file__).with_name("check-apple.sh").read_text()
+        self.assertEqual(runner.count("scripts/run-xctest.py"), 4)
+        self.assertNotIn("xcrun xctest", runner)
+        self.assertNotIn('"xcrun", "xctest"', runner)
+        self.assertIn("scripts/run-scroll-test.py", runner)
+        with tempfile.TemporaryDirectory() as folder:
+            bundle = Path(folder) / "Derived Data/VaporMacCoreTests.xctest"
+            executable = bundle / "Contents/MacOS" / bundle.stem
+            executable.parent.mkdir(parents=True)
+            executable.write_bytes(b"fixture")
+            executable.chmod(0o700)
+            inputs = dict(HOME=folder, TMPDIR=folder, VAPOR_SCROLL_RECEIPT="test.json",
+                          VAPOR_READER_WORK="1", GITHUB_ACTIONS="true", RUNNER_OS="macOS")
+            unrelated = dict(VAPOR_AUTH_TOKEN="fixture", NEW_KEY="fixture", GITHUB_TOKEN="fixture",
+                             DYLD_INSERT_LIBRARIES="fixture", VAPOR_TEST_FUTURE_PASSWORD="fixture")
+            for key in (None, "VAPOR_ACCOUNT_ID", "VAPOR_SESSION_ID", "VAPOR_TASK_ID",
+                        "VAPOR_SESSION_TOKEN", "VAPOR_SESSION_CREDENTIAL", "VAPOR_SESSION_LINK_CREDENTIAL"):
+                for selector in ([], ["-XCTest", "VaporMacCoreTests.Selection"]):
+                    env = dict(inputs, **unrelated)
+                    expected = inputs.copy()
+                    if key:
+                        env[key] = "fixture"
+                        expected[key] = ""
+                    with self.subTest(key=key, selected=bool(selector)), mock.patch.dict(os.environ, env, clear=True), \
+                            mock.patch("os.execve") as execute:
+                        launcher["run"]([*selector, str(bundle)])
+                        execute.assert_called_once_with(
+                            "/usr/bin/xcrun", ["xcrun", "xctest", *selector, str(bundle.resolve())], expected)
+                        self.assertEqual(dict(os.environ), env)
+            with self.assertRaises(SystemExit):
+                launcher["run"](["-XCTest", "case", "/Applications/Vapor.app"])
+
+    def test_missing_test_bundle_never_reaches_the_child(self):
+        launch = runpy.run_path(str(Path(__file__).with_name("run-scroll-test.py")))["run"]
+        with tempfile.TemporaryDirectory() as folder, mock.patch("subprocess.check_output") as find, \
+                mock.patch("subprocess.run") as process:
+            products = Path(folder)
+            sparkle = products / "PackageFrameworks/Sparkle.framework/Versions/B/Sparkle"
+            sparkle.parent.mkdir(parents=True)
+            sparkle.touch()
+            executable = products / "VaporAppTests.xctest/Contents/MacOS/VaporAppTests"
+            executable.parent.mkdir(parents=True)
+            for shape in ("missing", "empty", "not executable"):
+                with self.subTest(shape=shape):
+                    if shape != "missing":
+                        executable.write_bytes(b"" if shape == "empty" else b"fixture")
+                        executable.chmod(0o700 if shape == "empty" else 0o600)
+                    with self.assertRaisesRegex(SystemExit, "VaporAppTests"):
+                        launch(products, "VaporAppTests.Synthetic")
+            find.assert_not_called()
+            process.assert_not_called()
+
     def test_release_launcher_uses_the_resolved_tool_and_only_the_verified_framework_directory(self):
         launch = runpy.run_path(str(Path(__file__).with_name("run-scroll-test.py")))["run"]
         selector = "VaporAppTests.DisplayScrollTests/testVisibleSessionListAtDisplayRate"
         with tempfile.TemporaryDirectory() as folder, \
-                mock.patch.dict(os.environ, clear=True, DYLD_FRAMEWORK_PATH="prior", VAPOR_SCROLL_RECEIPT="run-2.json"), \
+                mock.patch.dict(os.environ, clear=True, DYLD_FRAMEWORK_PATH="prior", VAPOR_SCROLL_RECEIPT="run-2.json",
+                                VAPOR_SESSION_TOKEN="fixture", VAPOR_SESSION_LINK_CREDENTIAL="fixture",
+                                VAPOR_SESSION_CREDENTIAL="fixture", VAPOR_SESSION_ID="fixture",
+                                UNRELATED="fixture", DEVELOPER_DIR="Xcode"), \
                 mock.patch("subprocess.check_output", return_value="/Xcode/bin/xctest\n") as find, \
                 mock.patch("subprocess.run") as process:
             products = Path(folder) / "Build Products"
@@ -34,12 +91,20 @@ class DisplayBuildTests(unittest.TestCase):
             binary = frameworks / "Sparkle.framework/Versions/B/Sparkle"
             binary.parent.mkdir(parents=True)
             binary.touch()
+            executable = products / "VaporAppTests.xctest/Contents/MacOS/VaporAppTests"
+            executable.parent.mkdir(parents=True)
+            executable.write_bytes(b"fixture")
+            executable.chmod(0o700)
             launch(products, selector)
-            find.assert_called_once_with(["xcrun", "--find", "xctest"], text=True, timeout=12)
+            expected = dict(DEVELOPER_DIR="Xcode", VAPOR_SCROLL_RECEIPT="run-2.json",
+                            VAPOR_SESSION_ID="", VAPOR_SESSION_CREDENTIAL="",
+                            VAPOR_SESSION_LINK_CREDENTIAL="", VAPOR_SESSION_TOKEN="")
+            find.assert_called_once_with(["xcrun", "--find", "xctest"], env=expected, text=True, timeout=12)
             process.assert_called_once_with(
                 ["/Xcode/bin/xctest", "-XCTest", selector, str(products / "VaporAppTests.xctest")],
-                env=dict(os.environ, DYLD_FRAMEWORK_PATH=str(frameworks)), check=True, timeout=150)
+                env=dict(expected, DYLD_FRAMEWORK_PATH=str(frameworks)), check=True, timeout=150)
             self.assertEqual(os.environ["DYLD_FRAMEWORK_PATH"], "prior")
+            self.assertEqual(os.environ["VAPOR_SESSION_TOKEN"], "fixture")
 
     @unittest.skipUnless(sys.platform == "darwin", "The app targets are declared on macOS.")
     def test_measurement_manifest_only_replaces_test_targets_and_leaves_no_cached_override(self):
