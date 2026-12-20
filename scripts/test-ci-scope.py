@@ -820,11 +820,28 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('capture("ios-panel-reading")', result)
         self.assertNotRegex(open_link, r"\b(?:while|repeat)\b|sleep\(")
 
+    def test_a_cold_toolbar_snapshot_precedes_every_live_hit_query(self):
+        source = (ROOT / "ios/UITests/TapTarget.swift").read_text()
+        self.assertIn("func waitForToolbarButton(", source)
+        check = source.split("func waitForToolbarButton(", 1)[1].split("\n}", 1)[0]
+        self.assertEqual(check.count("isHittable"), 1)
+        before, after = check.split("button.isHittable")
+        for guard in ("SheetTransitionPoll(", "app.state == .runningForeground",
+                      "try? button.snapshot()", "snapshot.isEnabled", "let frame =",
+                      "!frame.isEmpty", "!frame.isInfinite", "app.frame.contains(frame)",
+                      "min(frame.width, frame.height)"):
+            self.assertIn(guard, before)
+        self.assertIn("poll.nextDelay(", after)
+        self.assertNotIn(".tap()", check)
+
     def test_composer_after_launch_requires_a_single_settled_new_session_tap(self):
         source = (ROOT / "ios/UITests/ComposerHistoryTests.swift").read_text()
         self.assertIn("private func tapNewSession(", source)
         helper = source.split("private func tapNewSession(", 1)[1].split("\n    }", 1)[0]
-        self.assertLess(helper.index(r"button.wait(for: \.isHittable"), helper.index("tapSheetTarget(button,"))
+        self.assertIn("waitForToolbarButton(button, in: app, timeout: timeout)", helper)
+        self.assertLess(helper.index("waitForToolbarButton(button, in: app, timeout: timeout)"),
+                        helper.index("tapSheetTarget(button,"))
+        self.assertNotIn("isHittable", helper)
         self.assertEqual(helper.count("tapSheetTarget("), 1)
         self.assertNotRegex(helper, r"\.tap\(|\b(?:while|repeat)\b")
         for method in ("leavePrompt(", "testSearchingPastPrompts", "testHistoryRecoversBothDrafts", "testAttachmentHelp"):
@@ -1044,7 +1061,8 @@ class CIScopeTests(unittest.TestCase):
         self.assertNotIn("compose.tap()", replay)
         helper = source.split("private func newSession(in app:", 1)[1].split("\n    }", 1)[0]
         self.assertIn('app.buttons["New session"]', helper)
-        self.assertIn(r'button.wait(for: \.isHittable, toEqual: true, timeout: 12)', helper)
+        self.assertIn("waitForToolbarButton(button, in: app, timeout: 12)", helper)
+        self.assertNotIn("isHittable", helper)
         self.assertNotIn(".tap()", helper)
 
     def test_each_share_composer_taps_the_settled_new_session_button_exactly_once(self):

@@ -15,6 +15,24 @@ private func assertTapSize(_ size: CGSize, _ name: @autoclosure () -> String, fi
     XCTAssertGreaterThanOrEqual(shortest + 1e-9, 44, "\(name()) measured \(size)", file: file, line: line)
 }
 
+// On a cold launch XCTest can fail the test inside a live hit query when
+// the toolbar still has no activation point. Read its geometry first.
+@MainActor
+func waitForToolbarButton(_ button: XCUIElement, in app: XCUIApplication, timeout: TimeInterval) -> Bool {
+    let now = { ProcessInfo.processInfo.systemUptime }
+    var poll = SheetTransitionPoll(deadline: now() + timeout)
+    repeat {
+        if app.state == .runningForeground, let snapshot = try? button.snapshot(), snapshot.isEnabled {
+            let frame = snapshot.frame
+            if !frame.isEmpty, !frame.isInfinite, min(frame.width, frame.height) + 1e-9 >= 44,
+               app.frame.contains(frame), button.isHittable { return true }
+        }
+        guard let delay = poll.nextDelay(at: now()) else { break }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: delay))
+    } while now() < poll.deadline
+    return false
+}
+
 // A sheet can already be hittable while its controls are moving.
 // Measure the screen target at rest, including the compact sheet's scale.
 @MainActor

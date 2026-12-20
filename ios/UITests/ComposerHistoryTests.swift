@@ -21,7 +21,7 @@ final class ComposerHistoryTests: XCTestCase {
     private func tapNewSession(in app: XCUIApplication, timeout: TimeInterval = 10,
                                file: StaticString = #filePath, line: UInt = #line) {
         let button = app.buttons["New session"]
-        guard button.wait(for: \.isHittable, toEqual: true, timeout: timeout), app.state == .runningForeground else {
+        guard waitForToolbarButton(button, in: app, timeout: timeout), app.state == .runningForeground else {
             capture("failed-new-session", in: app)
             return XCTFail("New session was unavailable on the Sessions screen.", file: file, line: line)
         }

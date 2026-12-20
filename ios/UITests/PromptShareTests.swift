@@ -29,7 +29,7 @@ final class PromptShareTests: XCTestCase {
     // tree after relaunch. Resolve the new window before the single tap.
     private func newSession(in app: XCUIApplication, after phase: String) -> XCUIElement {
         let button = app.buttons["New session"]
-        if !button.wait(for: \.isHittable, toEqual: true, timeout: 12) || !button.isEnabled {
+        if !waitForToolbarButton(button, in: app, timeout: 12) {
             let failure = "New session was unavailable after \(phase)."
             diagnoseShare(failure, in: app)
             if app.state == .runningForeground { capture("failed-share-" + phase) }
