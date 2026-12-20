@@ -5,6 +5,8 @@ import XCTest
 
 @MainActor
 final class SessionRowActionTests: XCTestCase {
+    private var startedFrameGroup = false
+
     private func checkpoint(_ name: String, in app: XCUIApplication, landscapeLeft: Bool = false,
                             check: (() -> Bool)? = nil) {
         let image: XCTAttachment
@@ -15,6 +17,10 @@ final class SessionRowActionTests: XCTestCase {
             do {
                 let png: Data
                 if let frame = try QuestionFrame.request(name) {
+                    if !startedFrameGroup {
+                        addTeardownBlock { try QuestionFrame.endGroup(startingAt: name) }
+                        startedFrameGroup = true
+                    }
                     png = landscapeLeft ? try QuestionFrame.landscapeLeft(frame) : frame
                 } else {
                     png = XCUIScreen.main.screenshot().pngRepresentation
@@ -110,9 +116,20 @@ final class SessionRowActionTests: XCTestCase {
         checkpoint("ios-question-reopened", in: app) {
             resume.isHittable && app.staticTexts["ios.question.pending"].exists && !confirm.exists
         }
-        tap("ios.question.resume")
+        // The app relaunched since the answer. Resolve its control again
+        // after capture, and only check the existing receipt once.
+        guard app.state == .runningForeground, let resumeFrame = assertSheetTarget(resume, "Check last answer"),
+              app.frame.contains(resumeFrame), resume.isEnabled, resume.label == "Check last answer",
+              app.staticTexts["ios.question.pending"].exists, !option.exists, !confirm.exists else {
+            checkpoint("ios-question-lost-receipt", in: app)
+            return XCTFail("Expected Check last answer in the reopened session.")
+        }
+        resume.tap()
         let result = app.staticTexts["ios.question.result"]
-        XCTAssertTrue(result.wait(for: \.label, toEqual: "Your Mac received your last answer.", timeout: 8))
+        guard result.wait(for: \.label, toEqual: "Your Mac received your last answer.", timeout: 8) else {
+            checkpoint("ios-question-did-not-resolve", in: app)
+            return XCTFail("The Mac did not confirm the outstanding answer after one receipt check.")
+        }
         XCTAssertFalse(resume.exists)
         XCTAssertFalse(option.exists)
         XCTAssertFalse(confirm.exists)

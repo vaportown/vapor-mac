@@ -25,7 +25,7 @@ enum QuestionFrame {
         return png
     }
 
-    static func request(_ name: String) throws -> Data? {
+    private static func destination() throws -> URL? {
         let env = ProcessInfo.processInfo.environment
         guard let folder = env["VAPOR_QUESTION_FRAMES"] else { return nil }
         let root = URL(fileURLWithPath: folder, isDirectory: true)
@@ -33,7 +33,19 @@ enum QuestionFrame {
               UUID(uuidString: device) != nil, root.lastPathComponent == device else {
             throw Failure("The capture directory belongs to a different simulator.")
         }
-        return try capture(name, device: device, in: root, now: { ContinuousClock.now }) {
+        return root
+    }
+
+    // XCTest still runs the next method after a failed assertion. Let it
+    // collect its own screens without completing a preceding method's group.
+    static func endGroup(startingAt name: String) throws {
+        guard let root = try destination() else { return }
+        try Data(name.utf8).write(to: root.appendingPathComponent("finished"), options: .atomic)
+    }
+
+    static func request(_ name: String) throws -> Data? {
+        guard let root = try destination() else { return nil }
+        return try capture(name, device: root.lastPathComponent, in: root, now: { ContinuousClock.now }) {
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
         }
     }
