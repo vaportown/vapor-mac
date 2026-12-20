@@ -13,7 +13,7 @@ filter="${2:-}"
 case "$configuration:${filter%%/*}" in
   release:VaporAppTests.DisplayScrollTests|release:VaporAppTests.ReaderDisplayPassTests)
     # Pass the define to SwiftPM's build tools only. No Debug hooks in the measured app.
-    vapor_swift_test_build -c release --target VaporAppTests -Xbuild-tools-swiftc -DVAPOR_SCROLL_MEASUREMENT
+    vapor_swift_test_build -c release --build-tests -Xbuild-tools-swiftc -DVAPOR_SCROLL_MEASUREMENT
     ;;
   *) vapor_swift_test_build -c "$configuration" --build-tests ;;
 esac

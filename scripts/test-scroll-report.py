@@ -5,9 +5,11 @@
 """No window, display link or live sessions are needed for this check."""
 
 import copy
+import json
 import os
 import runpy
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -16,10 +18,30 @@ report = runpy.run_path(str(Path(__file__).with_name("scroll-report.py")))["repo
 
 
 class DisplayBuildTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "darwin", "The app targets are declared on macOS.")
+    def test_measurement_manifest_only_replaces_test_targets_and_leaves_no_cached_override(self):
+        root = Path(__file__).resolve().parents[1]
+
+        def manifest(*options):
+            return json.loads(subprocess.check_output(
+                ["xcrun", "swift", "package", *options, "dump-package"], cwd=root, timeout=60))
+
+        ordinary = manifest()
+        measured = manifest("-Xbuild-tools-swiftc", "-DVAPOR_SCROLL_MEASUREMENT")
+        self.assertEqual(manifest(), ordinary)
+        tests = {t["name"]: t for t in ordinary["targets"] if t["type"] == "test"}
+        self.assertIn("VaporMacCoreTests", tests)
+        app = tests["VaporAppTests"]
+        self.assertIsNone(app.get("path"))
+        self.assertIn("MediaFixtures", [r["path"] for r in app["resources"]])
+        expected = [t for t in ordinary["targets"] if t["type"] != "test"]
+        expected.append(dict(app, path="Tests/VaporAppTests/Scroll", resources=[]))
+        self.assertEqual(measured, dict(ordinary, targets=expected))
+
     def test_only_a_filtered_release_scroll_run_builds_the_measurement_sources(self):
         visible = "VaporAppTests.DisplayScrollTests/testVisibleSessionListAtDisplayRate"
         reader = "VaporAppTests.ReaderDisplayPassTests"
-        focused = "-c release --target VaporAppTests -Xbuild-tools-swiftc -DVAPOR_SCROLL_MEASUREMENT"
+        focused = "-c release --build-tests -Xbuild-tools-swiftc -DVAPOR_SCROLL_MEASUREMENT"
         with tempfile.TemporaryDirectory() as folder:
             scripts = Path(folder) / "scripts"
             scripts.mkdir()
