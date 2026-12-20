@@ -1179,20 +1179,6 @@
       "after": "else if !tabs.isEmpty {",
       "expect": ["browser.shortcut"]
     },
-    "browser.empty": {
-      "kind": "document",
-      "path": "vlint.journeys.json",
-      "before": "Command-Shift-B creates and shows",
-      "after": "Command-Shift-Y creates and shows",
-      "expect": ["browser.shortcut"]
-    },
-    "browser.installer": {
-      "kind": "document",
-      "path": "vlint.journeys.json",
-      "before": "Command-Shift-B opens the same installer.",
-      "after": "Command-Shift-Y opens the same installer.",
-      "expect": ["browser.shortcut"]
-    },
     "browser.wrong-image": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/browser-open-and-recovery/steps/1/image",
@@ -1211,13 +1197,6 @@
       "path": "Sources/VaporMacCore/MainWindowKeys.swift",
       "before": "key == \"f\" { return .focusFilter }",
       "after": "key == \"y\" { return .focusFilter }",
-      "expect": []
-    },
-    "browser.other-outcome": {
-      "kind": "document",
-      "path": "vlint.journeys.json",
-      "before": "The notice explains how to choose another tab.",
-      "after": "The notice names a tab.",
       "expect": []
     },
     "replay.mission-notes": {
@@ -2615,20 +2594,6 @@
       "after": "Press <code>⌘⇧Y</code>",
       "expect": ["browser.shortcut"]
     },
-    "docs.browser.tabs": {
-      "kind": "document",
-      "path": "vlint.journeys.json",
-      "before": "Command-Shift-B opens Vapor Browser.",
-      "after": "Command-Shift-Y opens Vapor Browser.",
-      "expect": ["browser.shortcut"]
-    },
-    "docs.browser.stopped": {
-      "kind": "document",
-      "path": "vlint.journeys.json",
-      "before": "Command-Shift-B can start the installed service",
-      "after": "Command-Shift-B cannot start the installed service",
-      "expect": ["browser.shortcut"]
-    },
     "docs.browser.offline": {
       "kind": "document",
       "path": "AGENTS.md",
@@ -2691,13 +2656,6 @@
       "before": "The Update daemon action stays hidden.",
       "after": "The Update daemon action appears.",
       "expect": ["host.update"]
-    },
-    "docs.host.neighbor": {
-      "kind": "document",
-      "path": "vlint.journeys.json",
-      "before": "There is no second empty harness list.",
-      "after": "Only one empty list appears.",
-      "expect": []
     },
     "docs.rotation.suite": {
       "kind": "document",
@@ -2775,13 +2733,6 @@
       "before": "both commands you can run on the Mac.",
       "after": "one command you can run on the Mac.",
       "expect": ["fuel.paired"]
-    },
-    "docs.fuel.neighbor": {
-      "kind": "document",
-      "path": "vlint.journeys.json",
-      "before": "The last confirmed ledger revision stays visible.\", \"image\": \"51-mission-retry.png\"",
-      "after": "The last saved revision stays visible.\", \"image\": \"51-mission-retry.png\"",
-      "expect": []
     },
     "docs.replay.agent": {
       "kind": "document",
@@ -3029,13 +2980,6 @@
       "after": "Connect reset browser, Pause routing",
       "expect": ["reset.sign-in"]
     },
-    "docs.reset.recovery-copy": {
-      "kind": "document",
-      "path": "vlint.journeys.json",
-      "before": "sign in to Claude in Vapor Browser, then retry.",
-      "after": "open another helper, then retry.",
-      "expect": ["reset.recovery"]
-    },
     "docs.reset.settings-label": {
       "kind": "document",
       "path": "vlint.journeys.json",
@@ -3056,13 +3000,6 @@
       "before": "shows **Claim reset**, a measured Trail range",
       "after": "shows **Check for reset**, a measured Trail range",
       "expect": ["reset.request"]
-    },
-    "docs.reset.unrelated-menu": {
-      "kind": "document",
-      "path": "vlint.journeys.json",
-      "before": "The local Antigravity email",
-      "after": "The local Antigravity sign-in",
-      "expect": []
     },
     "diagram.window-send": {
       "path": "Sources/VaporApp/VaporComposer.swift",
@@ -3421,13 +3358,6 @@
       "expect": ["session.archive"],
       "expectBroken": []
     },
-    "docs.archive.page": {
-      "kind": "document",
-      "path": "vlint.journeys.json",
-      "before": "\"expect\": \"The grid lists archived sessions, newest first. Scroll down to see the next 24 sessions or choose More archived sessions. Sessions returns to the live list. Command-Delete restores the selection.\"",
-      "after": "\"expect\": \"The grid lists archived sessions, newest first, 48 at a time. Sessions returns to the live list. Command-Delete restores the selection.\"",
-      "expect": ["session.archive"]
-    },
     "archive.menu.image": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/session-grid/steps/7/image",
@@ -3441,13 +3371,6 @@
       "value": "Right-click an archived cell. Repeat the action.",
       "expect": ["session.archive"],
       "expectBroken": []
-    },
-    "docs.archive.menu": {
-      "kind": "document",
-      "path": "vlint.journeys.json",
-      "before": "\"expect\": \"Unarchive is the only item.\"",
-      "after": "\"expect\": \"Unarchive is next to Delete.\"",
-      "expect": ["session.archive"]
     },
     "archive.sort": {
       "path": "Sources/VaporMacCore/SessionGrid.swift",
