@@ -23,6 +23,10 @@ final class PortableViewJSONTests: XCTestCase {
 
     func testPlainAndEscapedStringsShareOneKeySetAndRequireStrictUTF8() {
         XCTAssertTrue(accepts(#"{"":"","é":"雨","🧭":"\uD83E\uDDED","�":"\uFEFF"}"#))
+        // A leading U+FEFF belongs to the key, even if the next key lacks it.
+        let marked = "\u{FEFF}x"
+        XCTAssertTrue(accepts(#"{"\#(marked)":0,"x":1}"#))
+        XCTAssertFalse(accepts(#"{"\#(marked)":0,"\uFEFFx":1}"#))
         for text in [#"{"":0,"":1}"#, #"{"é":0,"e\u0301":1}"#, #"{"\u00e9":0,"é":1}"#,
                      #"{"🧭":0,"\uD83E\uDDED":1}"#, #"{"\uD83E":0}"#] {
             XCTAssertFalse(accepts(text), text)

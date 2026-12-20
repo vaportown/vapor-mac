@@ -98,7 +98,7 @@ public enum PortableViewJSON {
                     // Plain keys and values already have their final spelling.
                     // Validate UTF-8 strictly so malformed input cannot turn into
                     // a replacement character or hide a duplicate key.
-                    if !escaped {
+                    if #available(macOS 15, iOS 18, *), !escaped {
                         return String(validating: bytes[(start + 1)..<(index - 1)], as: UTF8.self)
                     }
                     return try? JSONDecoder().decode(String.self, from: Data(bytes[start..<index]))
