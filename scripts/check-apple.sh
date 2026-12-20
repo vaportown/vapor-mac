@@ -79,5 +79,7 @@ if suite["eligible"]:
         result.write_text(json.dumps(suite, indent=2, sort_keys=True) + "\n")
         result.replace(target)
 PY
+    python3 -IB scripts/scroll-report.py --require-pair "$VAPOR_SCROLL_RECEIPT" \
+      >> "${GITHUB_STEP_SUMMARY:-/dev/stdout}"
   fi
 fi
