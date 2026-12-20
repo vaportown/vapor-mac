@@ -1162,6 +1162,40 @@ final class SessionRenderTests: XCTestCase {
     }
 
     // spec[verify session.grid.layout] spec[verify session.grid.activity]
+    func testContinuousEditsDoNotBatchSpareCardReplacements() {
+        let ids = (0..<100).map(String.init)
+        let band = SessionGridBand()
+        let grid = SessionGridBand.Document(ids: ids, columns: 3, size: CGSize(width: 240, height: 72),
+                                            gap: 8, keep: [])
+        band.set(grid)
+        let top = CGRect(x: 0, y: 0, width: grid.extent.width, height: 320)
+        band.update(clip: top, keyboard: false, pressed: false)
+        let positions = band.positions.map(\.id)
+        var previous = Set(band.positions.map(\.key))
+        var peak = 0
+        var replacements = 0
+        // Move less than half a card per update. Each direction has
+        // enough spare positions for the next edit to arrive on time.
+        for i in Array(1...72) + Array((0..<72).reversed()) {
+            let clip = top.offsetBy(dx: 0, dy: CGFloat(i * 12))
+            band.update(clip: clip, keyboard: false, pressed: false, edited: true)
+            let current = Set(band.positions.map(\.key))
+            let entered = current.subtracting(previous).count
+            peak = max(peak, entered)
+            replacements += entered
+            XCTAssertEqual(band.positions.map(\.id), positions)
+            let buffered = clip.insetBy(dx: 0, dy: -grid.step / 2)
+            for index in ids.indices where grid.rect(index, origin: .zero).intersects(buffered) {
+                XCTAssertTrue(current.contains(ids[index]), "Missing \(index) at \(clip.minY)")
+            }
+            previous = current
+        }
+        XCTAssertGreaterThan(replacements, 0)
+        XCTAssertEqual(peak, 1)
+    }
+
+
+    // spec[verify session.grid.layout] spec[verify session.grid.activity]
     func testLiveEditDefersOnlyASpareCardWithRoomBeyondBothEdges() {
         let ids = (0..<100).map(String.init)
         let band = SessionGridBand()

@@ -85,9 +85,9 @@
   },
   "panel.controls": {
     "assessment": "supported",
-    "date": "2026-12-19",
-    "evidence": "Checked Home, attention and offline recovery with the original twelve offscreen journeys. Replayed the four affected menu, grid, main window and chapter journeys after the review fixes and inspected the 64 checkpoints. Verified Projects stays named with only two sessions, keyboard focus skips unavailable Topics, and attaching Rex refreshes the target. MenuKeyboardTests and map navigation tests passed. Confirmed distinct missing CLI, Start Daemon and Retry actions and the selected host window route.",
-    "fingerprint": "f44ff920187791c566cb8eb18b88e6ebeb87ba4c1af8edd712406c2edc9efde0"
+    "date": "2026-12-20",
+    "evidence": "Checked PoolView.swift (blob b9688010) against MenuHome, the Open App handler and AppDelegate. The offscreen Home, keyboard, composer, chapter and grid replays matched the 51 original images pixel for pixel. Inspected compact session actions and summaries, wide waiting details, their footer controls, and both recovery screens. An installed daemon offers Start Daemon and Retry. A missing executable offers Install in Terminal, Copy and Recheck. All 32 PanelShortcutTests and 13 MainWindowKeysTests passed.",
+    "fingerprint": "858325160e4a12a16ee62afd9a326dbbc002406964e40afe0e1843e5e6656eb4"
   },
   "reset.recovery": {
     "assessment": "supported",
@@ -109,9 +109,9 @@
   },
   "review.scope": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "Cumulus 0.16.0 at the CI pin 7ac3b29c and 0.18.0 each passed 649 cases, 18 image probes, and seven document probes. Compared all 674 inputs and expected results before and after moving eight iPhone image probes. A disposable checkout verified 18 command and guide edits, read-only review generation, the Accessibility qualifier and source filter, both shortcut defaults, two nearby headings, a split paragraph, exclusion and exact move, a missing base, and terms added and removed. Required rejected failed and skipped detection.",
-    "fingerprint": "c4e2275d663dd08f7df26f67f2e97990e625184e2cf308f49dc1b7aca6ae127d"
+    "date": "2026-12-20",
+    "evidence": "Cumulus 0.16.0 at the CI pin and 0.18.0 passed all 626 standard cases, 46 iPhone probes and seven document probes. Compared all 679 original names, payloads and expected results after moving 28 image edits. An extra six-step journey failed before the move. Five extra journeys and ten extra probes passed after it. In an isolated checkout both versions passed the 17 command and guide probes, minimum version edit, read-only review generation, Accessibility wording and source filter, shortcut defaults, nearby headings, split paragraph, exclusions, exact move, missing base and unmarked terms in both directions. Required rejected failed and skipped detection.",
+    "fingerprint": "b6a0aada57260e16c342fceca3116ebb0e28dec8899bb5e7e8752277456b1ec5"
   },
   "rex.requirements": {
     "assessment": "supported",

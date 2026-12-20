@@ -5,6 +5,7 @@ import AppKit
 import SwiftUI
 import VaporMacCore
 import XCTest
+@testable import VaporApp
 @testable import VaporUI
 
 @MainActor
@@ -42,20 +43,36 @@ final class DocumentScrollTests: XCTestCase {
     }
 
     func testFiniteViewportDoesNotMeasureNativeSubviews() throws {
-        final class Child: NSView {
-            var reads = 0
-            override var intrinsicContentSize: NSSize {
-                reads += 1
-                return NSSize(width: 180, height: 120)
-            }
-        }
+        try assertNoNativeFit(VaporSmoothScrollView { Color.clear.frame(height: 1_200) })
+    }
+
+    // spec[ref session.live.menu]
+    func testMenuDoesNotMeasureRowsToDivideSpaceWithThePromptAndFooter() throws {
         _ = NSApplication.shared
-        let host = NSHostingController(rootView: VaporSmoothScrollView { Color.clear.frame(height: 1_200) })
+        let menus = VaporOverlayCoordinator()
+        let panel = PoolView(store: MenuScrollFixture.store(), keepAwake: KeepAwakeController(defaults: nil),
+                             overlayCoordinator: menus)
+            .environment(menus)
+        try assertNoNativeFit(panel, start: MenuScrollFixture.rect.size)
+    }
+
+    private final class FittingProbe: NSView {
+        var reads = 0
+        override var intrinsicContentSize: NSSize {
+            reads += 1
+            return NSSize(width: 180, height: 120)
+        }
+    }
+
+    private func assertNoNativeFit(_ page: some View, start: CGSize = .init(width: 320, height: 210),
+                                   file: StaticString = #filePath, line: UInt = #line) throws {
+        _ = NSApplication.shared
+        let host = NSHostingController(rootView: page)
         host.sizingOptions = []
-        host.view.frame = NSRect(x: 0, y: 0, width: 320, height: 210)
+        host.view.frame = NSRect(origin: .zero, size: start)
         host.view.layoutSubtreeIfNeeded()
-        let scroll = try XCTUnwrap(viewport(host.view))
-        let child = Child()
+        let scroll = try XCTUnwrap(viewport(host.view, scrollable: true))
+        let child = FittingProbe()
         child.translatesAutoresizingMaskIntoConstraints = false
         scroll.addSubview(child)
         NSLayoutConstraint.activate([
@@ -71,9 +88,11 @@ final class DocumentScrollTests: XCTestCase {
         child.invalidateIntrinsicContentSize()
         scroll.invalidateIntrinsicContentSize()
         child.reads = 0
-        let offered = NSSize(width: 240, height: 160)
-        XCTAssertEqual(host.sizeThatFits(in: offered), offered)
-        XCTAssertEqual(child.reads, 0)
+        for step in stride(from: 0, through: 160, by: 20) {
+            let offered = NSSize(width: start.width + CGFloat(step), height: start.height + CGFloat(step))
+            XCTAssertEqual(host.sizeThatFits(in: offered), offered, file: file, line: line)
+        }
+        XCTAssertEqual(child.reads, 0, file: file, line: line)
     }
 
     func testViewportUsesTheSpaceLeftByChangingControls() async throws {
@@ -449,10 +468,11 @@ final class DocumentScrollTests: XCTestCase {
         XCTAssertFalse(document.isEditable)
     }
 
-    private func viewport(_ node: NSView) -> VaporOverlayScrollView? {
-        if let view = node as? VaporOverlayScrollView { return view }
+    private func viewport(_ node: NSView, scrollable: Bool = false) -> VaporOverlayScrollView? {
+        if let view = node as? VaporOverlayScrollView,
+           !scrollable || (view.documentView?.frame.height ?? 0) > view.bounds.height { return view }
         for child in node.subviews {
-            if let view = viewport(child) { return view }
+            if let view = viewport(child, scrollable: scrollable) { return view }
         }
         return nil
     }

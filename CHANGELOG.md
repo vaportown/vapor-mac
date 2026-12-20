@@ -2,6 +2,12 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.105
+
+- Reduce the pause when the session list first shows a question, reply, or summary after you open Vapor.
+- Reduce pauses when you scroll through a grid of sessions that keep updating.
+- Scrolling through a long list of sessions in the menu bar uses less CPU as activity updates arrive.
+
 ## 0.14.104
 
 - In the menu bar, scroll through sessions and logins while work continues. Progress updates wait for a pause in scrolling. A new question still appears immediately. Closed sessions load in small groups near the end of the list.

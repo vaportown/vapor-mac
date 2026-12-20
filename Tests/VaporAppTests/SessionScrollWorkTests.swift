@@ -8,12 +8,101 @@ import VaporUI
 import XCTest
 @testable import VaporApp
 
-/// Opt in to compare CPU work in the real grid. The window stays offscreen,
+/// Opt in to compare CPU work in the menu and grid. The window stays offscreen,
 /// so these samples measure layout and submission, never display cadence.
 @MainActor
 final class SessionScrollWorkTests: XCTestCase {
     private final class Window: NSWindow {
         override var occlusionState: NSWindow.OcclusionState { [.visible] }
+    }
+
+    private func find(_ view: NSView) -> NSScrollView? {
+        if let scroll = view as? NSScrollView, let document = scroll.documentView,
+           document.frame.height - scroll.contentView.bounds.height >= 72 { return scroll }
+        for child in view.subviews {
+            if let scroll = find(child) { return scroll }
+        }
+        return nil
+    }
+
+    /// Move the native clip while live activity arrives. The delay lets
+    /// AppKit process changes between moves. Only CPU on the main thread
+    /// counts toward these costs, independent of the display's refresh rate.
+    /// Run with VAPOR_MENU_WORK=1 and filter to SessionScrollWorkTests/testOffscreenMenuWork.
+    // spec[ref session.live.menu]
+    func testOffscreenMenuWork() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["VAPOR_MENU_WORK"] == "1")
+        let app = NSApplication.shared
+        _ = app.setActivationPolicy(.prohibited)
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected an offscreen process") }
+        VaporFonts.register()
+        for linked in [false, true] {
+            for live in [false, true] {
+                try await measureMenu(linked: linked, live: live)
+            }
+        }
+    }
+
+    private func measureMenu(linked: Bool, live: Bool) async throws {
+        let store = MenuScrollFixture.store(linked: linked, closed: 70)
+        let sample = try XCTUnwrap(store.state.accounts.first)
+        store.state.accounts = (0..<10).map { index in
+            AccountRecord(id: "claude:sample-\(index)", label: "sample-\(index)@example.invalid", provider: .claude,
+                          configDir: "/fixture/\(index)", readiness: .ready, usage: sample.usage,
+                          activeSessions: 1, activeFrontierSessions: 0)
+        }
+        guard !store.allowConnections else { return XCTFail("Expected a synthetic menu") }
+        let host = NSHostingView(rootView: SnapshotRenderer.makeRoot(store: store))
+        host.sizingOptions = []
+        host.frame = MenuScrollFixture.rect
+        let window = Window(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        for _ in 0..<12 {
+            host.layoutSubtreeIfNeeded()
+            await Task.yield()
+        }
+        try await Task.sleep(for: .milliseconds(300))
+        host.layoutSubtreeIfNeeded()
+        let scroll = try XCTUnwrap(find(host))
+        let clip = scroll.contentView
+        let document = try XCTUnwrap(scroll.documentView)
+        let height = document.frame.height
+        let steps = 120
+        let delta = floor((height - clip.bounds.height - 12) / CGFloat(steps))
+        XCTAssertGreaterThan(delta, 0)
+        let task = try XCTUnwrap(store.state.tasks.first { $0.id == "fixture-3" })
+        var costs: [Double] = []
+        var edits = 0
+        for i in 1...(2 * steps) {
+            let next = ContinuousClock.now + .nanoseconds(Int64(1_000_000_000 / steps))
+            let y = delta * CGFloat(min(i, steps * 2 - i))
+            let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+            clip.scroll(to: CGPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(clip)
+            if live, (i - 1).isMultiple(of: 6) {
+                if (i - 1).isMultiple(of: steps) { store.nowSecs += 1 }
+                let changed = TaskRecord(
+                    id: task.id, prompt: task.prompt, title: task.title, provider: task.provider,
+                    cwd: task.cwd, project: task.project, rexSession: task.rexSession, state: task.state,
+                    headline: edits.isMultiple(of: 2) ? "Running tests" : "Reading files",
+                    createdAtSecs: task.createdAtSecs, updatedAtSecs: store.nowSecs, attention: task.attention
+                )
+                _ = PoolReducer.reduce(state: &store.state, event: .taskUpdated(changed), nowSecs: store.nowSecs)
+                if store.state.tasks.contains(changed) { edits += 1 }
+            }
+            try await Task.sleep(until: next, clock: .continuous)
+            costs.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1_000_000)
+            XCTAssertEqual(clip.bounds.minY, y, accuracy: 0.5)
+            XCTAssertEqual(document.frame.height, height, accuracy: 0.5)
+        }
+        XCTAssertEqual(edits, live ? 40 : 0)
+        XCTAssertFalse(window.isVisible)
+        XCTAssertEqual(MenuScrollFixture.linkCount(in: host), linked ? 10 + TaskPresentation.recentLimit : 0)
+        let sorted = costs.sorted()
+        print("MenuWork links=\(linked) edits=\(edits) moves=\(costs.count) delta=\(delta)",
+              String(format: "mainThreadMs=%.2f p95Ms=%.2f", costs.reduce(0, +), sorted[sorted.count * 95 / 100 - 1]))
     }
 
     // spec[ref session.grid.layout]
@@ -74,14 +163,6 @@ final class SessionScrollWorkTests: XCTestCase {
             host.layoutSubtreeIfNeeded()
             host.displayIfNeeded()
             CATransaction.flush()
-        }
-        func find(_ view: NSView) -> NSScrollView? {
-            if let scroll = view as? NSScrollView, let document = scroll.documentView,
-               document.frame.height - scroll.contentView.bounds.height >= 72 { return scroll }
-            for child in view.subviews {
-                if let scroll = find(child) { return scroll }
-            }
-            return nil
         }
         for _ in 0..<8 { await update() }
         let openingCPU = Double(clock() - opening) * 1000 / Double(CLOCKS_PER_SEC)

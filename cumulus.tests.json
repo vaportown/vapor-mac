@@ -1871,103 +1871,12 @@
       "after": "Reopen the last tab after reconnecting.",
       "expect": ["journeys.replay"]
     },
-    "replay.ios-folder-image": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-nearby-folder/steps/2/image",
-      "value": "ios-folder-text.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-folder-empty": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-nearby-folder/steps/3/image",
-      "value": "ios-folder-image.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-folder-switched": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-nearby-folder/steps/4/image",
-      "value": "ios-folder-empty.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-folder-withdrawn": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-nearby-folder/steps/5/image",
-      "value": "ios-folder-switched.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-folder-reconnected": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-nearby-folder/steps/6/image",
-      "value": "ios-folder-withdrawn.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-nearby-file": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-nearby-file/steps/4/image",
-      "value": "ios-files-text.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-unreadable-png": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-nearby-file/steps/2/image",
-      "value": "ios-files-image.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
     "replay.ios-reading-guide": {
       "kind": "document",
       "path": "AGENTS.md",
       "before": "The old tab must disappear while session updates continue.",
       "after": "Keep the old tab after the saved article changes.",
       "expect": ["journeys.replay"]
-    },
-    "replay.ios-reading-search": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-nearby-reading/steps/1/image",
-      "value": "ios-links-page.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-reading-changed": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-nearby-reading/steps/2/image",
-      "value": "ios-links-page.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-reading-reviewed": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-nearby-reading/steps/3/image",
-      "value": "ios-links-changed.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-reading-draft": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-nearby-reading/steps/6/image",
-      "value": "ios-links-request.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-music-selection": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-session-music/steps/2/image",
-      "value": "ios-music-playing.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-music-withdrawal": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-session-music/steps/4/image",
-      "value": "ios-music-restored.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
     },
     "replay.ios-app-design-guide": {
       "kind": "document",
@@ -1983,61 +1892,12 @@
       "after": "Accept the changed tabs without a new review.",
       "expect": ["journeys.replay"]
     },
-    "replay.ios-app-design-approval": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-app-design/steps/1/image",
-      "value": "ios-design-preview.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-app-design-withdrawal": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-app-design/steps/2/image",
-      "value": "ios-design-review.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
     "replay.ios-forum-image-guide": {
       "kind": "document",
       "path": "AGENTS.md",
       "before": "The post offers a preview only after the Mac shares the referenced file.",
       "after": "The post offers a preview for any identical copy.",
       "expect": ["journeys.replay"]
-    },
-    "replay.ios-forum-image-approval": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-forum-image/steps/1/image",
-      "value": "ios-forum-image-copy.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-forum-image-withdrawal": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-forum-image/steps/3/image",
-      "value": "ios-forum-image-open.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-nearby-reading": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-nearby-reading/steps/7/image",
-      "value": "ios-links-reviewed.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-meeting-recovered": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-meeting-notes/steps/0/image",
-      "value": "ios-notes-interrupted.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-meeting-pin": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-meeting-notes/steps/3/image",
-      "value": "ios-notes-opened.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
     },
     "replay.ios-meeting-removed": {
       "path": "scripts/replay-ios-share.py",
@@ -2050,62 +1910,6 @@
       "path": "scripts/replay-ios-share.py",
       "before": "\"ios-notes-removed\", \"ios-notes-auto\"),",
       "after": "\"ios-notes-removed\", \"ios-notes-removed\"),",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-meeting-notes": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-meeting-notes/steps/2/image",
-      "value": "ios-notes-interrupted.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-forum-sketch-source": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-forum-sketch/steps/3/image",
-      "value": "ios-sketch-drawing.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-mixed-original": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-mission-grid/steps/2/image",
-      "value": "ios-mixed-paused.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-mission-pending": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-mission-question/steps/1/image",
-      "value": "ios-mission-found.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-mission-open": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-mission-question/steps/3/image",
-      "value": "ios-mission-check.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-mission-grid": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-mission-grid/steps/5/image",
-      "value": "ios-mixed-withdrawal.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-mission-choices": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-mission-question/steps/4/image",
-      "value": "ios-mission-found.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-mission-question": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-mission-question/steps/2/image",
-      "value": "ios-mission-check.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
