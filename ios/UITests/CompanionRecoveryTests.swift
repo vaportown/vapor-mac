@@ -336,12 +336,18 @@ final class CompanionRecoveryTests: XCTestCase {
         add(image)
     }
 
-    // SpringBoard can expose the whole card or just the title. The shorter
-    // of the two vertical spans must have its center inside the taller one.
+    // SpringBoard can expose the whole provisional card or just its
+    // title. The card midpoint can fall among the notification controls.
+    private func notificationTitle(_ card: CGRect) -> CGPoint {
+        CGPoint(x: card.midX, y: card.minY + min(card.height / 2, 28))
+    }
+
     private func notificationOpenPoint(_ action: CGRect, card: CGRect, screen: CGRect) -> CGPoint? {
+        let point = CGPoint(x: action.midX, y: notificationTitle(card).y)
         guard !action.isEmpty, !card.isEmpty, screen.contains(action),
-              abs(action.midY - card.midY) <= max(action.height, card.height) / 2 else { return nil }
-        return CGPoint(x: action.midX - screen.minX, y: action.midY - screen.minY)
+              abs(action.midY - card.midY) <= max(action.height, card.height) / 2,
+              action.contains(point) else { return nil }
+        return CGPoint(x: point.x - screen.minX, y: point.y - screen.minY)
     }
 
     func testNotificationOpenTargetsOnlyTheVisibleSessionRow() {
@@ -349,9 +355,13 @@ final class CompanionRecoveryTests: XCTestCase {
         let card = CGRect(x: 28, y: 551, width: 361, height: 172)
         let action = CGRect(x: 28, y: 551, width: 86, height: 172)
         let title = CGRect(x: 88, y: 569, width: 190, height: 20)
-        let expected = CGPoint(x: 59, y: 617)
+        let expected = CGPoint(x: 59, y: 559)
         XCTAssertEqual(notificationOpenPoint(action, card: card, screen: screen), expected)
         XCTAssertEqual(notificationOpenPoint(action, card: title, screen: screen), expected)
+        let compact = CGRect(x: 28, y: 551, width: 361, height: 44)
+        XCTAssertEqual(notificationOpenPoint(action, card: compact, screen: screen), CGPoint(x: 59, y: 553))
+        let controls = CGRect(x: 28, y: 617, width: 86, height: 44)
+        XCTAssertNil(notificationOpenPoint(controls, card: card, screen: screen))
         XCTAssertNil(notificationOpenPoint(action.offsetBy(dx: -20, dy: 0), card: card, screen: screen))
         XCTAssertNil(notificationOpenPoint(action.offsetBy(dx: 0, dy: -180), card: card, screen: screen))
         XCTAssertNil(notificationOpenPoint(.zero, card: card, screen: screen))
@@ -404,7 +414,7 @@ final class CompanionRecoveryTests: XCTestCase {
         repeat {
             if alert.exists && alert.isHittable {
                 let frame = alert.frame
-                let title = CGPoint(x: frame.midX, y: frame.minY + min(frame.height / 2, 28))
+                let title = notificationTitle(frame)
                 if !frame.isEmpty, screen.contains(title) {
                     observations += 1
                     if let lastTitle, abs(title.x - lastTitle.x) < 1, abs(title.y - lastTitle.y) < 1 {
@@ -439,7 +449,7 @@ final class CompanionRecoveryTests: XCTestCase {
                app.state != .runningForeground, open.exists, open.isHittable {
                 // Targeting the swipe button directly can make XCTest wait
                 // for the notification itself to disappear as an interruption.
-                // Tap its verified center once, relative to SpringBoard.
+                // Tap Open once at the title height, relative to SpringBoard.
                 let target = home.coordinate(withNormalizedOffset: .zero)
                     .withOffset(CGVector(dx: point.x, dy: point.y))
                 guard app.state != .runningForeground else { break }
