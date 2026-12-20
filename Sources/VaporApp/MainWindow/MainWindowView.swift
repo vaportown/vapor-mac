@@ -260,6 +260,9 @@ struct MainWindowView: View {
         let key = model.splitKey
         let chosen = model.splitWidth(for: key)
         let grid = panel ? (compact ? 0 : gridWidth(width, chosen: chosen)) : width
+        // A split reader is ready for input at its final width. Sliding or
+        // fading it keeps the workspace busy while the person starts reading.
+        let openingReader = !compact && model.pane == .sessions && model.panelSelection != nil
         return HStack(spacing: 0) {
             if !compact || !panel {
                 VStack(spacing: 0) {
@@ -308,7 +311,8 @@ struct MainWindowView: View {
                     .accessibilityIdentifier("vapor.panel")
                 }
             }
-            .animation(VaporMotion.animation(VaporMotion.reveal, reduceMotion: reduceMotion), value: panel)
+            .animation(openingReader ? nil : VaporMotion.animation(VaporMotion.reveal, reduceMotion: reduceMotion),
+                       value: panel)
         }
         .environment(\.vaporProjectLabels, SessionGridView.projectLabels(
             store.gridPresentation, marks: store.marks.lookup, archived: model.showsArchive, window: width, grid: grid
