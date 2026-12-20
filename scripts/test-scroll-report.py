@@ -32,7 +32,11 @@ class DisplayBuildTests(unittest.TestCase):
             executable.parent.mkdir(parents=True)
             executable.write_bytes(b"fixture")
             executable.chmod(0o700)
-            inputs = dict(HOME=folder, TMPDIR=folder, VAPOR_SCROLL_RECEIPT="test.json",
+            inputs = dict(HOME=folder, TMPDIR=folder, CFFIXED_USER_HOME=folder,
+                          DO_NOT_TRACK="1", VAPOR_TELEMETRY_DISABLED="1",
+                          VAPOR_MAC_STATE_PATH="synthetic.json", VAPOR_MAC_LOG_PATH="synthetic.jsonl",
+                          VAPOR_MAC_PENDING_DISPATCHES_PATH="dispatches.json", VAPOR_MAC_MARKS_PATH="marks.json",
+                          VAPOR_SCROLL_RECEIPT="test.json",
                           VAPOR_READER_WORK="1", GITHUB_ACTIONS="true", RUNNER_OS="macOS")
             unrelated = dict(VAPOR_AUTH_TOKEN="fixture", NEW_KEY="fixture", GITHUB_TOKEN="fixture",
                              DYLD_INSERT_LIBRARIES="fixture", VAPOR_TEST_FUTURE_PASSWORD="fixture")
