@@ -515,8 +515,9 @@ final class SessionSummaryCacheTests: XCTestCase {
 
     private func data(_ request: SessionSummaryRequest, pending: Bool = false, preview: Bool = false,
                       latest: Int = 3, first: Int = 1, indexed: Bool = false, exchange: String? = nil, wrongTrail: Bool = false,
-                      replies: Set<String> = [], following: Set<String>? = nil) throws -> Data {
-        let rows: [[String: Any]] = request.tasks.map { id in
+                      replies: Set<String> = [], following: Set<String>? = nil, omitting: Set<String> = []) throws -> Data {
+        let rows: [[String: Any]] = request.tasks.compactMap { id in
+            guard !omitting.contains(id.taskID) else { return nil }
             var row: [String: Any] = [
                 "task_id": id.taskID, "source": indexed ? "indexed_activity" : "supplied_digests",
                 "chapter": ["first_turn": first, "last_turn": latest, "title": "Check build \(id.taskID)", "summary": "Tested the packages."],
@@ -1807,6 +1808,193 @@ final class SessionSummaryCacheTests: XCTestCase {
             XCTAssertEqual(cache.digestRevision == initial, outcome == "unchanged", outcome)
             if outcome == "replaced" { XCTAssertEqual(cache.summary(row)?.chapter.summary, "A corrected result.") }
             if outcome == "withdrawn" || outcome == "offline" { XCTAssertNil(cache.summary(row)) }
+        }
+    }
+
+    // spec[verify summary.reader.recovery] spec[verify summary.final.fallback]
+    func testANewVisibleReplyMissingAtOpenGetsOneFocusedCheckBeforeTheOrdinaryRead() async throws {
+        for available in [false, true] {
+            var clock = ContinuousClock.now
+            let rows = [task("build", session: "first"), task("docs", session: "second", state: .idle),
+                        task("hidden", session: "third")]
+            var calls: [[String]] = []
+            let cache = SessionSummaryCache(read: { request in
+                calls.append(request.tasks.map(\.taskID))
+                return try self.data(request, replies: ["docs"], omitting: calls.count > 1 && available ? [] : ["docs"])
+            }, wait: { _ in }, now: { clock })
+            cache.setVisible(["build", "docs"], in: UUID())
+            cache.update(local: true, features: localReplies, tasks: rows)
+            await cache.refresh?.value
+            XCTAssertNotNil(cache.summary(rows[0]))
+            XCTAssertNil(cache.summary(rows[1]))
+            clock = clock.advanced(by: .seconds(2))
+            cache.recheckIfDue { false }
+            await cache.refresh?.value
+            XCTAssertEqual(calls.count, 1)
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(calls, [["build", "docs"], ["docs"]])
+            XCTAssertEqual(cache.summary(rows[1])?.replyExcerpt, available ? "The package passed." : nil)
+            XCTAssertNotNil(cache.summary(rows[0]))
+            XCTAssertNil(cache.summary(rows[2]))
+            clock = clock.advanced(by: .seconds(17))
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(calls.count, 2)
+            clock = clock.advanced(by: .seconds(1))
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(calls, [["build", "docs"], ["docs"], ["build", "docs"]])
+            clock = clock.advanced(by: .seconds(2))
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(calls.count, 3)
+        }
+    }
+
+    // spec[verify summary.reader.recovery]
+    func testOpeningAnotherSurfaceBeforeTheFirstReadKeepsVisibleMissesEligible() async throws {
+        var clock = ContinuousClock.now
+        let rows = [task("build", session: "first"), task("docs", session: "second"),
+                    task("hidden", session: "third")]
+        var calls: [[String]] = []
+        let cache = SessionSummaryCache(read: { request in
+            calls.append(request.tasks.map(\.taskID))
+            return try self.data(request, replies: ["build"], omitting: calls.count == 1 ? ["build"] : [])
+        }, wait: { _ in }, now: { clock })
+        let grid = UUID()
+        cache.setVisible(["build", "hidden"], in: grid)
+        cache.update(local: true, features: localReplies, tasks: rows)
+        // Before the delayed read starts, the grid scrolls and a second
+        // surface supplies another row. Only build stayed on screen.
+        cache.setVisible(["build"], in: grid)
+        cache.setVisible(["docs"], in: UUID())
+        cache.update(local: true, features: localReplies, tasks: rows)
+        await cache.refresh?.value
+        XCTAssertEqual(calls, [["build", "docs"]])
+        XCTAssertNil(cache.summary(rows[0]))
+        XCTAssertNotNil(cache.summary(rows[1]))
+        clock = clock.advanced(by: .seconds(2))
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(calls, [["build", "docs"], ["build"]])
+        XCTAssertEqual(cache.summary(rows[0])?.replyExcerpt, "The package passed.")
+        XCTAssertNotNil(cache.summary(rows[1]))
+        XCTAssertNil(cache.summary(rows[2]))
+    }
+
+    func testAnInitialMissCannotFollowAHiddenOrReboundConversation() async {
+        var clock = ContinuousClock.now
+        var calls: [[String]] = []
+        let cache = SessionSummaryCache(read: { request in
+            calls.append(request.tasks.compactMap(\.sessionID))
+            return Data(#"{"host_id":"studio","sessions":[]}"#.utf8)
+        }, wait: { _ in }, now: { clock })
+        let viewport = UUID()
+        cache.setVisible(["build"], in: viewport)
+        cache.update(local: true, features: localReplies, tasks: [task("build", session: "first")])
+        await cache.refresh?.value
+        let next = task("build", session: "second")
+        cache.update(local: true, features: localReplies, tasks: [next])
+        await cache.refresh?.value
+        clock = clock.advanced(by: .seconds(2))
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(calls, [["first"], ["second"], ["second"]])
+        cache.update(local: true, features: localReplies, tasks: [task("build", session: "third")])
+        await cache.refresh?.value
+        cache.setVisible([], in: viewport)
+        cache.update(local: true, features: localReplies, tasks: [next])
+        clock = clock.advanced(by: .seconds(3))
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(calls.last, ["third"])
+        XCTAssertEqual(calls.count, 4)
+    }
+
+    // spec[ref summary.reader.recovery]
+    func testOnlySuccessfulReadsWithReplyAccessCanScheduleTheInitialCheck() async {
+        let empty = Data(#"{"host_id":"studio","sessions":[]}"#.utf8)
+        let invalid = Data(#"{"host_id":"unexpected","sessions":[]}"#.utf8)
+        for (features, data, force) in [(self.features, empty, false), (localReplies, invalid, false), (localReplies, empty, true)] {
+            var clock = ContinuousClock.now
+            var calls = 0
+            let cache = SessionSummaryCache(read: { _ in
+                calls += 1
+                return data
+            }, wait: { _ in }, now: { clock })
+            let row = task("build", session: "pane")
+            cache.setVisible(["build"], in: UUID())
+            cache.update(local: true, features: features, tasks: [row])
+            await cache.refresh?.value
+            if force {
+                cache.update(local: true, features: features, tasks: [row], force: true)
+                await cache.refresh?.value
+            }
+            clock = clock.advanced(by: .seconds(2))
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(calls, force ? 2 : 1)
+            XCTAssertNil(cache.summary(row))
+            clock = clock.advanced(by: .seconds(18))
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(calls, force ? 3 : 2)
+        }
+    }
+
+    // spec[ref summary.reader.recovery]
+    func testMovingTheGridAsAMissingReplyComesDueKeepsTheFullDeadline() async {
+        for startCheck in [false, true] {
+            var clock = ContinuousClock.now
+            let rows = ["steady", "late", "new"].map { task($0, session: $0, state: .idle) }
+            var reads: [[String]] = []
+            let cache = SessionSummaryCache(read: { request in
+                reads.append(request.tasks.map(\.taskID))
+                return try self.data(request, replies: request.replyIDs, omitting: reads.count == 1 ? ["late"] : [])
+            }, wait: { _ in }, now: { clock })
+            let grid = UUID()
+            cache.setVisible(["steady", "late"], in: grid)
+            cache.update(local: true, features: localReplies, tasks: rows)
+            await cache.refresh?.value
+            clock = clock.advanced(by: .seconds(2))
+            // Change the viewport just before the clock fires or during
+            // the delay between the clock tick and the actual request.
+            if startCheck { cache.recheckIfDue { true } }
+            cache.setVisible(Set(rows.map(\.id)), in: grid)
+            cache.update(local: true, features: localReplies, tasks: rows)
+            await cache.refresh?.value
+            XCTAssertEqual(reads, [["steady", "late"], ["late", "new"]])
+            XCTAssertEqual(rows.compactMap { cache.summary($0)?.replyExcerpt }.count, 3)
+            clock = clock.advanced(by: .seconds(18))
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(reads.count, 3)
+            XCTAssertEqual(reads.last, ["steady", "late", "new"])
+        }
+    }
+
+    func testFirstMissesAcrossBatchesLeaveTheOtherRepliesAlone() async {
+        var clock = ContinuousClock.now
+        var calls: [[String]] = []
+        let rows = (0..<35).map { task("job\($0)", session: "pane\($0)", state: .idle) }
+        let missing: Set<String> = ["job0", "job34"]
+        let cache = SessionSummaryCache(read: { request in
+            calls.append(request.tasks.map(\.taskID))
+            return try self.data(request, replies: missing, omitting: calls.count <= 2 ? missing : [])
+        }, wait: { _ in }, now: { clock })
+        cache.setVisible(Set(rows.map(\.id)), in: UUID())
+        cache.update(local: true, features: localReplies, tasks: rows)
+        await cache.refresh?.value
+        XCTAssertEqual(calls.map(\.count), [32, 3])
+        XCTAssertEqual(rows.compactMap(cache.summary).count, 33)
+        clock = clock.advanced(by: .seconds(2))
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(calls.dropFirst(2).flatMap { $0 }, ["job0", "job34"])
+        XCTAssertEqual(rows.compactMap(cache.summary).count, 35)
+        for row in rows where missing.contains(row.id) {
+            XCTAssertEqual(cache.summary(row)?.replyExcerpt, "The package passed.")
         }
     }
 
