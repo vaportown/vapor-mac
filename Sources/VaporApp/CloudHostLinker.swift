@@ -100,7 +100,7 @@ enum CloudHostLinker {
         try await run(executable: installedCLI(), arguments: arguments, input: input, endpoint: endpoint, timeout: timeout)
     }
 
-    static func installedCLI() throws -> String {
+    nonisolated static func installedCLI() throws -> String {
         let candidates = LocalDaemonDiscovery.candidatePaths(homeDirectory: NSHomeDirectory())
             .map { URL(fileURLWithPath: $0).deletingLastPathComponent().appendingPathComponent("vapor").path }
         guard let executable = candidates.first(where: FileManager.default.isExecutableFile(atPath:)) else {
@@ -126,6 +126,19 @@ enum CloudHostLinker {
 
     static func run(executable: String, arguments: [String], input: Data = Data(), endpoint: DaemonEndpoint, host: String? = nil, timeout: Duration? = .seconds(20), modelDispatch: Bool = false, onLaunch: ((Int32) -> Void)? = nil) async throws -> Data {
         let command = CloudHostCommand(executable: executable, arguments: arguments, input: input, endpoint: endpoint, host: host, modelDispatch: modelDispatch, onLaunch: onLaunch)
+        return try await perform(command, timeout: timeout)
+    }
+
+    // The reviewed project is a working directory, never a shell argument.
+    // There is no input channel for a draft, credential or tool approval.
+    static func runOpenCode(executable: String, command: OpenCodeTerminal.Command) async throws -> Data {
+        let child = CloudHostCommand(executable: executable, arguments: command.arguments, input: Data(),
+                                     endpoint: .defaultLocal, host: nil, modelDispatch: false, onLaunch: nil,
+                                     openCode: command)
+        return try await perform(child, timeout: command.project == nil ? .seconds(4) : .seconds(18))
+    }
+
+    private static func perform(_ command: CloudHostCommand, timeout: Duration?) async throws -> Data {
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try await command.run(timeout: timeout)
@@ -134,14 +147,14 @@ enum CloudHostLinker {
         }
     }
 
-    fileprivate static func failure(_ message: String) -> VaporClientError {
+    nonisolated fileprivate static func failure(_ message: String) -> VaporClientError {
         .httpError(statusCode: 0, message: message)
     }
 }
 
-/// Only local chapter and summary lookups run on this queue. A launch can
-/// wait on the file system, and stopping a read must serialize with its start.
-actor HistoryReadProcess {
+/// Each local reader or reviewed OpenCode command gets its own launch queue.
+/// A filesystem wait must not stall the UI. A stop must serialize with its start.
+actor LocalCLIProcess {
     private nonisolated let queue: DispatchSerialQueue
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
     private let process: Process
@@ -153,6 +166,13 @@ actor HistoryReadProcess {
               process.arguments == ["history", "session-summaries", "--query-stdin"] else { return nil }
         self.process = process
         queue = DispatchSerialQueue(label: "town.vapor.mac.history-read", qos: .userInitiated)
+    }
+
+    fileprivate init(_ process: Process, openCode: OpenCodeTerminal.Command) {
+        self.process = process
+        process.arguments = openCode.arguments
+        process.currentDirectoryURL = openCode.project?.url
+        queue = DispatchSerialQueue(label: "town.vapor.mac.opencode", qos: .userInitiated)
     }
 
     func start() throws -> Int32 {
@@ -172,7 +192,8 @@ actor HistoryReadProcess {
 private final class CloudHostCommand {
     private static let standardLimit = 4 * 1024 * 1024
     private let process = Process()
-    private let history: HistoryReadProcess?
+    private let launcher: LocalCLIProcess?
+    private let openCode: OpenCodeTerminal.Command?
     private let stdin = Pipe()
     private let stdout = Pipe()
     private let input: Data
@@ -186,14 +207,25 @@ private final class CloudHostCommand {
     private var exitStatus: Int32?
     private var output: Data?
 
-    init(executable: String, arguments: [String], input: Data, endpoint: DaemonEndpoint, host: String?, modelDispatch: Bool, onLaunch: ((Int32) -> Void)?) {
+    init(executable: String, arguments: [String], input: Data, endpoint: DaemonEndpoint, host: String?,
+         modelDispatch: Bool, onLaunch: ((Int32) -> Void)?, openCode: OpenCodeTerminal.Command? = nil) {
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
-        process.environment = CloudHostLinker.commandEnvironment(ProcessInfo.processInfo.environment, endpoint: endpoint, host: host)
-        process.standardInput = stdin
+        var environment = CloudHostLinker.commandEnvironment(ProcessInfo.processInfo.environment, endpoint: endpoint, host: host)
+        if let openCode {
+            // This is a precondition, never an access grant. A replacement
+            // between folder review and chdir must not receive the terminal.
+            // Remove any inherited value for help, which has no project.
+            environment["VAPOR_OPENCODE_PROJECT_ID"] = openCode.project?.identity
+        }
+        process.environment = environment
+        if openCode == nil { process.standardInput = stdin }
+        else { process.standardInput = FileHandle.nullDevice }
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice
-        history = HistoryReadProcess(process, endpoint: endpoint, host: host, modelDispatch: modelDispatch)
+        self.openCode = openCode
+        if let openCode { launcher = LocalCLIProcess(process, openCode: openCode) }
+        else { launcher = LocalCLIProcess(process, endpoint: endpoint, host: host, modelDispatch: modelDispatch) }
         self.modelDispatch = modelDispatch
         self.input = input
         self.onLaunch = onLaunch
@@ -207,15 +239,15 @@ private final class CloudHostCommand {
                 let status = process.terminationStatus
                 Task { @MainActor [weak self] in self?.terminated(status: status) }
             }
-            if let history {
+            if let launcher {
                 // The timeout includes the launch. An exit can arrive before
                 // start returns. We still need both its status and the pipe EOF.
                 scheduleTimeout(timeout)
                 Task {
                     if let stopped { finish(.failure(stopped)); return }
                     do {
-                        let pid = try await history.start()
-                        if stopped == nil { attach(pid, limit: Self.standardLimit) }
+                        let pid = try await launcher.start()
+                        if stopped == nil { attach(pid, limit: openCode == nil ? Self.standardLimit : 16 * 1024) }
                     } catch {
                         finish(.failure(stopped ?? error))
                     }
@@ -249,7 +281,7 @@ private final class CloudHostCommand {
             Task { @MainActor in self?.received(result) }
         }
         onLaunch?(pid)
-        writer = Self.writeInput(input, to: stdin.fileHandleForWriting)
+        if openCode == nil { writer = Self.writeInput(input, to: stdin.fileHandleForWriting) }
     }
 
     private func scheduleTimeout(_ timeout: Duration?) {
@@ -282,9 +314,14 @@ private final class CloudHostCommand {
         stopped = error
         writer?.close(flags: .stop)
         drain?.cancel()
-        if let history {
+        if let launcher {
             if exitStatus != nil { finish(.failure(error)) }
-            else { Task { await history.stop() } }
+            else {
+                Task { await launcher.stop() }
+                // A late terminal request is always uncertain. The settings
+                // view must not wait for a stalled child to honor SIGTERM.
+                if openCode != nil { finish(.failure(error)) }
+            }
             return
         }
         if process.isRunning { process.terminate() }

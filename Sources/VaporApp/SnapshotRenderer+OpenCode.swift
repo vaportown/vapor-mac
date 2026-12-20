@@ -4,6 +4,7 @@
 #if DEBUG
 import AppKit
 import SwiftUI
+import VaporMacCore
 import VaporUI
 
 extension SnapshotRenderer {
@@ -38,7 +39,87 @@ extension SnapshotRenderer {
                   store.dispatchPrompt == "Keep this draft", store.state.accounts.isEmpty, !store.allowConnections
             else { throw CocoaError(.fileReadCorruptFile) }
         }
-        return paths.map(\.path)
+        return paths.map(\.path) + (try renderProjectReview(to: folder, store: store))
+    }
+
+    private static func renderProjectReview(to folder: URL, store: PoolStore) throws -> [String] {
+        let files = ["folder", "charge", "requested", "uncertain", "upgrade"].map {
+            folder.appendingPathComponent("opencode-\($0).png")
+        }
+        let compact = CGSize(width: 320, height: 482)
+        let wide = CGSize(width: 512, height: 388)
+        var calls: [OpenCodeSource] = []
+        var picked = 0
+        var clipboard = false
+
+        func view() -> some View {
+            VStack(alignment: .leading, spacing: 6) {
+                OpenCodeSetup(store: store) { _ in clipboard = true; return false }
+                OpenCodeProjectSetup(store: store, choose: {
+                    picked += 1
+                    return NearbyFolder.Root.fixture.url
+                }, inspect: { _ in NearbyFolder.Root.fixture }, launch: { source, root, current in
+                    guard root === NearbyFolder.Root.fixture, current() else { return .changed }
+                    calls.append(source)
+                    switch calls.count {
+                    case 1: return .reviewRequired
+                    case 2: return .requested
+                    case 3: return .unconfirmed
+                    default: return .manual
+                    }
+                })
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(VaporTheme.panelBg)
+            .transaction { $0.disablesAnimations = true }
+            .environment(\.accessibilityEnabled, true)
+        }
+
+        func press(_ suffix: String, in host: NSView) throws {
+            let button = try element(in: host, id: "vapor.opencode." + suffix, enabled: true)
+            guard button.accessibilityPerformPress?() == true else { throw failure("Cannot press " + suffix) }
+        }
+        func pick(in host: NSView) throws {
+            try press("choose", in: host)
+            do {
+                _ = try element(in: host, text: "/fixture")
+                _ = try element(in: host, id: "vapor.opencode.open.paid", enabled: true)
+                _ = try element(in: host, id: "vapor.opencode.open.local", enabled: true)
+            } catch {
+                throw failure("Project review did not expose the path and both services. " + chapterText(in: host).joined(separator: " / "))
+            }
+        }
+        try renderPNG(view: view(), to: files[2], size: compact) { host in
+            try press("project", in: host)
+            try pick(in: host)
+            guard calls.isEmpty else { throw failure("Choosing a folder launched a client") }
+            try writePNG(host, to: files[0], size: compact)
+            try press("open.paid", in: host)
+            _ = try element(in: host, text: "Run vapor opencode usage. If still paused, check OpenRouter activity before running vapor opencode resolve. Confirming a missing receipt counts the full reservation against your weekly limit.")
+            guard calls == [.paid] else { throw failure("A refused charge must not select Ollama") }
+            try writePNG(host, to: files[1], size: compact)
+            try press("open.local", in: host)
+            _ = try element(in: host, id: "vapor.opencode.done", enabled: true)
+            _ = try element(in: host, text: "Terminal reached the folder. Continue there to choose an Ollama model and review the project.")
+        }
+        try renderPNG(view: view(), to: files[4], size: wide) { host in
+            try press("project", in: host)
+            try pick(in: host)
+            try press("open.paid", in: host)
+            _ = try element(in: host, text: "A terminal may have opened. Check Terminal before trying again.")
+            try writePNG(host, to: files[3], size: wide)
+            try press("checked", in: host)
+            try pick(in: host)
+            guard calls == [.paid, .local, .paid] else { throw failure("A late reply repeated setup") }
+            try press("open.local", in: host)
+            _ = try element(in: host, text: "This CLI couldn’t confirm support for opening Terminal. Use a copy command above or update the Vapor CLI.")
+            _ = try element(in: host, id: "vapor.opencode.local", enabled: true)
+        }
+        guard !clipboard, picked == 3, calls == [.paid, .local, .paid, .local],
+              store.dispatchPrompt == "Keep this draft", store.state.accounts.isEmpty, !store.allowConnections
+        else { throw failure("Terminal review changed the draft, clipboard or logins") }
+        return files.map(\.path)
     }
 }
 #endif

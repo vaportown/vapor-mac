@@ -50,6 +50,7 @@ struct SetupSection: View {
                 if inSettings {
                     VaporHairline().padding(.vertical, 6)
                     OpenCodeSetup(store: store)
+                    OpenCodeProjectSetup(store: store)
                 }
             }
             .padding(.horizontal, inSettings ? 0 : VaporTheme.horizontalMargin)

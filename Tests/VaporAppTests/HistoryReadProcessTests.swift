@@ -7,7 +7,7 @@ import XCTest
 @testable import VaporApp
 import VaporMacCore
 
-private extension HistoryReadProcess {
+private extension LocalCLIProcess {
     func isOnMainThread() -> Bool { Thread.isMainThread }
 }
 
@@ -18,10 +18,10 @@ final class HistoryReadProcessTests: XCTestCase {
 
     func testOnlyTheTwoLocalReaderQueriesUseTheLaunchQueue() async throws {
         func reader(_ arguments: [String], host: String? = nil,
-                    endpoint: DaemonEndpoint = .defaultLocal, model: Bool = false) -> HistoryReadProcess? {
+                    endpoint: DaemonEndpoint = .defaultLocal, model: Bool = false) -> LocalCLIProcess? {
             let probe = Process()
             probe.arguments = arguments
-            return HistoryReadProcess(probe, endpoint: endpoint, host: host, modelDispatch: model)
+            return LocalCLIProcess(probe, endpoint: endpoint, host: host, modelDispatch: model)
         }
         for query in [chapters, summaries] {
             let process = try XCTUnwrap(reader(query))
