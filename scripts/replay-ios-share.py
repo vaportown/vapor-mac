@@ -246,6 +246,8 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
     # require every checkpoint of that method in order and exactly once.
     pending = list(groups)
     current = ()
+    first = ""
+    finished = frames / "finished"
     name = "checkpoint"
     try:
         while current or pending:
@@ -256,11 +258,19 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
                 raise ValueError("Invalid frame request")
             data = request.read_bytes()
             item = json.loads(data)
+            # A method can fail between frames. Its missing images always
+            # fail the run. Only teardown allows another method to begin.
+            if (current and not finished.is_symlink() and finished.is_file()
+                    and finished.stat().st_size <= 512 and finished.read_bytes() == first.encode()):
+                print(f"{first} ended before {current}. Keeping the failure and capturing the next test.",
+                      file=sys.stderr, flush=True)
+                current = ()
             if not current:
                 current = next((group for group in pending if group[0] == item.get("name")), ())
                 if not current:
                     raise ValueError("Wrong initial checkpoint")
                 pending.remove(current)
+                first = current[0]
             name, current = current[0], current[1:]
             nonce = item.get("nonce")
             if (item.get("device") != device or item.get("name") != name or not isinstance(nonce, str)
@@ -354,7 +364,7 @@ def run_xctest(arguments, device, deadline, **options):
             stop.set()
             worker.join(timeout=FRAME_SECONDS + 1)
         missing = len(saved) != sum(map(len, groups))
-        if worker.is_alive() or (frames / "failed").exists() or (not result.returncode and missing):
+        if worker.is_alive() or (frames / "failed").exists() or missing:
             print(f"Expected {groups}, captured {saved}", file=sys.stderr)
             if not result.returncode:
                 result.returncode = 1

@@ -15,23 +15,39 @@ struct SessionDetailView: View {
 
     /// Return in the grid moves keyboard focus here.
     @FocusState private var hasFocus: Bool
+    @State private var reading = VaporReadingPosition()
     @Environment(\.conversationShowsBrowser) private var showingBrowser
 
     private var mark: TaskMark { TaskPresentation.mark(for: task) }
 
     private var canOpen: Bool { SessionActions.canOpenInRex(task) }
 
-    var document: VaporSmoothScrollView<some View> {
+    // A wrapper can switch to another conversation in the same row.
+    private struct ReadingScope: Hashable, Sendable {
+        let connection: UInt64
+        let host: Data?
+        let selection: SessionSummaryRequest.Selection
+
+        init?(_ task: TaskRecord, connection: UInt64) {
+            guard let selection = SessionSummaryRequest.Selection(task, host: task.hostId ?? "") else { return nil }
+            self.connection = connection
+            host = task.hostId.map { Data($0.utf8) }
+            self.selection = selection
+        }
+    }
+
+    func document(_ reading: VaporReadingPosition) -> VaporSmoothScrollView<some View> {
         let handleSlotAction = SessionActions.slotHandler(for: task, store: store)
         // The prompt and its links move with this document. Embedded
         // plug-in panels opt back into native hit testing for their own scroll.
-        return VaporSmoothScrollView(wheelTargetsViewport: true) {
+        return VaporSmoothScrollView(controller: reading.controller, wheelTargetsViewport: true) {
             VStack(alignment: .leading, spacing: 18) {
                 let selected = model.selection == task.hostIdentity && model.panelSelection == task.hostIdentity
                 let local = store.canReadLocalChapters && store.isMainWindowOpen
-                let summary = local || !store.allowConnections ? store.summaries.summary(task) : nil
                 let active = selected && store.allowConnections && store.isMainWindowOpen && store.sessionsCurrent
                     && !store.selectionNeedsSessionList && CompanionMacChoices(store.gridPresentation).permitsMissionSession(task.hostId)
+                let chapters = SessionPanelChapters(task: task, store: store, model: model, local: local,
+                                                    active: active, showing: { showingSession })
                 VStack(alignment: .leading, spacing: 18) {
                     VaporSessionSlot(.sessionDetailAttentionCard, task: task, onAction: handleSlotAction) {
                         if let attention = task.attention, task.needsYou, task.browserNeed?.primary != true {
@@ -40,7 +56,7 @@ struct SessionDetailView: View {
                     }
                     SessionDetailSection {
                         if !task.needsYou && !store.sessionBrowser.tabs(for: task).contains(where: { $0.requestId != nil }) {
-                            statusBlock(alongside: summary)
+                            statusBlock(alongside: chapters.summary)
                         }
                     }
                 }
@@ -49,6 +65,7 @@ struct SessionDetailView: View {
                 }
                 // spec[impl session.live.window]
                 SessionRequests(task: task, store: store)
+                    .vaporListRow("requests")
                 SessionDetailSection {
                     if let mount = missionMount, model.sessionMissions.panel?.mount != mount {
                         Button(model.sessionMissions.hasMission(mount.target) ? "Open Mission" : "Keep as Mission…") {
@@ -65,33 +82,12 @@ struct SessionDetailView: View {
                         SessionBrowserPanel(source: store.sessionBrowser, task: task, link: link, editor: editor,
                                             current: { showingSession && store.isMainWindowOpen })
                             .id(link)
+                            .vaporListRow("browser")
                     } else if !showingBrowser, task.browserNeed != nil {
                         SessionBrowserWait(task: task)
                     }
                 }
-                if let scope = SessionChapterRequest(task: task, features: store.daemonFeatures, local: local) {
-                    let check = store.summaries.readerCheck(for: task.hostIdentity,
-                        active: showingSession && NSApp?.isActive == true)
-                    // The batch follows this conversation. An activity change
-                    // does not change the chapter the person is reading.
-                    let revision = scope.tracksSummary && task.state == .working ? 0 : task.updatedAtSecs
-                    let nearby = (active && showingSession && store.isSignedInToCloud ? SharedChapterScope(task) : nil)
-                        .map { NearbyChapterSelection(store: store, model: model, scope: $0, request: scope,
-                                                      current: { showingSession }) }
-                    SessionChapterPanel(request: scope, updatedAt: revision, summary: summary, check: check,
-                                        fallbackTitle: TaskPresentation.title(task))
-                        .environment(\.nearbyChapterSelection, nearby)
-                        .id(scope)
-                    if let nearby { ShareChapterHistory(selection: nearby).id(scope) }
-                } else if let summary {
-                    CurrentChapterText(display: SessionChapterDisplay(summary: summary), fallbackTitle: TaskPresentation.title(task),
-                                       reply: LastReply(summary, request: nil))
-                }
-                if active, SessionSummarySetup.offered(provider: task.provider, host: task.hostId,
-                                                       localHost: store.confirmedApprovalHost, summary: summary) {
-                    AutomaticSummarySettings(store: store, sessionProvider: task.provider)
-                        .id(task.hostIdentity)
-                }
+                chapters
                 let source = active ? store.forumSource(for: task) : nil
                 SessionDetailSection {
                     let activity = store.state.activity(for: task)
@@ -101,6 +97,7 @@ struct SessionDetailView: View {
                             return nil
                         }, nowSecs: activity.isEmpty ? nil : store.nowSecs,
                            current: { approvalMount == mount }).id(mount)
+                        .vaporListRow("approvals")
                     }
                     if let source {
                         VStack(alignment: .leading, spacing: 6) {
@@ -109,6 +106,7 @@ struct SessionDetailView: View {
                         }
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("vapor.session.forumSource")
+                        .vaporListRow("forum")
                     }
                     if !activity.isEmpty {
                         SessionActivityView(
@@ -120,15 +118,17 @@ struct SessionDetailView: View {
                 }
                 if hasPrompt {
                     let prompt = VaporSubmittedPrompt(task.prompt) { SessionActions.copy($0) }
-                    if source == nil { prompt }
-                    else { SessionDisclosure("Launch prompt") { prompt } }
+                    if source == nil { prompt.vaporListRow("prompt") }
+                    else { SessionDisclosure("Launch prompt") { prompt }.vaporListRow("prompt") }
                 }
                 // Follow project visibility and connection changes even while
                 // the details are collapsed. Other rows remain unobserved.
                 let facts = factsBlock
-                SessionDisclosure("Session details") { facts }
+                SessionDisclosure("Session details") { facts }.vaporListRow("facts")
                 VaporSessionSlot(.sessionDetailBodyCards, task: task, onAction: handleSlotAction)
+                    .vaporListRow("body")
                 VaporSessionSlot(.sessionDetailFooter, task: task, onAction: handleSlotAction)
+                    .vaporListRow("footer")
             }
             .padding(.horizontal, MainWindowMetrics.detailPadding)
             .padding(.top, 18)
@@ -136,13 +136,14 @@ struct SessionDetailView: View {
             .frame(maxWidth: MainWindowMetrics.readableWidth + MainWindowMetrics.detailPadding * 2, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
+            .vaporReadingDocument(reading, scope: ReadingScope(task, connection: store.connectionGeneration))
         }
     }
 
     // spec[impl session.timeline.composer]
     var body: some View {
         SessionConversation {
-            document
+            document(reading)
                 .focusable()
                 .focusEffectDisabled()
                 .focused($hasFocus)
@@ -530,6 +531,51 @@ struct SessionDetailView: View {
     }
 }
 
+/// The chapter and status read the latest reply independently. Publishing
+/// or withdrawing a reply leaves the surrounding scroll document in place.
+private struct SessionPanelChapters: View {
+    let task: TaskRecord
+    let store: PoolStore
+    let model: MainWindowModel
+    let local: Bool
+    let active: Bool
+    let showing: @MainActor () -> Bool
+
+    var summary: SessionSummary? {
+        local || !store.allowConnections ? store.summaries.summary(task) : nil
+    }
+
+    var body: some View {
+        let summary = self.summary
+        if let scope = SessionChapterRequest(task: task, features: store.daemonFeatures, local: local) {
+            let check = store.summaries.readerCheck(for: task.hostIdentity,
+                active: showing() && NSApp?.isActive == true)
+            // The batch follows this conversation. An activity change
+            // does not change the chapter the person is reading.
+            let revision = scope.tracksSummary && task.state == .working ? 0 : task.updatedAtSecs
+            let nearby = (active && showing() && store.isSignedInToCloud ? SharedChapterScope(task) : nil)
+                .map { NearbyChapterSelection(store: store, model: model, scope: $0, request: scope,
+                                              current: showing) }
+            SessionChapterPanel(request: scope, updatedAt: revision, summary: summary, check: check,
+                                fallbackTitle: TaskPresentation.title(task))
+                .environment(\.nearbyChapterSelection, nearby)
+                .id(scope)
+                .vaporListRow("chapters")
+            if let nearby { ShareChapterHistory(selection: nearby).id(scope) }
+        } else if let summary {
+            CurrentChapterText(display: SessionChapterDisplay(summary: summary), fallbackTitle: TaskPresentation.title(task),
+                               reply: LastReply(summary, request: nil))
+                .vaporListRow("chapters")
+        }
+        if active, SessionSummarySetup.offered(provider: task.provider, host: task.hostId,
+                                               localHost: store.confirmedApprovalHost, summary: summary) {
+            AutomaticSummarySettings(store: store, sessionProvider: task.provider)
+                .id(task.hostIdentity)
+                .vaporListRow("summaries")
+        }
+    }
+}
+
 /// The reply and approval controls need the live session list. Observe
 /// it in their own bodies so other sessions do not rebuild the prompt
 /// and the summary on each activity change.
@@ -571,7 +617,9 @@ struct SessionHeaderView: View {
     @Environment(\.vaporSessionSlotProjection) private var slots
 
     var body: some View {
-        let display = store.display(task)
+        // A session’s title comes from the task. Keep the controls mounted
+        // while replies change in the reader and its grid card.
+        let display = SessionDisplay(task)
         HStack(spacing: 8) {
             if case let .sessionAvatar(id, size, status) = slots.node(.sessionDetailHeaderVisual, task: task) {
                 let topic = model.sessionMap.topic(for: task, store: store, model: model)

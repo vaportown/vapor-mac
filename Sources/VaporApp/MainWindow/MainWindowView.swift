@@ -260,6 +260,9 @@ struct MainWindowView: View {
         let key = model.splitKey
         let chosen = model.splitWidth(for: key)
         let grid = panel ? (compact ? 0 : gridWidth(width, chosen: chosen)) : width
+        // A split reader is ready for input at its final width. Sliding or
+        // fading it keeps the workspace busy while the person starts reading.
+        let openingReader = !compact && model.pane == .sessions && model.panelSelection != nil
         return HStack(spacing: 0) {
             if !compact || !panel {
                 VStack(spacing: 0) {
@@ -273,42 +276,47 @@ struct MainWindowView: View {
                 .frame(width: grid)
             }
 
-            if panel {
-                if !compact {
-                    PaneDivider(width: grid, isChosen: chosen != nil, topInset: model.titlebarHeight,
-                            onChange: { dragged in
-                                model.resizeSplit(dragged.map {
-                                    PaneSplit.gridWidth(chosen: Double($0), automatic: Double($0), window: Double(width),
-                                                        minimumGrid: Double(MainWindowMetrics.sidebarWidth))
-                                }, from: grid, for: key)
-                            },
-                            onCommit: { model.commitSplit(for: key) })
-                    .id(key)
-                    // Above the panel: the handle lies over the panel's leading edge and takes the drag.
-                    .zIndex(1)
-                }
-
-                VStack(spacing: 0) {
-                    if fieldVisible && model.pane == .sessions {
-                        WindowDragArea().frame(height: model.titlebarHeight)
-                    } else if compact { compactTopStrip } else { detailStrip }
-                    VaporHairline(subtle: true)
-                    banners
-                    detail
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    if compact { WorkspaceFooter(store: store, model: model, status: nil) } else { hintBar }
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .background(VaporTheme.panelBg)
-                .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
-                .accessibilityElement(children: .contain)
-                .accessibilityIdentifier("vapor.panel")
+            if panel && !compact {
+                PaneDivider(width: grid, isChosen: chosen != nil, topInset: model.titlebarHeight,
+                        onChange: { dragged in
+                            model.resizeSplit(dragged.map {
+                                PaneSplit.gridWidth(chosen: Double($0), automatic: Double($0), window: Double(width),
+                                                    minimumGrid: Double(MainWindowMetrics.sidebarWidth))
+                            }, from: grid, for: key)
+                        },
+                        onCommit: { model.commitSplit(for: key) })
+                .id(key)
+                // Above the panel: the handle lies over the panel's leading edge and takes the drag.
+                .zIndex(1)
             }
+            // Keep the panel transition separate from the split. The grid and
+            // reader can each fit their final width once and a transaction
+            // that disables animations still shows the panel immediately.
+            ZStack(alignment: .topLeading) {
+                if panel {
+                    VStack(spacing: 0) {
+                        if fieldVisible && model.pane == .sessions {
+                            WindowDragArea().frame(height: model.titlebarHeight)
+                        } else if compact { compactTopStrip } else { detailStrip }
+                        VaporHairline(subtle: true)
+                        banners
+                        detail
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        if compact { WorkspaceFooter(store: store, model: model, status: nil) } else { hintBar }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .background(VaporTheme.panelBg)
+                    .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("vapor.panel")
+                }
+            }
+            .animation(openingReader ? nil : VaporMotion.animation(VaporMotion.reveal, reduceMotion: reduceMotion),
+                       value: panel)
         }
         .environment(\.vaporProjectLabels, SessionGridView.projectLabels(
             store.gridPresentation, marks: store.marks.lookup, archived: model.showsArchive, window: width, grid: grid
         ))
-        .animation(reduceMotion ? nil : SessionListMotion.spring, value: panel)
     }
 
     private var needsWorkspaceBack: Bool {
@@ -367,7 +375,7 @@ struct MainWindowView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                 } else if let task = displayed {
-                    let title = VaporMarkdownPreview(store.display(task).titleSource, size: 12.5, role: .title)
+                    let title = VaporMarkdownPreview(SessionDisplay(task).titleSource, size: 12.5, role: .title)
                         .foregroundStyle(VaporTheme.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)

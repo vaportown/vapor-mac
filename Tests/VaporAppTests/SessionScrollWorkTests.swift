@@ -8,58 +8,6 @@ import VaporUI
 import XCTest
 @testable import VaporApp
 
-/// Both reader probes use the same 100 sessions, bound replies and eight linked paragraphs.
-@MainActor
-struct ReaderScrollFixture {
-    let tasks: [TaskRecord]
-    let replies: [SessionSummary]
-    let store: PoolStore
-
-    init(linkedReply: Bool = false) throws {
-        tasks = (0..<100).map { Self.row($0, "Reading files") }
-        replies = try Self.readerReplies(tasks[0], linked: linkedReply)
-        store = SnapshotRenderer.makeStore(nowSecs: Self.now, tasks: tasks)
-    }
-
-    private static let now: UInt64 = 1_799_222_400
-    static func row(_ index: Int, _ headline: String) -> TaskRecord {
-        let prompt = "Compare the release with the previous build. Check the notes on the test phone and the desktop."
-        return TaskRecord(id: "work-\(index)", prompt: prompt,
-                          title: "Check package \(index)", provider: .codex, cwd: "/fixture", project: "studio",
-                          rexSession: "test-\(index)", sessionId: "pane-\(index)", state: .working, headline: headline,
-                          createdAtSecs: now - 600 - UInt64(index), updatedAtSecs: now - UInt64(index), hostId: "studio",
-                          facets: index == 0 ? ["vapor.native_session": .object([
-                              "provider": .string("codex"), "id": .string("11111111-1111-1111-1111-111111111111")
-                          ])] : [:])
-    }
-
-    private static func readerReplies(_ task: TaskRecord, linked: Bool) throws -> [SessionSummary] {
-        let features = DaemonFeatures(version: "fixture",
-            features: ["history-session-summaries-v2", "history-reply-excerpt-v1"], host: "studio")
-        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task], features: features, local: true))
-        let trail = try XCTUnwrap(request.tasks.first?.trailID)
-        let session = try XCTUnwrap(task.sessionId)
-        let chapter = (1...8).map { step in
-            """
-            Checked build \(step) against the previous release on the test phone.
-            Opened https://example.invalid/build/\(step) and verified both controls.
-            Recorded each difference and checked the saved record after the device came back online.
-            """
-        }.joined(separator: "\n\n")
-        return try (100...131).map { turn in
-            let text = linked ? "Passed step \(turn). https://example.invalid/status" : "The package passed step \(turn)."
-            let row: [String: Any] = [
-                "task_id": task.id, "session_id": session, "trail_session_id": trail, "source": "supplied_digests",
-                "chapter": ["first_turn": 1, "last_turn": 99, "summary": chapter],
-                "latest_turn": ["turn": 99, "exchange_id": "e99", "summary": "Completed."], "pending_from": 100,
-                "reply_excerpt": ["turn": turn, "exchange_id": "e\(turn)", "summary": text]
-            ]
-            let data = try JSONSerialization.data(withJSONObject: ["host_id": request.hostID, "sessions": [row]])
-            return try XCTUnwrap(request.read(data).first)
-        }
-    }
-}
-
 /// Opt in to compare CPU work in the menu, grid and reader. The window stays offscreen,
 /// so these samples measure layout and submission, never display cadence.
 @MainActor

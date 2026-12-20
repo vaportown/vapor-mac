@@ -148,6 +148,24 @@
         "Tests/VaporAppTests/SessionTimelineReaderTests.swift"
       ]
     },
+    "keep-reading-session": {
+      "title": "Keep reading the prompt as a session summary changes",
+      "start": "An offscreen Mac session has a long submitted prompt. The host has yet to supply the chapter summary.",
+      "steps": [
+        {"action": "Scroll into the submitted prompt.", "expect": "The instructions for checking release links are visible.", "image": "reading-prompt.png"},
+        {"action": "Let the summary arrive above the prompt.", "expect": "The page grows and the same lines stay in place.", "image": "reading-arrived.png"},
+        {"action": "Withdraw the summary while reading.", "expect": "The page shrinks. The reader stays on those lines without jumping to the end.", "image": "reading-removed.png"},
+        {"action": "Return to the top and let the summary load again.", "expect": "The top stays visible and the chapter appears above the prompt.", "image": "reading-latest.png"}
+      ],
+      "run": ["scripts/check-apple.sh", "debug", "VaporAppTests.SessionSummaryCacheTests/testKeepReadingTheSubmittedPromptWhenASummaryArrivesAndDisappears"],
+      "sources": [
+        "Sources/VaporUI/VaporSmoothScrollView.swift",
+        "Sources/VaporApp/MainWindow/SessionDetailView.swift",
+        "Sources/VaporApp/SessionSummaryCache.swift",
+        "Tests/VaporAppTests/SessionSummaryCacheTests.swift",
+        "Tests/VaporAppTests/ReadingAnchorTests.swift"
+      ]
+    },
     "read-session-chapters": {
       "title": "Read chapters and the latest turn",
       "start": "The offscreen reader shows two chapters at 440 points. A second synthetic session stays open at 320 points as the host updates turn 4.",
