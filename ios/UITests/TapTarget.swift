@@ -57,6 +57,7 @@ func assertSheetTarget(_ button: XCUIElement, _ name: String,
 // discovery and activation. Tap its settled, visible center once through the window.
 @MainActor
 func tapSheetTarget(_ button: XCUIElement, in app: XCUIApplication, _ name: String, titleBand: Bool = false,
+                    briefPress: Bool = false,
                     file: StaticString = #filePath, line: UInt = #line) {
     let window = app.windows.firstMatch
     guard let frame = assertSheetTarget(button, name, file: file, line: line) else { return }
@@ -71,7 +72,8 @@ func tapSheetTarget(_ button: XCUIElement, in app: XCUIApplication, _ name: Stri
     }
     let offset = CGVector(dx: (target.midX - bounds.minX) / bounds.width,
                           dy: (target.midY - bounds.minY) / bounds.height)
-    window.coordinate(withNormalizedOffset: offset).tap()
+    let point = window.coordinate(withNormalizedOffset: offset)
+    if briefPress { point.press(forDuration: 0.15) } else { point.tap() }
 }
 
 // spec[verify ui.focus.touch]
