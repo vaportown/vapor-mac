@@ -2,13 +2,14 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import AppKit
+import os
 import QuartzCore
 import SwiftUI
 import VaporMacCore
 import XCTest
 @testable import VaporApp
 
-private struct ScrollCadence {
+struct ScrollCadence {
     let hz: Int
 
     init?(maximum: Int) {
@@ -39,7 +40,7 @@ private struct ScrollCadence {
 
 /// Keep the first traversal. A late display callback can also mean the
 /// main thread was waiting, so record its CPU time over the same interval.
-private struct ScrollTimings {
+struct ScrollTimings {
     private var previous: (time: CFTimeInterval, cpu: UInt64)?
     private(set) var intervals = [Double]()
     private(set) var mainThreadMs = [Double]()
@@ -50,6 +51,44 @@ private struct ScrollTimings {
             mainThreadMs.append((Double(cpu) - Double(previous.cpu)) / 1_000_000)
         }
         previous = (time, cpu)
+    }
+}
+
+/// A callback can start late, or spend its remaining time doing the
+/// synchronous move. Neither tells us when the compositor presented it.
+struct ScrollTargets {
+    private var lead = [Double]()
+    private var cost = [Double]()
+    private let log = OSSignposter(subsystem: "town.vapor.mac", category: "ScrollTests")
+
+    struct Move {
+        let index: Int
+        let start: CFTimeInterval
+        let signpost: OSSignpostIntervalState?
+    }
+
+    init(count: Int) {
+        lead.reserveCapacity(count)
+        cost.reserveCapacity(count)
+    }
+
+    mutating func begin(at start: CFTimeInterval, target: CFTimeInterval) -> Move {
+        let index = lead.count
+        lead.append((target - start) * 1_000)
+        // An unfinished move must fail the JSON check, never produce a fast sample.
+        cost.append(.nan)
+        let state = log.isEnabled ? log.beginInterval("Scroll move", id: log.makeSignpostID()) : nil
+        return Move(index: index, start: start, signpost: state)
+    }
+
+    mutating func finish(_ move: Move, at end: CFTimeInterval) {
+        cost[move.index] = (end - move.start) * 1_000
+        if let state = move.signpost { log.endInterval("Scroll move", state) }
+    }
+
+    func add(to receipt: inout [String: Any]) {
+        receipt["targetLeadMs"] = lead
+        receipt["moveCostMs"] = cost
     }
 }
 
@@ -367,6 +406,27 @@ private final class ScrollTrace {
 
 @MainActor
 final class DisplayScrollTests: XCTestCase {
+    func testScrollTargetsKeepNegativeLeadAndPairEachReturnWithItsMove() throws {
+        var targets = ScrollTargets(count: 2)
+        let first = targets.begin(at: 1, target: 1.005)
+        let late = targets.begin(at: 1.002, target: 1.001)
+        targets.finish(late, at: 1.003)
+        var result = [String: Any]()
+        targets.add(to: &result)
+        XCTAssertFalse(JSONSerialization.isValidJSONObject(result))
+        targets.finish(first, at: 1.008)
+        targets.add(to: &result)
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(result))
+        let lead = try XCTUnwrap(result["targetLeadMs"] as? [Double])
+        let cost = try XCTUnwrap(result["moveCostMs"] as? [Double])
+        XCTAssertEqual(lead.count, 2)
+        XCTAssertEqual(cost.count, 2)
+        XCTAssertEqual(lead[0], 5, accuracy: 0.0001)
+        XCTAssertEqual(cost[0], 8, accuracy: 0.0001)
+        XCTAssertEqual(lead[1], -1, accuracy: 0.0001)
+        XCTAssertEqual(cost[1], 1, accuracy: 0.0001)
+    }
+
     func testScrollSamplingAdaptsToTheDisplayAndKeepsTheSameTravel() throws {
         XCTAssertNil(ScrollCadence(maximum: 0))
         for hz in [60, 90, 120, 144] {
@@ -830,8 +890,15 @@ final class DisplayScrollTests: XCTestCase {
         receipt["priorWindowCount"] = priorWindowCount
         receipt["maximumDisplayHz"] = display.maximumFramesPerSecond
         receipt["requestedHz"] = cadence.hz
+        receipt["readerVersion"] = 1
         receipt["measuredIntervalsMs"] = samples
         receipt["mainThreadMs"] = probe.mainThreadMs
+#if DEBUG
+        receipt["configuration"] = "debug"
+#else
+        receipt["configuration"] = "release"
+#endif
+        probe.targets.add(to: &receipt)
         XCTAssertEqual(probe.mainThreadMs.count, samples.count)
         receipt["intervalsOver12_5ms"] = samples.filter { $0 > 12.5 }.count
         receipt["lateThresholdMs"] = cadence.lateThresholdMs
@@ -1007,6 +1074,7 @@ final class DisplayScrollTests: XCTestCase {
             }
             result["measuredIntervalsMs"] = pass.intervals
             result["mainThreadMs"] = pass.timings.mainThreadMs
+            pass.targets.add(to: &result)
             XCTAssertEqual(pass.timings.mainThreadMs.count, pass.intervals.count)
             result["visibleThroughout"] = pass.visible
             result["links"] = expectedLinks
@@ -1040,6 +1108,42 @@ final class DisplayScrollTests: XCTestCase {
             XCTAssertGreaterThan(list.documentView?.bounds.height ?? 0, initial)
             XCTAssertEqual(list.contentView.bounds.minY, edge, accuracy: 1)
         }
+
+        // Reuse the same opt-in window. A reply follows the selection on the
+        // next callback, before the document is necessarily ready to scroll.
+        window.contentView = nil
+        window.setContentSize(ReaderDisplayPass.size)
+        window.setFrameOrigin(NSPoint(x: display.visibleFrame.midX - window.frame.width / 2,
+                                      y: display.visibleFrame.midY - window.frame.height / 2))
+        let reader = try ReaderDisplayPass(window: window, cadence: cadence)
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+        let ready = ContinuousClock.now + .seconds(3)
+        while !window.occlusionState.contains(.visible), ContinuousClock.now < ready {
+            deliverAppEvents()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard window.occlusionState.contains(.visible), window.screen == display,
+              reader.host.bounds.size == ReaderDisplayPass.size else {
+            return XCTFail("Expected the session reader on the selected display")
+        }
+        let driver = reader.host.displayLink(target: reader, selector: #selector(ReaderDisplayPass.tick))
+        driver.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
+        driver.add(to: .main, forMode: .common)
+        defer { driver.invalidate() }
+        let deadline = ContinuousClock.now + .seconds(15)
+        while !reader.finished, ContinuousClock.now < deadline {
+            deliverAppEvents()
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        guard reader.finished, window.screen == display, reader.host.bounds.size == ReaderDisplayPass.size else {
+            return XCTFail("The selected session must open and scroll on the requested display")
+        }
+        let result = try await reader.receipt()
+        XCTAssertEqual(result["visibleThroughout"] as? Bool, true)
+        receipt["reader"] = result
+        try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys])
+            .write(to: output, options: .atomic)
     }
 }
 
@@ -1050,6 +1154,7 @@ private final class MenuWheelPass: NSObject {
     let scroll: NSScrollView
     let hz: Int
     private let down: NSEvent, up: NSEvent
+    private(set) var targets: ScrollTargets
     private var warmup = 12
     private(set) var timings = ScrollTimings()
     var intervals: [Double] { timings.intervals }
@@ -1061,6 +1166,7 @@ private final class MenuWheelPass: NSObject {
     init(scroll: NSScrollView, hz: Int) throws {
         self.scroll = scroll
         self.hz = hz
+        self.targets = ScrollTargets(count: 2 * hz)
         let height = try XCTUnwrap(scroll.documentView).bounds.height - scroll.contentView.bounds.height
         let step = max(1, Int32((height - 12) / CGFloat(hz)))
         func event(_ y: Int32) throws -> NSEvent {
@@ -1074,11 +1180,14 @@ private final class MenuWheelPass: NSObject {
 
     @objc func tick(_ link: CADisplayLink) {
         guard warmup == 0 else { warmup -= 1; return }
-        timings.sample(at: CACurrentMediaTime(), cpu: clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID))
+        let time = CACurrentMediaTime()
+        timings.sample(at: time, cpu: clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID))
         visible = visible && scroll.window?.occlusionState.contains(.visible) == true
         positions.append(scroll.contentView.bounds.minY)
         documentHeights.append(scroll.documentView?.bounds.height ?? 0)
         guard intervals.count < 2 * hz else { link.invalidate(); return }
+        let move = targets.begin(at: time, target: link.targetTimestamp)
+        defer { targets.finish(move, at: CACurrentMediaTime()) }
         scroll.contentView.scrollWheel(with: intervals.count < hz ? down : up)
         afterInput.append(scroll.contentView.bounds.minY)
     }
@@ -1094,6 +1203,7 @@ private final class ScrollDisplayProbe: NSObject {
 #endif
     let changeHeadline: (Int, Int) -> String?
     private var run: ScrollRun
+    private(set) var targets: ScrollTargets
     private var warmup = 12
     var intervals: [Double] { run.intervals }
     var mainThreadMs: [Double] { run.timings.mainThreadMs }
@@ -1106,6 +1216,7 @@ private final class ScrollDisplayProbe: NSObject {
         self.scroll = scroll
         self.ids = ids
         self.run = ScrollRun(cadence: cadence)
+        self.targets = ScrollTargets(count: cadence.total)
         self.changeHeadline = changeHeadline
     }
 
@@ -1115,6 +1226,8 @@ private final class ScrollDisplayProbe: NSObject {
         let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
         let time = CACurrentMediaTime()
         guard let move = run.advance(at: time, cpu: cpu) else { return }
+        let target = targets.begin(at: time, target: link.targetTimestamp)
+        defer { targets.finish(target, at: CACurrentMediaTime()) }
 #if DEBUG
         // Both clocks use the same sample after the visibility query.
         // The event clock excludes work from this sample through return.

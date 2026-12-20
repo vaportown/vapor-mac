@@ -33,12 +33,20 @@ enum QuestionFrame {
               UUID(uuidString: device) != nil, root.lastPathComponent == device else {
             throw Failure("The capture directory belongs to a different simulator.")
         }
+        return try capture(name, device: device, in: root, now: { ContinuousClock.now }) {
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+        }
+    }
+
+    static func capture(_ name: String, device: String, in root: URL,
+                        now: () -> ContinuousClock.Instant, pause: () throws -> Void) throws -> Data {
         let nonce = UUID().uuidString
         let request = root.appendingPathComponent("request")
+        let accepted = root.appendingPathComponent(nonce + ".accepted")
         let response = root.appendingPathComponent(nonce + ".png")
         let failed = root.appendingPathComponent("failed")
         let fm = FileManager.default
-        guard ![request, response, failed].contains(where: { fm.fileExists(atPath: $0.path) }) else {
+        guard ![request, accepted, response, failed].contains(where: { fm.fileExists(atPath: $0.path) }) else {
             throw Failure("The preceding frame did not finish cleanly.")
         }
         let data = try JSONEncoder().encode(["device": device, "name": name, "nonce": nonce])
@@ -50,20 +58,37 @@ enum QuestionFrame {
             || name == "Shared tab on Studio" || name == "ios-layout-review"
             || name == "ios-notes-recovered"
         let seconds = first ? 95 : 50
-        let deadline = ContinuousClock.now + .seconds(seconds)
-        while ContinuousClock.now < deadline {
+        var deadline = now() + .seconds(seconds)
+        let latest = deadline + .seconds(30)
+        var acknowledged = false
+        while true {
+            // XCTest can be descheduled until after a timely host capture.
+            // Inspect the result on this wake before deciding to wait again.
+            let observed = now()
             guard !fm.fileExists(atPath: failed.path) else {
                 throw Failure("The host could not capture \(name). See the simctl log.")
             }
-            if fm.fileExists(atPath: response.path) {
-                let bytes = try Data(contentsOf: response)
-                guard bytes.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) else {
-                    throw Failure("Expected a PNG for \(name).")
+            let ready = fm.fileExists(atPath: response.path)
+            if ready || (!acknowledged && fm.fileExists(atPath: accepted.path)) {
+                guard (try? Data(contentsOf: accepted)) == data else {
+                    throw Failure("The host did not acknowledge this request for \(name).")
                 }
-                return bytes
+                if ready {
+                    let bytes = try Data(contentsOf: response)
+                    guard bytes.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) else {
+                        throw Failure("Expected a PNG for \(name).")
+                    }
+                    return bytes
+                }
+                // Allow a single scheduling delay at handoff. The host still
+                // enforces 90/45 seconds and the shared 20-minute deadline.
+                acknowledged = true
+                deadline = min(latest, observed + .seconds(seconds))
             }
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
+            guard observed < deadline else {
+                throw Failure("Timed out waiting for \(name). Host acknowledged: \(acknowledged).")
+            }
+            try pause()
         }
-        throw Failure("Timed out waiting \(seconds) seconds for \(name).")
     }
 }

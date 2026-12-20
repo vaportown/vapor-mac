@@ -145,9 +145,9 @@
   },
   "share.draft": {
     "assessment": "supported",
-    "date": "2026-12-19",
-    "evidence": "At a02d80a3 with CI matrix dff68361 and runner 64d03df4, share and share-text still run separately. The three PromptShareTests link checkpoints match the map and runner in order. ShareViewController stages the link, IOSSessionsView shows the review above the editor and Add to draft calls PromptShareTransfer.append. The relaunch assertion checks the original text and one link. All 38 Mac inbox and draft tests passed, including interruptions before and after writing, failed saves, retries and another pairing. The earlier run 50455731294 supplied the simulator captures. The share views and tests are unchanged by this split.",
-    "fingerprint": "caefca3ea984ba04e6fcfd96d051ca64985c288956729a61635c01b61f374ceb"
+    "date": "2026-12-20",
+    "evidence": "At 4dd3dc50 I traced the sample link through ShareViewController and IOSSessionsView to PromptShareTransfer.append. The unchanged prompt stays under review until Add to draft. The three link checkpoints show one URL after restart. Both lanes passed in 50592568891. In 50595763756 the link lane passed but the text lane exposed an empty collection for over 35 seconds before Vapor and More appeared. The same total wait now goes to the actual destinations before stable tap checks. The source opens once and the extension still checks cancellation and the complete result after relaunch. All 65 runner checks, the Swift 6 type check and the earlier 41 Mac draft tests passed. Dedicated simulator checks cover the revised path.",
+    "fingerprint": "87f9d9271879bf95b2468b2a73d89c57710c4c17e730674e5fe89d5e39d931c1"
   },
   "shortcut.notation": {
     "assessment": "supported",

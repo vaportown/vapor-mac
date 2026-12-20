@@ -267,8 +267,8 @@ for pair in \
     checkpoint_name="${pair#*:}"
     if [[ "$scenario" != onboarding ]]; then
         preview_control 30 terminate "$TASK_DEVICE" "$BUNDLE_ID"
+        rm -f "$CHECKPOINT"
     fi
-    rm -f "$CHECKPOINT"
     # Let the SDK initialize a fresh replica and its companion file together.
     # On a first open it correctly discards any pre-existing sync timestamp.
     if [[ "$scenario" == offline-forum-prepare ]]; then
@@ -283,9 +283,13 @@ with closing(sqlite3.connect(Path(sys.argv[1]).as_uri() + "?mode=rw", uri=True))
     db.execute("INSERT INTO _vapor_meta(key, value) VALUES ('paired_last_sync', '1765000600')")
 PYSEED
     fi
-    launch="$(SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO="$scenario" \
-        preview_control 120 launch "$TASK_DEVICE" "$BUNDLE_ID")"
-    printf '%s\n' "$launch"
+    # Keep the first launch and its fresh signed-out receipt on one clock.
+    launch=""
+    if [[ "$scenario" != onboarding ]]; then
+        launch="$(SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO="$scenario" \
+            preview_control 120 launch "$TASK_DEVICE" "$BUNDLE_ID")"
+        printf '%s\n' "$launch"
+    fi
     python3 -IB - "$CHECKPOINT" "$OUT_DIR/$checkpoint_name.json" "$scenario" "$TASK_DEVICE" "$BUNDLE_ID" "$launch" <<'PY'
 from pathlib import Path
 import json, os, re, subprocess, sys, tempfile, time
@@ -303,12 +307,13 @@ def validate(data):
 # A delayed simulator can acknowledge launch before the saved login list
 # appears. Only a stateless, still-running preview may take the extra time.
 # Identify the process at launch, at 60 seconds and again after its receipt.
-def identity(pid):
-    if not pid or pid <= 1:
+def identity(pid, deadline=None):
+    timeout = 5 if deadline is None else min(5, deadline - time.monotonic())
+    if not pid or pid <= 1 or timeout <= 0:
         return None
     try:
         result = subprocess.run(["/bin/ps", "-ww", "-p", str(pid), "-o", "lstart=", "-o", "comm="],
-                                timeout=5, capture_output=True, text=True, check=True,
+                                timeout=timeout, capture_output=True, text=True, check=True,
                                 env=dict(os.environ, LC_ALL="C"))
     except (OSError, subprocess.SubprocessError):
         return None
@@ -317,28 +322,27 @@ def identity(pid):
         return None
     return fields[:5], Path(fields[-1]).resolve()
 
-def slow_preview():
-    deadline = start + 120
+def container(kind, deadline):
+    remaining = min(15, deadline - time.monotonic())
+    if remaining <= 0:
+        sys.exit(f"No time left to verify the {scenario} container.")
+    response = subprocess.run(["xcrun", "simctl", "get_app_container", device, bundle, kind],
+                              capture_output=True, text=True, timeout=remaining, check=True)
+    path = Path(response.stdout.strip())
+    if not path.is_absolute():
+        sys.exit("Unexpected simulator container path.")
+    return path.resolve()
+
+def slow_preview(pid, original, deadline):
     record = json.loads((dest.parent / "runner.json").read_text())
     if (record.get("ownedSimulator") != device or record.get("previewBuild") != "Debug"
             or bundle != "town.vapor.ios" or not original or identity(pid) != original):
         sys.exit(f"Cannot confirm the original live {scenario} process after 60 seconds.")
 
-    def container(kind):
-        remaining = min(15, deadline - time.monotonic())
-        if remaining <= 0:
-            sys.exit(f"No time left to verify the {scenario} container.")
-        response = subprocess.run(["xcrun", "simctl", "get_app_container", device, bundle, kind],
-                                  capture_output=True, text=True, timeout=remaining, check=True)
-        path = Path(response.stdout.strip())
-        if not path.is_absolute():
-            sys.exit("Unexpected simulator container path.")
-        return path.resolve()
-
-    if (source.resolve() != container("data") / "Documents/preview-checkpoint.json"
-            or original[1] != container("app") / "Vapor"):
+    if (source.resolve() != container("data", deadline) / "Documents/preview-checkpoint.json"
+            or original[1] != container("app", deadline) / "Vapor"):
         sys.exit(f"The {scenario} process or container changed.")
-    print(f"::warning::No {scenario} checkpoint after 60s. Waiting for the same process {pid} (120s total).",
+    print(f"::warning::No {scenario} checkpoint after 60s. Waiting for the same process {pid} (120s maximum).",
           flush=True)
     while not source.is_file():
         remaining = deadline - time.monotonic()
@@ -354,6 +358,100 @@ def slow_preview():
         sys.exit(f"The {scenario} receipt did not come from the original live process.")
     return proof
 
+def launch_onboarding():
+    runner = dest.parent / "runner.json"
+    record = json.loads(runner.read_bytes())
+    if (record.get("ownedSimulator") != device or record.get("previewBuild") != "Debug"
+            or not re.fullmatch(r"[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}", device)
+            or bundle != "town.vapor.ios"):
+        sys.exit("First preview requires the task-owned Debug simulator.")
+    home = source.parent.parent.resolve()
+    expected = home / "Documents/preview-checkpoint.json"
+    if not source.is_absolute() or source.resolve() != expected or source.exists() or source.is_symlink():
+        sys.exit("Expected a fresh onboarding checkpoint path.")
+
+    # Share the existing 120s launch and 120s checkpoint allowances. A
+    # successful acknowledgement still leaves at most 120s for the app.
+    print("First preview: launching onboarding (240s including checkpoint)", flush=True)
+    deadline = start + 240
+    launch_ns = time.time_ns()
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        sys.exit("No time left to launch onboarding.")
+    try:
+        launched = subprocess.run(["xcrun", "simctl", "launch", device, bundle], check=True,
+                                  timeout=remaining, stdout=subprocess.PIPE, text=True,
+                                  env=dict(os.environ, SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO=scenario))
+    except subprocess.TimeoutExpired as error:
+        # No second launch and no waiting for a missing or late receipt.
+        if time.monotonic() < deadline or not source.is_file():
+            raise
+        acknowledgement = error.stdout or b""
+        if isinstance(acknowledgement, bytes):
+            acknowledgement = acknowledgement.decode()
+        timed_out = True
+    else:
+        timed_out = False
+        acknowledgement = launched.stdout
+        acknowledged = time.monotonic()
+        deadline = min(deadline, acknowledged + 120)
+    match = re.fullmatch(re.escape(bundle) + r": ([1-9][0-9]{0,9})", acknowledgement.strip())
+    if not match and (not timed_out or acknowledgement.strip()):
+        sys.exit("Unexpected onboarding launch acknowledgement.")
+    pid = int(match[1]) if match else None
+    delayed = None
+    if not timed_out:
+        original = identity(pid, deadline)
+        while not source.is_file() and time.monotonic() < acknowledged + 60:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                sys.exit("No onboarding checkpoint within the first launch deadline.")
+            time.sleep(min(0.2, remaining))
+        if not source.is_file():
+            delayed = slow_preview(pid, original, deadline)
+        if time.monotonic() > deadline:
+            sys.exit("Onboarding exceeded the first launch deadline.")
+    end_ns = started_ns + int((deadline - start) * 1_000_000_000)
+    stamp = source.lstat()
+    if (not source.is_file() or source.is_symlink() or source.resolve() != expected or stamp.st_nlink != 1
+            or not launch_ns <= stamp.st_mtime_ns <= end_ns):
+        sys.exit("Stale, late or misplaced onboarding checkpoint.")
+    proof = source.read_bytes()
+    if delayed is not None and delayed != proof:
+        sys.exit("Onboarding checkpoint changed after verification.")
+    result = validate(proof)
+    reported = result.get("processIdentifier")
+    if (result.get("signedIn") is not False or result.get("hasError") is not False
+            or type(result.get("accountCount")) is not int or result["accountCount"] != 0
+            or type(reported) is not int or not 1 < reported <= 2**31 - 1
+            or (pid is not None and pid != reported)):
+        sys.exit("Expected signed-out onboarding from the launched process.")
+    if timed_out:
+        # Only verify an already-present receipt. A PID alone could belong
+        # to another simulator, an earlier launch or a replaced process.
+        verification = time.monotonic() + 45
+        inventory = subprocess.run(["xcrun", "simctl", "list", "devices", "-j"],
+                                   capture_output=True, timeout=15, check=True)
+        devices = json.loads(inventory.stdout)["devices"].get(record["runtime"], [])
+        matches = [row for row in devices if row.get("udid") == device]
+        if len(matches) != 1 or matches[0].get("state") != "Booted" or matches[0].get("isAvailable") is not True:
+            sys.exit("Could not confirm the booted onboarding simulator.")
+        current = identity(reported, verification)
+        if (not current or container("data", verification) != home
+                or current[1] != container("app", verification) / "Vapor"
+                or identity(reported, verification) != current or time.monotonic() > verification
+                or source.is_symlink() or source.resolve() != expected
+                or not os.path.samestat(source.lstat(), stamp) or source.stat().st_mtime_ns != stamp.st_mtime_ns
+                or source.read_bytes() != proof):
+            sys.exit("Onboarding receipt no longer matches the live simulator app.")
+        launched_at = time.mktime(time.strptime(" ".join(current[0]), "%a %b %d %H:%M:%S %Y"))
+        if not launch_ns // 10**9 <= launched_at <= stamp.st_mtime_ns // 10**9:
+            sys.exit("Onboarding process started outside the launch window.")
+        print("::warning::Launch acknowledgement timed out. Verified the timely signed-out onboarding checkpoint.", flush=True)
+        record["firstLaunchAcknowledgementTimedOut"] = True
+        runner.write_text(json.dumps(record, indent=2) + "\n")
+    return proof
+
 # On a busy runner the stateless Apps preview can still be running without
 # a checkpoint after a minute. Allow one fresh launch of that fixture.
 # A crash, an assertion, or a missing stateful checkpoint always fails.
@@ -361,19 +459,21 @@ device, bundle = sys.argv[4:6]
 start = time.monotonic()
 started_ns = time.time_ns()
 stateless = scenario in {"onboarding", "tasks", "no-macs", "offline-mac", "empty-sessions", "empty-pool", "pool"}
-proof = None
-if stateless:
+proof = launch_onboarding() if scenario == "onboarding" else None
+if stateless and proof is None:
     match = re.fullmatch(re.escape(bundle) + r": ([1-9][0-9]{0,9})", sys.argv[6])
     pid = int(match[1]) if match else None
     original = identity(pid)
 for attempt in range(2):
+    if proof is not None:
+        break
     deadline = (start if stateless else time.monotonic()) + 60
     while not source.is_file() and time.monotonic() < deadline:
         time.sleep(0.2)
     if source.is_file():
         break
     if stateless:
-        proof = slow_preview()
+        proof = slow_preview(pid, original, start + 120)
         break
     if attempt or scenario not in {"apps-empty", "apps-items", "apps-design", "apps-share"}:
         sys.exit(f"No iOS app checkpoint for {scenario} after {attempt + 1} launch(es)")

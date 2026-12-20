@@ -2,6 +2,13 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.106
+
+- Show a reply that arrives just after you open a session without waiting for the next full refresh.
+- Keep an open session responsive when other sessions report progress.
+- Spend less time checking plain text when opening saved sessions, Mission edits and scores.
+- Reduce pauses while scrolling through a session with links and selectable text.
+
 ## 0.14.105
 
 - Reduce the pause when the session list first shows a question, reply, or summary after you open Vapor.

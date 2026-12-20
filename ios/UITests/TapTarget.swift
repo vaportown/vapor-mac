@@ -15,6 +15,24 @@ private func assertTapSize(_ size: CGSize, _ name: @autoclosure () -> String, fi
     XCTAssertGreaterThanOrEqual(shortest + 1e-9, 44, "\(name()) measured \(size)", file: file, line: line)
 }
 
+// On a cold launch XCTest can fail the test inside a live hit query when
+// the toolbar still has no activation point. Read its geometry first.
+@MainActor
+func waitForToolbarButton(_ button: XCUIElement, in app: XCUIApplication, timeout: TimeInterval) -> Bool {
+    let now = { ProcessInfo.processInfo.systemUptime }
+    var poll = SheetTransitionPoll(deadline: now() + timeout)
+    repeat {
+        if app.state == .runningForeground, let snapshot = try? button.snapshot(), snapshot.isEnabled {
+            let frame = snapshot.frame
+            if !frame.isEmpty, !frame.isInfinite, min(frame.width, frame.height) + 1e-9 >= 44,
+               app.frame.contains(frame), button.isHittable { return true }
+        }
+        guard let delay = poll.nextDelay(at: now()) else { break }
+        RunLoop.current.run(until: Date(timeIntervalSinceNow: delay))
+    } while now() < poll.deadline
+    return false
+}
+
 // A sheet can already be hittable while its controls are moving.
 // Measure the screen target at rest, including the compact sheet's scale.
 @MainActor
@@ -39,10 +57,22 @@ func assertSheetTarget(_ button: XCUIElement, _ name: String,
 // discovery and activation. Tap its settled, visible center once through the window.
 @MainActor
 func tapSheetTarget(_ button: XCUIElement, in app: XCUIApplication, _ name: String, titleBand: Bool = false,
+                    settledRow: SettledSessionRow? = nil,
                     file: StaticString = #filePath, line: UInt = #line) {
     let window = app.windows.firstMatch
-    guard let frame = assertSheetTarget(button, name, file: file, line: line) else { return }
+    let frame: CGRect
+    if let settledRow {
+        // Use the same two reads that checked the neighboring button.
+        frame = settledRow.row
+        assertTapSize(frame.size, name, file: file, line: line)
+    } else {
+        guard let measured = assertSheetTarget(button, name, file: file, line: line) else { return }
+        frame = measured
+    }
     let bounds = window.frame
+    if let settledRow, bounds != settledRow.window || app.state != .runningForeground {
+        return XCTFail("\(name) lost its settled window.", file: file, line: line)
+    }
     // The middle of a two-part session row can fall in the gap above the
     // activity card. Aim at its title while requiring the entire row.
     let target = titleBand ? frame.divided(atDistance: 44, from: .minYEdge).slice : frame
@@ -125,6 +155,62 @@ struct SheetTransitionPoll {
         guard time < deadline else { return nil }
         defer { interval = min(1, interval * 2) }
         return min(interval, deadline - time)
+    }
+}
+
+// On a cold launch the main button can become hittable while the rest of
+// the row is still settling. Require two complete reads in the same window.
+struct SettledSessionRow: Equatable {
+    let window: CGRect
+    let row: CGRect
+    private let actions: CGRect
+
+    typealias Sample = (window: CGRect, row: CGRect, actions: CGRect)
+
+    // One window snapshot keeps both button frames and enabled states on
+    // the same layout. Each separate property read can cost a second on CI.
+    // Hittability is a live XCTest query and is checked separately.
+    @MainActor
+    static func sample(in window: XCUIElement, rowID: String, actionsID: String) -> Sample? {
+        guard let snapshot = try? window.snapshot(), snapshot.elementType == .window else { return nil }
+        var pending = snapshot.children
+        var frames: [String: CGRect] = [:]
+        while let element = pending.popLast() {
+            pending.append(contentsOf: element.children)
+            guard element.elementType == .button else { continue }
+            let id = element.identifier
+            guard id == rowID || id == actionsID else { continue }
+            guard element.isEnabled, frames[id] == nil else { return nil }
+            frames[id] = element.frame
+        }
+        guard let row = frames[rowID], let actions = frames[actionsID] else { return nil }
+        return (snapshot.frame, row, actions)
+    }
+
+    private init?(_ sample: Sample) {
+        let (window, row, actions) = sample
+        guard !window.isEmpty, !window.isInfinite, window.contains(row), window.contains(actions),
+              min(row.width, row.height, actions.width, actions.height) + 1e-9 >= 44,
+              abs(row.minY - actions.minY) < 0.5, abs(row.maxX - actions.minX) < 0.5 else { return nil }
+        self.window = window
+        self.row = row
+        self.actions = actions
+    }
+
+    static func measure(now: () -> TimeInterval, pause: (TimeInterval) -> Void, read: () -> Sample?) -> Self? {
+        // On a cold simulator the first two successful accessibility
+        // reads took 15 and 23 seconds. Keep one deadline across both.
+        var poll = SheetTransitionPoll(deadline: now() + 60)
+        var previous: Self?
+        repeat {
+            let current = read().flatMap(Self.init)
+            guard now() < poll.deadline else { return nil }
+            if let current, current == previous { return current }
+            previous = current
+            guard let delay = poll.nextDelay(at: now()) else { return nil }
+            pause(delay)
+        } while now() < poll.deadline
+        return nil
     }
 }
 

@@ -25,6 +25,135 @@ def fixture(hz=60):
 
 
 class ReportTests(unittest.TestCase):
+    def with_targets(self, hz=120):
+        sample = fixture(hz)
+        sample["configuration"] = "release"
+        for scope in (sample, sample["menu"], sample["linkedMenu"]):
+            n = len(scope["mainThreadMs"])
+            scope.update(targetLeadMs=[6] * n, moveCostMs=[1] * n)
+        return sample
+
+    def with_reader(self, hz=120, idle=None):
+        sample = self.with_targets(hz)
+        n, start = 2 * hz, 4
+        idle = idle or hz
+        pos = [min(i, n - i) * 720 // n for i in range(n + 1)]
+        sample["readerVersion"] = 1
+        sample["reader"] = dict(
+            visibleThroughout=True, presentationMeasured=False, requestedHz=hz, targetHz=120,
+            idleHz=idle, idleIntervalsMs=[1000 / idle] * 24, rows=100, links=9,
+            deadlineStatus="estimate" if idle == hz == 120 else "unscored",
+            firstWheelIndex=start, measuredIntervalsMs=[1000 / hz] * (start + n),
+            mainThreadMs=[2] * (start + n), targetLeadMs=[6] * (start + n), moveCostMs=[1] * (start + n),
+            selectionCostMs=.8, replyCostMs=[.4] * 17, wheelCostMs=[.2] * n,
+            wheelReplyIndices=[(i * n + 15) // 16 - 1 for i in range(1, 17)],
+            positions=pos, afterInput=pos[1:], documentHeights=[900] * (n + 1), gridPositions=[0] * (n + 1),
+            scrollPointsTraversed=720)
+        return sample
+
+    def test_reader_pairs_each_live_reply_with_its_wheel_and_keeps_layout_delay(self):
+        sample = self.with_reader()
+        sample["freshProcess"] = copy.deepcopy(sample)
+        reader = sample["reader"]
+        i = reader["firstWheelIndex"] + reader["wheelReplyIndices"][0]
+        reader["moveCostMs"][i] = 6
+        reader["targetLeadMs"][0] = -1
+        reader["measuredIntervalsMs"][i] = 18
+        text = report([sample], require_pair=True)
+        self.assertIn("| Suite | Reader from selection | 244 | 1 | 1 | 0 |", text)
+        self.assertIn("| Suite | Reader wheel and reply | 16 | 0 | 1 | 0 |", text)
+        self.assertIn("| Suite 1 | 120.00 | 0.80 | 0.40 | 33.33 | 0.20 | 0.40 | 2/244 |", text)
+        self.assertIn("| Fresh 1 | 120.00 | 0.80 | 0.40 | 33.33 | 0.20 | 0.40 | 0/244 |", text)
+        self.assertIn("Presentation was not measured", text)
+        self.assertEqual(report([sample], require_pair=True), text)
+
+    def test_slow_reader_cadence_keeps_diagnostics_without_a_120_hz_result(self):
+        for sample in (self.with_reader(59), self.with_reader(60), self.with_reader(120, idle=60)):
+            self.assertIn("| Unscored |", report([sample]))
+            sample["reader"]["deadlineStatus"] = "estimate"
+            with self.assertRaisesRegex(ValueError, "reader deadline status"):
+                report([sample])
+        self.assertNotIn("Reader wheel", report([self.with_targets()]))
+
+    def test_reader_receipts_require_consistent_work_and_geometry(self):
+        for field, value in (("firstWheelIndex", 1), ("idleHz", 110), ("targetHz", 60),
+                             ("visibleThroughout", False), ("presentationMeasured", True),
+                             ("links", 0), ("rows", 50), ("selectionCostMs", 2), ("scrollPointsTraversed", 0)):
+            sample = self.with_reader()
+            sample["reader"][field] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                report([sample])
+        for field, value in (("positions", 0), ("documentHeights", 950), ("gridPositions", 12),
+                             ("afterInput", -2), ("wheelReplyIndices", 2), ("wheelCostMs", 3),
+                             ("replyCostMs", .9), ("idleIntervalsMs", 0), ("targetLeadMs", True)):
+            sample = self.with_reader()
+            sample["reader"][field][1] = value
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                report([sample])
+        sample = self.with_reader()
+        # Even a monotone, round-trip sweep can cover too little ground.
+        reader = sample["reader"]
+        reader["positions"] = [x * .75 for x in reader["positions"]]
+        reader["afterInput"] = reader["positions"][1:]
+        reader["scrollPointsTraversed"] *= .75
+        with self.assertRaisesRegex(ValueError, "reader continuity"):
+            report([sample])
+        sample = self.with_reader()
+        del sample["reader"]
+        with self.assertRaisesRegex(ValueError, "visible reader"):
+            report([sample])
+        with self.assertRaisesRegex(ValueError, "mixed reader coverage"):
+            report([self.with_targets(), self.with_reader()])
+
+    def test_a_late_start_is_distinct_from_a_slow_move_and_work_after_return(self):
+        sample = self.with_targets()
+        sample["freshProcess"] = copy.deepcopy(sample)
+        # A late callback can follow a move that returned before its target.
+        sample["measuredIntervalsMs"][0] = 23
+        sample["targetLeadMs"][1] = -1
+        sample["moveCostMs"][2] = 6
+        sample["moveCostMs"][3] = 6.5
+        sample["moveCostMs"][sample["updateSampleIndices"][0]] = 8
+        sample["linkedMenu"]["targetLeadMs"][-1] = 0
+        text = report([sample], require_pair=True)
+        self.assertIn("release", text)
+        self.assertIn("| Suite | First | 240 | 1 | 2 | 1 |", text)
+        self.assertIn("| Suite | On edit | 16 | 0 | 1 | 0 |", text)
+        self.assertIn("| Suite | Menu with links | 240 | 1 | 0 | 0 |", text)
+        self.assertIn("| Fresh | First | 240 | 0 | 0 | 0 |", text)
+        self.assertIn("presentation", text)
+
+    def test_no_partial_or_incompatible_target_reports(self):
+        for bad in (None, True, float("nan"), float("inf"), [], "2"):
+            sample = self.with_targets()
+            sample["menu"]["targetLeadMs"][1] = bad
+            with self.assertRaisesRegex(ValueError, "targetLeadMs"):
+                report([sample])
+        for bad in (-1, False, float("inf"), float("nan")):
+            sample = self.with_targets()
+            sample["moveCostMs"][0] = bad
+            with self.assertRaisesRegex(ValueError, "moveCostMs"):
+                report([sample])
+        sample = self.with_targets()
+        del sample["linkedMenu"]["targetLeadMs"]
+        with self.assertRaisesRegex(ValueError, "targetLeadMs"):
+            report([sample])
+        sample = self.with_targets()
+        sample["targetLeadMs"].pop()
+        with self.assertRaisesRegex(ValueError, "targetLeadMs"):
+            report([sample])
+        sample = self.with_targets()
+        with self.assertRaisesRegex(ValueError, "configuration"):
+            report([sample, dict(sample, configuration="debug")])
+        with self.assertRaisesRegex(ValueError, "configuration"):
+            report([dict(sample, freshProcess=fixture(120))])
+        with self.assertRaisesRegex(ValueError, "configuration"):
+            report([dict(sample, configuration="custom")])
+        del sample["configuration"]
+        with self.assertRaisesRegex(ValueError, "configuration"):
+            report([sample])
+        self.assertNotIn("No time at entry", report([fixture()]))
+
     def test_slow_suite_cannot_hide_a_clean_fresh_process_or_move_the_first_sample(self):
         sample = fixture()
         sample["freshProcess"] = copy.deepcopy(sample)
