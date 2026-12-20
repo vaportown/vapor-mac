@@ -32,12 +32,15 @@ final class MissionScheduleTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "mission-schedule-review"
         app.launch()
-        func capture(_ name: String) {
-            XCTAssertEqual(app.state, .runningForeground)
+        func attachScreen(_ name: String) {
             let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             image.name = name
             image.lifetime = .keepAlways
             add(image)
+        }
+        func capture(_ name: String) {
+            XCTAssertEqual(app.state, .runningForeground)
+            attachScreen(name)
         }
         func target(_ id: String, _ name: String) -> XCUIElement {
             let button = app.buttons[id]
@@ -54,7 +57,7 @@ final class MissionScheduleTests: XCTestCase {
                   let frame = assertSheetTarget(start, "Edit schedule"),
                   app.state == .runningForeground, app.frame.contains(frame),
                   start.isEnabled, start.isHittable else {
-                capture("ios-interval-edit-unavailable")
+                attachScreen("schedule-edit-unavailable")
                 XCTFail("Edit schedule did not settle in the active Mission.")
                 return false
             }
@@ -64,7 +67,7 @@ final class MissionScheduleTests: XCTestCase {
         guard openSchedule() else { return }
         let draft = app.descendants(matching: .any)["vapor.schedule.draft"]
         guard draft.waitForExistence(timeout: 8) else {
-            capture("ios-interval-draft-missing")
+            attachScreen("schedule-draft-missing")
             return XCTFail("A single tap on Edit schedule did not open the draft.")
         }
         XCTAssertEqual(draft.value as? String, "Check every two hours.")
