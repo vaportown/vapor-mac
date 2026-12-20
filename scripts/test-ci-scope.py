@@ -202,6 +202,162 @@ class CIScopeTests(unittest.TestCase):
                     calls.append(call(command, timeout=60, check=True))
                 self.assertEqual(run.call_args_list, calls)
 
+    def test_static_onboarding_launch_recovers_only_a_timely_live_checkpoint(self):
+        import json
+        import time
+        from unittest.mock import patch
+        replay = self.checkpoint_script()
+        shell = (ROOT / "scripts/replay-ios.sh").read_text()
+        # The checkpoint script owns onboarding's one launch. Do not erase
+        # stale evidence or also launch it from the shell.
+        loop = shell.split('scenario="${pair%%:*}"', 1)[1].split('python3 -IB - "$CHECKPOINT"', 1)[0]
+        guarded = re.findall(r'if \[\[ "\$scenario" != onboarding \]\]; then\n(.*?)\n    fi', loop, re.S)
+        self.assertEqual(len(guarded), 2)
+        for block, action in zip(guarded, ('rm -f "$CHECKPOINT"', 'preview_control 120 launch "$TASK_DEVICE" "$BUNDLE_ID"')):
+            self.assertEqual(loop.count(action), 1)
+            self.assertIn(action, block)
+
+        device = "7B503864-C080-45A9-8C92-140258C35135"
+        bundle = "town.vapor.ios"
+        approved = ("ready", "cold", "delayed", "timeout")
+        before_launch = ("stale", "alias", "other-device", "release", "other-bundle", "broken-link")
+        for case in (*approved, *before_launch, "explicit-error", "late-ack", "bad-ack", "wrong-ack-pid",
+                     "missing", "late", "predates", "wrong-screen", "bad-pid", "missing-pid", "wrong-pid",
+                     "signed-in", "error", "account", "failed", "network", "boolean-counter", "keychain",
+                     "push", "link", "hard-link", "early-timeout",
+                     "unbooted", "unavailable", "other-runtime", "other-data", "other-app", "dead",
+                     "old-process", "new-process", "restarted", "changed", "verification-timeout", "bad-image"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                root = Path(folder).resolve()
+                home, app = root / "data", root / "Vapor.app"
+                app.mkdir()
+                (app / "Vapor").touch()
+                source, dest = home / "Documents/preview-checkpoint.json", root / "01-ios-onboarding.json"
+                source.parent.mkdir(parents=True)
+                if case == "stale":
+                    source.write_text("{}")
+                if case == "broken-link":
+                    source.symlink_to(root / "missing")
+                runner = root / "runner.json"
+                owned = "booted" if case == "alias" else device
+                runner.write_text(json.dumps(dict(ownedSimulator=owned, runtime="ios",
+                                                  previewBuild="Release" if case == "release" else "Debug")))
+                args = ["-", str(source), str(dest), "onboarding", "other" if case == "other-device" else owned,
+                        "other" if case == "other-bundle" else bundle, ""]
+                actions = []
+                start_ns = 1_800_000_000_000_000_000
+                now = 0
+
+                def checkpoint(seconds):
+                    result = dict(scenario="tasks" if case == "wrong-screen" else "onboarding",
+                                  passed=case != "failed", signedIn=case == "signed-in",
+                                  hasError=case == "error", accountCount=int(case == "account"),
+                                  processIdentifier=True if case == "bad-pid" else 7230,
+                                  networkAttempts=False if case == "boolean-counter" else int(case == "network"),
+                                  keychainLoaded=case == "keychain", pushRegistrationRequested=case == "push")
+                    if case == "missing-pid":
+                        result.pop("processIdentifier")
+                    if case == "link":
+                        source.symlink_to(root / "outside")
+                    source.write_text(json.dumps(result))
+                    if case == "hard-link":
+                        os.link(source, root / "outside")
+                    stamp = start_ns + int(seconds * 10**9)
+                    os.utime(source, ns=(stamp, stamp))
+
+                def wait(seconds):
+                    nonlocal now
+                    self.assertGreater(seconds, 0)
+                    now += seconds
+                    self.assertLessEqual(now, 240.001)
+                    if case == "delayed" and now >= 77 and not source.exists():
+                        checkpoint(now)
+
+                def run(command, *, timeout, **options):
+                    nonlocal now
+                    self.assertGreater(timeout, 0)
+                    if command == ["check-frame"]:
+                        actions.append("check")
+                        self.assertEqual(options["stdin"].read(), b"onboarding image")
+                        return subprocess.CompletedProcess(command, 1 if case == "bad-image" else 0)
+                    self.assertTrue(options["check"])
+                    if command[0] == "/bin/ps":
+                        self.assertIn("123" if case == "wrong-ack-pid" else "7230", command)
+                        self.assertLessEqual(timeout, 5)
+                        actions.append("pid")
+                        if case == "dead":
+                            raise subprocess.CalledProcessError(1, command)
+                        if case == "changed":
+                            source.write_text("{}")
+                        after = {"old-process": -1, "new-process": 240}.get(case, 1)
+                        if case == "restarted" and actions.count("pid") == 2:
+                            after += 1
+                        stamp = time.strftime("%a %b %d %H:%M:%S %Y", time.localtime(start_ns // 10**9 + after))
+                        return subprocess.CompletedProcess(command, 0, f"{stamp} {app}/Vapor\n")
+                    self.assertEqual(command[:2], ["xcrun", "simctl"])
+                    action = command[2]
+                    actions.append(action)
+                    if action == "launch":
+                        self.assertEqual(command[3:], [device, bundle])
+                        self.assertEqual(options["env"]["SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO"], "onboarding")
+                        self.assertEqual(timeout, 240)
+                        if case in ("ready", "cold", "delayed", "late-ack", "bad-ack", "wrong-ack-pid"):
+                            now = {"cold": 155, "late-ack": 231}.get(case, 2)
+                            if case not in ("delayed", "late-ack"):
+                                checkpoint(now)
+                            pid = "123" if case == "wrong-ack-pid" else "7230"
+                            return subprocess.CompletedProcess(command, 0, "" if case == "bad-ack" else f"{bundle}: {pid}\n")
+                        now = 120 if case == "early-timeout" else timeout
+                        if case != "missing":
+                            checkpoint({"predates": -1, "late": 241}.get(case, now - 1))
+                        if case == "explicit-error":
+                            raise subprocess.CalledProcessError(1, command)
+                        partial = b"town.vapor.ios: 999" if case == "wrong-pid" else None
+                        raise subprocess.TimeoutExpired(command, timeout, output=partial)
+                    if action == "list":
+                        self.assertEqual(command[3:], ["devices", "-j"])
+                        self.assertLessEqual(timeout, 15)
+                        row = dict(udid=device, state="Shutdown" if case == "unbooted" else "Booted",
+                                   isAvailable=case != "unavailable")
+                        if case == "verification-timeout":
+                            now += 46
+                        devices = {"wrong" if case == "other-runtime" else "ios": [row]}
+                        return subprocess.CompletedProcess(command, 0, json.dumps(dict(devices=devices)))
+                    self.assertEqual(command[3], device)
+                    if action == "get_app_container":
+                        self.assertEqual(command[4], bundle)
+                        self.assertLessEqual(timeout, 15)
+                        path = {"app": app, "data": home}[command[-1]]
+                        return subprocess.CompletedProcess(command, 0, str(root if case == "other-" + command[-1] else path))
+                    self.assertEqual(command[2:-1], ["io", device, "screenshot"])
+                    command[-1].write_bytes(b"onboarding image")
+                    return subprocess.CompletedProcess(command, 0)
+
+                with patch("sys.argv", args), patch.dict(os.environ, VAPOR_IOS_FRAME_CHECK="check-frame"), \
+                        patch("builtins.print"), patch("subprocess.run", run), patch("time.sleep", wait), \
+                        patch("time.time_ns", return_value=start_ns), patch("time.monotonic", lambda: now):
+                    if case in approved:
+                        exec(replay, {})
+                        self.assertEqual(actions[-2:], ["io", "check"])
+                        self.assertEqual(dest.with_suffix(".png").read_bytes(), b"onboarding image")
+                        self.assertEqual(dest.read_bytes(), source.read_bytes())
+                        self.assertEqual(json.loads(runner.read_text()).get("firstLaunchAcknowledgementTimedOut"),
+                                         True if case == "timeout" else None)
+                        if case == "timeout":
+                            self.assertEqual(actions[:-2], ["launch", "list", "pid", "get_app_container",
+                                                           "get_app_container", "pid"])
+                    else:
+                        failure = {"explicit-error": subprocess.CalledProcessError, "missing": subprocess.TimeoutExpired,
+                                   "early-timeout": subprocess.TimeoutExpired}
+                        for invalid in ("wrong-screen", "failed", "network", "boolean-counter", "keychain", "push"):
+                            failure[invalid] = AssertionError
+                        with self.assertRaises(failure.get(case, SystemExit)):
+                            exec(replay, {})
+                        self.assertFalse(dest.with_suffix(".png").exists())
+                        if case != "bad-image":
+                            self.assertNotIn("io", actions)
+                    self.assertEqual(actions.count("launch"), 0 if case in before_launch else 1)
+
     def test_slow_static_preview_requires_the_original_live_application(self):
         import json
         from unittest.mock import patch
@@ -665,6 +821,35 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('XCTAssertFalse(app.staticTexts["Time zone UTC"].exists)', after)
         self.assertIn('XCTAssertEqual(editor.value as? String, "Keep my draft")', after)
 
+    def test_prompt_history_types_once_after_the_search_keyboard_replaces_the_editor(self):
+        source = (ROOT / "ios/UITests/ComposerHistoryTests.swift").read_text()
+        test = source.split("func testSearchingPastPromptsPreservesTheNewDraft()", 1)[1].split("\n    }", 1)[0]
+        steps = [
+            'app.textViews["vapor.compose.prompt"]', 'enterText("Unsent rehearsal note", in: editor)',
+            "hideKeyboard.tap()", "hideKeyboard.waitForNonExistence(", "keyboard.waitForNonExistence(",
+            'app.textFields["vapor.composer.history.search"]', "openHistory(in: app)",
+            "assertVisible(search, in: app)", "tapHistorySearch(search,", "guard keyboard.waitForExistence(",
+            "!hideKeyboard.exists", r"search.wait(for: \.isHittable", "search.isEnabled",
+            'capture("failed-history-search-focus"', "return XCTFail(", "assertVisible(search, in: app, typing: true)",
+            'enterText("realy", in: search)', "assertVisible(match, in: app, typing: true)",
+            'capture("ios-recent-search"', "match.tap()",
+        ]
+        positions = [test.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(test.count("tapHistorySearch(search,"), 1)
+        focus = source.split("private func tapHistorySearch(", 1)[1].split("\n    }", 1)[0]
+        for check in ("measureSheetTarget(", "field.isEnabled", "field.isHittable", "result.stable",
+                      "app.state == .runningForeground", "bounds.contains(frame)", "frame.midX", "frame.midY"):
+            self.assertIn(check, focus)
+        self.assertEqual(focus.count(".tap()"), 1)
+        self.assertNotRegex(focus, r"assertTapSize|assertSheetTarget|tapSheetTarget")
+        self.assertEqual(test.count("enterText("), 2)
+        self.assertNotRegex(test, r"search\.tap\(|\.typeText\(|\.swipe|\b(?:while|repeat)\b")
+        self.assertEqual(test.count('XCTAssertEqual(editor.value as? String, "Unsent rehearsal note")'), 2)
+        helper = source.split("private func enterText(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(helper.count(".typeText("), 1)
+        self.assertIn("XCTAssertEqual(editor.value as? String, text,", helper)
+
     def test_draft_recovery_sends_once_to_a_settled_enabled_button(self):
         source = (ROOT / "ios/UITests/PromptDraftRecoveryTests.swift").read_text()
         self.assertNotIn('app.buttons["ios.prompt.send"].tap()', source)
@@ -856,7 +1041,23 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(launch.count("activityPoint(source, in: window, window: window, timeout: 15, minimumSide: 44)"), 1)
         self.assertEqual(launch.count(".tap()"), 1)
         self.assertNotRegex(launch, r"\b(for|while|repeat)\b")
-        self.assertLess(launch.index("sourcePoint.tap()"), launch.index("choices.waitForExistence(timeout: launchTimeout)"))
+        self.assertLess(launch.index("sourcePoint.tap()"), launch.index("waitForActivityChoices("))
+        self.assertIn('app.collectionViews["activityCollectionView"]', launch)
+        self.assertIn('window.otherElements["ShareSheet.RemoteContainerView"]', launch)
+        self.assertIn("waitForChoices: { choices.waitForExistence(timeout: $0) }", launch)
+        self.assertIn("guard loaded, app.state == .runningForeground, choices.exists", launch)
+        sheet = launch.split("sameRemoteSheet: {", 1)[1].split("\n            }", 1)[0]
+        for check in ("app.state == .runningForeground", "window.exists", "window.frame == bounds",
+                      "remote.exists", "!app.alerts.firstMatch.exists", "!save.exists", "!cancel.exists"):
+            self.assertIn(check, sheet)
+        helper = source.split("private func waitForActivityChoices(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("let deadline = now() + 90", helper)
+        self.assertIn("if waitForChoices(40)", helper)
+        self.assertLess(helper.index("guard now() < deadline, sameRemoteSheet()"),
+                        helper.index("let remaining = deadline - now()"))
+        self.assertIn("remaining > 0, waitForChoices(remaining)", helper)
+        self.assertIn("return sameRemoteSheet() && now() <= deadline", helper)
+        self.assertNotRegex(helper, r"\.tap\(|\b(?:for|while|repeat)\b")
         self.assertIn('capture("failed-share-sheet-" + phase)', launch)
         self.assertNotRegex(source, r'\b(?:share|link)\.tap\(\)|app\.buttons\["vapor\.fixture\.share-')
 
@@ -904,13 +1105,39 @@ class CIScopeTests(unittest.TestCase):
         helper = source.split("private func openBuildSession(", 1)[1].split("\n    }", 1)[0]
         self.assertEqual(helper.count("tapSheetTarget(row,"), 1)
         self.assertIn('tapSheetTarget(row, in: app, "Mac Studio build", titleBand: true', helper)
-        tap = (ROOT / "ios/UITests/TapTarget.swift").read_text().split("func tapSheetTarget(", 1)[1].split("\n}", 1)[0]
+        before, after = helper.split("tapSheetTarget(row,", 1)
+        self.assertIn('let rowID = "vapor.sessions.row.studio:studio-build"', before)
+        self.assertIn('let actionsID = "ios.sessions.actions.studio:studio-build"', before)
+        self.assertIn("let row = app.buttons[rowID]", before)
+        self.assertIn("let actions = app.buttons[actionsID]", before)
+        ready = before.split("guard let target = SettledSessionRow.measure(", 1)[1]
+        for check in ("app.state == .runningForeground", "row.isHittable", "actions.isHittable",
+                      "SettledSessionRow.sample(in: window, rowID: rowID, actionsID: actionsID)",
+                      "app.frame.contains(sample.row)", "return sample"):
+            self.assertIn(check, ready)
+        self.assertNotRegex(ready, r"(?:window|row|actions)\.(?:exists|isEnabled|frame)\b")
+        self.assertIn("settledRow: target", after)
+        self.assertNotRegex(helper, r"(?m)^\s*(?:repeat\s*\{|while\b|for\s+\w+\s+in\b)")
+        targets = (ROOT / "ios/UITests/TapTarget.swift").read_text()
+        settle = targets.split("struct SettledSessionRow:", 1)[1].split("\n}", 1)[0]
+        sample = settle.split("static func sample(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(sample.count("window.snapshot()"), 1)
+        for check in ("snapshot.elementType == .window", "snapshot.children", "element.children",
+                      "element.elementType == .button", "id == rowID || id == actionsID",
+                      "element.isEnabled", "frames[id] == nil", "frames[id] = element.frame",
+                      "let row = frames[rowID], let actions = frames[actionsID]", "return (snapshot.frame, row, actions)"):
+            self.assertIn(check, sample)
+        self.assertIn("SheetTransitionPoll(deadline: now() + 15)", settle)
+        self.assertIn("current == previous", settle)
+        self.assertNotIn(".tap()", settle)
+        tap = targets.split("func tapSheetTarget(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("bounds != settledRow.window", tap)
         self.assertIn("bounds.contains(frame)", tap)
         self.assertIn("frame.divided(atDistance: 44, from: .minYEdge).slice", tap)
         self.assertEqual(tap.count(".tap()"), 1)
         self.assertNotIn("row.coordinate(", helper)
         self.assertNotIn(".tap()", helper)
-        self.assertLess(helper.index("app.frame.contains(frame)"), helper.index("tapSheetTarget(row,"))
+        self.assertLess(helper.index("app.frame.contains(sample.row)"), helper.index("tapSheetTarget(row,"))
         self.assertLess(helper.index("tapSheetTarget(row,"), helper.index("heading.waitForExistence("))
         self.assertLess(helper.index("heading.waitForExistence("), helper.index("heading.wait(for:"))
         self.assertIn('toEqual: "Current turn"', helper)
@@ -1027,6 +1254,36 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual([name + ".png" for name in names], [step["image"] for step in steps[:len(names)]])
         helper = (ROOT / "ios/UITests/QuestionFrame.swift").read_text()
         self.assertIn('name == "ios-access-retry"', helper)
+
+    def test_cold_access_primes_the_selected_tab_before_one_refresh(self):
+        source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
+        case = source.split("func testAccessRetryThenSwitchMacAndChooseADifferentDestinationForTheDraft()", 1)[1]
+        start = case.split('capture("ios-access-retry")', 1)[0]
+        self.assertEqual(start.count("tapSheetTarget("), 2)
+        self.assertNotIn(".tap()", start)
+        self.assertNotIn("sleep(", start)
+        position = 0
+        for step in ('launch("access-retry")', "app.wait(for: .runningForeground", 'button("vapor.compact.tab.sessions")',
+                     '["ios.accessBanner"]', '["ios.access.unavailable"]', "sessions.isSelected", "sessions.isEnabled",
+                     "blocked.exists", "!unavailable.exists", "tapSheetTarget(sessions,", 'button("ios.access.refresh")',
+                     "app.state == .runningForeground", "sessions.isSelected", "blocked.exists", "!unavailable.exists",
+                     "refresh.isEnabled", "tapSheetTarget(refresh,", "guard unavailable.waitForExistence(timeout: 5)",
+                     'capture("ios-access-refresh-failed")', "return XCTFail",
+                     'XCTAssertFalse(app.buttons["vapor.sessions.row.studio:studio-review"].exists)'):
+            position = start.index(step, position) + len(step)
+
+    def test_access_settings_opens_from_the_unavailable_card_in_one_touch(self):
+        source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
+        flow = source.split('capture("ios-access-retry")', 1)[1].split('capture("ios-settings-retry")', 1)[0]
+        self.assertEqual(flow.count("tapSheetTarget("), 1)
+        self.assertNotIn(".tap()", flow)
+        self.assertNotIn("sleep(", flow)
+        position = 0
+        for step in ('button("ios.access.settings")', 'app.state == .runningForeground', "sessions.isSelected",
+                     "unavailable.exists", "settings.isEnabled", "tapSheetTarget(settings,", '["ios.settings.planStatus"]',
+                     "guard plan.waitForExistence(timeout: 5)", 'capture("ios-access-settings-failed")',
+                     "return XCTFail", 'XCTAssertEqual(plan.value as? String, "Unavailable")'):
+            position = flow.index(step, position) + len(step)
 
     def test_queue_cancellation_refocuses_before_typing_each_message_once(self):
         source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
@@ -1426,7 +1683,7 @@ class CIScopeTests(unittest.TestCase):
         phone = "12345678-90AB-4CDE-8123-0123456789AB"
         case = "SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse"
         forum = "SessionRowActionTests/testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal"
-        errors = ("", "owner", "device", "unexpected", "stale", "timeout", "empty", "missing", "assertion")
+        errors = ("", "owner", "device", "unexpected", "stale", "stale-receipt", "timeout", "empty", "missing", "assertion")
         checks = [((case,), failure) for failure in errors]
         checks += [((forum,), failure) for failure in errors]
         image = "SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage"
@@ -1502,7 +1759,9 @@ class CIScopeTests(unittest.TestCase):
                         if failure == "missing": break
                         nonce = f'12345678-90AB-4CDE-8123-{i:012X}'
                         response = frames / (nonce + ".png")
+                        receipt = frames / (nonce + ".accepted")
                         if failure == "stale": response.write_bytes(b"\x89PNG\r\n\x1a\nold")
+                        if failure == "stale-receipt": receipt.write_bytes(b"old")
                         data = {"device": phone if failure != "device" else "booted",
                                 "name": name if failure != "unexpected" else names[-1], "nonce": nonce}
                         request = frames / "writing"
@@ -1514,6 +1773,12 @@ class CIScopeTests(unittest.TestCase):
                         while not (frames / "failed").exists() and not (response.exists() and failure != "stale"):
                             self.assertLess(time.monotonic(), limit, f"No worker response for {name}")
                             time.sleep(0.01)
+                        if failure == "stale-receipt":
+                            self.assertEqual(receipt.read_bytes(), b"old")
+                        elif failure in ("unexpected", "device", "stale") or (failure == "interleave" and i == 1):
+                            self.assertFalse(receipt.exists())
+                        else:
+                            self.assertEqual(receipt.read_text(), json.dumps(data))
                         if failure and failure != "assertion" and (failure != "interleave" or i == 1): break
                         self.assertEqual(response.read_bytes(), b"\x89PNG\r\n\x1a\nframe")
                     return subprocess.CompletedProcess(args, 65 if failure == "assertion" else 0, "", "")
@@ -1524,7 +1789,7 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(result.returncode, 65)
                 else:
                     self.assertEqual(result.returncode == 0, not failure)
-                calls = 0 if failure in ("owner", "device", "unexpected", "stale", "missing") else (
+                calls = 0 if failure in ("owner", "device", "unexpected", "stale", "stale-receipt", "missing") else (
                     1 if failure in ("timeout", "empty", "interleave") else len(names))
                 self.assertEqual(actions, ([] if failure == "owner" else ["xcodebuild"]) + ["xcrun"] * calls)
 
@@ -1555,8 +1820,9 @@ class CIScopeTests(unittest.TestCase):
         plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
         phone = "12345678-90AB-4CDE-8123-0123456789AB"
         names = ("ios-question-review", "ios-question-check")
-        for duration, remaining, accepted in ((54, 150, True), (91, 150, False), (54, 46, False)):
-            with self.subTest(duration=duration, remaining=remaining), tempfile.TemporaryDirectory() as folder:
+        for duration, second, remaining, count in ((54, 29.7, 150, 2), (91, 0, 150, 0), (54, 0, 46, 0),
+                                                  (54, 46, 150, 1), (54, 30, 80, 1)):
+            with self.subTest(duration=duration, second=second, remaining=remaining), tempfile.TemporaryDirectory() as folder:
                 frames = Path(folder)
                 scope = {"__file__": str(script)}
                 with patch("sys.argv", [str(script), phone, folder, "session-details"]):
@@ -1572,19 +1838,26 @@ class CIScopeTests(unittest.TestCase):
                     nonlocal now
                     self.assertEqual(args[:-1], ["xcrun", "simctl", "io", phone, "screenshot"])
                     self.assertTrue(check)
+                    nonce = phone[:-1] + str(len(limits))
+                    self.assertFalse((frames / "request").exists())
+                    self.assertEqual(json.loads((frames / (nonce + ".accepted")).read_bytes()),
+                                     {"device": phone, "name": names[len(limits)], "nonce": nonce})
                     limits.append(timeout)
                     if len(limits) == 1:
                         now += duration
                         request(1)
+                    else:
+                        now += second
                     Path(args[-1]).write_bytes(b"\x89PNG\r\n\x1a\nframe")
 
                 request(0)
                 with patch("time.monotonic", lambda: now), patch("subprocess.run", capture):
                     scope["capture_checkpoints"](frames, phone, (names,), threading.Event(), remaining, saved)
-                self.assertEqual(limits, [90, 45] if accepted else [min(remaining, 90)])
-                self.assertEqual(saved, list(names) if accepted else [])
-                self.assertEqual((frames / "failed").exists(), not accepted)
-                self.assertEqual((frames / (phone[:-1] + "0.png")).exists(), accepted)
+                self.assertEqual(limits, [min(remaining, 90)] + ([min(45, remaining - duration)] if count else []))
+                self.assertEqual(saved, list(names[:count]))
+                self.assertEqual((frames / "failed").exists(), count < len(names))
+                for index in range(len(names)):
+                    self.assertEqual((frames / (phone[:-1] + str(index) + ".png")).exists(), index < count)
 
     def test_first_launch_proves_offline_readiness_before_xctest_without_retrying(self):
         import json

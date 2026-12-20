@@ -150,7 +150,7 @@ final class ComposerHistoryTests: XCTestCase {
         let intro = app.otherElements["UIContinuousPathIntroductionView"]
         if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
         let text = compact ? "Plan\nNext" : "Review the meeting\nKeep the draft"
-        enterDraft(text, in: prompt)
+        enterText(text, in: prompt)
         let hide = app.buttons["Hide keyboard"]
         XCTAssertTrue(hide.wait(for: \.isHittable, toEqual: true, timeout: 5), "No touch equivalent for Escape.")
         assertTapTarget(hide)
@@ -198,16 +198,36 @@ final class ComposerHistoryTests: XCTestCase {
         XCTAssertEqual(prompt.value as? String, text)
     }
 
-    private func enterDraft(_ text: String, in editor: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
+    private func enterText(_ text: String, in editor: XCUIElement, file: StaticString = #filePath, line: UInt = #line) {
         editor.typeText(text)
         let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: editor)
         // A slow accessibility read can finish after the predicate times out.
-        // Check the draft once in either case without typing or refocusing.
+        // Check the field once in either case without typing or refocusing.
         let result = XCTWaiter.wait(for: [typed], timeout: 5)
         guard result == .completed || result == .timedOut else {
-            return XCTFail("Draft read interrupted (\(result)).", file: file, line: line)
+            return XCTFail("Text read interrupted (\(result)).", file: file, line: line)
         }
         XCTAssertEqual(editor.value as? String, text, file: file, line: line)
+    }
+
+    // A single-line field may expose just the text rect. Use its settled
+    // center for focus without treating that rect as a button hit area.
+    private func tapHistorySearch(_ field: XCUIElement, in app: XCUIApplication,
+                                  file: StaticString = #filePath, line: UInt = #line) {
+        let result = measureSheetTarget(
+            now: { ProcessInfo.processInfo.systemUptime },
+            pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) },
+            read: { field.exists && field.isEnabled && field.isHittable ? field.frame : nil }
+        )
+        let window = app.windows.firstMatch
+        let bounds = window.frame
+        guard result.stable, let frame = result.frame, app.state == .runningForeground,
+              !bounds.isEmpty, bounds.contains(frame) else {
+            return XCTFail("Search prompts did not settle inside the window.", file: file, line: line)
+        }
+        let offset = CGVector(dx: (frame.midX - bounds.minX) / bounds.width,
+                              dy: (frame.midY - bounds.minY) / bounds.height)
+        window.coordinate(withNormalizedOffset: offset).tap()
     }
 
     func testSearchingPastPromptsPreservesTheNewDraft() {
@@ -218,19 +238,30 @@ final class ComposerHistoryTests: XCTestCase {
         let newSession = app.buttons["New session"]
         XCTAssertTrue(newSession.waitForExistence(timeout: 8))
         newSession.tap()
-        let editor = app.textViews.firstMatch
+        let editor = app.textViews["vapor.compose.prompt"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.tap()
-        editor.typeText("Unsent rehearsal note")
+        enterText("Unsent rehearsal note", in: editor)
         let hideKeyboard = app.buttons["Hide keyboard"]
         XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 4))
         hideKeyboard.tap()
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(hideKeyboard.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
         let search = app.textFields["vapor.composer.history.search"]
         XCTAssertFalse(search.exists)
         openHistory(in: app)
         assertVisible(search, in: app)
-        search.tap()
-        search.typeText("realy")
+        // Opening history scrolls the field into view. Tap its settled center
+        // once and require a fresh keyboard without the prompt accessory.
+        tapHistorySearch(search, in: app)
+        guard keyboard.waitForExistence(timeout: 10), !hideKeyboard.exists,
+              search.wait(for: \.isHittable, toEqual: true, timeout: 5), search.isEnabled else {
+            capture("failed-history-search-focus", in: app)
+            return XCTFail("Search prompts did not take keyboard focus.")
+        }
+        assertVisible(search, in: app, typing: true)
+        enterText("realy", in: search)
         let match = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", "Review relay changes")).firstMatch
         XCTAssertTrue(match.waitForExistence(timeout: 6))
         assertVisible(search, in: app, typing: true)

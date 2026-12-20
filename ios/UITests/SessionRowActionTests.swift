@@ -1870,7 +1870,9 @@ final class SessionRowActionTests: XCTestCase {
     // coordinates. XCTest can resolve a row again while synthesizing a tap.
     @discardableResult
     private func openBuildSession(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-        let row = app.buttons["vapor.sessions.row.studio:studio-build"]
+        let rowID = "vapor.sessions.row.studio:studio-build"
+        let actionsID = "ios.sessions.actions.studio:studio-build"
+        let row = app.buttons[rowID]
         func failed(_ message: String) -> XCUIElement {
             if app.state == .runningForeground {
                 let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -1884,34 +1886,38 @@ final class SessionRowActionTests: XCTestCase {
         guard app.wait(for: .runningForeground, timeout: 10) else {
             return failed("The session list did not enter the foreground.")
         }
-        let deadline = ProcessInfo.processInfo.systemUptime + 15
-        repeat {
-            if row.exists && row.isHittable {
-                let frame = row.frame
-                if !frame.isEmpty, app.frame.contains(frame) {
-                    tapSheetTarget(row, in: app, "Mac Studio build", titleBand: true, file: file, line: line)
-                    let heading = app.staticTexts["ios.activity.heading"]
-                    guard heading.waitForExistence(timeout: 8) else {
-                        let actions = app.buttons["Open session"].exists && app.buttons["Close"].exists
-                        return failed("No activity after opening the build at \(frame). Actions open: \(actions).")
-                    }
-                    guard heading.wait(for: \.label, toEqual: "Current turn", timeout: 8) else {
-                        return failed("The build opened without its current turn.")
-                    }
-                    // Both review flows open the real session panel. Only scripted
-                    // activity previews have a Next button to advance the clock.
-                    let mode = app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""
-                    let destination = ["app-design", "kept-session"].contains(mode)
-                        ? app.buttons["vapor.panel.new"] : app.buttons["ios.preview.next"]
-                    guard destination.wait(for: \.isHittable, toEqual: true, timeout: 8) else {
-                        return failed("The current turn opened without its expected session control.")
-                    }
-                    return row
-                }
+        let window = app.windows.firstMatch
+        let actions = app.buttons[actionsID]
+        guard let target = SettledSessionRow.measure(
+            now: { ProcessInfo.processInfo.systemUptime },
+            pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: $0)) },
+            read: {
+                guard app.state == .runningForeground,
+                      let sample = SettledSessionRow.sample(in: window, rowID: rowID, actionsID: actionsID),
+                      app.frame.contains(sample.row), row.isHittable, actions.isHittable else { return nil }
+                return sample
             }
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
-        } while ProcessInfo.processInfo.systemUptime < deadline
-        return failed("The full Mac Studio build row did not appear on screen.")
+        ) else {
+            return failed("The Mac Studio build row and its actions did not settle in the foreground window.")
+        }
+        tapSheetTarget(row, in: app, "Mac Studio build", titleBand: true, settledRow: target, file: file, line: line)
+        let heading = app.staticTexts["ios.activity.heading"]
+        guard heading.waitForExistence(timeout: 8) else {
+            let menuOpen = app.buttons["Open session"].exists && app.buttons["Close"].exists
+            return failed("No activity after opening the build at \(target.row). Actions open: \(menuOpen).")
+        }
+        guard heading.wait(for: \.label, toEqual: "Current turn", timeout: 8) else {
+            return failed("The build opened without its current turn.")
+        }
+        // Both review flows open the real session panel. Only scripted
+        // activity previews have a Next button to advance the clock.
+        let mode = app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""
+        let destination = ["app-design", "kept-session"].contains(mode)
+            ? app.buttons["vapor.panel.new"] : app.buttons["ios.preview.next"]
+        guard destination.wait(for: \.isHittable, toEqual: true, timeout: 8) else {
+            return failed("The current turn opened without its expected session control.")
+        }
+        return row
     }
 
     // spec[verify notification.browser.private] spec[verify view.browser.pin]
