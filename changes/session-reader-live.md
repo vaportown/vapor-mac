@@ -1,1 +1,0 @@
-- Keep the session title and controls in place as the latest reply updates, even in a narrow window.
