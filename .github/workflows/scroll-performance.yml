@@ -56,7 +56,10 @@ jobs:
         timeout-minutes: 36
         env:
           VAPOR_SCROLL_RECEIPT: ${{ runner.temp }}/release-scroll/run-1.json
-        run: bash scripts/check-apple.sh release "$SCROLL_TEST"
+        run: |
+          set -euo pipefail
+          python3 -IB scripts/test-scroll-report.py DisplayBuildTests
+          bash scripts/check-apple.sh release "$SCROLL_TEST"
 
       - name: Repeat twice with the same binary in separate processes
         timeout-minutes: 6
