@@ -23,6 +23,10 @@ final class AutomaticSummaries {
         var reserved: Int64?
         var lastGenerated: UInt64?
         var lastIssue: String?
+        var fallbacks: [Backup]?
+        var supportedFallbacks: [Backup]?
+        var subscriptionEstimates: Bool?
+        var overTurnLimit: Bool?
 
         var undecided: Bool { !enabled && since == 0 && (revision ?? 0) == 0 }
         var remaining: Int64 { max(0, daily - used) }
@@ -30,7 +34,7 @@ final class AutomaticSummaries {
         var reasoning: String { effort ?? "low" }
 
         var valid: Bool {
-            guard used >= 0, (0...used).contains(reserved ?? 0),
+            guard validDestinations, used >= 0, (0...used).contains(reserved ?? 0),
                   (hostID == nil) == (revision == nil) else { return false }
             if let revision {
                 guard let hostID, !hostID.isEmpty, hostID.utf8.count <= 256,
@@ -41,7 +45,12 @@ final class AutomaticSummaries {
                       let lastIssue, ["", "model", "capacity", "unavailable"].contains(lastIssue),
                       reserved != nil else { return false }
             }
-            if !enabled { return source == "off" && daily == 0 && perTurn == 0 }
+            return validChoice
+        }
+
+        var validChoice: Bool {
+            if !enabled { return source == "off" && daily == 0 && perTurn == 0 && backups.isEmpty }
+            guard backups.isEmpty || (source == "all" && selection == "sonnet" && reasoning == "low") else { return false }
             return ["claude", "all"].contains(source) && (1...100_000_000).contains(perTurn)
                 && (perTurn...10_000_000_000).contains(daily)
                 && daily.isMultiple(of: 1_000_000) && perTurn.isMultiple(of: 1_000_000)
@@ -49,17 +58,17 @@ final class AutomaticSummaries {
 
         func matches(_ other: Policy) -> Bool {
             enabled == other.enabled && source == other.source && daily == other.daily && perTurn == other.perTurn
-                && selection == other.selection && reasoning == other.reasoning
+                && selection == other.selection && reasoning == other.reasoning && backups == other.backups
         }
 
         func sameDecision(as other: Policy) -> Bool {
-            matches(other) && since == other.since && revision == other.revision
+            matches(other) && since == other.since && revision == other.revision && supportedFallbacks == other.supportedFallbacks
                 && SessionIdentity.same(hostID, other.hostID)
         }
 
         // The host reserves a whole turn before it starts. A positive
         // balance can be too small for another reservation.
-        var hasRoomForTurn: Bool { enabled && daily >= perTurn && used <= daily - perTurn }
+        var hasRoomForTurn: Bool { enabled && overTurnLimit != true && daily >= perTurn && used <= daily - perTurn }
 
         /// Policy explains eligibility, not the state of a particular model call.
         func guidance(for provider: ProviderKind) -> String {
@@ -67,7 +76,11 @@ final class AutomaticSummaries {
             if source == "claude" && provider != .claude {
                 return "Claude Code only. To include \(provider.displayName), choose Change settings and review the sources."
             }
+            if overTurnLimit == true { return Self.overLimitNotice }
             guard hasRoomForTurn else { return "Waiting for fuel. The remaining daily allowance won’t cover a turn." }
+            if !backups.isEmpty, let lastIssue, ["model", "capacity"].contains(lastIssue) {
+                return "No selected summary helper was available at the last check. You can still read the original reply."
+            }
             if lastIssue == "model" { return "Waiting for the selected model and reasoning effort. Review Intelligence in Settings." }
             if lastIssue == "capacity" { return "The last summary is waiting for a signed-in Claude login with available capacity." }
             return "On for new conversations. Earlier conversations show a short reply when available."
@@ -78,6 +91,8 @@ final class AutomaticSummaries {
             case enabled, source, since, daily = "daily_microfuel", perTurn = "per_turn_microfuel", used = "used_microfuel"
             case hostID = "host_id", revision, model, effort, reserved = "reserved_microfuel"
             case lastGenerated = "last_generated_at_secs", lastIssue = "last_issue"
+            case fallbacks, supportedFallbacks = "supported_fallbacks"
+            case subscriptionEstimates = "subscription_estimates", overTurnLimit = "over_turn_limit"
         }
     }
 
@@ -127,9 +142,13 @@ final class AutomaticSummaries {
     private(set) var checkedModels = false
     var selection = "sonnet"
     var effort = "low"
+    var backups: Set<Backup> = []
     var supportsSelection: Bool { policy?.revision != nil }
     var choices: [String] { catalog?.levels(for: selection) ?? [] }
-    var canSend: Bool { !supportsSelection || (!checkingModels && choices.contains(effort)) }
+    var canSend: Bool {
+        guard backups.isEmpty || (allowsBackups && backups.isSubset(of: offeredBackups)) else { return false }
+        return !supportsSelection || (!checkingModels && (choices.contains(effort) || canEditWithoutClaude))
+    }
 
     init(expectedHost: String? = nil, requiresCatalog: Bool = false) {
         self.expectedHost = expectedHost
@@ -161,7 +180,7 @@ final class AutomaticSummaries {
     private(set) var saveUnconfirmed = false
 
     var needsClientHelp: Bool {
-        supportsSelection && (saveUnconfirmed || (checkedModels && !checkingModels && catalog == nil))
+        supportsSelection && (saveUnconfirmed || (checkedModels && !checkingModels && catalog == nil && !canEditWithoutClaude))
     }
 
     @ObservationIgnored private var refreshPending = false
@@ -195,6 +214,9 @@ final class AutomaticSummaries {
             if let revision = reviewed.revision, let host = reviewed.hostID {
                 if target.enabled { args += ["--model", target.selection, "--effort", target.reasoning] }
                 args += ["--if-host", host, "--if-revision", String(revision)]
+                if target.enabled, reviewed.supportedFallbacks != nil {
+                    args += ["--fallbacks", target.backups.isEmpty ? "none" : target.backups.map(\.rawValue).joined(separator: ",")]
+                }
             }
             return args
         }
@@ -212,6 +234,7 @@ final class AutomaticSummaries {
             if supportsSelection {
                 target.model = selection
                 target.effort = effort
+                if policy.supportedFallbacks != nil { target.fallbacks = selectedBackups }
             }
             guard !target.matches(policy) else { return nil }
         } else { return nil }
@@ -220,7 +243,8 @@ final class AutomaticSummaries {
 
     @discardableResult
     func apply(_ change: Change, run: Run) async -> Bool {
-        guard !busy, let policy, policy.sameDecision(as: change.reviewed), change.target.valid else { return false }
+        guard !busy, let policy, policy.sameDecision(as: change.reviewed), change.target.validChoice,
+              offeredBackups.filter(change.target.backups.contains) == change.target.backups else { return false }
         await request(change, run: run)
         return !failed && !changedElsewhere && !saveUnconfirmed && self.policy?.matches(change.target) == true
     }
@@ -232,6 +256,7 @@ final class AutomaticSummaries {
         perTurn = policy.enabled ? String(policy.perTurn / 1_000_000) : "2"
         selection = policy.selection
         effort = policy.reasoning
+        backups = Set(policy.backups)
     }
 
     private func request(_ change: Change?, run: Run) async {
@@ -475,8 +500,10 @@ struct SummaryFuelUsage: View {
                 Text("\(MissionFuel.format(policy.used - reserved)) measured · \(MissionFuel.format(reserved)) reserved · \(MissionFuel.format(policy.remaining)) left")
                     .monospacedDigit().fixedSize(horizontal: false, vertical: true)
             }
-            Text("Up to \(MissionFuel.format(policy.perTurn)) fuel per turn. Resets at midnight UTC.")
-            if !policy.hasRoomForTurn {
+            Text("\(MissionFuel.format(policy.perTurn)) fuel reserved per turn. Resets at midnight UTC.")
+            if policy.overTurnLimit == true {
+                Text(AutomaticSummaries.Policy.overLimitNotice).font(VaporFont.reading(12))
+            } else if !policy.hasRoomForTurn {
                 Text("Another turn needs more fuel. A measured charge replaces the reservation when a call settles.")
                     .font(VaporFont.reading(12)).fixedSize(horizontal: false, vertical: true)
             }

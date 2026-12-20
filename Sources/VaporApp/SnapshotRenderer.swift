@@ -508,6 +508,46 @@ enum SnapshotRenderer {
             guard reads == 1 else { throw CocoaError(.userCancelled) }
         }
         return [before.path, after.path, staged.path, allowance.path, session.path]
+            + (try renderSummaryBackups(in: folder))
+    }
+
+    // spec[verify helper.vendor-setting] spec[verify helper.no-step-up]
+    private static func renderSummaryBackups(in folder: URL) throws -> [String] {
+        let limited = Data(#"{"host_id":"studio","availability":"limited","models":[]}"#.utf8)
+        let status = Data(#"{"enabled":false,"source":"off","daily_microfuel":0,"per_turn_microfuel":0,"used_microfuel":0,"since":0,"host_id":"studio","revision":0,"model":"sonnet","effort":"low","reserved_microfuel":0,"last_generated_at_secs":0,"last_issue":"","fallbacks":[],"supported_fallbacks":["codex","agy","opencode"],"subscription_estimates":false,"over_turn_limit":false}"#.utf8)
+        var wrote = false
+        let form = AutomaticSummaryForm(host: "studio", catalog: true) { args in
+            switch args {
+            case ["history", "auto-summaries", "status"]: return status
+            case ["history", "auto-summaries", "models"]: return limited
+            default: wrote = true; throw CocoaError(.userCancelled)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(VaporTheme.panelBg)
+        .transaction { $0.disablesAnimations = true }
+        .environment(\.accessibilityEnabled, true)
+        let initial = folder.appendingPathComponent("summary-no-backups.png")
+        let narrow = folder.appendingPathComponent("summary-local-backup.png")
+        let wide = folder.appendingPathComponent("summary-backup-order.png")
+        try renderPNG(view: form, to: initial, size: CGSize(width: 380, height: 750)) { host in
+            _ = try element(in: host, id: "vapor.summaries.backup.codex")
+            let send = try element(in: host, id: "vapor.summaries.send")
+            guard send.isAccessibilityEnabled?() == false else { throw failure("Unexpected recipient") }
+        }
+        for (file, width, choices) in [(narrow, 320, ["opencode"]), (wide, 552, ["opencode", "agy", "codex"])] {
+            try renderPNG(view: form, to: file, size: CGSize(width: width, height: 860)) { host in
+                for control in ["sources"] + choices.map({ "backup." + $0 }) {
+                    let toggle = try element(in: host, id: "vapor.summaries." + control, enabled: true)
+                    guard toggle.accessibilityPerformPress?() == true else { throw failure("Cannot select " + control) }
+                }
+                _ = try element(in: host, text: "Allow Sonnet and selected backups", enabled: true)
+                _ = try element(in: host, text: "The OpenCode option uses an installed Ollama model on this Mac. It never calls OpenRouter.")
+            }
+        }
+        guard !wrote else { throw failure("Reviewing backups must never grant access") }
+        return [initial.path, narrow.path, wide.path]
     }
 
     #endif
