@@ -180,7 +180,8 @@ public struct SurfaceFeed: Sendable {
         return update
     }
 
-    public mutating func apply(_ frame: SurfaceFrame, state: inout PoolState, now: UInt64) -> SurfaceUpdate {
+    public mutating func apply(_ frame: SurfaceFrame, state: inout PoolState, now: UInt64,
+                               delivered: NeedsYouNotificationSnapshot? = nil) -> SurfaceUpdate {
         if let update = metadata(frame, state: state) { return update }
         var update = SurfaceUpdate()
         // The shared client schedules a fresh read of every resource on connection.
@@ -217,7 +218,7 @@ public struct SurfaceFeed: Sendable {
                 case .snapshot, .leaseAcquired, .leaseReleased, .accountUpdated, .usageObserved, .limitHit: poolEvents.append(entry)
                 default: break
                 }
-                update.intents = PoolReducer.reduce(state: &state, event: event, nowSecs: now, hostId: host)
+                update.intents = PoolReducer.reduce(state: &state, event: event, nowSecs: now, hostId: host, delivered: delivered)
                 switch event {
                 case .taskUpdated, .taskRemoved: update.confirmedTasks = true
                 default: break
