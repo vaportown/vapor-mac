@@ -5,17 +5,6 @@ import XCTest
 
 enum BackgroundAction { case home, openSimulatorSettings }
 
-// Only switch to Settings while it is still alive on the disposable
-// simulator. If iOS reclaimed it, activate() would start a cold launch
-// which can time out inside XCTest before Vapor's state is checked.
-func scheduleRetry(settings state: XCUIApplication.State) -> BackgroundAction? {
-    switch state {
-    case .runningBackground, .runningBackgroundSuspended: .openSimulatorSettings
-    case .runningForeground: nil
-    default: .home
-    }
-}
-
 @MainActor
 func pressHomeToBackground(_ app: XCUIApplication, retry: BackgroundAction = .home) -> Bool {
     pressHomeToBackground(state: { app.state }, retry: retry) { action in
@@ -24,15 +13,15 @@ func pressHomeToBackground(_ app: XCUIApplication, retry: BackgroundAction = .ho
         case .home:
             XCUIDevice.shared.press(.home)
         case .openSimulatorSettings:
-            let settings = XCUIApplication(bundleIdentifier: "com.apple.Preferences")
-            let fallback = scheduleRetry(settings: settings.state)
-            // The state lookup can outlast the original Home transition.
-            let current = app.state
-            guard current == .runningForeground else { return current }
-            switch fallback {
-            case .openSimulatorSettings: settings.activate()
-            case .home: XCUIDevice.shared.press(.home)
-            case nil: break
+            // Use the owned simulator runner only. A simctl command
+            // receipt does not establish that Vapor left the foreground.
+            do {
+                if try QuestionFrame.request("ios-interval-background") == nil {
+                    XCUIDevice.shared.press(.home)
+                }
+            } catch {
+                XCTFail("Could not switch away from the schedule preview. \(error)")
+                return .unknown
             }
         }
         #else

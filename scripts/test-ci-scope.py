@@ -2332,6 +2332,8 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(args, command)
                     self.assertTrue(0 < timeout <= 1200)
                     frames = Path(options["env"]["TEST_RUNNER_VAPOR_QUESTION_FRAMES"])
+                    expected = journey == "draft-recovery" and (schedule in cases or review in cases)
+                    self.assertEqual((frames / "schedule-switch").is_file(), expected)
                     self.assertEqual(frames.name, phone)
                     for i, name in enumerate(names):
                         if failure == "missing": break
@@ -2485,14 +2487,109 @@ class CIScopeTests(unittest.TestCase):
                     else:
                         self.assertFalse(reply.exists())
 
-    def test_only_the_owned_schedule_simulator_prepares_the_fallback_before_xctest(self):
+    def test_interval_switch_needs_the_return_checkpoint_and_preserves_every_screen(self):
+        import json
+        import threading
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        source = script.read_text()
+        plan = compile(source[:source.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        phone = "12345678-90AB-4CDE-8123-0123456789AB"
+        action = "ios-interval-background"
+        names = ("ios-interval-draft", "ios-interval-return", "ios-interval-resume")
+        for fault in ("none", "home", "early", "duplicate", "timeout", "stale", "ended", "wrong-device",
+                      "no-permit", "wrong-pid", "overrun", "late", "cancel", "replaced", "extra", "next", "replaced-reply"):
+            with self.subTest(fault=fault), tempfile.TemporaryDirectory() as folder:
+                frames = Path(folder)
+                scope = {"__file__": str(script)}
+                with patch("sys.argv", [str(script), phone, folder, "draft-recovery"]):
+                    exec(plan, scope)
+                (frames / "runner.json").write_text(json.dumps({"ownedSimulator": phone, "previewBuild": "Debug"}))
+                stop = threading.Event()
+                now = 100
+                calls, saved = [], []
+                steps = list(names)
+                if fault != "home":
+                    steps.insert(1 if fault == "early" else 2, action)
+                if fault == "duplicate":
+                    steps.insert(3, action)
+                receipt = frames / (phone[:-1] + "2.activated")
+                if fault != "no-permit":
+                    (frames / "schedule-switch").touch()
+
+                def next_frame(_):
+                    if not steps:
+                        return True
+                    name = steps.pop(0)
+                    index = 3 if name == action and calls else len(saved)
+                    item = {"device": "other" if name == action and fault == "wrong-device" else phone,
+                            "name": name, "nonce": phone[:-1] + str(index + (1 if calls and name != action else 0))}
+                    if name == action and fault == "extra":
+                        item["app"] = "example"
+                    if name == action and fault == "stale":
+                        receipt.touch()
+                    if name == action and fault == "ended":
+                        (frames / "finished").write_text(names[0])
+                    (frames / "request").write_text(json.dumps(item))
+                    return False
+
+                def booted(device, timeout):
+                    nonlocal now
+                    self.assertEqual(device, phone)
+                    self.assertEqual(timeout, 30)
+                    now += 31 if fault == "late" else 5
+                    if fault == "replaced":
+                        receipt.with_suffix(".accepted").write_bytes(b"changed")
+                    if fault == "next":
+                        (frames / "request").write_bytes(b"{}")
+                    if fault == "cancel":
+                        stop.set()
+                    return True
+
+                def perform(args, *, check, timeout, **opts):
+                    nonlocal now
+                    self.assertTrue(check)
+                    if args[2] == "io":
+                        self.assertEqual(args[3:5], [phone, "screenshot"])
+                        Path(args[-1]).write_bytes(b"\x89PNG\r\n\x1a\n")
+                        return
+                    self.assertEqual(args, ["xcrun", "simctl", "launch", phone, "com.apple.Preferences"])
+                    self.assertEqual(saved, list(names[:2]))
+                    self.assertEqual(timeout, 25)
+                    calls.append(args)
+                    if fault == "timeout":
+                        raise subprocess.TimeoutExpired(args, timeout)
+                    if fault == "replaced-reply":
+                        receipt.with_suffix(".accepted").write_bytes(b"changed")
+                    if fault == "overrun":
+                        now += 26
+                    return subprocess.CompletedProcess(args, 0, stdout="com.apple.Preferences: " +
+                                                       ("0" if fault == "wrong-pid" else "123"))
+
+                scope.update(booted=booted, print=lambda *a, **kw: None)
+                with patch("time.monotonic", lambda: now), patch.object(stop, "wait", next_frame), \
+                        patch("subprocess.run", perform):
+                    scope["capture_checkpoints"](frames, phone, [names], stop, 130, saved)
+                ok = fault in ("none", "home")
+                launched = fault in ("none", "timeout", "duplicate", "wrong-pid", "overrun", "replaced-reply")
+                self.assertEqual(len(calls), int(launched))
+                self.assertEqual((frames / "failed").exists(), not ok)
+                self.assertEqual(saved, list(names) if ok else list(names[:1 if fault == "early" else 2]))
+                if fault != "stale":
+                    self.assertEqual(receipt.exists(), fault in ("none", "duplicate"))
+                if fault == "none":
+                    self.assertEqual(receipt.read_bytes(), receipt.with_suffix(".accepted").read_bytes())
+
+    def test_only_the_owned_schedule_simulator_can_switch_away_from_a_live_preview(self):
         import json
         from unittest.mock import patch
         script = ROOT / "scripts/replay-ios-share.py"
         source = script.read_text()
-        start = source.index("        confirm_first_launch(phone,")
-        end = source.index("        attempt = run_prebuilt", start)
-        self.assertIn("prepare_schedule_switch(phone, output, journey)", source[start:end])
+        home = (ROOT / "ios/UITests/HomePress.swift").read_text()
+        self.assertNotIn("settings.activate()", home)
+        self.assertIn('QuestionFrame.request("ios-interval-background")', home)
+        self.assertIn("app.wait(for: .runningBackground, timeout: 6)", home)
+        self.assertNotIn("switch_schedule_preview", source[source.index("with tempfile.TemporaryDirectory()"):])
         plan = compile(source[:source.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
         phone = "12345678-90AB-4CDE-8123-0123456789AB"
         for case in ("draft-recovery", "ci", "share-text", "host-access", "wrong-device", "release",
@@ -2509,8 +2606,9 @@ class CIScopeTests(unittest.TestCase):
                 }))
                 name = case if case in ("ci", "share-text", "host-access") else "draft-recovery"
                 def prepare():
-                    scope["prepare_schedule_switch"](device, output, name)
-                with patch.dict(scope, {"booted": lambda d: d == phone and case != "not-booted"}), \
+                    scope["switch_schedule_preview"](device, output, name, 90, lambda: True)
+                with patch.dict(scope, {"booted": lambda d, timeout: d == phone and case != "not-booted"}), \
+                        patch("time.monotonic", return_value=0), \
                         patch("subprocess.run") as launch:
                     launch.return_value.stdout = {"bad-pid": "com.apple.Preferences: 0",
                                                   "wrong-app": "example: 2"}.get(case, "com.apple.Preferences: 239\n")
@@ -2518,8 +2616,9 @@ class CIScopeTests(unittest.TestCase):
                         launch.side_effect = subprocess.TimeoutExpired("simctl", 90)
                     if case == "error":
                         launch.side_effect = subprocess.CalledProcessError(1, "simctl")
-                    if case in ("alias", "wrong-device", "release", "not-booted", "wrong-app", "bad-pid"):
-                        with self.assertRaises(SystemExit):
+                    if case in ("alias", "wrong-device", "release", "not-booted", "wrong-app", "bad-pid",
+                                "ci", "share-text", "host-access"):
+                        with self.assertRaises(ValueError):
                             prepare()
                     elif case in ("error", "timeout"):
                         with self.assertRaises(subprocess.SubprocessError):
