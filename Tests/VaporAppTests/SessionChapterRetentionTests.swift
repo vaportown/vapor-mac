@@ -83,7 +83,7 @@ final class SessionChapterRetentionTests: XCTestCase {
                 var seen = Set<ObjectIdentifier>()
                 var labels: [String] = []
                 var headings: [String] = []
-                while let item = pending.popLast(), seen.count < 512 {
+                while seen.count < 512, let item = pending.popLast() {
                     guard seen.insert(ObjectIdentifier(item)).inserted else { continue }
                     let spoken = [#selector(NSView.accessibilityLabel), #selector(NSView.accessibilityValue)]
                         .compactMap { key -> String? in
@@ -145,7 +145,7 @@ final class SessionChapterRetentionTests: XCTestCase {
         func control(_ id: String? = nil, text: String? = nil) -> AnyObject? {
             var pending: [NSObject] = [view]
             var seen = Set<ObjectIdentifier>()
-            while let item = pending.popLast(), seen.count < 512 {
+            while seen.count < 512, let item = pending.popLast() {
                 guard seen.insert(ObjectIdentifier(item)).inserted else { continue }
                 func read(_ key: Selector) -> String? {
                     item.responds(to: key) ? item.perform(key)?.takeUnretainedValue() as? String : nil
