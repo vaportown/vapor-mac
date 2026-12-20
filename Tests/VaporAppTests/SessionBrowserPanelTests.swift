@@ -131,12 +131,20 @@ final class SessionBrowserPanelTests: XCTestCase {
             await editor.send(draft) { true }
             XCTAssertEqual(browser.sent, ["Increase the contrast. Browser context: vapor-browser context " +
                                          (element ? browser.picked : browser.document)])
+            let receipt = try XCTUnwrap(editor.items.first)
+            XCTAssertEqual(receipt.text, "Increase the contrast.")
+            XCTAssertEqual(receipt.phase, .queued)
             XCTAssertEqual(browser.calls, ["refresh"])
             XCTAssertNil(editor.browserAttachment)
             XCTAssertTrue(editor.draft.isEmpty)
             editor.draft = "Increase the contrast."
             editor.attach(attachment)
             XCTAssertNil(editor.intent, "A second view cannot repeat a queued reply")
+            editor.removeBrowserAttachment()
+            XCTAssertNotNil(editor.intent, "Text alone is a different instruction")
+            editor.draft = try XCTUnwrap(browser.sent.first)
+            XCTAssertNil(editor.intent, "The host would receive the same bytes even without an attachment")
+            XCTAssertEqual(browser.sent.count, 1)
         }
     }
 
