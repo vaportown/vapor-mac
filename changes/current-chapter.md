@@ -1,1 +1,0 @@
-- Keep selected text on the same line while Vapor checks a new reply against the local chapter history.
