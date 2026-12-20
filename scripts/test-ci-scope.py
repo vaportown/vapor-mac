@@ -1493,12 +1493,21 @@ class CIScopeTests(unittest.TestCase):
         flow = source.split('capture("ios-access-retry")', 1)[1].split('capture("ios-settings-retry")', 1)[0]
         self.assertEqual(flow.count("tapSheetTarget("), 1)
         self.assertNotIn(".tap()", flow)
+        self.assertNotIn(".press(", flow)
         self.assertNotIn("sleep(", flow)
+        helper = (ROOT / "ios/UITests/TapTarget.swift").read_text()
+        touch = helper.split("func tapSheetTarget(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("briefPress: Bool = false", touch)
+        self.assertIn("if briefPress { point.press(forDuration: 0.15) } else { point.tap() }", touch)
+        self.assertEqual(touch.count(".press("), 1)
+        self.assertEqual(touch.count(".tap()"), 1)
         position = 0
         for step in ('button("ios.access.settings")', 'app.state == .runningForeground', "sessions.isSelected",
-                     "unavailable.exists", "settings.isEnabled", "tapSheetTarget(settings,", '["ios.settings.planStatus"]',
+                     "unavailable.exists", "settings.isEnabled", "tapSheetTarget(settings,", "briefPress: true",
+                     '["ios.settings.planStatus"]',
                      "guard plan.waitForExistence(timeout: 5)", 'capture("ios-access-settings-failed")',
-                     "return XCTFail", 'XCTAssertEqual(plan.value as? String, "Unavailable")'):
+                     "return XCTFail", 'XCTAssertTrue(app.buttons["vapor.compact.tab.settings"].isSelected)',
+                     'XCTAssertFalse(sessions.isSelected)', 'XCTAssertEqual(plan.value as? String, "Unavailable")'):
             position = flow.index(step, position) + len(step)
 
     def test_queue_cancellation_refocuses_before_typing_each_message_once(self):
