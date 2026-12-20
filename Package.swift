@@ -148,8 +148,14 @@ targets.append(
 targets.append(.testTarget(name: "VaporMLTests", dependencies: ["VaporML", "VaporMacCore", "ClefHalfPrecision", vaporAgents]))
 // The XPC adapter over an anonymous listener in this process: no launchd, no service launch.
 targets.append(.testTarget(name: "VaporSpeechXPCTests", dependencies: ["VaporSpeechXPC", "VaporSpeech"]))
-targets.append(.testTarget(name: "VaporAppTests", dependencies: ["VaporApp", "VaporUI", "VaporML", "VaporSpeechXPC", "VaporTabLink", vaporAgents],
-                           resources: [.copy("MediaFixtures")]))
+let appTestDependencies: [Target.Dependency] = ["VaporApp", "VaporUI", "VaporML", "VaporSpeechXPC", "VaporTabLink", vaporAgents]
+#if VAPOR_SCROLL_MEASUREMENT
+// Build only the display probes when measuring the optimized app. The rest
+// of the suite uses snapshot helpers that are present only in Debug.
+targets.append(.testTarget(name: "VaporAppTests", dependencies: appTestDependencies, path: "Tests/VaporAppTests/Scroll"))
+#else
+targets.append(.testTarget(name: "VaporAppTests", dependencies: appTestDependencies, resources: [.copy("MediaFixtures")]))
+#endif
 #endif
 
 // Keep diagnostics strict on shipped Swift sources and their tests. Passing

@@ -5,11 +5,45 @@
 """No window, display link or live sessions are needed for this check."""
 
 import copy
+import os
 import runpy
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
 report = runpy.run_path(str(Path(__file__).with_name("scroll-report.py")))["report"]
+
+
+class DisplayBuildTests(unittest.TestCase):
+    def test_only_a_filtered_release_scroll_run_builds_the_measurement_sources(self):
+        visible = "VaporAppTests.DisplayScrollTests/testVisibleSessionListAtDisplayRate"
+        reader = "VaporAppTests.ReaderDisplayPassTests"
+        focused = "-c release --target VaporAppTests -Xbuild-tools-swiftc -DVAPOR_SCROLL_MEASUREMENT"
+        with tempfile.TemporaryDirectory() as folder:
+            scripts = Path(folder) / "scripts"
+            scripts.mkdir()
+            runner = scripts / "check-apple.sh"
+            runner.write_bytes(Path(__file__).with_name(runner.name).read_bytes())
+            # Stop before resolving packages or starting XCTest, including on a Mac.
+            (scripts / "apple-toolchain.sh").write_text('vapor_swift_test_build() { echo "$*"; exit 37; }\n')
+            env = dict(os.environ, VAPOR_SCROLL_RECEIPT=str(Path(folder) / "scroll.json"))
+            for arguments, expected in [
+                (["release", visible], focused),
+                (["release", reader], focused),
+                (["release", reader + "/testWheelVisitsTheSameExtentAtEveryDisplayRate"], focused),
+                (["debug", visible], "-c debug --build-tests"),
+                ([], "-c debug --build-tests"),
+                (["release"], "-c release --build-tests"),
+                (["release", "VaporAppTests"], "-c release --build-tests"),
+                (["release", reader + "Other"], "-c release --build-tests"),
+                (["release", "VaporMLTests.DisplayScrollTests"], "-c release --build-tests"),
+            ]:
+                with self.subTest(arguments=arguments):
+                    run = subprocess.run(["bash", runner, *arguments], env=env, text=True,
+                                         capture_output=True, timeout=10)
+                    self.assertEqual(run.returncode, 37, run.stderr)
+                    self.assertEqual(run.stdout.strip(), expected)
 
 
 def fixture(hz=60):
