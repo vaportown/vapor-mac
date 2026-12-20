@@ -308,6 +308,7 @@ public struct VaporMarkdown: View {
     private let isTitle: Bool
     private let ink: Color
     private var savedImage: ForumImagePreview?
+    private var fillsWidth = true
     @StateObject private var reading = MarkdownReading()
 
     public init(_ source: String, size: CGFloat? = nil, isTitle: Bool = false, ink: Color = VaporTheme.ink) {
@@ -319,6 +320,14 @@ public struct VaporMarkdown: View {
         #else
         self.size = size ?? 14
         #endif
+    }
+
+    /// Short requests hug their text. Keep the proposed width as a limit
+    /// so long requests wrap, and let code and tables use all the space.
+    package func fittingRequest(_ request: Bool = true) -> Self {
+        var view = self
+        view.fillsWidth = !request
+        return view
     }
 
     static func savedPost(_ source: String, image: ForumImagePreview?) -> Self {
@@ -368,7 +377,7 @@ public struct VaporMarkdown: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [reading] height in
             if ready { reading.rememberHeight(height, for: projection) }
         }
-        .frame(maxWidth: .infinity, minHeight: ready ? nil : reading.renderedHeight, alignment: .topLeading)
+        .frame(maxWidth: fillsWidth ? .infinity : nil, minHeight: ready ? nil : reading.renderedHeight, alignment: .topLeading)
         .foregroundStyle(ink)
         .lineLimit(nil)
         .textSelection(.enabled)

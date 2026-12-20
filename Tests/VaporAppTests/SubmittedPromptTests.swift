@@ -43,8 +43,8 @@ final class SubmittedPromptTests: XCTestCase {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         var copied: String?
-        func reader(_ text: String, title: Bool = false) -> some View {
-            VaporSubmittedPrompt(text, isTitle: title) { copied = $0 }
+        func reader(_ text: String, title: Bool = false, conversation: Bool = false) -> some View {
+            VaporSubmittedPrompt(text, isTitle: title, inConversation: conversation) { copied = $0 }
                 .frame(width: width).environment(\.accessibilityEnabled, true)
         }
         let prompt = "    let title = **exact**\n\n- First **item**\n- Second \u{65}\u{301}  \n"
@@ -73,10 +73,11 @@ final class SubmittedPromptTests: XCTestCase {
                 return node.value(forKey: "accessibilityValue") as? String
             }
         }
-        func press(_ id: String) throws {
+        func press(_ id: String, named label: String? = nil) throws {
             let item: AnyObject = try XCTUnwrap(elements().first { node in
                 (node as AnyObject).accessibilityIdentifier?() == id
             })
+            if let label { XCTAssertEqual(item.accessibilityLabel?(), label) }
             XCTAssertTrue(item.accessibilityPerformPress?() == true)
         }
         XCTAssertTrue(values().contains { $0.contains("let title = **exact**") })
@@ -84,11 +85,11 @@ final class SubmittedPromptTests: XCTestCase {
         XCTAssertLessThanOrEqual(host.fittingSize.width, width + 1)
         try press("vapor.main.detail.copyPrompt")
         XCTAssertTrue(try XCTUnwrap(copied).utf8.elementsEqual(prompt.utf8))
-        try press("vapor.prompt.original")
+        try press("vapor.prompt.original", named: "Show original")
         XCTAssertTrue(values().contains { $0.utf8.elementsEqual(prompt.utf8) })
         host.rootView = reader(String(decoding: prompt.utf8, as: UTF8.self))
         XCTAssertTrue(values().contains { $0.utf8.elementsEqual(prompt.utf8) })
-        try press("vapor.prompt.original")
+        try press("vapor.prompt.original", named: "Show formatted")
         XCTAssertTrue(values().contains("First item"))
 
         let long = String(repeating: "- **One**\n", count: 20) + "Last paragraph"
@@ -120,6 +121,29 @@ final class SubmittedPromptTests: XCTestCase {
         XCTAssertTrue(values().contains { $0.hasPrefix("## Waiting for formatting") })
         try press("vapor.prompt.original")
         XCTAssertTrue(values().contains { $0.utf8.elementsEqual(queued.utf8) })
+        try press("vapor.main.detail.copyPrompt")
+        XCTAssertTrue(try XCTUnwrap(copied).utf8.elementsEqual(queued.utf8))
+
+        let followup = "**Yes**"
+        host.rootView = reader(followup, conversation: true)
+        XCTAssertTrue(values().contains("Yes"))
+        let label: AnyObject = try XCTUnwrap(elements().first {
+            $0.responds(to: NSSelectorFromString("accessibilityValue")) &&
+                $0.value(forKey: "accessibilityValue") as? String == "Yes"
+        })
+        let frame = try XCTUnwrap(label.accessibilityFrame?())
+        let panel = window.convertToScreen(host.convert(host.bounds, to: nil))
+        XCTAssertGreaterThan(frame.minX, panel.midX)
+        XCTAssertLessThanOrEqual(frame.maxX, panel.maxX)
+        try press("vapor.prompt.original", named: "Show original prompt")
+        XCTAssertTrue(values().contains(followup))
+        try press("vapor.main.detail.copyPrompt")
+        XCTAssertEqual(copied, followup)
+        try press("vapor.prompt.original", named: "Show formatted prompt")
+        XCTAssertTrue(values().contains("Yes"))
+        host.rootView = reader(queued, conversation: true)
+        try press("vapor.prompt.fold")
+        XCTAssertLessThanOrEqual(host.fittingSize.width, width + 1)
         try press("vapor.main.detail.copyPrompt")
         XCTAssertTrue(try XCTUnwrap(copied).utf8.elementsEqual(queued.utf8))
     }

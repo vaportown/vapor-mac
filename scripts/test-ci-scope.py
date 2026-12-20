@@ -1527,7 +1527,8 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('let mode = app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"]', helper)
         self.assertIn('let destination = ["app-design", "kept-session"].contains(mode)', helper)
         self.assertIn('? app.buttons["vapor.panel.new"] : app.buttons["ios.preview.next"]', helper)
-        self.assertIn(r"destination.wait(for: \.isHittable, toEqual: true", helper)
+        self.assertIn("waitForToolbarButton(destination, in: app,", helper)
+        self.assertNotIn(".isHittable", helper.split("let destination =", 1)[1])
 
     def test_new_tab_in_a_folded_session_targets_the_button_once_and_confirms_apps(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
@@ -1537,6 +1538,8 @@ class CIScopeTests(unittest.TestCase):
         self.assertNotIn(".coordinate(", helper)
         self.assertNotIn("tapSheetTarget(", helper)
         before, after = helper.split("button.press(forDuration: 0.15)")
+        self.assertNotIn(".isHittable", before)
+        self.assertLess(before.index("waitForToolbarButton(button, in: app,"), before.index("assertSheetTarget(button,"))
         for check in ('identifier: "vapor.panel.new"', '"New tab"', '"Collapsed"', '!expand.exists',
                       'assertSheetTarget(button,', 'frame.contains(frame)'):
             self.assertIn(check, before)

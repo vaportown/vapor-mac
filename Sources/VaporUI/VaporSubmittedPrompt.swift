@@ -164,11 +164,14 @@ private struct PromptBody: View {
         } else {
             // spec[impl markdown.rich.shared]
             VaporMarkdown(document.source.text, size: isTitle ? 15 : size, isTitle: isTitle)
+                .fittingRequest(inConversation && !isTitle)
         }
     }
 
     private var actions: some View {
-        VaporActionRow {
+        let action = original ? "Show formatted" : "Show original"
+        let copyTarget = inConversation ? max(20, touch) : touch
+        return VaporActionRow {
             if document.collapsible {
                 Button {
                     expanded.toggle()
@@ -182,9 +185,10 @@ private struct PromptBody: View {
                 original.toggle()
                 expanded = true
             } label: {
-                Text(original ? "Show formatted" : "Show original")
+                Text(inConversation ? (original ? "Formatted" : "Original") : action)
                     .frame(minWidth: touch, minHeight: touch).contentShape(Rectangle())
             }
+            .accessibilityLabel(inConversation ? action + " prompt" : action)
             .accessibilityIdentifier("vapor.prompt.original")
             Button {
                 copy(document.source.text)
@@ -192,11 +196,12 @@ private struct PromptBody: View {
             } label: {
                 HStack(spacing: 4) {
                     VaporGlyphIcon(glyph: copied ? .check : .copy, size: labelSize).accessibilityHidden(true)
-                    Text(copied ? "Copied" : "Copy")
+                    if !inConversation || copied { Text(copied ? "Copied" : "Copy") }
                 }
                 .foregroundStyle(copied ? VaporTheme.ok : VaporTheme.inkMuted)
-                .frame(minWidth: touch, minHeight: touch).contentShape(Rectangle())
+                .frame(minWidth: copyTarget, minHeight: copyTarget).contentShape(Rectangle())
             }
+            .help("Copy prompt")
             .accessibilityLabel(copied ? "Prompt copied" : "Copy prompt")
             .accessibilityHint("Copies the original prompt, including formatting.")
             .accessibilityIdentifier("vapor.main.detail.copyPrompt")

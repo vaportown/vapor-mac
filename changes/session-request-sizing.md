@@ -1,0 +1,1 @@
+- Short messages fit their text on the right of a conversation. The latest result stands out above the reply field, with quieter chapter context and the original text still available.

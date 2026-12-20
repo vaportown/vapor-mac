@@ -195,7 +195,10 @@ actor SessionMapEmbeddings {
     // Pending turns may carry both sides of a conversation even when no excerpt was requested.
     nonisolated static func generatedInputs(_ row: SessionSummary) -> [String] {
         guard row.hasDigest else { return [] }
-        let chapter = [row.chapter.title, row.chapter.summary].compactMap { $0 }
+        // A first turn above the helper limit can carry a placeholder
+        // title as well as a status. Neither describes the subject.
+        let title = row.chapter.title.map(TaskPresentation.oneLine) == "Summary unavailable" ? nil : row.chapter.title
+        let chapter = [title, row.chapter.summary].compactMap { $0 }
             .map(TaskPresentation.oneLine).filter(SessionChapters.isGenerated).joined(separator: " ")
         let latest = TaskPresentation.oneLine(row.latest.summary)
         var inputs = chapter.isEmpty ? [] : [chapter]
