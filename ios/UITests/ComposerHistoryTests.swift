@@ -164,8 +164,13 @@ final class ComposerHistoryTests: XCTestCase {
         app.launch()
         tapNewSession(in: app)
         let prompt = app.textViews["vapor.compose.prompt"]
-        XCTAssertTrue(prompt.wait(for: \.isHittable, toEqual: true, timeout: 8), "Prompt did not open.")
-        prompt.press(forDuration: 0.15)
+        // A live hit query can succeed while the text view is still moving.
+        // Require a visible editor and press its settled center exactly once.
+        guard waitForToolbarButton(prompt, in: app, timeout: 8) else {
+            capture("failed-escape-target", in: app)
+            return XCTFail("The prompt did not open in the active window.")
+        }
+        tapSheetTarget(prompt, in: app, "Prompt", briefPress: true)
         let intro = app.otherElements["UIContinuousPathIntroductionView"]
         if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
         let text = compact ? "Plan\nNext" : "Review the meeting\nKeep the draft"

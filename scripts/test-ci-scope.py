@@ -945,9 +945,13 @@ class CIScopeTests(unittest.TestCase):
         source = (ROOT / "ios/UITests/ComposerHistoryTests.swift").read_text()
         flow = source.split("private func leavePrompt(compact: Bool)", 1)[1].split("private func enterText(", 1)[0]
         self.assertEqual(flow.count("enterText(text, in: prompt)"), 1)
-        self.assertEqual(flow.count("prompt.press(forDuration: 0.15)"), 1)
-        self.assertNotIn("prompt.tap()", flow)
+        self.assertNotRegex(flow, r"prompt\.(?:press|tap)\(")
         before, after = flow.split("enterText(text, in: prompt)")
+        self.assertEqual(flow.count("tapSheetTarget(prompt,"), 1)
+        focus = 'tapSheetTarget(prompt, in: app, "Prompt", briefPress: true)'
+        self.assertLess(before.index("waitForToolbarButton(prompt, in: app, timeout: 8)"), before.index(focus))
+        self.assertLess(before.index(focus), before.index("keyboard.waitForExistence("))
+        self.assertIn('capture("failed-escape-target"', before)
         self.assertIn("keyboard.waitForExistence(timeout: 5)", before)
         for section in (before, after):
             self.assertIn("waitForToolbarButton(hide, in: app, timeout: 5)", section)
@@ -1289,6 +1293,12 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('app.buttons["Review shared item"].exists', entry)
         self.assertIn("app.state, .runningForeground", entry)
         self.assertEqual(entry.count("tapSheetTarget(button,"), 1)
+        self.assertIn('tapSheetTarget(button, in: app, "New session", briefPress: true', entry)
+        replay = source.split("func testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce()", 1)[1]
+        before = replay.split("prompt.tap()", 1)[0]
+        self.assertIn("guard prompt.waitForExistence(timeout: 10)", before)
+        self.assertIn('capture("failed-share-first-editor")', before)
+        self.assertIn("return XCTFail(", before)
         self.assertNotRegex(entry, r"\.tap\(|\b(?:while|repeat)\b")
         self.assertEqual(source.count("openComposer(in: app, after:"), 4)
         for phase in ("first-launch", "save-link", "add-link", "cancel-note"):

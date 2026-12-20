@@ -47,7 +47,7 @@ final class PromptShareTests: XCTestCase {
             XCTAssertFalse(app.buttons["Review shared item"].exists, noReview, file: file, line: line)
         }
         XCTAssertEqual(app.state, .runningForeground, file: file, line: line)
-        tapSheetTarget(button, in: app, "New session", file: file, line: line)
+        tapSheetTarget(button, in: app, "New session", briefPress: true, file: file, line: line)
     }
 
     private func compose() -> (XCUIApplication, String) {
@@ -473,7 +473,10 @@ final class PromptShareTests: XCTestCase {
     func testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce() {
         let (app, id) = compose()
         let prompt = app.textViews["vapor.compose.prompt"]
-        XCTAssertTrue(prompt.waitForExistence(timeout: 10))
+        guard prompt.waitForExistence(timeout: 10) else {
+            capture("failed-share-first-editor")
+            return XCTFail("The first New session press did not open the prompt for Share.")
+        }
         prompt.tap()
         let intro = app.otherElements["UIContinuousPathIntroductionView"]
         if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
