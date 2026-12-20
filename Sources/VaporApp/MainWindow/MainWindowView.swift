@@ -260,9 +260,11 @@ struct MainWindowView: View {
         let key = model.splitKey
         let chosen = model.splitWidth(for: key)
         let grid = panel ? (compact ? 0 : gridWidth(width, chosen: chosen)) : width
-        // A split reader is ready for input at its final width. Sliding or
-        // fading it keeps the workspace busy while the person starts reading.
-        let openingReader = !compact && model.pane == .sessions && model.panelSelection != nil
+        // Open a split reader at its final width. Its outgoing view still
+        // knows it was a reader after the selection clears, so give it no
+        // removal animation over the restored grid.
+        let splitReader = !compact && model.pane == .sessions && model.panelSelection != nil
+        let reveal: AnyTransition = reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity)
         return HStack(spacing: 0) {
             if !compact || !panel {
                 VStack(spacing: 0) {
@@ -306,12 +308,12 @@ struct MainWindowView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .background(VaporTheme.panelBg)
-                    .transition(reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity))
+                    .transition(splitReader ? .identity : reveal)
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("vapor.panel")
                 }
             }
-            .animation(openingReader ? nil : VaporMotion.animation(VaporMotion.reveal, reduceMotion: reduceMotion),
+            .animation(splitReader ? nil : VaporMotion.animation(VaporMotion.reveal, reduceMotion: reduceMotion),
                        value: panel)
         }
         .environment(\.vaporProjectLabels, SessionGridView.projectLabels(
