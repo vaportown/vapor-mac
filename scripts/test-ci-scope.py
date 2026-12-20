@@ -1318,19 +1318,28 @@ class CIScopeTests(unittest.TestCase):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         for test, edit, next_action in (
             ("KeepRunningSessionAndReviewANewPromptAfterRefusal", 'enterReviewText(text, in: prompt, app: app)', 'tap("done")'),
-            ("ReviewSessionTabsAfterAChangeAndKeepPersonalEdits", 'enterReviewText("Pocket", in: name, app: app)',
-             'app.buttons["vapor.panel.save"].wait('),
+            ("ReviewSessionTabsAfterAChangeAndKeepPersonalEdits",
+             'enterReviewText("Pocket", in: name, app: app, firstEditEnables: save)', 'save.wait('),
         ):
             case = source.split("func test" + test + "()", 1)[1].split("\n    }", 1)[0]
             self.assertNotIn(".typeText(", case, test)
             self.assertEqual(case.count(edit), 1, test)
             self.assertLess(case.index(edit), case.index(next_action), test)
+        self.assertIn('let save = app.buttons["vapor.panel.save"]', case)
+        self.assertLess(case.index(next_action), case.index('tap("vapor.panel.earlier")'))
+        self.assertLess(case.index('tap("vapor.panel.earlier")'), case.index('tap("vapor.panel.save")'))
         helper = source.split("private func enterReviewText(", 1)[1].split("\n    }", 1)[0]
         self.assertEqual(helper.count(".typeText("), 1)
-        self.assertLess(helper.index("UIContinuousPathIntroductionView"), helper.index("keyboard.waitForExistence"))
-        self.assertLess(helper.index("keyboard.waitForExistence"), helper.index("field.typeText(text)"))
-        self.assertLess(helper.index("field.typeText(text)"), helper.index('NSPredicate(format: "value == %@", text)'))
-        self.assertLess(helper.index("XCTWaiter.wait("), helper.index("XCTAssertEqual(field.value as? String, text"))
+        self.assertNotIn("while ", helper)
+        self.assertEqual(helper.count("typeOnce("), 3)  # Declaration and two disjoint parts.
+        actions = ["UIContinuousPathIntroductionView", "keyboard.waitForExistence", "field.typeText(input)",
+                   'NSPredicate(format: "value == %@", expected)', "XCTWaiter.wait(",
+                   "field.value as? String == expected", "toEqual: false", "typeOnce(first, expected: first)",
+                   "toEqual: true", "keyboard.exists", "field.value as? String == first",
+                   "String(text.dropFirst())", "typeOnce(remaining, expected: text)",
+                   "XCTAssertEqual(field.value as? String, text"]
+        positions = [helper.index(action) for action in actions]
+        self.assertEqual(positions, sorted(positions))
 
     def test_debug_device_preview_does_not_use_simulator_only_helpers(self):
         # The simulator job compiles both the fixture and its caller. On a

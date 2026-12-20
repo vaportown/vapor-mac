@@ -961,8 +961,9 @@ final class SessionRowActionTests: XCTestCase {
         tap("vapor.panel.edit")
         tap("vapor.panel.clear")
         let name = app.textFields["vapor.panel.name"]
-        enterReviewText("Pocket", in: name, app: app)
-        XCTAssertTrue(app.buttons["vapor.panel.save"].wait(for: \.isEnabled, toEqual: true, timeout: 8))
+        let save = app.buttons["vapor.panel.save"]
+        enterReviewText("Pocket", in: name, app: app, firstEditEnables: save)
+        XCTAssertTrue(save.wait(for: \.isEnabled, toEqual: true, timeout: 8))
         tap("vapor.form.hide-keyboard")
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
         tap("vapor.panel.earlier")
@@ -2002,9 +2003,10 @@ final class SessionRowActionTests: XCTestCase {
         checkQuestionWhileReadingALongPrompt(in: app)
     }
 
-    // A partial name or prompt can already enable the action. Enter it once
-    // and check the entire accessibility value before continuing.
+    // A partial name or prompt can already enable the action. Never replay
+    // a keystroke, and confirm the complete field before saving or sending.
     private func enterReviewText(_ text: String, in field: XCUIElement, app: XCUIApplication,
+                                 firstEditEnables save: XCUIElement? = nil,
                                  file: StaticString = #filePath, line: UInt = #line) {
         let introduction = app.otherElements["UIContinuousPathIntroductionView"]
         if introduction.waitForExistence(timeout: 2) { introduction.buttons["Continue"].tap() }
@@ -2012,11 +2014,33 @@ final class SessionRowActionTests: XCTestCase {
         guard keyboard.waitForExistence(timeout: 10), field.isHittable, field.isEnabled else {
             return XCTFail("The review editor did not open the keyboard.", file: file, line: line)
         }
-        field.typeText(text)
-        let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: field)
-        let result = XCTWaiter.wait(for: [typed], timeout: 6)
-        guard result == .completed || result == .timedOut else {
-            return XCTFail("Reading the review draft was interrupted (\(result)).", file: file, line: line)
+
+        func typeOnce(_ input: String, expected: String) -> Bool {
+            field.typeText(input)
+            let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: field)
+            let result = XCTWaiter.wait(for: [typed], timeout: 6)
+            guard result == .completed || result == .timedOut else { return false }
+            return app.state == .runningForeground && field.value as? String == expected
+        }
+
+        var remaining = text
+        if let save {
+            // The first character removes the validation message and enables
+            // Save. Wait for both the edit and the changed controls before
+            // sending the rest of the name. The prompt has no such transition.
+            let first = String(text.prefix(1))
+            guard text.count > 1, save.exists, save.wait(for: \.isEnabled, toEqual: false, timeout: 6),
+                  typeOnce(first, expected: first),
+                  save.wait(for: \.isEnabled, toEqual: true, timeout: 6),
+                  keyboard.exists, field.isHittable, field.value as? String == first else {
+                checkpoint("ios-layout-name-start", in: app)
+                return XCTFail("Expected the first character to enable Save in the tab editor.", file: file, line: line)
+            }
+            remaining = String(text.dropFirst())
+        }
+        guard typeOnce(remaining, expected: text) else {
+            checkpoint("ios-review-text-incomplete", in: app)
+            return XCTFail("The review editor did not accept the complete text.", file: file, line: line)
         }
         XCTAssertEqual(field.value as? String, text, file: file, line: line)
     }
