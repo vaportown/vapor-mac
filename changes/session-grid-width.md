@@ -1,0 +1,1 @@
+- Open or close a session without repeatedly resizing the grid as the reader slides into place.

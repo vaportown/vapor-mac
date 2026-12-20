@@ -239,6 +239,25 @@ extension SnapshotRenderer {
                 throw failure("The resumed prompt lost focus, selection, session or draft")
             }
         }
+        // The accessibility tree can expose the correct panel before it
+        // paints. The replay disables animations, so both checkpoints must
+        // already show text in the reader, away from its header and footer.
+        for url in [browsing, back] {
+            guard let image = NSBitmapImageRep(data: try Data(contentsOf: url)) else {
+                throw failure("Cannot read " + url.lastPathComponent)
+            }
+            var darkest: CGFloat = 1
+            var lightest: CGFloat = 0
+            for y in stride(from: image.pixelsHigh / 8, to: image.pixelsHigh * 7 / 8, by: 8) {
+                for x in stride(from: image.pixelsWide / 2 + 32, to: image.pixelsWide - 32, by: 8) {
+                    if let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) {
+                        darkest = min(darkest, color.brightnessComponent)
+                        lightest = max(lightest, color.brightnessComponent)
+                    }
+                }
+            }
+            guard lightest - darkest > 0.35 else { throw failure("Blank reader in " + url.lastPathComponent) }
+        }
         return [editing.path, browsing.path, back.path]
     }
 
