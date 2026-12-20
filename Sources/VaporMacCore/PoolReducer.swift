@@ -581,10 +581,15 @@ public enum PoolReducer {
         // Reject unrelated IDs with Swift's fast string comparison. Canonically
         // equivalent spellings can name different sessions, so a match must
         // also have the same bytes.
-        for i in tasks.indices where tasks[i].id == id && SessionIdentity.same(tasks[i].id, id) {
-            if SessionIdentity.same(tasks[i].hostId, hostId) { return .found(i) }
-            if candidate != nil { multiple = true }
-            candidate = i
+        var i = 0
+        while i < tasks.count {
+            let rowID = tasks[i].id
+            if rowID == id && SessionIdentity.same(rowID, id) {
+                if SessionIdentity.same(tasks[i].hostId, hostId) { return .found(i) }
+                if candidate != nil { multiple = true }
+                candidate = i
+            }
+            i += 1
         }
         guard let candidate else { return .missing }
         if multiple { return hostId == nil ? .ambiguous : .missing }
