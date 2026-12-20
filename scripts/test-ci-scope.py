@@ -885,7 +885,9 @@ class CIScopeTests(unittest.TestCase):
             'app.textFields["vapor.composer.history.search"]', "openHistory(in: app)",
             "assertVisible(search, in: app)", "tapHistorySearch(search,", "guard keyboard.waitForExistence(",
             "!hideKeyboard.exists", r"search.wait(for: \.isHittable", "search.isEnabled",
-            'capture("failed-history-search-focus"', "return XCTFail(", "assertVisible(search, in: app, typing: true)",
+            'capture("failed-history-search-focus"',
+            'return XCTFail("Search prompts did not take keyboard focus.")',
+            "assertVisible(search, in: app, typing: true)",
             'enterText("realy", in: search)', "assertVisible(match, in: app, typing: true)",
             'capture("ios-recent-search"', "match.tap()",
         ]
