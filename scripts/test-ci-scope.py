@@ -1462,6 +1462,10 @@ class CIScopeTests(unittest.TestCase):
                       "let row = frames[rowID], let actions = frames[actionsID]", "return (snapshot.frame, row, actions)"):
             self.assertIn(check, sample)
         self.assertIn("SheetTransitionPoll(deadline: now() + 60)", settle)
+        self.assertIn("let limit = poll.deadline + 30", settle)
+        self.assertIn("guard first, let current, observed < limit", settle)
+        self.assertIn("confirmed == current && now() < limit", settle)
+        self.assertEqual(settle.count("read().flatMap(Self.init)"), 2)
         self.assertIn("current == previous", settle)
         self.assertNotIn(".tap()", settle)
         tap = targets.split("func tapSheetTarget(", 1)[1].split("\n}", 1)[0]

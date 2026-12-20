@@ -189,13 +189,23 @@ struct SettledSessionRow: Equatable {
     }
 
     static func measure(now: () -> TimeInterval, pause: (TimeInterval) -> Void, read: () -> Sample?) -> Self? {
-        // On a cold simulator the first two successful accessibility
-        // reads took 15 and 23 seconds. Keep one deadline across both.
         var poll = SheetTransitionPoll(deadline: now() + 60)
+        var first = true
         var previous: Self?
         repeat {
             let current = read().flatMap(Self.init)
-            guard now() < poll.deadline else { return nil }
+            let observed = now()
+            guard observed < poll.deadline else {
+                // The first cold window snapshot took 81s. Only a complete
+                // first sample can earn one confirmation by 90s from start.
+                let limit = poll.deadline + 30
+                guard first, let current, observed < limit else { return nil }
+                pause(min(0.1, limit - observed))
+                guard now() < limit else { return nil }
+                let confirmed = read().flatMap(Self.init)
+                return confirmed == current && now() < limit ? current : nil
+            }
+            first = false
             if let current, current == previous { return current }
             previous = current
             guard let delay = poll.nextDelay(at: now()) else { return nil }

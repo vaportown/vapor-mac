@@ -668,21 +668,33 @@ private final class IOSTabStub: URLProtocol {
         let small: Sample = (window, row, CGRect(x: 333, y: 269, width: 43, height: 44))
         check([clipped, clipped, small, small, ready, ready])
 
-        func slowReads(_ first: TimeInterval, _ second: TimeInterval,
+        func slowReads(_ durations: [TimeInterval], _ samples: [Sample?],
                        expectedReads: Int, line: UInt = #line) -> SettledSessionRow? {
             var time: TimeInterval = 0
             var reads = 0
             let target = SettledSessionRow.measure(now: { time }, pause: { time += $0 }) {
-                time += reads == 0 ? first : second
-                reads += 1
-                return ready
+                defer { reads += 1 }
+                guard reads < durations.count else { return nil }
+                time += durations[reads]
+                return samples[reads]
             }
             XCTAssertEqual(reads, expectedReads, line: line)
             return target
         }
-        XCTAssertEqual(slowReads(15.25, 22.5, expectedReads: 2)?.row, row)
-        XCTAssertNil(slowReads(30, 30, expectedReads: 2))
-        XCTAssertNil(slowReads(60, 0, expectedReads: 1))
+        let pair = [ready, ready]
+        XCTAssertEqual(slowReads([15.25, 22.5], pair, expectedReads: 2)?.row, row)
+        XCTAssertNil(slowReads([30, 30], pair, expectedReads: 2))
+        XCTAssertEqual(slowReads([60, 0], pair, expectedReads: 2)?.row, row)
+        XCTAssertEqual(slowReads([81.16, 0.5], pair, expectedReads: 2)?.row, row)
+        XCTAssertNil(slowReads([90], [ready], expectedReads: 1))
+        XCTAssertNil(slowReads([89.95], [ready], expectedReads: 1))
+        XCTAssertNil(slowReads([81, 9], pair, expectedReads: 2))
+        XCTAssertNil(slowReads([81], [nil], expectedReads: 1))
+        XCTAssertNil(slowReads([81], [clipped], expectedReads: 1))
+        XCTAssertNil(slowReads([1, 80], [nil, ready], expectedReads: 2))
+        XCTAssertNil(slowReads([81, 1], [ready, nil], expectedReads: 2))
+        let moved: Sample = (window.offsetBy(dx: 1, dy: 0), row, actions)
+        XCTAssertNil(slowReads([81, 1], [ready, moved], expectedReads: 2))
     }
 
     func testRotationWaitsForTwoCompleteSnapshotsAndTheContent() async throws {
