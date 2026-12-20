@@ -297,6 +297,50 @@ final class PoolStore {
         }
     }
 
+    // The title strip and the reader use the latest row, even when the
+    // grid has deferred painting an activity change. Keep just one comparison
+    // record. If windows read different rows, wake both on the next update.
+    @ObservationIgnored private var panelRead: PanelRead?
+    private enum PanelRead {
+        case one(TaskRecord, SessionListRevision)
+        case several
+    }
+
+    func panelTask(_ id: String) -> TaskRecord? {
+        let current = gridPresentation
+        guard let row = current.filteredTasks.first(where: { $0.hostIdentity == id }) else {
+            // A missing session can reappear while its panel is settling.
+            access(keyPath: \.state)
+            return nil
+        }
+        access(keyPath: \.panelRead)
+        switch panelRead {
+        case nil: panelRead = .one(row, current.sessionListRevision)
+        case .one(let other, _) where other.hostIdentity == id: break
+        default: panelRead = .several
+        }
+        return row
+    }
+
+    private func refreshPanelRead() {
+        guard let panelRead else { return }
+        if case let .one(old, revision) = panelRead {
+            guard revision != state.sessionListRevision else { return }
+            let id = old.hostIdentity
+            let unchanged: Bool
+            if let edit = state.changedSession(since: revision) {
+                unchanged = edit.hostIdentity != id
+            } else {
+                unchanged = state.filteredTasks.first { $0.hostIdentity == id }?.sameSurfaceRecord(as: old) == true
+            }
+            if unchanged {
+                self.panelRead = .one(old, state.sessionListRevision)
+                return
+            }
+        }
+        withMutation(keyPath: \.panelRead) { self.panelRead = nil }
+    }
+
     var gridPresentation: PoolState {
         access(keyPath: \.gridPresentation)
         if gridInputs == nil && _state.tasks.count <= SessionGridLayout.retainedRowLimit { gridInputs = GridInputs(_state) }
@@ -310,7 +354,12 @@ final class PoolStore {
         // Advance the hidden rows even when a prior change already
         // invalidated the document and the view hasn't read it again.
         if let previous, previous === sessionArrangement,
-           previous.updateHiddenRows(state.tasks), gridInputs?.matches(state) == true { return }
+           previous.updateHiddenRows(state.tasks), gridInputs?.matches(state) == true {
+            refreshPanelRead()
+            return
+        }
+        // Every panel also observes its host, membership and access here.
+        panelRead = nil
         withMutation(keyPath: \.gridPresentation) { gridInputs = nil }
     }
 
