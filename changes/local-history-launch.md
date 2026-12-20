@@ -1,1 +1,0 @@
-- Keep the Mac window responsive while the local host starts a chapter or session summary lookup.

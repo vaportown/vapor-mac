@@ -1,1 +1,0 @@
-- Choose which helpers can summarize a new conversation when Claude Sonnet is busy. In Settings → Intelligence, review Codex, Antigravity and OpenCode with local Ollama. Each backup starts off and requires a compatible host.

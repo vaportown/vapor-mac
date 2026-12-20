@@ -1,1 +1,0 @@
-- New installations include Vapor 0.7.81. OpenCode setup keeps your draft when you cancel. If the first local model is incompatible, you can choose another installed model.
