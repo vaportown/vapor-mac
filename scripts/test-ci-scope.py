@@ -958,10 +958,22 @@ class CIScopeTests(unittest.TestCase):
             self.assertEqual(edit["expect"], ["journeys.replay"])
             self.assertEqual(edit["expectBroken"], edit["expect"] if edit["pointer"].endswith("/image") else [])
         documents = json.loads(script["DOCUMENT_CASES"].read_bytes())
-        self.assertEqual(len(documents), 10)
+        self.assertEqual(len(documents), 21)
         for step in ("manual", "local", "paid"):
             self.assertEqual(documents[f"opencode.setup.{step}"]["expect"], ["opencode.setup"])
-        self.assertEqual(sum(not edit["expect"] for edit in documents.values()), 2)
+        # Keep edits to the on-screen wording out of the shared quote scan.
+        # The neighboring text must leave every claim unchanged.
+        for claim, names in {
+            "browser.shortcut": ("browser.empty", "browser.installer", "docs.browser.tabs", "docs.browser.stopped"),
+            "reset.recovery": ("docs.reset.recovery-copy",),
+            "session.archive": ("docs.archive.page", "docs.archive.menu"),
+        }.items():
+            for name in names:
+                self.assertEqual(documents[name]["expect"], [claim])
+        self.assertEqual({name for name, edit in documents.items() if not edit["expect"]}, {
+            "replay.windows-caption", "replay.nearby-ios-title", "browser.other-outcome",
+            "docs.host.neighbor", "docs.fuel.neighbor", "docs.reset.unrelated-menu",
+        })
         standard = json.loads((ROOT / "cumulus.tests.json").read_bytes())["cases"]
         self.assertTrue(cases.keys().isdisjoint(standard))
         self.assertTrue(documents.keys().isdisjoint(cases.keys() | standard.keys()))

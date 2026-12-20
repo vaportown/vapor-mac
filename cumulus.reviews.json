@@ -116,8 +116,8 @@
   "review.scope": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "On the pinned Cumulus 0.16.0 the expanded OpenCode journey passed 629 registered cases, 46 iPhone probes and 10 text probes. The new three document edits use the same individual replay as the other journey outcomes and keep every prior case. All seven existing host reviews and the command, billing and setup checks were rechecked.",
-    "fingerprint": "af2d58b1037e8d8932e9af407031e23919a6d3b4bedfc886641846d91d407c96"
+    "evidence": "Cumulus 0.16.0 and 0.18.0 passed 618 standard cases, 46 iPhone probes and 21 wording probes. All 685 edits and outcomes match the prior set after moving eleven document checks. A projected 94-journey map exceeded the shared quote scan before the move. Afterward, both versions passed with nine additional eight-step journeys. An isolated checkout verified 17 guide probes, the minimum version, read-only review output, Accessibility wording and source filtering, shortcut defaults, nearby headings, lost coverage, exact moves, exclusions, missing base and unmarked terms in each direction. Required rejected failed and skipped detection.",
+    "fingerprint": "694ee4c8d1a9ce125b25e6f43406c7a8099f2ca9208361ae8e32a0c95ec99ca7"
   },
   "rex.requirements": {
     "assessment": "supported",
