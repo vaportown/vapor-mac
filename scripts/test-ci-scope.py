@@ -2762,6 +2762,26 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('run: bash scripts/replay-ios.sh "${{ matrix.journey }}"',
                       [line.strip() for line in iphone.splitlines()])
 
+    def test_timing_upload_gets_one_required_retry_without_rerunning_the_measurement(self):
+        mac = self.jobs["macos-compile"]
+        steps = mac.split("\n      - ")[1:]
+        uploads = [(i, step) for i, step in enumerate(steps) if "name: scroll-performance\n" in step]
+        self.assertEqual(len(uploads), 2)
+        (start, first), (end, last) = uploads
+        self.assertIn("id: scroll_upload\n", first)
+        self.assertIn("continue-on-error: true\n", first)
+        self.assertIn("if: always()\n", first)
+        self.assertIn("if: ${{ !cancelled() && steps.scroll_upload.outcome == 'failure' }}\n", last)
+        self.assertNotIn("continue-on-error:", last)
+        self.assertIn("if-no-files-found: error\n", last)
+        for step in (first, last):
+            self.assertRegex(step, r"uses: actions/upload-artifact@[a-f0-9]{40}\b")
+            self.assertIn("path: ${{ runner.temp }}/scroll-performance.json\n", step)
+            self.assertIn("retention-days: 1", step)
+            self.assertNotIn("overwrite:", step)
+        self.assertTrue(any("name: home-preview\n" in step for step in steps[start + 1:end]))
+        self.assertEqual(mac.count("run: bash scripts/check-apple.sh"), 1)
+
     def test_workflow_jobs_wire_run_mac_and_run_ios_independently(self):
         detect_lines = {line.strip() for line in self.jobs["detect-mac-changes"].splitlines()}
         self.assertIn("PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}", detect_lines)
