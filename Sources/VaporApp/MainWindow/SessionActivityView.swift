@@ -43,7 +43,7 @@ struct SessionActivityView: View {
             VStack(alignment: .leading, spacing: 0) {
                 let shown = Array(entries.prefix(shownCount))
                 ForEach(shown) { entry in
-                    row(entry)
+                    row(entry).vaporListRow("activity.\(entry.id)")
                     if entry.id != shown.last?.id {
                         VaporHairline(subtle: true)
                     }

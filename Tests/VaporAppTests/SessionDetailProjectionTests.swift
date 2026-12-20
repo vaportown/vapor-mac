@@ -5,6 +5,7 @@ import AppKit
 import Observation
 import SwiftUI
 import VaporMacCore
+import VaporUI
 import XCTest
 @testable import VaporApp
 
@@ -69,8 +70,9 @@ final class SessionDetailProjectionTests: XCTestCase {
         model.select(first.hostIdentity)
         _ = model.gridDocument(store)
         let detail = SessionDetailView(task: first, store: store, model: model)
+        let reading = VaporReadingPosition()
         nonisolated(unsafe) var changes = 0
-        withObservationTracking { _ = detail.document.content() } onChange: { changes += 1 }
+        withObservationTracking { _ = detail.document(reading).content() } onChange: { changes += 1 }
         store.state.tasks[1] = row("build", host: "b", question: true)
         XCTAssertEqual(changes, 0)
         store.state.selectedHostId = "b"
@@ -78,11 +80,11 @@ final class SessionDetailProjectionTests: XCTestCase {
         XCTAssertNil(model.panelTask(store))
 
         store.state.selectedHostId = nil
-        withObservationTracking { _ = detail.document.content() } onChange: { changes += 1 }
+        withObservationTracking { _ = detail.document(reading).content() } onChange: { changes += 1 }
         store.state.subscriptionRequired = true
         XCTAssertEqual(changes, 2)
         store.state.subscriptionRequired = false
-        withObservationTracking { _ = detail.document.content() } onChange: { changes += 1 }
+        withObservationTracking { _ = detail.document(reading).content() } onChange: { changes += 1 }
         store.state.connection = .disconnected
         XCTAssertEqual(changes, 3)
     }

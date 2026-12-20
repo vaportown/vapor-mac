@@ -479,6 +479,14 @@ Replay the archive on a Mac with full Xcode. It runs offscreen with a synthetic 
 bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk continuous-session-history scroll-beside-detail older-session-previews
 ```
 
+## Keep reading a session prompt
+
+Replay the session detail on a Mac with full Xcode. It runs offscreen with a synthetic chapter. Compare the lines of the submitted prompt as the summary arrives and disappears, then check that the reader stays at the top when the summary comes back.
+
+```bash
+bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk keep-reading-session
+```
+
 ## Reading position in Forum and Apps
 
 Run the Mac replay offscreen with synthetic threads. Compare the index before opening a late thread and after going back. The thread should start at the top, and the list should keep its place through a refresh. No simulator, host connection, or sign-in is needed. A separate test inserts six newer threads and checks that the selected row stays in view.
