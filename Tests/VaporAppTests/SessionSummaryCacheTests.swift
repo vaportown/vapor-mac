@@ -73,6 +73,8 @@ final class SessionSummaryCacheTests: XCTestCase {
             expected.append(("session-review-\(width)", width * 2, 680))
             expected.append(("session-answer-\(width)", width * 2, 680))
         }
+        expected.append(("session-reply-submitted", 640, 480))
+        expected.append(("session-reply-next", 640, 480))
         XCTAssertEqual(paths, expected.map { folder.appendingPathComponent($0.name + ".png").path })
         var screens = Set<Data>()
         for (path, screen) in zip(paths, expected) {

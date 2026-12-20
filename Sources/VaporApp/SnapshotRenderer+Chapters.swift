@@ -350,8 +350,12 @@ extension SnapshotRenderer {
             input.insertText(message, replacementRange: input.selectedRange())
             let send = try element(in: host, id: "vapor.session.input.send", text: "Reply", enabled: true)
             guard send.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
-            _ = try element(in: host, id: "vapor.session.input.submitted", text: message)
             _ = try element(in: host, id: "vapor.session.input.status", text: "Submitted")
+            guard sends == 1, let receipt = editor.items.last,
+                  editor.submittedReplyID == receipt.id, receipt.text == message else {
+                throw failure("The receipt must confirm the exact draft once")
+            }
+            _ = try element(in: host, id: "vapor.session.input.submitted", text: message)
             _ = try element(in: host, id: "vapor.session.input.send", text: "Queue")
             guard editor.draft.isEmpty, let queue = visibleReply(in: host, placeholder: "Queue for the next turn"),
                   host.window?.makeFirstResponder(queue) == true else { throw failure("Expected a clean next draft") }

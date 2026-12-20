@@ -163,10 +163,20 @@ final class SessionBrowserPanelTests: XCTestCase {
         editor.draft = "Check the contrast."
         editor.attach(attachment)
         try press("vapor.session.input.send", in: host)
+        try await wait { editor.submittedReplyID != nil }
+        XCTAssertEqual(browser.sent, ["Check the contrast. " + attachment.reference])
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.session.input.status", text: "Submitted")
         _ = try SnapshotRenderer.element(in: host, id: "vapor.session.input.submitted", text: "Check the contrast.")
         _ = try SnapshotRenderer.element(in: host, id: "vapor.session.input.attached", text: "Browser context")
         try SnapshotRenderer.rejectChapterText(["vapor-browser context", browser.document], in: host)
-        XCTAssertEqual(browser.sent, ["Check the contrast. " + attachment.reference])
+        window.contentView = nil
+        let reopened = offscreen(browser, editor: editor, width: 320, inWindow: true)
+        defer { reopened.contentView = nil }
+        let reader = try XCTUnwrap(reopened.contentView)
+        _ = try SnapshotRenderer.element(in: reader, id: "vapor.session.input.status", text: "Submitted",
+                                         excluding: "vapor.session.input.submitted")
+        try SnapshotRenderer.rejectChapterText(["Check the contrast.", "vapor-browser context", browser.document], in: reader)
+        XCTAssertEqual(browser.sent.count, 1)
     }
 
     func testAChangedComponentDoesNotReuseAnAttachment() throws {
