@@ -375,7 +375,7 @@ struct MainWindowView: View {
                         .lineLimit(1)
                         .truncationMode(.tail)
                 } else if let task = displayed {
-                    let title = VaporMarkdownPreview(store.display(task).titleSource, size: 12.5, role: .title)
+                    let title = VaporMarkdownPreview(SessionDisplay(task).titleSource, size: 12.5, role: .title)
                         .foregroundStyle(VaporTheme.ink)
                         .lineLimit(1)
                         .truncationMode(.tail)
