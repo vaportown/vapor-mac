@@ -136,7 +136,7 @@ def prepare_schedule_switch(device, output, journey):
         sys.exit("The schedule replay could not confirm Settings launched.")
 
 
-def prelaunch_cases(log, cmd, *, recovery=False):
+def prelaunch_cases(log, cmd, *, recovery=False, confirmed_layout=False):
     """Accept only a complete XCTest report with an exact, cold launch failure prefix."""
     if re.search(r"unexpected crash|terminating app|test runner exited|XCTAssert\w* failed|signal SIG", log, re.I):
         return []
@@ -209,22 +209,25 @@ def prelaunch_cases(log, cmd, *, recovery=False):
             checked_row_only = bool(re.fullmatch(r"Start Test at [^\n]+\nSet Up\nTear Down", "\n".join(steps)))
         finished.add(name)
         current = None
-    # Require a passing test in the same runner. The only exception to
-    # ordering is the action-free Share check before the very first launch.
+    # Require a passing peer. The layout job runs exactly one method, so
+    # only its verified preflight and an explicit first launch timeout can
+    # substitute for a peer. A missing assertion, crash or app action fails.
+    layout = "SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits"
+    cold_layout = confirmed_layout and first_launch_timeout and finished == requested == {layout}
     # On recovery require a pass for every missing method, and only those.
     outcome = "passed" if recovery else "failed"
     reports = re.findall(r"^Test Suite 'Selected tests' (\w+) at .+\n\s*Executed (\d+) tests?, "
                          r"with (\d+) failures? \(0 unexpected\) in ", log, re.MULTILINE)
-    if (current or len(finished) <= len(missing)
+    if (current or (len(finished) <= len(missing) and not cold_layout)
             or reports != [(outcome, str(len(finished)), str(len(missing)))]
             or not requested.issubset(set(finished) | {key.split("/")[0] for key in finished})):
         return []
     return sorted(finished) if recovery else missing
 
 
-# The first simctl io connection on a cold simulator can exceed 45 seconds.
-# Keep the same single request and the original enclosing replay deadline.
-FIRST_FRAME_SECONDS = 90
+# A later simctl capture can stall even after a fast frame. Each
+# acknowledged request gets one command within the same replay deadline.
+FRAME_SECONDS = 90
 
 # The access shard selects the whole class. Only its access recovery method
 # holds these ten screens for simctl. Other tests can run before or after it.
@@ -251,7 +254,8 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
                     return
             if request.is_symlink() or request.stat().st_size > 512:
                 raise ValueError("Invalid frame request")
-            item = json.loads(request.read_bytes())
+            data = request.read_bytes()
+            item = json.loads(data)
             if not current:
                 current = next((group for group in pending if group[0] == item.get("name")), ())
                 if not current:
@@ -264,24 +268,34 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
                 raise ValueError("Wrong simulator, step or request ID")
             image = frames / (nonce + ".png")
             accepted = frames / (nonce + ".accepted")
-            temp = frames / "capture.png"
+            temp = frames / (nonce + ".pending.png")
             if any(path.exists() or path.is_symlink() for path in (accepted, image, temp)):
                 raise ValueError("Stale checkpoint request or image")
             start = time.monotonic()
-            limit = min(45 if saved else FIRST_FRAME_SECONDS, deadline - start)
+            limit = min(FRAME_SECONDS, deadline - start)
             if limit <= 0 or stop.is_set():
                 raise TimeoutError("No time remains for a checkpoint image")
             # Acknowledge the exact request once. Waiting for the host to
             # receive it must not consume the runner's whole capture window.
             request.rename(accepted)
             print(f"Capturing {name} on the owned simulator (up to {limit:.1f}s)", flush=True)
-            subprocess.run(["xcrun", "simctl", "io", device, "screenshot", str(temp)], check=True, timeout=limit)
+            # A delayed acknowledgment or log flush also spends this frame's budget.
+            remaining = limit - (time.monotonic() - start)
+            if remaining <= 0 or stop.is_set():
+                raise TimeoutError("Checkpoint expired before capture")
+            subprocess.run(["xcrun", "simctl", "io", device, "screenshot", str(temp)], check=True, timeout=remaining)
+            # The held screen and exact request must still be current.
+            if (request.exists() or request.is_symlink() or accepted.is_symlink()
+                    or accepted.read_bytes() != data or temp.is_symlink()):
+                raise ValueError("Checkpoint changed during capture")
             with temp.open("rb") as file:
                 if file.read(8) != b"\x89PNG\r\n\x1a\n":
                     raise ValueError("Simulator did not produce a PNG")
             if stop.is_set() or time.monotonic() > start + limit:
                 raise TimeoutError("Late checkpoint image")
-            temp.rename(image)
+            # Publish the complete file only if no other reply exists.
+            os.link(temp, image)
+            temp.unlink()
             saved.append(name)
             print(f"Captured {name} in {time.monotonic() - start:.1f}s", flush=True)
     except (OSError, ValueError, TypeError, AttributeError, subprocess.SubprocessError) as error:
@@ -309,6 +323,10 @@ def run_xctest(arguments, device, deadline, **options):
         # Only the interrupted meeting method holds its screens for simctl.
         names = planned["PromptDraftRecoveryTests"]
         groups.append(tuple(name for name in names if name.startswith("ios-notes-")))
+    schedule = "-only-testing:VaporIOSUITests/MissionScheduleTests"
+    review = schedule + "/testReviewOnePausedIntervalAndCheckALostReceiptWithoutSendingAgain"
+    if "MissionScheduleTests" in planned and (schedule in arguments or review in arguments):
+        groups.append(planned["MissionScheduleTests"])
     # Only the shared-tab replay in this class drives the viewer. A launch
     # recovery can select just that method, without the layout replay.
     tabs = "-only-testing:VaporIOSUITests/IOSTabScreenTests"
@@ -334,7 +352,7 @@ def run_xctest(arguments, device, deadline, **options):
             result = subprocess.run(arguments, **options, env=env)
         finally:
             stop.set()
-            worker.join(timeout=FIRST_FRAME_SECONDS + 1)
+            worker.join(timeout=FRAME_SECONDS + 1)
         missing = len(saved) != sum(map(len, groups))
         if worker.is_alive() or (frames / "failed").exists() or (not result.returncode and missing):
             print(f"Expected {groups}, captured {saved}", file=sys.stderr)
@@ -343,7 +361,7 @@ def run_xctest(arguments, device, deadline, **options):
         return result
 
 
-def run_prebuilt(cmd, result, device):
+def run_prebuilt(cmd, result, device, *, confirmed_layout=False):
     # The outer job also pays for first boot and migration. Give the
     # selected tests one deadline, including destination discovery.
     deadline = time.monotonic() + 20 * 60
@@ -371,7 +389,8 @@ def run_prebuilt(cmd, result, device):
     # checkpoints and recover only tests that never got past app launch.
     first = run(cmd)
     if first.returncode == 65 and result.is_dir():
-        absent = prelaunch_cases((first.stdout or "") + "\n" + (first.stderr or ""), cmd)
+        absent = prelaunch_cases((first.stdout or "") + "\n" + (first.stderr or ""), cmd,
+                                 confirmed_layout=confirmed_layout)
         if absent:
             prefix = "-only-testing:VaporIOSUITests/"
             resume = [arg for arg in cmd if not arg.startswith(prefix)]
@@ -645,7 +664,7 @@ with tempfile.TemporaryDirectory() as temp:
         cmd = ["xcodebuild", "-xctestrun", str(xctestruns[0]),
                "-destination", "platform=iOS Simulator,id=" + phone, "-resultBundlePath", str(result),
                "-parallel-testing-enabled", "NO", *suites, "test-without-building"]
-        attempt = run_prebuilt(cmd, result, phone)
+        attempt = run_prebuilt(cmd, result, phone, confirmed_layout=journey == "session-layout")
     else:
         cmd = ["xcodebuild", "-quiet", "-onlyUsePackageVersionsFromResolvedFile",
                "-project", "ios/VaporIOS.xcodeproj", "-scheme", "VaporIOS",

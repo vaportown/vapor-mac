@@ -527,11 +527,40 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(first.isSelected)
         tap("ios.music.wav")
         tap("ios.music.sample.wav")
-        tap("ios.music.play")
-        XCTAssertTrue(app.staticTexts["ios.music.playing"].wait(for: \.label, toEqual: "Playing audio", timeout: 10))
+        // This control changes size and action in place. Aim at the named
+        // button once and check the request separately from AVPlayer's state.
+        let playback = app.buttons["ios.music.play"]
+        let playing = app.staticTexts["ios.music.playing"]
+        func tapPlayback(_ title: String) {
+            guard waitForToolbarButton(playback, in: app, timeout: 10),
+                  let frame = assertSheetTarget(playback, title),
+                  app.state == .runningForeground, app.frame.contains(frame),
+                  playback.isEnabled, playback.isHittable, playback.label == title else {
+                capture("play-control-unavailable")
+                return XCTFail("Expected the Music control to offer " + title)
+            }
+            playback.tap()
+        }
+        guard !playing.exists else {
+            capture("play-before-request")
+            return XCTFail("Attaching a WAV must leave playback stopped.")
+        }
+        tapPlayback("Play WAV")
+        guard playback.wait(for: \.label, toEqual: "Stop", timeout: 6) else {
+            capture("play-not-requested")
+            return XCTFail("Play WAV did not change to Stop after one tap.")
+        }
+        guard playing.wait(for: \.label, toEqual: "Playing audio", timeout: 10) else {
+            capture("play-not-started")
+            return XCTFail("The selected WAV did not start after the play request.")
+        }
         capture("playing")
-        tap("ios.music.play")
-        XCTAssertTrue(app.staticTexts["ios.music.playing"].waitForNonExistence(timeout: 6))
+        tapPlayback("Stop")
+        guard playing.waitForNonExistence(timeout: 6),
+              playback.wait(for: \.label, toEqual: "Play WAV", timeout: 6) else {
+            capture("play-not-stopped")
+            return XCTFail("Stop did not return the selected WAV to Play WAV.")
+        }
         tap("ios.music.export")
         XCTAssertTrue(notice.wait(for: \.label, toEqual: original, timeout: 6))
         choose("Edit")
@@ -850,10 +879,31 @@ final class SessionRowActionTests: XCTestCase {
         review()
         apply()
         checkpoint("ios-layout-pins", in: app) { forum.exists && examples.isSelected && !pocket.exists }
-        tap("vapor.field.toggle")
+        guard app.state == .runningForeground, toggle.label == "Expand Examples",
+              toggle.value as? String == "Collapsed", toggle.isEnabled,
+              let frame = assertSheetTarget(toggle, "Expand Examples"),
+              app.windows.firstMatch.frame.contains(frame) else {
+            checkpoint("ios-layout-not-folded", in: app)
+            return XCTFail("Expected the folded Examples tab before expanding it.")
+        }
+        toggle.tap()
         let notice = app.staticTexts["vapor.layout.no-access"]
-        XCTAssertTrue(notice.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["vapor.layout.local"].wait(for: \.isHittable, toEqual: true, timeout: 8))
+        let local = app.buttons["vapor.layout.local"]
+        let expanded = waitForSheetValue(
+            "Collapse Examples", timeout: 18,
+            now: { ProcessInfo.processInfo.systemUptime },
+            pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: $0)) },
+            read: {
+                guard app.state == .runningForeground, toggle.exists,
+                      toggle.value as? String == "Expanded", notice.exists,
+                      local.exists, local.isHittable else { return nil }
+                return toggle.label
+            }
+        )
+        guard expanded else {
+            checkpoint("ios-layout-did-not-expand", in: app)
+            return XCTFail("Expected the layout-only notice and the separate local action after expanding Examples.")
+        }
         checkpoint("ios-layout-guide", in: app) { notice.exists && examples.isSelected && !app.buttons["vapor.panel.tab.files"].exists }
         tap("vapor.panel.edit")
         tap("vapor.panel.clear")
@@ -1894,8 +1944,8 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertEqual(field.value as? String, text, file: file, line: line)
     }
 
-    // Verify the whole build row is visible, then use its settled window
-    // coordinates. XCTest can resolve a row again while synthesizing a tap.
+    // A window tap can wait for system interruptions and land on an old
+    // position. Activate the named row only after both buttons settle.
     @discardableResult
     private func openBuildSession(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         let rowID = "vapor.sessions.row.studio:studio-build"
@@ -1928,7 +1978,10 @@ final class SessionRowActionTests: XCTestCase {
         ) else {
             return failed("The Mac Studio build row and its actions did not settle in the foreground window.")
         }
-        tapSheetTarget(row, in: app, "Mac Studio build", titleBand: true, settledRow: target, file: file, line: line)
+        guard app.state == .runningForeground, window.frame == target.window else {
+            return failed("The build row lost its settled window.")
+        }
+        row.tap()
         let heading = app.staticTexts["ios.activity.heading"]
         guard heading.waitForExistence(timeout: 8) else {
             let menuOpen = app.buttons["Open session"].exists && app.buttons["Close"].exists

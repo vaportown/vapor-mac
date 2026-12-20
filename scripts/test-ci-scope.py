@@ -756,6 +756,11 @@ class CIScopeTests(unittest.TestCase):
                                      [step["image"] for step in journeys["ios-mission-schedule-review"]["steps"]])
                     checks = (ROOT / "ios/UITests/MissionScheduleTests.swift").read_text()
                     self.assertEqual(re.findall(r'capture\("(ios-interval-[-a-z]+)"\)', checks), list(interval))
+                    self.assertEqual(checks.count("QuestionFrame.request(name)"), 1)
+                    self.assertEqual(checks.count("app.state == .runningForeground, showing()"), 2)
+                    self.assertIn('attachScreen("ios-mission-check-failed")', checks)
+                    self.assertIn('name == "ios-interval-draft"',
+                                  (ROOT / "ios/UITests/QuestionFrame.swift").read_text())
                     frames = dict(selected(group))["PromptDraftRecoveryTests"]
                     notes = [name for name in frames if name.startswith("ios-notes-")]
                     self.assertEqual([name + ".png" for name in notes],
@@ -839,11 +844,17 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("private func tapNewSession(", source)
         helper = source.split("private func tapNewSession(", 1)[1].split("\n    }", 1)[0]
         self.assertIn("waitForToolbarButton(button, in: app, timeout: timeout)", helper)
-        self.assertLess(helper.index("waitForToolbarButton(button, in: app, timeout: timeout)"),
-                        helper.index("tapSheetTarget(button,"))
-        self.assertNotIn("isHittable", helper)
-        self.assertEqual(helper.count("tapSheetTarget("), 1)
-        self.assertNotRegex(helper, r"\.tap\(|\b(?:while|repeat)\b")
+        steps = ["waitForToolbarButton(button,", "let bounds = window.frame", "assertSheetTarget(button,",
+                 "app.state == .runningForeground", "window.frame == bounds", "bounds.contains(frame)",
+                 "button.isEnabled", "button.isHittable", "button.frame == frame", "button.tap()"]
+        positions = [helper.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(helper.count(".tap()"), 1)
+        self.assertNotRegex(helper, r"coordinate\(|tapSheetTarget\(|\b(?:while|repeat)\b")
+        history = source.split("func testSearchingPastPrompts", 1)[1].split("\n    }", 1)[0]
+        self.assertLess(history.index("guard editor.wait("), history.index("editor.tap()"))
+        self.assertIn('capture("failed-new-session-editor"', history)
+        self.assertEqual(history.count("tapNewSession("), 1)
         for method in ("leavePrompt(", "testSearchingPastPrompts", "testHistoryRecoversBothDrafts", "testAttachmentHelp"):
             case = source.split("func " + method, 1)[1].split("\n    }", 1)[0]
             launches = case.split("app.launch()")[1:]
@@ -879,7 +890,9 @@ class CIScopeTests(unittest.TestCase):
             'app.textFields["vapor.composer.history.search"]', "openHistory(in: app)",
             "assertVisible(search, in: app)", "tapHistorySearch(search,", "guard keyboard.waitForExistence(",
             "!hideKeyboard.exists", r"search.wait(for: \.isHittable", "search.isEnabled",
-            'capture("failed-history-search-focus"', "return XCTFail(", "assertVisible(search, in: app, typing: true)",
+            'capture("failed-history-search-focus"',
+            'return XCTFail("Search prompts did not take keyboard focus.")',
+            "assertVisible(search, in: app, typing: true)",
             'enterText("realy", in: search)', "assertVisible(match, in: app, typing: true)",
             'capture("ios-recent-search"', "match.tap()",
         ]
@@ -1187,12 +1200,11 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("XCTAssertEqual(prompt.value as? String, draft)", inserted)
         self.assertIn('XCTAssertFalse(app.staticTexts["ios.input.receipt.queue.queued"].exists)', inserted)
 
-    def test_build_row_opens_once_through_the_settled_window_and_checks_the_destination(self):
+    def test_build_row_opens_once_by_name_after_settling_and_checks_the_destination(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         helper = source.split("private func openBuildSession(", 1)[1].split("\n    }", 1)[0]
-        self.assertEqual(helper.count("tapSheetTarget(row,"), 1)
-        self.assertIn('tapSheetTarget(row, in: app, "Mac Studio build", titleBand: true', helper)
-        before, after = helper.split("tapSheetTarget(row,", 1)
+        self.assertEqual(helper.count(".tap()"), 1)
+        before, after = helper.split("row.tap()", 1)
         self.assertIn('let rowID = "vapor.sessions.row.studio:studio-build"', before)
         self.assertIn('let actionsID = "ios.sessions.actions.studio:studio-build"', before)
         self.assertIn("let row = app.buttons[rowID]", before)
@@ -1202,8 +1214,10 @@ class CIScopeTests(unittest.TestCase):
                       "SettledSessionRow.sample(in: window, rowID: rowID, actionsID: actionsID)",
                       "app.frame.contains(sample.row)", "return sample"):
             self.assertIn(check, ready)
-        self.assertNotRegex(ready, r"(?:window|row|actions)\.(?:exists|isEnabled|frame)\b")
-        self.assertIn("settledRow: target", after)
+        self.assertNotRegex(ready.split(") else {", 1)[0], r"(?:window|row|actions)\.(?:exists|isEnabled|frame)\b")
+        self.assertIn("window.frame == target.window", ready)
+        self.assertNotIn("tapSheetTarget(", helper)
+        self.assertNotIn(".coordinate(", helper)
         self.assertNotRegex(helper, r"(?m)^\s*(?:repeat\s*\{|while\b|for\s+\w+\s+in\b)")
         targets = (ROOT / "ios/UITests/TapTarget.swift").read_text()
         settle = targets.split("struct SettledSessionRow:", 1)[1].split("\n}", 1)[0]
@@ -1218,17 +1232,51 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("current == previous", settle)
         self.assertNotIn(".tap()", settle)
         tap = targets.split("func tapSheetTarget(", 1)[1].split("\n}", 1)[0]
-        self.assertIn("bounds != settledRow.window", tap)
         self.assertIn("bounds.contains(frame)", tap)
         self.assertIn("frame.divided(atDistance: 44, from: .minYEdge).slice", tap)
         self.assertEqual(tap.count(".tap()"), 1)
-        self.assertNotIn("row.coordinate(", helper)
-        self.assertNotIn(".tap()", helper)
-        self.assertLess(helper.index("app.frame.contains(sample.row)"), helper.index("tapSheetTarget(row,"))
-        self.assertLess(helper.index("tapSheetTarget(row,"), helper.index("heading.waitForExistence("))
+        self.assertLess(helper.index("app.frame.contains(sample.row)"), helper.index("row.tap()"))
+        self.assertLess(helper.index("row.tap()"), helper.index("heading.waitForExistence("))
         self.assertLess(helper.index("heading.waitForExistence("), helper.index("heading.wait(for:"))
         self.assertIn('toEqual: "Current turn"', helper)
         self.assertIn('app.buttons["ios.preview.next"]', helper)
+
+    def test_layout_expands_once_and_confirms_the_restricted_guide_before_editing(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        test = source.split("func testReviewSessionTabsAfterAChangeAndKeepPersonalEdits()", 1)[1].split("\n    }", 1)[0]
+        steps = test.split('checkpoint("ios-layout-pins"', 1)[1].split('tap("vapor.panel.edit")', 1)[0]
+        self.assertEqual(steps.count(".tap()"), 1)
+        self.assertNotIn('tap("vapor.field.toggle")', test)
+        before, after = steps.split("toggle.tap()", 1)
+        for check in ('"Expand Examples"', '"Collapsed"', "assertSheetTarget(toggle,", "frame.contains(frame)",
+                      "toggle.isEnabled", "app.state == .runningForeground"):
+            self.assertIn(check, before)
+        for check in ('"Collapse Examples"', '"Expanded"', "examples.isSelected", "notice.exists",
+                      '"vapor.layout.local"', "local.isHittable", "waitForSheetValue(",
+                      'checkpoint("ios-layout-did-not-expand"', 'checkpoint("ios-layout-guide"', "XCTFail("):
+            self.assertIn(check, after)
+        self.assertNotIn("tap(", after)
+
+    def test_music_confirms_the_requested_take_started_before_tapping_stop(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        test = source.split("func testMusicRestoresTwoTakesAndLinksOnlyTheChosenScore()", 1)[1].split("\n    }", 1)[0]
+        steps = test.split('tap("ios.music.sample.wav")', 1)[1].split('tap("ios.music.export")', 1)[0]
+        self.assertNotIn('tap("ios.music.play")', steps)
+        self.assertEqual(steps.count(".tap()"), 1)
+        self.assertNotRegex(steps, r"\b(?:while|repeat)\b")
+        before, after = steps.split("playback.tap()", 1)
+        for check in ("waitForToolbarButton(playback,", "assertSheetTarget(playback,", "app.frame.contains(frame)",
+                      "app.state == .runningForeground", "playback.isHittable", "playback.isEnabled",
+                      "playback.label == title"):
+            self.assertIn(check, before)
+        self.assertEqual(after.count("tapPlayback("), 2)
+        actions = ["!playing.exists", 'tapPlayback("Play WAV")', 'playback.wait(for: \\.label, toEqual: "Stop"',
+                   'capture("play-not-requested")', 'playing.wait(for: \\.label, toEqual: "Playing audio", timeout: 10)',
+                   'capture("play-not-started")', 'capture("playing")', 'tapPlayback("Stop")',
+                   "playing.waitForNonExistence(", 'playback.wait(for: \\.label, toEqual: "Play WAV"',
+                   'capture("play-not-stopped")']
+        positions = [after.index(action) for action in actions]
+        self.assertEqual(positions, sorted(positions))
 
     def test_nearby_reviews_read_the_entire_edit_before_saving_or_sending(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
@@ -1800,6 +1848,11 @@ class CIScopeTests(unittest.TestCase):
         draft = "PromptDraftRecoveryTests"
         meeting = draft + "/testInterruptedMeetingSaveOpensTheReviewedTranscriptAndPreservesPrompt"
         checks += [((test,), failure) for test in (draft, meeting) for failure in errors]
+        schedule = "MissionScheduleTests"
+        review = schedule + "/testReviewOnePausedIntervalAndCheckALostReceiptWithoutSendingAgain"
+        checks += [((schedule,), failure) for failure in errors]
+        checks += [((review,), ""), ((review,), "missing"), ((schedule, draft), ""), ((draft, schedule), ""),
+                   ((draft, schedule), "interleave")]
         layout = "SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits"
         tabs = "IOSTabScreenTests"
         viewer = tabs + "/testSharedMacTabInPortraitAndLandscape"
@@ -1816,7 +1869,7 @@ class CIScopeTests(unittest.TestCase):
                 journey = "session-media" if image in cases else "session-details"
                 if recovery in cases or resumed in cases:
                     journey = "host-access"
-                if draft in cases or meeting in cases:
+                if draft in cases or meeting in cases or schedule in cases or review in cases:
                     journey = "draft-recovery"
                 if layout in cases:
                     # The combined local plan must still reject interleaved captures.
@@ -1839,6 +1892,10 @@ class CIScopeTests(unittest.TestCase):
                     elif test in (draft, meeting):
                         frames = [name for name in expected[draft] if name.startswith("ios-notes-")]
                         self.assertEqual(len(frames), 6)
+                    elif test in (schedule, review):
+                        frames = expected[schedule]
+                        self.assertEqual(len(frames), 6)
+                        self.assertEqual(frames[-2], "ios-interval-pending")
                     else:
                         frames = expected[tabs if test == viewer else test]
                     names.extend(frames)
@@ -1850,7 +1907,7 @@ class CIScopeTests(unittest.TestCase):
                     actions.append(args[0])
                     if args[0] == "xcrun":
                         self.assertEqual(args[:-1], ["xcrun", "simctl", "io", phone, "screenshot"])
-                        self.assertEqual(timeout, 90 if len(actions) == 2 else 45)
+                        self.assertTrue(0 < timeout <= 90)
                         if failure == "timeout":
                             raise subprocess.TimeoutExpired(args, timeout)
                         Path(args[-1]).write_bytes(b"" if failure == "empty" else b"\x89PNG\r\n\x1a\nframe")
@@ -1897,7 +1954,7 @@ class CIScopeTests(unittest.TestCase):
                     1 if failure in ("timeout", "empty", "interleave") else len(names))
                 self.assertEqual(actions, ([] if failure == "owner" else ["xcodebuild"]) + ["xcrun"] * calls)
 
-    def test_relaunch_without_the_meeting_does_not_request_meeting_frames(self):
+    def test_methods_without_meeting_or_schedule_screens_do_not_request_frames(self):
         import time
         from unittest.mock import patch
         script = ROOT / "scripts/replay-ios-share.py"
@@ -1908,60 +1965,104 @@ class CIScopeTests(unittest.TestCase):
             scope = {"__file__": str(script)}
             with patch("sys.argv", [str(script), phone, folder, "draft-recovery"]):
                 exec(plan, scope)
-            for case in ("PromptDraftRecoveryTests/testEditingUndoRedoRefusedSendAndOrdinaryRelaunch", "MissionScheduleTests"):
+            for case in ("PromptDraftRecoveryTests/testEditingUndoRedoRefusedSendAndOrdinaryRelaunch",
+                         "MissionScheduleTests/testSwitchAppsOnlyWhenHomeLeavesThePreviewInFront"):
                 command = ["xcodebuild", "-only-testing:VaporIOSUITests/" + case, "test-without-building"]
                 with self.subTest(case=case), patch("subprocess.run") as runner:
                     result = scope["run_xctest"](command, phone, time.monotonic() + 10, timeout=10)
                     self.assertIs(result, runner.return_value)
                     runner.assert_called_once_with(command, timeout=10)
 
-    def test_only_the_first_simctl_image_can_take_longer_than_45_seconds(self):
+    def test_each_held_image_respects_its_request_capture_cap_and_shared_deadline(self):
         import json
-        import threading
         from unittest.mock import patch
         script = ROOT / "scripts/replay-ios-share.py"
         text = script.read_text()
         plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
         phone = "12345678-90AB-4CDE-8123-0123456789AB"
-        names = ("ios-question-review", "ios-question-check")
-        for duration, second, remaining, count in ((54, 29.7, 150, 2), (91, 0, 150, 0), (54, 0, 46, 0),
-                                                  (54, 46, 150, 1), (54, 30, 80, 1)):
-            with self.subTest(duration=duration, second=second, remaining=remaining), tempfile.TemporaryDirectory() as folder:
+        png = b"\x89PNG\r\n\x1a\n"
+        # A slow fourth frame followed the two quick captures on host-access.
+        cases = [((54, 29.7), 150, 2, ""), ((91, 0), 150, 0, ""), ((54, 0), 46, 0, ""),
+                 ((54, 46), 150, 2, ""), ((54, 91), 150, 1, ""), ((54, 30), 80, 1, ""),
+                 ((47.8, 9.4, 0.8, 64), 150, 4, ""), ((47.8, 9.4, 0.8, 91), 150, 3, "")]
+        for fault in ("new", "replaced", "missing", "stale-image", "stop"):
+            cases.append(((47.8, 9.4, 0.8, 64), 150, 3, fault))
+        cases.extend([((3,), 6, 1, "logging"), ((1,), 2, 0, "logging"), ((1,), 6, 0, "cancel")])
+        for times, remaining, count, fault in cases:
+            with self.subTest(times=times, fault=fault, remaining=remaining), tempfile.TemporaryDirectory() as folder:
                 frames = Path(folder)
                 scope = {"__file__": str(script)}
-                with patch("sys.argv", [str(script), phone, folder, "session-details"]):
+                with patch("sys.argv", [str(script), phone, folder, "host-access"]):
                     exec(plan, scope)
+                names = scope["ACCESS_RECOVERY_FRAMES"][:len(times)]
+                if len(times) == 4:
+                    self.assertEqual(names[-1], "ios-connected-macs")
                 limits, saved = [], []
+                stop = threading.Event()
                 now = 0
 
                 def request(index):
                     item = {"device": phone, "name": names[index], "nonce": phone[:-1] + str(index)}
                     (frames / "request").write_text(json.dumps(item))
 
+                def next_request(_):
+                    self.assertEqual(len(saved), len(limits))
+                    request(len(saved))
+                    return False
+
+                def announce(message, **options):
+                    nonlocal now
+                    if message.startswith("Capturing "):
+                        if fault == "logging":
+                            now += 2
+                        elif fault == "cancel":
+                            stop.set()
+
+                scope["print"] = announce
+
                 def capture(args, *, check, timeout):
                     nonlocal now
                     self.assertEqual(args[:-1], ["xcrun", "simctl", "io", phone, "screenshot"])
                     self.assertTrue(check)
-                    nonce = phone[:-1] + str(len(limits))
+                    self.assertEqual(timeout, min(remaining - now, 90))
+                    index = len(limits)
+                    nonce = phone[:-1] + str(index)
+                    receipt = frames / (nonce + ".accepted")
                     self.assertFalse((frames / "request").exists())
-                    self.assertEqual(json.loads((frames / (nonce + ".accepted")).read_bytes()),
-                                     {"device": phone, "name": names[len(limits)], "nonce": nonce})
+                    self.assertEqual(json.loads(receipt.read_bytes()),
+                                     {"device": phone, "name": names[index], "nonce": nonce})
                     limits.append(timeout)
-                    if len(limits) == 1:
-                        now += duration
-                        request(1)
-                    else:
-                        now += second
-                    Path(args[-1]).write_bytes(b"\x89PNG\r\n\x1a\nframe")
+                    now += times[index]
+                    Path(args[-1]).write_bytes(png + bytes([index]))
+                    if index != len(times) - 1:
+                        return
+                    if fault == "new":
+                        request(0)
+                    elif fault == "replaced":
+                        receipt.write_bytes(b"other")
+                    elif fault == "missing":
+                        receipt.unlink()
+                    elif fault == "stale-image":
+                        (frames / (nonce + ".png")).write_bytes(png + b"stale")
+                    elif fault == "stop":
+                        stop.set()
 
                 request(0)
-                with patch("time.monotonic", lambda: now), patch("subprocess.run", capture):
-                    scope["capture_checkpoints"](frames, phone, (names,), threading.Event(), remaining, saved)
-                self.assertEqual(limits, [min(remaining, 90)] + ([min(45, remaining - duration)] if count else []))
+                with patch("time.monotonic", lambda: now), patch("subprocess.run", capture), patch.object(
+                        stop, "wait", next_request):
+                    scope["capture_checkpoints"](frames, phone, (names,), stop, remaining, saved)
+                skipped = fault == "cancel" or (fault == "logging" and remaining <= 2)
+                self.assertEqual(len(limits), 0 if skipped else min(count + 1, len(times)))
                 self.assertEqual(saved, list(names[:count]))
                 self.assertEqual((frames / "failed").exists(), count < len(names))
                 for index in range(len(names)):
-                    self.assertEqual((frames / (phone[:-1] + str(index) + ".png")).exists(), index < count)
+                    reply = frames / (phone[:-1] + str(index) + ".png")
+                    if index < count:
+                        self.assertEqual(reply.read_bytes(), png + bytes([index]))
+                    elif fault == "stale-image":
+                        self.assertEqual(reply.read_bytes(), png + b"stale")
+                    else:
+                        self.assertFalse(reply.exists())
 
     def test_only_the_owned_schedule_simulator_prepares_the_fallback_before_xctest(self):
         import json
@@ -2286,6 +2387,42 @@ class CIScopeTests(unittest.TestCase):
                         excerpt.replace("0 unexpected", "1 unexpected"),
                         excerpt.replace(pure, "testOther"), excerpt + "Unexpected crash"):
             self.assertEqual(parse(changed, cmd), [])
+
+    def test_verified_single_layout_test_recovers_only_an_initial_launch_timeout(self):
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        scope = {"__file__": str(script)}
+        with tempfile.TemporaryDirectory() as folder, patch("sys.argv", [str(script), "phone", folder, "session-layout"]):
+            exec(compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec"), scope)
+        cmd = scope["suites"]
+        name = "SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits"
+        self.assertEqual(cmd, ["-only-testing:VaporIOSUITests/" + name])
+        case = "-[VaporIOSUITests." + name.replace("/", " ") + "]"
+        log = (f"Test Case '{case}' started.\n"
+               " t = 0.00s Start Test at 2026-12-20 09:50:39.223\n t = 0.96s Set Up\n"
+               " t = 0.98s Open town.vapor.ios\n t = 0.98s Launch town.vapor.ios\n"
+               f"<unknown>:0: error: {case} : Failed to launch <XCUIApplicationImpl: 0x104bd6a40 town.vapor.ios at "
+               "/tmp/Debug-iphonesimulator/Vapor.app> via Xcode: Timed out while launching application via Xcode.\n"
+               " t = 104.30s Tear Down\n"
+               f"Test Case '{case}' failed (108.193 seconds).\n"
+               "Test Suite 'Selected tests' failed at 2026-12-20 09:52:27.418.\n"
+               " Executed 1 test, with 1 failure (0 unexpected) in 108.193 (108.197) seconds\n")
+        parse = scope["prelaunch_cases"]
+        self.assertEqual(parse(log, cmd), [])
+        self.assertEqual(parse(log, cmd, confirmed_layout=True), [name])
+        self.assertEqual(parse(log, cmd, recovery=True, confirmed_layout=True), [])
+        self.assertEqual(parse(log, [cmd[0].split("/test")[0]], confirmed_layout=True), [])
+        for changed in (log.replace("<unknown>", "Tap Window\n<unknown>"),
+                        log.replace("<unknown>", "Launch town.vapor.ios\n<unknown>"),
+                        log.replace("Timed out while launching", "Failed while launching"),
+                        log.replace("0 unexpected", "1 unexpected"),
+                        log.replace("1 test,", "2 tests,"),
+                        log + "unexpected crash\n", log + "XCTAssertTrue failed\n", log + log):
+            self.assertEqual(parse(changed, cmd, confirmed_layout=True), [])
+        other = "SessionRowActionTests/testOther"
+        self.assertEqual(parse(log.replace(name.split("/")[1], "testOther"),
+                               ["-only-testing:VaporIOSUITests/" + other], confirmed_layout=True), [])
 
     def test_only_initial_xcode_launch_timeouts_can_reach_missing_cases(self):
         from unittest.mock import patch
