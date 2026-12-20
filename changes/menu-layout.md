@@ -1,1 +1,0 @@
-- Scrolling through a long list of sessions in the menu bar uses less CPU as activity updates arrive.

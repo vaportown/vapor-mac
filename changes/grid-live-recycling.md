@@ -1,1 +1,0 @@
-- Reduce pauses when you scroll through a grid of sessions that keep updating.
