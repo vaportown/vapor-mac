@@ -72,25 +72,27 @@ final class MissionScheduleTests: XCTestCase {
             return button
         }
         let start = app.buttons["vapor.mission.schedule.edit"]
-        // The first Mission card can move after a cold launch. Measure the
-        // complete target, then let XCTest resolve the live button at touch time.
+        let draft = app.descendants(matching: .any)["vapor.schedule.draft"]
+        // The first Mission card can move on launch. Confirm the center
+        // of Edit schedule before pressing, including after closing a preview.
         func openSchedule() -> Bool {
-            guard waitForToolbarButton(start, in: app, timeout: 12),
-                  let frame = assertSheetTarget(start, "Edit schedule"),
-                  app.state == .runningForeground, app.frame.contains(frame),
-                  start.isEnabled, start.isHittable else {
+            guard waitForToolbarButton(start, in: app, timeout: 12) else {
                 attachScreen("schedule-edit-unavailable")
                 XCTFail("Edit schedule did not settle in the active Mission.")
                 return false
             }
-            start.tap()
+            guard pressConfirmedButton(start, in: app, "Edit schedule", current: {
+                start.label == "Edit schedule" && !draft.exists
+            }) else {
+                attachScreen("schedule-edit-unavailable")
+                return false
+            }
             return true
         }
         guard openSchedule() else { return }
-        let draft = app.descendants(matching: .any)["vapor.schedule.draft"]
         guard draft.waitForExistence(timeout: 8) else {
             attachScreen("schedule-draft-missing")
-            return XCTFail("A single tap on Edit schedule did not open the draft.")
+            return XCTFail("One press on Edit schedule did not open the draft.")
         }
         XCTAssertEqual(draft.value as? String, "Check every two hours.")
         let current = app.staticTexts["vapor.schedule.current"]

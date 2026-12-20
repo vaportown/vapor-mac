@@ -30,17 +30,10 @@ final class MissionGridTests: XCTestCase {
             add(image)
         }
         func rotate(wide: Bool) async throws {
-            XCUIDevice.shared.orientation = wide ? .landscapeLeft : .portrait
-            let until = ContinuousClock.now + .seconds(20)
-            var previous = CGRect.zero
-            repeat {
-                let frame = app.windows.firstMatch.frame
-                if !frame.isEmpty, frame == previous, wide ? frame.width > frame.height : frame.width < frame.height {
-                    if wide ? (notes.exists && paused.exists && notes.frame.maxX < paused.frame.minX) : !notes.exists { return }
-                }
-                previous = frame
-                try await ContinuousClock().sleep(for: .milliseconds(100))
-            } while ContinuousClock.now < until
+            let settled = try await rotateWindow(app.windows.firstMatch, landscape: wide, seconds: 20) {
+                wide ? (notes.exists && paused.exists && notes.frame.maxX < paused.frame.minX) : !notes.exists
+            }
+            if settled { return }
             XCTFail("Mission detail did not settle in the expected layout.")
         }
 

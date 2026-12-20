@@ -60,7 +60,15 @@ final class SessionRowActionTests: XCTestCase {
                 XCTFail("Expected an enabled, hittable \(name)", file: file, line: line)
                 return
             }
-            tapSheetTarget(button, in: app, name, file: file, line: line)
+            let sending = name == "notification-form-confirm"
+            if sending {
+                guard app.state == .runningForeground, app.staticTexts["Now"].exists,
+                      app.staticTexts["notification-form-recipient"].label == "Answer to session studio-build" else {
+                    checkpoint("ios-question-changed-answer", in: app)
+                    return XCTFail("The answer or recipient changed after review.", file: file, line: line)
+                }
+            }
+            tapSheetTarget(button, in: app, name, briefPress: sending, file: file, line: line)
         }
         // The first scan requires an active scene. Keep the two frame
         // observations but resolve the live button again when tapping.
@@ -104,7 +112,10 @@ final class SessionRowActionTests: XCTestCase {
                 && app.staticTexts["notification-form-recipient"].label == "Answer to session studio-build"
         }
         tap("notification-form-confirm")
-        XCTAssertTrue(app.buttons["ios.question.receipt"].wait(for: \.isHittable, toEqual: true, timeout: 6))
+        guard app.buttons["ios.question.receipt"].wait(for: \.isHittable, toEqual: true, timeout: 6) else {
+            checkpoint("ios-question-no-receipt", in: app)
+            return XCTFail("Check receipt did not appear after sending the answer once.")
+        }
         XCTAssertFalse(confirm.exists)
         checkpoint("ios-question-check", in: app) { app.buttons["ios.question.receipt"].isHittable && !confirm.exists }
         app.terminate()
@@ -1473,26 +1484,18 @@ final class SessionRowActionTests: XCTestCase {
         let problem = app.staticTexts["ios.turnImage.problem"]
         let confirm = app.buttons["ios.turnImage.confirm"]
         func rotate(wide: Bool) async throws {
-            XCUIDevice.shared.orientation = wide ? .landscapeLeft : .portrait
-            let until = ContinuousClock.now + .seconds(20)
-            var previous = CGRect.zero
-            repeat {
-                let frame = window.frame
-                if !frame.isEmpty, frame == previous, wide ? frame.width > frame.height : frame.width < frame.height {
-                    if !wide || (image.exists && image.frame.minX > title.frame.maxX) { return }
-                }
-                previous = frame
-                try await ContinuousClock().sleep(for: .milliseconds(100))
-            } while ContinuousClock.now < until
-            struct RotationFailure: Error {
-                let window: CGRect
-                let imageVisible, lostAccess: Bool
+            let settled = try await rotateWindow(window, landscape: wide, seconds: 20) {
+                !wide || (image.exists && image.frame.minX > title.frame.maxX)
             }
+            if settled { return }
+            // A live accessibility query can hang on the window that
+            // just timed out. Keep the screenshot and the intended layout.
+            struct RotationFailure: Error { let requested: String }
             let failure = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             failure.name = "Turn image rotation failed"
             failure.lifetime = .keepAlways
             add(failure)
-            throw RotationFailure(window: window.frame, imageVisible: image.exists, lostAccess: problem.exists)
+            throw RotationFailure(requested: wide ? "landscape left" : "portrait")
         }
         struct ImageStepFailure: Error {
             let step: String
@@ -1510,7 +1513,9 @@ final class SessionRowActionTests: XCTestCase {
             let viewport = app.scrollViews.containing(.button, identifier: identifier).firstMatch
             guard app.state == .runningForeground, revealTurnContent(button, in: viewport, window: window),
                   button.isEnabled else { throw failed(id) }
-            tapSheetTarget(button, in: app, identifier)
+            // A short tap on Open image left the confirmation untouched.
+            // Hold across input samples once, then require the image.
+            tapSheetTarget(button, in: app, identifier, briefPress: id == "confirm")
         }
         func review(_ sample: String, label: String = "PNG from turn 5") throws {
             try tap(sample)
@@ -1714,8 +1719,16 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Published the build."].exists)
         // A finished turn can supply the identical result for the status,
         // chapter and latest turn. Keep the roles, but read its prose once.
-        next.tap()
-        XCTAssertTrue(status.wait(for: \.label, toEqual: "Idle", timeout: 6))
+        guard app.state == .runningForeground, next.isEnabled,
+              let frame = assertSheetTarget(next, "Next"),
+              app.windows.firstMatch.frame.contains(frame) else {
+            return XCTFail("Expected Next in the reconnected session header.")
+        }
+        // The last update retires Next. Keep one press and capture a missed transition.
+        next.press(forDuration: 0.15)
+        let idle = status.wait(for: \.label, toEqual: "Idle", timeout: 6)
+        if !idle { capture("ios-history-missed-next") }
+        XCTAssertTrue(idle, "The last preview update did not reach Idle.")
         XCTAssertTrue(latest.wait(for: \.label, toEqual: "Current chapter and latest turn 5 summary", timeout: 6))
         let result = app.staticTexts.matching(NSPredicate(format: "label == %@", "Uploaded the release."))
         XCTAssertEqual(result.count, 1)

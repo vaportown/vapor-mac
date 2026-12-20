@@ -930,6 +930,80 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('capture("ios-panel-reading")', result)
         self.assertNotRegex(open_link, r"\b(?:while|repeat)\b|sleep\(")
 
+    def test_schedule_draft_requires_one_live_edit_press_before_inspecting_the_draft(self):
+        source = (ROOT / "ios/UITests/MissionScheduleTests.swift").read_text()
+        start = source.split("func openSchedule() -> Bool {", 1)[1].split("guard openSchedule()", 1)[0]
+        self.assertEqual(start.count("pressConfirmedButton("), 1)
+        self.assertNotRegex(start, r"\.(?:tap|press)\(|tapSheetTarget\(|\b(?:while|repeat)\b")
+        position = 0
+        for step in ("waitForToolbarButton(start, in: app, timeout: 12)",
+                     'pressConfirmedButton(start, in: app, "Edit schedule", current:',
+                     'start.label == "Edit schedule" && !draft.exists',
+                     'attachScreen("schedule-edit-unavailable")', "return false"):
+            position = start.index(step, position) + len(step)
+        self.assertEqual(source.count("guard openSchedule() else { return }"), 2)
+        self.assertIn("guard draft.waitForExistence(timeout: 8)", source)
+        self.assertIn('attachScreen("schedule-draft-missing")', source)
+        self.assertIn('XCTAssertEqual(draft.value as? String, "Check every two hours.")', source)
+
+    def test_escape_needs_the_focused_accessory_before_and_after_one_edit(self):
+        source = (ROOT / "ios/UITests/ComposerHistoryTests.swift").read_text()
+        flow = source.split("private func leavePrompt(compact: Bool)", 1)[1].split("private func enterText(", 1)[0]
+        self.assertEqual(flow.count("enterText(text, in: prompt)"), 1)
+        self.assertNotRegex(flow, r"prompt\.(?:press|tap)\(")
+        before, after = flow.split("enterText(text, in: prompt)")
+        self.assertEqual(flow.count("tapSheetTarget(prompt,"), 1)
+        focus = 'tapSheetTarget(prompt, in: app, "Prompt", briefPress: true)'
+        self.assertLess(before.index("waitForToolbarButton(prompt, in: app, timeout: 8)"), before.index(focus))
+        self.assertLess(before.index(focus), before.index("keyboard.waitForExistence("))
+        self.assertIn('capture("failed-escape-target"', before)
+        self.assertIn("keyboard.waitForExistence(timeout: 5)", before)
+        for section in (before, after):
+            self.assertIn("waitForToolbarButton(hide, in: app, timeout: 5)", section)
+            self.assertIn('capture("failed-escape-', section)
+        self.assertEqual(after.count("hide.tap()"), 1)
+        self.assertIn('app.buttons["Move up one line"].tap()', after)
+        self.assertIn("hide.waitForNonExistence", after)
+        self.assertIn("keyboard.waitForNonExistence", after)
+        self.assertIn("XCTAssertEqual(prompt.value as? String, text)", after)
+
+    def test_shared_tab_switch_requires_one_press_on_a_settled_off_row(self):
+        source = (ROOT / "ios/UITests/IOSTabTests.swift").read_text()
+        local = source.split('let local = app.switches["ios.browser.local"]', 1)[1]
+        flow = local.split('tapSheetTarget(open, in: app, "Open shared tab")', 1)[0]
+        self.assertEqual(flow.count("pressSheetSwitchOn(local,"), 1)
+        self.assertIn("guard pressSheetSwitchOn(local,", flow)
+        self.assertIn('capture("Shared tab switch unavailable", diagnostic: true)', flow)
+        self.assertNotRegex(flow, r"\.(?:tap|press)\(")
+        self.assertIn('XCTAssertEqual(local.value as? String, "0")', flow)
+        self.assertIn("guard confirmSheetSwitchOn(", flow.split("pressSheetSwitchOn(local,", 1)[1])
+        self.assertIn('checkpoint: { capture("Shared tab local setup") }', flow)
+        self.assertIn("read: { local.value as? String }", flow)
+        self.assertIn("return XCTFail(", flow)
+        helpers = (ROOT / "ios/UITests/TapTarget.swift").read_text()
+        control = helpers.split("func pressSheetSwitchOn(", 1)[1].split("\n}", 1)[0]
+        self.assertNotRegex(control, r"\.(?:tap|press)\(|\.isHittable")
+        self.assertEqual(control.count("pressSheetCenter("), 1)
+        for guard in ("try? control.snapshot()", "row.elementType == .switch",
+                      "row.isEnabled", 'row.value as? String == "0"'):
+            self.assertIn(guard, control)
+
+    def test_live_control_center_fails_closed_before_the_single_press(self):
+        helpers = (ROOT / "ios/UITests/TapTarget.swift").read_text()
+        control = helpers.split("func pressSheetCenter(", 1)[1].split("\n}", 1)[0]
+        self.assertNotRegex(control, r"\.tap\(|\.isHittable|window\.coordinate\(")
+        self.assertEqual(control.count(".press("), 1)
+        step = 0
+        for guard in ("app.state == .runningForeground", "measureSheetTarget(", "read: readyFrame",
+                      "result.stable", "current()", "sheetControlCenter(frame, in: window.frame, confirming: readyFrame())",
+                      "return false", "control.coordinate(withNormalizedOffset: point).press(forDuration: 0.15)",
+                      "return true"):
+            step = control.index(guard, step) + len(guard)
+        point = helpers.split("func sheetControlCenter(", 1)[1].split("\n}", 1)[0]
+        for check in ("current == frame", "bounds.contains(frame)", "min(frame.width, frame.height)",
+                      "CGVector(dx: 0.5, dy: 0.5)"):
+            self.assertIn(check, point)
+
     def test_a_cold_toolbar_snapshot_precedes_every_live_hit_query(self):
         source = (ROOT / "ios/UITests/TapTarget.swift").read_text()
         self.assertIn("func waitForToolbarButton(", source)
@@ -1239,11 +1313,49 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('app.buttons["Review shared item"].exists', entry)
         self.assertIn("app.state, .runningForeground", entry)
         self.assertEqual(entry.count("tapSheetTarget(button,"), 1)
+        self.assertIn('tapSheetTarget(button, in: app, "New session", briefPress: true', entry)
+        replay = source.split("func testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce()", 1)[1]
+        before = replay.split("prompt.tap()", 1)[0]
+        self.assertIn("guard prompt.waitForExistence(timeout: 10)", before)
+        self.assertIn('capture("failed-share-first-editor")', before)
+        self.assertIn("return XCTFail(", before)
         self.assertNotRegex(entry, r"\.tap\(|\b(?:while|repeat)\b")
         self.assertEqual(source.count("openComposer(in: app, after:"), 4)
         for phase in ("first-launch", "save-link", "add-link", "cancel-note"):
             self.assertIn('openComposer(in: app, after: "' + phase + '"', source)
         self.assertIn('_ = newSession(in: app, after: "add-note")', source)
+
+    def test_share_cold_source_and_acknowledged_save_are_read_only(self):
+        source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
+        production = (ROOT / "ios/Share/ShareViewController.swift").read_text()
+        self.assertLess(production.index("try inbox.stage("), production.index("saved = true"))
+        self.assertIn(".disabled(model.excerpt == nil || model.saved)", production)
+        self.assertIn("private func settledActivity(", source)
+        stable = source.split("private func settledActivity(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("source && first && ready != nil", stable)
+        self.assertIn("window == previous.window", stable)
+        self.assertIn("let limit = start + 90", stable)
+        self.assertIn("source: minimumSide != nil", source)
+        self.assertIn("private func waitForShareReturn(", source)
+        wait = source.split("private func waitForShareReturn(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("let limit = start + 100", wait)
+        self.assertIn("action == .save ? 40 : 20", wait)
+        self.assertIn("guard action == .save, now() < limit, staged()", wait)
+        self.assertIn("guard bothGone()", wait)
+        self.assertIn("waitForEditor(remaining)", wait)
+        self.assertNotRegex(stable + wait, r"\.tap\(|tapSheetTarget\(")
+        self.assertNotRegex(wait, r"\b(?:for|while|repeat)\b")
+        confirmed = source.split("private func stagedSelection(", 1)[1].split("\n    }", 1)[0]
+        for gate in ("app.state == .runningForeground", "try? app.snapshot()", "element.label == excerpt",
+                     "element.elementType == .alert", "!element.isEnabled", "vapor.share.cancel", "vapor.share.save"):
+            self.assertIn(gate, confirmed)
+        finish = source.split("private func finishShare(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(finish.count("tapSheetTarget("), 1)
+        self.assertNotIn(".tap()", finish)
+        self.assertIn("bothGone: { !save.exists && !cancel.exists }", finish)
+        self.assertIn('phase: "Save link", excerpt: address', source)
+        self.assertIn('phase: "Save note", excerpt: text', source)
+        self.assertIn("checkShareTiming()", source.split("func testOnlyAnUnchangedActivityRowGetsOneMoreSelection()", 1)[1].split("\n    }", 1)[0])
 
     def test_share_link_supplies_one_url_and_separate_local_metadata(self):
         fixture = (ROOT / "Sources/VaporIOS/IOSSessionsView.swift").read_text()
@@ -1370,6 +1482,10 @@ class CIScopeTests(unittest.TestCase):
                       "let row = frames[rowID], let actions = frames[actionsID]", "return (snapshot.frame, row, actions)"):
             self.assertIn(check, sample)
         self.assertIn("SheetTransitionPoll(deadline: now() + 60)", settle)
+        self.assertIn("let limit = poll.deadline + 30", settle)
+        self.assertIn("guard first, let current, observed < limit", settle)
+        self.assertIn("confirmed == current && now() < limit", settle)
+        self.assertEqual(settle.count("read().flatMap(Self.init)"), 2)
         self.assertIn("current == previous", settle)
         self.assertNotIn(".tap()", settle)
         tap = targets.split("func tapSheetTarget(", 1)[1].split("\n}", 1)[0]
@@ -1595,27 +1711,44 @@ class CIScopeTests(unittest.TestCase):
                      '["ios.accessBanner"]', '["ios.access.unavailable"]', "sessions.isSelected", "sessions.isEnabled",
                      "blocked.exists", "!unavailable.exists", "tapSheetTarget(sessions,", 'button("ios.access.refresh")',
                      "app.state == .runningForeground", "sessions.isSelected", "blocked.exists", "!unavailable.exists",
-                     "refresh.isEnabled", "tapSheetTarget(refresh,", "guard unavailable.waitForExistence(timeout: 5)",
+                     "refresh.isEnabled", "tapSheetTarget(refresh,", "waitForAccessFailure(",
+                     "ProcessInfo.processInfo.systemUptime", "unavailable.waitForExistence(timeout: $0)",
+                     "app.state == .runningForeground", "sessions.isSelected", "blocked.exists", "refresh.exists",
+                     "!refresh.isEnabled", "unavailable.exists", "guard failed", "app.state == .runningForeground",
+                     "sessions.isSelected", "unavailable.exists", "refresh.isEnabled",
                      'capture("ios-access-refresh-failed")', "return XCTFail",
                      'XCTAssertFalse(app.buttons["vapor.sessions.row.studio:studio-review"].exists)'):
             position = start.index(step, position) + len(step)
 
+    def test_one_access_reply_budget_requires_visible_progress(self):
+        source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
+        self.assertIn("func testOnlyCheckingCanUseTheRemainingAccessBudget()", source)
+        helper = source.split("private func waitForAccessFailure(", 1)[1].split("\n    }", 1)[0]
+        self.assertNotRegex(helper, r"\b(?:repeat|while|sleep)\b|\.(?:tap|press)\(|tapSheetTarget\(")
+        self.assertEqual(helper.count("waitForFailure("), 2)
+        position = 0
+        for step in ("let deadline = now() + 15", "!waitForFailure(5)", "now() < deadline",
+                     "checking()", "let remaining = deadline - now()", "remaining > 0",
+                     "waitForFailure(remaining)", "unavailable()", "now() <= deadline"):
+            position = helper.index(step, position) + len(step)
+
     def test_access_settings_opens_from_the_unavailable_card_in_one_touch(self):
         source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
         flow = source.split('capture("ios-access-retry")', 1)[1].split('capture("ios-settings-retry")', 1)[0]
-        self.assertEqual(flow.count("tapSheetTarget("), 1)
-        self.assertNotIn(".tap()", flow)
-        self.assertNotIn(".press(", flow)
-        self.assertNotIn("sleep(", flow)
+        self.assertEqual(flow.count("pressConfirmedButton("), 1)
+        self.assertNotRegex(flow, r"\.(?:tap|press)\(|tapSheetTarget\(|sleep\(")
         helper = (ROOT / "ios/UITests/TapTarget.swift").read_text()
-        touch = helper.split("func tapSheetTarget(", 1)[1].split("\n}", 1)[0]
-        self.assertIn("briefPress: Bool = false", touch)
-        self.assertIn("if briefPress { point.press(forDuration: 0.15) } else { point.tap() }", touch)
-        self.assertEqual(touch.count(".press("), 1)
-        self.assertEqual(touch.count(".tap()"), 1)
+        touch = helper.split("func pressConfirmedButton(", 1)[1].split("\n}", 1)[0]
+        self.assertNotRegex(touch, r"\.(?:tap|press)\(|window\.coordinate\(")
+        self.assertEqual(touch.count("pressSheetCenter("), 1)
+        step = 0
+        for check in ("current: current", "try? control.snapshot()", "row.elementType == .button",
+                      "row.isEnabled", "row.frame", "app.frame.contains(frame)", "control.isHittable"):
+            step = touch.index(check, step) + len(check)
         position = 0
         for step in ('button("ios.access.settings")', 'app.state == .runningForeground', "sessions.isSelected",
-                     "unavailable.exists", "settings.isEnabled", "tapSheetTarget(settings,", "briefPress: true",
+                     "unavailable.exists", "settings.isEnabled", 'guard pressConfirmedButton(settings,',
+                     "sessions.isSelected && unavailable.exists", 'capture("ios-access-settings-unavailable")', 'return',
                      '["ios.settings.planStatus"]',
                      "guard plan.waitForExistence(timeout: 5)", 'capture("ios-access-settings-failed")',
                      "return XCTFail", 'XCTAssertTrue(app.buttons["vapor.compact.tab.settings"].isSelected)',
@@ -2003,6 +2136,23 @@ class CIScopeTests(unittest.TestCase):
             position = first.index(check, position) + len(check)
         self.assertEqual(body.count("app.launch()"), 2)
         self.assertEqual(body.count('tap("notification-form-confirm")'), 1)
+        send = body.split('func tap(', 1)[1].split("\n        }", 1)[0]
+        self.assertEqual(send.count('tapSheetTarget('), 1)
+        self.assertNotIn(".tap()", send)
+        self.assertNotIn(".press(", send)
+        position = 0
+        for token in ("button.wait(for:", 'let sending = name == "notification-form-confirm"', "if sending",
+                      "app.state == .runningForeground", 'app.staticTexts["Now"].exists',
+                      '"Answer to session studio-build"', 'checkpoint("ios-question-changed-answer", in: app)',
+                      "return XCTFail(", "tapSheetTarget(button,", "briefPress: sending"):
+            position = send.index(token, position) + len(token)
+        sent = body.split('tap("notification-form-confirm")', 1)[1].split("app.terminate()", 1)[0]
+        self.assertIn(r'guard app.buttons["ios.question.receipt"].wait(for: \.isHittable, toEqual: true, timeout: 6)', sent)
+        self.assertIn('checkpoint("ios-question-no-receipt", in: app)', sent)
+        self.assertIn("return XCTFail(", sent)
+        self.assertNotIn("tap(", sent)
+        self.assertNotIn("press(", sent)
+        self.assertIn("XCTAssertFalse(confirm.exists)", sent)
         self.assertNotIn('tap("ios.question.resume")', body)
         resumed = body.split('checkpoint("ios-question-reopened", in: app)', 1)[1]
         self.assertEqual(resumed.count(".tap()"), 1)
@@ -2023,12 +2173,31 @@ class CIScopeTests(unittest.TestCase):
         self.assertLess(capture.index("app.state == .runningForeground"), capture.index("QuestionFrame.request(name)"))
         self.assertLess(capture.index("add(image)"), capture.rindex("app.state == .runningForeground"))
 
+    def test_reconnected_history_advances_once_before_checking_idle(self):
+        text = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        body = text.split("func testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect()", 1)[1].split("\n    }", 1)[0]
+        finish = body.split('capture("ios-history-reconnect")', 1)[1]
+        self.assertEqual(finish.count("next.press("), 1)
+        self.assertNotIn("next.tap()", finish)
+        press = finish.index("next.press(forDuration: 0.15)")
+        for check in ('tap("read")', 'XCTAssertTrue(app.staticTexts["Published the build."].exists)',
+                      "app.state == .runningForeground", "next.isEnabled", 'assertSheetTarget(next, "Next")',
+                      "app.windows.firstMatch.frame.contains(frame)"):
+            self.assertLess(finish.index(check), press)
+        after = finish[press:]
+        self.assertIn(r'let idle = status.wait(for: \.label, toEqual: "Idle", timeout: 6)', after)
+        self.assertLess(after.index('if !idle { capture("ios-history-missed-next") }'), after.index("XCTAssertTrue(idle"))
+        self.assertIn(r'latest.wait(for: \.label, toEqual: "Current chapter and latest turn 5 summary", timeout: 6)', after)
+        self.assertIn("XCTAssertEqual(result.count, 1)", after)
+        self.assertIn('capture("ios-history-restored")', after)
+
     def test_turn_image_stops_at_the_first_missing_screen_after_one_scoped_tap(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         body = source.split("func testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage()", 1)[1].split("\n    }", 1)[0]
         tap = body.split("func tap(", 1)[1].split("\n        }", 1)[0]
         self.assertNotIn("app.swipe", body)
         self.assertNotIn(".tap()", tap)
+        self.assertIn('tapSheetTarget(button, in: app, identifier, briefPress: id == "confirm")', tap)
         self.assertEqual(tap.count("tapSheetTarget("), 1)
         for step in ("app.scrollViews.containing(.button", "revealTurnContent(", "button.isEnabled"):
             self.assertLess(tap.index(step), tap.index("tapSheetTarget("))
@@ -2045,6 +2214,11 @@ class CIScopeTests(unittest.TestCase):
         body = source.split("func testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage()", 1)[1].split("\n    }", 1)[0]
         self.assertEqual(body.count("XCUIScreen.main.screenshot()"), 1)
         self.assertIn('failure.name = "Turn image rotation failed"', body)
+        rotation = body.split("func rotate(wide: Bool)", 1)[1].split("struct ImageStepFailure:", 1)[0]
+        self.assertIn("!wide || (image.exists && image.frame.minX > title.frame.maxX)", rotation)
+        failed = rotation.split("if settled { return }", 1)[1]
+        self.assertNotRegex(failed, r"\b(?:window|image|problem)\.")
+        self.assertIn('throw RotationFailure(requested: wide ? "landscape left" : "portrait")', failed)
         for step in ("confirm", "open", "wide", "withdrawn", "unavailable", "recovered", "page-review", "page"):
             rotation = ", landscapeLeft: true" if step in ("wide", "withdrawn") else ""
             self.assertEqual(body.count('checkpoint("ios-turn-image-' + step + '", in: app' + rotation + ') {'), 1)

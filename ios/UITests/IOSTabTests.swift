@@ -629,14 +629,23 @@ private final class IOSTabStub: URLProtocol {
     func testLocalSwitchNeedsAVisibleFullSizeTarget() throws {
         let bounds = CGRect(x: 30, y: 50, width: 320, height: 600)
         let row = CGRect(x: 46, y: 178, width: 288, height: 44)
-        let center = try XCTUnwrap(sheetSwitchCenter(row, in: bounds))
-        XCTAssertEqual(center.dx, 0.5)
-        XCTAssertEqual(center.dy, 0.25)
-        XCTAssertNil(sheetSwitchCenter(row.insetBy(dx: 0, dy: 1), in: bounds))
-        XCTAssertNil(sheetSwitchCenter(row.offsetBy(dx: 0, dy: -129), in: bounds))
-        XCTAssertNil(sheetSwitchCenter(row.offsetBy(dx: 180, dy: 0), in: bounds))
-        XCTAssertNil(sheetSwitchCenter(.zero, in: bounds))
-        XCTAssertNil(sheetSwitchCenter(row, in: .null))
+        func center(_ frame: CGRect) -> CGVector? {
+            sheetControlCenter(frame, in: bounds, confirming: frame)
+        }
+        let point = try XCTUnwrap(center(row))
+        XCTAssertEqual(point.dx, 0.5)
+        XCTAssertEqual(point.dy, 0.5)
+        let button = CGRect(x: 60, y: 293, width: 137, height: 44)
+        XCTAssertEqual(center(button), point)
+        XCTAssertNil(sheetControlCenter(button, in: bounds, confirming: button.offsetBy(dx: 1, dy: 0)))
+        XCTAssertNil(center(row.insetBy(dx: 0, dy: 1)))
+        XCTAssertNil(center(row.offsetBy(dx: 0, dy: -129)))
+        XCTAssertNil(center(row.offsetBy(dx: 17, dy: 0)))
+        XCTAssertNil(center(row.offsetBy(dx: 180, dy: 0)))
+        XCTAssertNil(center(.zero))
+        XCTAssertNil(sheetControlCenter(row, in: .null, confirming: row))
+        XCTAssertNil(sheetControlCenter(row, in: bounds, confirming: nil))
+        XCTAssertNil(sheetControlCenter(row, in: bounds, confirming: row.offsetBy(dx: 0, dy: 1)))
     }
 
     func testSessionRowNeedsTwoCompleteReadsBeforeTheDeadline() {
@@ -668,37 +677,76 @@ private final class IOSTabStub: URLProtocol {
         let small: Sample = (window, row, CGRect(x: 333, y: 269, width: 43, height: 44))
         check([clipped, clipped, small, small, ready, ready])
 
-        func slowReads(_ first: TimeInterval, _ second: TimeInterval,
+        func slowReads(_ durations: [TimeInterval], _ samples: [Sample?],
                        expectedReads: Int, line: UInt = #line) -> SettledSessionRow? {
             var time: TimeInterval = 0
             var reads = 0
             let target = SettledSessionRow.measure(now: { time }, pause: { time += $0 }) {
-                time += reads == 0 ? first : second
-                reads += 1
-                return ready
+                defer { reads += 1 }
+                guard reads < durations.count else { return nil }
+                time += durations[reads]
+                return samples[reads]
             }
             XCTAssertEqual(reads, expectedReads, line: line)
             return target
         }
-        XCTAssertEqual(slowReads(15.25, 22.5, expectedReads: 2)?.row, row)
-        XCTAssertNil(slowReads(30, 30, expectedReads: 2))
-        XCTAssertNil(slowReads(60, 0, expectedReads: 1))
+        let pair = [ready, ready]
+        XCTAssertEqual(slowReads([15.25, 22.5], pair, expectedReads: 2)?.row, row)
+        XCTAssertNil(slowReads([30, 30], pair, expectedReads: 2))
+        XCTAssertEqual(slowReads([60, 0], pair, expectedReads: 2)?.row, row)
+        XCTAssertEqual(slowReads([81.16, 0.5], pair, expectedReads: 2)?.row, row)
+        XCTAssertNil(slowReads([90], [ready], expectedReads: 1))
+        XCTAssertNil(slowReads([89.95], [ready], expectedReads: 1))
+        XCTAssertNil(slowReads([81, 9], pair, expectedReads: 2))
+        XCTAssertNil(slowReads([81], [nil], expectedReads: 1))
+        XCTAssertNil(slowReads([81], [clipped], expectedReads: 1))
+        XCTAssertNil(slowReads([1, 80], [nil, ready], expectedReads: 2))
+        XCTAssertNil(slowReads([81, 1], [ready, nil], expectedReads: 2))
+        let moved: Sample = (window.offsetBy(dx: 1, dy: 0), row, actions)
+        XCTAssertNil(slowReads([81, 1], [ready, moved], expectedReads: 2))
+    }
+
+    func testRotationWaitsForTwoCompleteSnapshotsAndTheContent() async throws {
+        let portrait = CGRect(x: 0, y: 0, width: 393, height: 852)
+        let wide = CGRect(x: 0, y: 0, width: 852, height: 393)
+        let moved = wide.offsetBy(dx: 1, dy: 0)
+        var clock: TimeInterval = 0
+        var changes = 0
+        var samples = 0
+        var queries = 0
+        let sequence: [CGRect?] = [portrait, .zero, .infinite, wide, nil, wide, moved, moved, moved]
+        let result = try await settledRotation(
+            landscape: true, seconds: 20, change: { changes += 1 },
+            now: { clock }, pause: { clock += $0 }, frame: {
+                XCTAssertGreaterThan(clock, 0)
+                defer { samples += 1 }
+                return samples < sequence.count ? sequence[samples] : nil
+            }, content: { queries += 1; return queries == 2 }
+        )
+        XCTAssertTrue(result)
+        XCTAssertEqual(changes, 1)
+        XCTAssertEqual(samples, sequence.count)
+        XCTAssertEqual(queries, 2)
+
+        // A delayed snapshot must not trigger a content query past the deadline.
+        clock = 0
+        samples = 0
+        let late = try await settledRotation(
+            landscape: false, seconds: 20, change: { changes += 1 },
+            now: { clock }, pause: { clock += $0 }, frame: {
+                samples += 1
+                if samples == 2 { clock += 25 }
+                return portrait
+            }, content: { XCTFail("Read content after timeout"); return true }
+        )
+        XCTAssertFalse(late)
+        XCTAssertEqual(changes, 2)
+        XCTAssertEqual(samples, 2)
     }
 
     private func rotate(_ app: XCUIApplication, landscape: Bool, line: UInt = #line) async throws {
-        XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
-        // The device acknowledges the change before the app rotates. A control
-        // can exist in both layouts and move while XCTest dispatches a tap.
-        let window = app.windows.firstMatch
-        // A loaded simulator took 50 seconds to deliver the orientation
-        // change. Set it once and wait for the window itself to turn.
-        var poll = SheetTransitionPoll(deadline: ProcessInfo.processInfo.systemUptime + 60)
-        repeat {
-            let bounds = window.frame
-            if !bounds.isEmpty, landscape ? bounds.width > bounds.height : bounds.height > bounds.width { return }
-            guard let delay = poll.nextDelay(at: ProcessInfo.processInfo.systemUptime) else { break }
-            try await Task.sleep(for: .seconds(delay))
-        } while ProcessInfo.processInfo.systemUptime < poll.deadline
+        // One loaded simulator took 50 seconds to deliver the change.
+        if try await rotateWindow(app.windows.firstMatch, landscape: landscape, seconds: 60) { return }
         XCTFail("The shared tab window did not rotate.", line: line)
     }
 
@@ -775,7 +823,10 @@ private final class IOSTabStub: URLProtocol {
         let local = app.switches["ios.browser.local"]
         XCTAssertTrue(local.waitForExistence(timeout: 5))
         XCTAssertEqual(local.value as? String, "0")
-        tapSheetSwitch(local, in: app, "Local screen updates")
+        guard pressSheetSwitchOn(local, in: app, "Local screen updates") else {
+            capture("Shared tab switch unavailable", diagnostic: true)
+            return
+        }
         guard confirmSheetSwitchOn(
             now: { ProcessInfo.processInfo.systemUptime },
             pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: $0)) },
