@@ -73,8 +73,8 @@ extension SnapshotRenderer {
                 }
             }
             @MainActor func checkPending() throws {
-                try checkOrder(["Chapter summaries", "The archive matches the published checksum.", "Latest turn 3",
-                                "Verified the package checksum.", "Summarizing turn 4"] + originals)
+                try checkOrder(["The archive matches the published checksum.", "Latest turn 3",
+                                "Verified the package checksum.", originals[0], "Summarizing turn 4", originals[1]])
                 for (role, text) in zip(["Request", "Response"], originals) {
                     let group = try element(in: host, text: role)
                     guard chapterText(in: group).contains(text) else { throw CocoaError(.fileReadCorruptFile) }
@@ -83,19 +83,22 @@ extension SnapshotRenderer {
             // spec[verify session.live.freshness] spec[verify session.timeline.live-history]
             // spec[verify session.activity.thinking-first] spec[verify session.activity.tools-summarized]
             // Three events within the same second, without another digest read.
-            try checkOrder(["Reading files", "Chapter summaries"])
+            try checkOrder(["Reading files", "The archive matches the published checksum."])
             store.state.tasks = [conversation(native, headline: "Thinking")]
-            try checkOrder(["Thinking", "Recent · Reading files", "Chapter summaries"])
+            try checkOrder(["Thinking", "Recent · Reading files", "The archive matches the published checksum."])
             guard !chapterText(in: host).contains("Reading files") else { throw CocoaError(.fileReadCorruptFile) }
             try checkPending()
+            let historyButton = try element(in: host, id: "vapor.chapter.previous", enabled: true)
+            try rejectChapterText(["Chapter summaries", "The builds agree.", "Compared both builds."], in: host)
             try writePNG(host, to: paths[0], size: size)
+            guard historyButton.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
             let earlier = try element(in: host, id: "vapor.chapter.1", enabled: true)
             guard earlier.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
             let first = "Compared both builds."
             _ = try element(in: host, text: first)
 
             store.state.tasks = [conversation(native, state: .waiting, headline: "Thinking")]
-            try checkOrder(["Waiting for client status", "Chapter summaries"])
+            try checkOrder(["Waiting for client status", "The archive matches the published checksum."])
             try rejectChapterText(["Thinking", "Reading files", "Recent ·"], in: host)
             try checkPending()
             _ = try element(in: host, text: first)

@@ -136,7 +136,7 @@ final class SessionSummaryCacheTests: XCTestCase {
             XCTAssertNoThrow(try SnapshotRenderer.rejectChapterText(["Tested the packages.", "The packages passed.", "Check signatures"], in: host))
             _ = try SnapshotRenderer.element(in: host, text: "Couldn’t load chapter history.")
             XCTAssertEqual(retry.accessibilityPerformPress?(), true)
-            _ = try SnapshotRenderer.element(in: host, text: "Chapter summaries")
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.chapter.1", enabled: true)
             _ = try SnapshotRenderer.element(in: host, text: "The packages passed.")
             XCTAssertEqual(SessionDisplay(self.task("book"), summary: compact).title, "Check the build")
             _ = try SnapshotRenderer.element(in: host, text: "Check build book · Turns 1–3", enabled: true)
@@ -270,7 +270,7 @@ final class SessionSummaryCacheTests: XCTestCase {
             _ = try SnapshotRenderer.element(in: view, text: "Couldn’t load chapter history.")
             XCTAssertEqual(attempts, 1)
             cache.recheckIfDue { true }
-            _ = try SnapshotRenderer.element(in: view, text: "Chapter summaries")
+            _ = try SnapshotRenderer.element(in: view, id: "vapor.chapter.1", enabled: true)
             time += .seconds(20)
             cache.recheckIfDue { true }
             try SnapshotRenderer.rejectChapterText(["Couldn’t load chapter history.", "Reload chapter history", "Retry chapter history"], in: view)
@@ -306,6 +306,9 @@ final class SessionSummaryCacheTests: XCTestCase {
             return try query.read(JSONSerialization.data(withJSONObject: page))
         }
         try inspect(Reader(visit: Visit(), panel: panel, cache: cache, id: row.hostIdentity), width: 560) { view in
+            let earlier = try SnapshotRenderer.element(in: view, id: "vapor.chapter.previous", enabled: true)
+            try SnapshotRenderer.rejectChapterText(["Original passage.", "First draft"], in: view)
+            XCTAssertEqual(earlier.accessibilityPerformPress?(), true)
             _ = try SnapshotRenderer.element(in: view, text: "Original passage.")
             time += .seconds(20)
             cache.recheckIfDue { true }
@@ -506,10 +509,10 @@ final class SessionSummaryCacheTests: XCTestCase {
 
     private func task(_ id: String, session: String? = nil, updated: UInt64 = 2,
                       headline: String = "Reading files", state: TaskState = .working,
-                      prompt: String = "Check the build") -> TaskRecord {
+                      prompt: String = "Check the build", attention: TaskAttention? = nil) -> TaskRecord {
         TaskRecord(id: id, prompt: prompt, title: "", provider: .codex, cwd: "/example",
                    project: "demo", rexSession: "shell", sessionId: session, state: state, headline: headline,
-                   createdAtSecs: 1, updatedAtSecs: updated, facets: ["vapor.native_session": .object([
+                   createdAtSecs: 1, updatedAtSecs: updated, attention: attention, facets: ["vapor.native_session": .object([
                        "provider": .string("codex"), "id": .string("11111111-1111-1111-1111-111111111111")
                    ])])
     }
@@ -1201,10 +1204,14 @@ final class SessionSummaryCacheTests: XCTestCase {
         let store = SnapshotRenderer.makeStore(nowSecs: 60, tasks: [work])
         let model = MainWindowModel(defaults: nil)
         model.select(work.hostIdentity)
-        let root = SessionDetailView(task: work, store: store, model: model)
-            .environment(VaporOverlayCoordinator())
-            .background(VaporTheme.fieldBg)
-            .preferredColorScheme(.dark)
+        let overlay = VaporOverlayCoordinator()
+        func reader(_ row: TaskRecord) -> some View {
+            SessionDetailView(task: row, store: store, model: model)
+                .environment(overlay)
+                .background(VaporTheme.fieldBg)
+                .preferredColorScheme(.dark)
+        }
+        let root = reader(work)
         let bounds = NSRect(x: 0, y: 0, width: 370, height: 190)
         let host = NSHostingView(rootView: root)
         host.sizingOptions = []
@@ -1249,8 +1256,22 @@ final class SessionSummaryCacheTests: XCTestCase {
         try await settle()
         let growth = page.frame.height - height
         XCTAssertGreaterThan(growth, 40)
-        XCTAssertEqual(clip.bounds.minY, y + growth, accuracy: 0.5)
+        // A response grows below this request. No offset correction is needed.
+        XCTAssertEqual(clip.bounds.minY, y, accuracy: 0.5)
         try snapshot("arrived")
+        // A real question still takes priority above it. Exercise both
+        // directions of the reading anchor while the answer remains visible.
+        let waiting = task("work", session: "pane", state: .waiting, prompt: prompt,
+                           attention: .init(kind: .question, message: "Which release should I check?", sinceSecs: 55))
+        host.rootView = reader(waiting)
+        try await settle()
+        let adjustment = page.frame.height - height - growth
+        XCTAssertGreaterThan(adjustment, 40)
+        XCTAssertEqual(clip.bounds.minY, y + adjustment, accuracy: 0.5)
+        try snapshot("question")
+        host.rootView = reader(work)
+        try await settle()
+        XCTAssertEqual(clip.bounds.minY, y, accuracy: 0.5)
         store.summaries.installFixture([], store: store)
         try await settle()
         XCTAssertEqual(page.frame.height, height, accuracy: 0.5)

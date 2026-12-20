@@ -16,7 +16,6 @@ struct SessionDetailView: View {
     /// Return in the grid moves keyboard focus here.
     @FocusState private var hasFocus: Bool
     @State private var reading = VaporReadingPosition()
-    @Environment(\.conversationShowsBrowser) private var showingBrowser
 
     private var mark: TaskMark { TaskPresentation.mark(for: task) }
 
@@ -42,10 +41,13 @@ struct SessionDetailView: View {
         // plug-in panels opt back into native hit testing for their own scroll.
         return VaporSmoothScrollView(controller: reading.controller, wheelTargetsViewport: true) {
             VStack(alignment: .leading, spacing: 18) {
+                // Track host selection, subscription and disconnection even
+                // while details are folded or the live controls are offline.
+                let presentation = store.gridPresentation
                 let selected = model.selection == task.hostIdentity && model.panelSelection == task.hostIdentity
                 let local = store.canReadLocalChapters && store.isMainWindowOpen
                 let active = selected && store.allowConnections && store.isMainWindowOpen && store.sessionsCurrent
-                    && !store.selectionNeedsSessionList && CompanionMacChoices(store.gridPresentation).permitsMissionSession(task.hostId)
+                    && !store.selectionNeedsSessionList && CompanionMacChoices(presentation).permitsMissionSession(task.hostId)
                 let chapters = SessionPanelChapters(task: task, store: store, model: model, local: local,
                                                     active: active, showing: { showingSession })
                 VStack(alignment: .leading, spacing: 18) {
@@ -66,29 +68,27 @@ struct SessionDetailView: View {
                 // spec[impl session.live.window]
                 SessionRequests(task: task, store: store)
                     .vaporListRow("requests")
+                SessionBrowserSection {
+                    browser(inDetails: false)
+                }
+                let source = active ? store.forumSource(for: task) : nil
                 SessionDetailSection {
-                    if let mount = missionMount, model.sessionMissions.panel?.mount != mount {
-                        Button(model.sessionMissions.hasMission(mount.target) ? "Open Mission" : "Keep as Mission…") {
-                            guard missionMount == mount else { return }
-                            model.sessionMissions.open(mount)
+                    if let source {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Started from Forum").font(VaporFont.bold(12))
+                            VaporMarkdown(source.bodyMd)
                         }
-                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                        .accessibilityIdentifier("vapor.session.mission.open")
+                        .accessibilityElement(children: .contain)
+                        .accessibilityIdentifier("vapor.session.forumSource")
+                        .vaporListRow("forum")
                     }
                 }
-                SessionDetailSection {
-                    if !showingBrowser, showingSession, store.isMainWindowOpen, let link = store.sessionBrowser.link(for: task) {
-                        let editor = task.acceptsSessionInput ? inputMount.map { store.sessionInputs.editor($0) } : nil
-                        SessionBrowserPanel(source: store.sessionBrowser, task: task, link: link, editor: editor,
-                                            current: { showingSession && store.isMainWindowOpen })
-                            .id(link)
-                            .vaporListRow("browser")
-                    } else if !showingBrowser, task.browserNeed != nil {
-                        SessionBrowserWait(task: task)
-                    }
+                if hasPrompt {
+                    let prompt = VaporSubmittedPrompt(task.prompt, inConversation: true) { SessionActions.copy($0) }
+                    if source == nil { prompt.vaporListRow("prompt") }
+                    else { SessionDisclosure("Launch prompt", identifier: "vapor.session.launchPrompt") { prompt }.vaporListRow("prompt") }
                 }
                 chapters
-                let source = active ? store.forumSource(for: task) : nil
                 SessionDetailSection {
                     let activity = store.state.activity(for: task)
                     if let mount = approvalMount {
@@ -99,15 +99,6 @@ struct SessionDetailView: View {
                            current: { approvalMount == mount }).id(mount)
                         .vaporListRow("approvals")
                     }
-                    if let source {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Started from Forum").font(VaporFont.bold(12))
-                            VaporMarkdown(source.bodyMd)
-                        }
-                        .accessibilityElement(children: .contain)
-                        .accessibilityIdentifier("vapor.session.forumSource")
-                        .vaporListRow("forum")
-                    }
                     if !activity.isEmpty {
                         SessionActivityView(
                             entries: activity,
@@ -116,15 +107,31 @@ struct SessionDetailView: View {
                         )
                     }
                 }
-                if hasPrompt {
-                    let prompt = VaporSubmittedPrompt(task.prompt) { SessionActions.copy($0) }
-                    if source == nil { prompt.vaporListRow("prompt") }
-                    else { SessionDisclosure("Launch prompt") { prompt }.vaporListRow("prompt") }
+                // Keep the actions that grant access or start work out of
+                // the reply path. Existing tabs and requests stay above.
+                SessionDisclosure("Session details", identifier: "vapor.session.details") {
+                    SessionDetailSection {
+                        if let mount = inputMount, store.isMainWindowOpen,
+                           let service = SessionPhoneAccess.local(store, task, mount, visible: {
+                               store.isMainWindowOpen && inputMount == mount
+                           }) {
+                            SessionPhonePanel(service: service).id(mount)
+                        }
+                        SessionBrowserSection { browser(inDetails: true) }
+                    }
+                    SessionDetailSection {
+                        if let mount = missionMount, model.sessionMissions.panel?.mount != mount {
+                            Button(model.sessionMissions.hasMission(mount.target) ? "Open Mission" : "Keep as Mission…") {
+                                guard missionMount == mount else { return }
+                                model.sessionMissions.open(mount)
+                            }
+                            .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                            .accessibilityIdentifier("vapor.session.mission.open")
+                        }
+                    }
+                    factsBlock(in: presentation)
                 }
-                // Follow project visibility and connection changes even while
-                // the details are collapsed. Other rows remain unobserved.
-                let facts = factsBlock
-                SessionDisclosure("Session details") { facts }.vaporListRow("facts")
+                .vaporListRow("facts")
                 VaporSessionSlot(.sessionDetailBodyCards, task: task, onAction: handleSlotAction)
                     .vaporListRow("body")
                 VaporSessionSlot(.sessionDetailFooter, task: task, onAction: handleSlotAction)
@@ -137,6 +144,22 @@ struct SessionDetailView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
             .vaporReadingDocument(reading, scope: ReadingScope(task, connection: store.connectionGeneration))
+        }
+    }
+
+    @ViewBuilder private func browser(inDetails: Bool) -> some View {
+        if showingSession, store.isMainWindowOpen,
+           let link = store.sessionBrowser.link(for: task) {
+            let tabs = store.sessionBrowser.tabs(for: task)
+            if SessionBrowserPanel.needsSessionSpace(task: task, link: link, tabs: tabs) != inDetails {
+                let editor = task.acceptsSessionInput ? inputMount.map { store.sessionInputs.editor($0) } : nil
+                SessionBrowserPanel(source: store.sessionBrowser, task: task, link: link, editor: editor,
+                                    current: { showingSession && store.isMainWindowOpen })
+                    .id(link)
+                    .vaporListRow("browser")
+            }
+        } else if !inDetails, task.browserNeed != nil {
+            SessionBrowserWait(task: task)
         }
     }
 
@@ -173,8 +196,7 @@ struct SessionDetailView: View {
                                         visible: store.isMainWindowOpen,
                                         state: task.state,
                                         current: { store.isMainWindowOpen && inputMount == mount },
-                                        openInRex: canOpen ? { Task { await store.focusTask(task) } } : nil,
-                                        phoneAccess: .local(store, task, mount) { store.isMainWindowOpen && inputMount == mount })
+                                        openInRex: canOpen ? { Task { await store.focusTask(task) } } : nil)
                         .frame(maxWidth: MainWindowMetrics.readableWidth, alignment: .leading)
                         .padding(.horizontal, MainWindowMetrics.detailPadding)
                         .padding(.vertical, 10)
@@ -468,9 +490,8 @@ struct SessionDetailView: View {
 
     // MARK: - Facts
 
-    private var factsBlock: some View {
+    private func factsBlock(in state: PoolState) -> some View {
         let relay = store.connectionMode.isCloudRelay
-        let state = store.gridPresentation
         let resolved = TaskModelResolver.resolve(task: task, leases: state.leases,
                                                  accounts: state.accounts, relay: relay)
         let account = TaskModelResolver.account(for: task, in: state.accounts, relay: relay)
@@ -483,51 +504,41 @@ struct SessionDetailView: View {
             nowSecs: store.nowSecs
         )
 
-        return VStack(alignment: .leading, spacing: 6) {
-            sectionLabel("Details")
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(facts) { fact in
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(fact.label)
-                            .font(VaporFont.regular(11))
-                            .foregroundStyle(VaporTheme.inkSubtle)
-                            .frame(width: 84, alignment: .leading)
-                        Text(fact.value)
-                            .font(VaporFont.regular(11.5))
-                            .foregroundStyle(VaporTheme.ink.opacity(0.9))
-                            .lineLimit(1)
-                            .truncationMode(.middle)
-                            .textSelection(.enabled)
-                            .help(fact.detail ?? fact.value)
-                        Spacer(minLength: 4)
-                        if fact.label == "Folder" {
-                            Button {
-                                NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: task.cwd)
-                            } label: {
-                                Text("Show in Finder")
-                                    .font(VaporFont.regular(10.5))
-                                    .foregroundStyle(VaporTheme.inkSubtle)
-                                    .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .disabled(!store.connectionMode.isLocalLoopback)
-                            .opacity(store.connectionMode.isLocalLoopback ? 1 : 0)
+        return VStack(alignment: .leading, spacing: 0) {
+            ForEach(facts) { fact in
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text(fact.label)
+                        .font(VaporFont.regular(11))
+                        .foregroundStyle(VaporTheme.inkSubtle)
+                        .frame(width: 84, alignment: .leading)
+                    Text(fact.value)
+                        .font(VaporFont.regular(11.5))
+                        .foregroundStyle(VaporTheme.ink.opacity(0.9))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                        .textSelection(.enabled)
+                        .help(fact.detail ?? fact.value)
+                    Spacer(minLength: 4)
+                    if fact.label == "Folder" {
+                        Button {
+                            NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: task.cwd)
+                        } label: {
+                            Text("Show in Finder")
+                                .font(VaporFont.regular(10.5))
+                                .foregroundStyle(VaporTheme.inkSubtle)
+                                .contentShape(Rectangle())
                         }
+                        .buttonStyle(.plain)
+                        .disabled(!store.connectionMode.isLocalLoopback)
+                        .opacity(store.connectionMode.isLocalLoopback ? 1 : 0)
                     }
-                    .frame(minHeight: 24)
-                    if fact.id != facts.last?.id {
-                        VaporHairline(subtle: true)
-                    }
+                }
+                .frame(minHeight: 24)
+                if fact.id != facts.last?.id {
+                    VaporHairline(subtle: true)
                 }
             }
         }
-    }
-
-    private func sectionLabel(_ text: String) -> some View {
-        Text(text.uppercased())
-            .font(VaporFont.regular(10))
-            .tracking(0.8)
-            .foregroundStyle(VaporTheme.inkSubtle)
     }
 }
 
@@ -585,18 +596,56 @@ private struct SessionDetailSection<Content: View>: View {
     var body: some View { content() }
 }
 
+/// The scroll document can also be mounted without the surrounding window.
+/// Read the panel's browser ownership where the content is actually hosted.
+private struct SessionBrowserSection<Content: View>: View {
+    @Environment(\.conversationShowsBrowser) private var showingBrowser
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        if !showingBrowser { content() }
+    }
+}
+
+struct SessionReaderButton: View {
+    let title: String
+    let expanded: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 6) {
+                VaporGlyphIcon(glyph: expanded ? .chevronDown : .chevronRight, size: 11)
+                    .accessibilityHidden(true)
+                Text(verbatim: title)
+            }
+            .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+            .frame(maxWidth: .infinity, minHeight: 26, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+    }
+}
+
 private struct SessionDisclosure<Content: View>: View {
     let title: String
+    let identifier: String
     @ViewBuilder let content: () -> Content
     @State private var expanded = false
 
-    init(_ title: String, @ViewBuilder content: @escaping () -> Content) {
+    init(_ title: String, identifier: String, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
+        self.identifier = identifier
         self.content = content
     }
 
     var body: some View {
-        VaporDisclosure(title, expanded: $expanded, content: content)
+        VStack(alignment: .leading, spacing: 10) {
+            SessionReaderButton(title: title, expanded: expanded) { expanded.toggle() }
+                .accessibilityIdentifier(identifier)
+            if expanded { content() }
+        }
     }
 }
 

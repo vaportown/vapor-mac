@@ -27,7 +27,8 @@ struct SessionPhonePanel: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             if case .closed = screen {
-                Button("Continue on iPhone") { reload() }
+                Button("Manage iPhone access…") { reload() }
+                    .help("Review sharing and replies for this session.")
                     .accessibilityIdentifier("vapor.session.phone")
             } else {
                 HStack {

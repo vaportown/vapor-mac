@@ -49,6 +49,10 @@ struct SessionBrowserPanel: View {
         current() && source.link(for: task) == link
     }
 
+    static func needsSessionSpace(task: TaskRecord, link: BrowserSessionLink, tabs: [SessionBrowserTab]) -> Bool {
+        task.browserNeed != nil || tabs.contains { $0.link.belongs(to: link) }
+    }
+
     /// An explicit pin never inherits a manual choice or an unrelated request.
     static func selection(in tabs: [SessionBrowserTab], link: BrowserSessionLink,
                           pinned: String?, selected: String?, requested: SessionBrowserTab?) -> SessionBrowserTab? {
@@ -86,7 +90,7 @@ struct SessionBrowserPanel: View {
                 tabRow(selected, tabs: tabs)
                     .onChange(of: selected.documentId) { _, _ in notice = nil }
             } else {
-                Button("Open browser") { start(.open) }
+                Button("New browser tab for this session") { start(.open) }
                     .help("Open a new tab for this session in Vapor Browser")
                     .accessibilityIdentifier("vapor.session.browser.open")
             }
@@ -268,7 +272,7 @@ struct SessionBrowserPanel: View {
                 guard pinnedTab == nil, task.browserNeed != nil else { return }
                 try await source.focusRequest(for: task)
             case .open:
-                guard pinnedTab == nil, task.browserNeed == nil, source.tabs(for: task).isEmpty else { return }
+                guard pinnedTab == nil, !Self.needsSessionSpace(task: task, link: link, tabs: source.tabs(for: task)) else { return }
                 let opened = try await source.open(link)
                 guard !Task.isCancelled, active, opened.link.belongs(to: link) else { return }
                 selectedID = opened.tabId

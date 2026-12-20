@@ -49,12 +49,15 @@ final class SubmittedPromptReading: ObservableObject {
 public struct VaporSubmittedPrompt: View {
     private let source: MarkdownSource
     private let isTitle: Bool
+    private let inConversation: Bool
     private let copy: (String) -> Void
     @StateObject private var reading = SubmittedPromptReading()
 
-    public init(_ text: String, isTitle: Bool = false, copy: @escaping (String) -> Void) {
+    public init(_ text: String, isTitle: Bool = false, inConversation: Bool = false,
+                copy: @escaping (String) -> Void) {
         source = MarkdownSource(text: text)
         self.isTitle = isTitle
+        self.inConversation = inConversation
         self.copy = copy
     }
 
@@ -73,20 +76,42 @@ public struct VaporSubmittedPrompt: View {
         let fold = false
         #endif
         let document = reading.document(for: source, fold: fold)
-        PromptBody(document: document, isTitle: isTitle, copy: copy)
+        PromptBody(document: document, isTitle: isTitle, inConversation: inConversation, copy: copy)
             .id(ObjectIdentifier(document))
+    }
+}
+
+/// Place requests on the trailing side. The source and text selection stay
+/// with the original Markdown view, including unfinished turns.
+public struct VaporConversationRequest<Content: View>: View {
+    private let content: Content
+
+    public init(@ViewBuilder content: () -> Content) { self.content = content() }
+
+    public var body: some View {
+        content
+            .padding(.horizontal, 12).padding(.vertical, 10)
+            .background {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(VaporTheme.fieldBg)
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(VaporTheme.accent.opacity(0.075)))
+            }
+            .padding(.leading, 26)
+            .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 
 private struct PromptBody: View {
     let document: SubmittedPromptReading.Document
     let isTitle: Bool
+    let inConversation: Bool
     let copy: (String) -> Void
     @State private var original = false
     @State private var expanded = false
     @State private var copied = false
     #if os(macOS)
-    private let size: CGFloat = 12
+    private var size: CGFloat { inConversation ? 13 : 12 }
     private let labelSize: CGFloat = 11
     private let touch: CGFloat = 0
     #else
@@ -100,6 +125,11 @@ private struct PromptBody: View {
             if isTitle {
                 passage.accessibilityAddTraits(.isHeader)
                 actions
+            } else if inConversation {
+                VaporConversationRequest { passage }
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Submitted prompt")
+                actions.frame(maxWidth: .infinity, alignment: .trailing)
             } else {
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text("Prompt").font(VaporFont.regular(labelSize)).foregroundStyle(VaporTheme.inkMuted)
