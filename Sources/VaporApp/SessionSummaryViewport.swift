@@ -303,6 +303,8 @@ private struct SessionSummaryViewport: NSViewRepresentable {
 @MainActor
 final class SessionGridMeasurement {
     static var active: SessionGridMeasurement?
+    weak var band: SessionGridBand?
+    var besideReader = false
     var avatarMounts = 0
     var rebinds = 0
     var membershipScans = 0
@@ -343,6 +345,7 @@ final class SessionGridBand {
         let size: CGSize
         let gap: CGFloat
         let keep: Set<String>
+        var besideReader = false
 
         var step: CGFloat { size.height + gap }
 
@@ -403,11 +406,27 @@ final class SessionGridBand {
     @ObservationIgnored private var previous: Range<Int>?
     @ObservationIgnored private var keepEnds = false
     @ObservationIgnored private var pageCapacity: Int?
+    @ObservationIgnored private var readerCapacity: Int?
 
     func set(_ document: Document, keyboard: Bool? = nil, pressed: Bool = false) {
+#if DEBUG
+        SessionGridMeasurement.active?.band = self
+        SessionGridMeasurement.active?.besideReader = document.besideReader
+#endif
         let changedRows = self.document?.ids != document.ids
         let resized = self.document?.size != document.size || self.document?.columns != document.columns
             || self.document?.gap != document.gap
+        // On opening a session, keep the positions the wider grid already
+        // owns. Only the count survives. Every row still comes from the
+        // current document and the ordinary selection and menu checks.
+        if changedRows || !document.besideReader || pressed || held != nil || (keyboard ?? self.keyboard)
+            || lastClip.isEmpty || self.document?.size.height != document.size.height || self.document?.gap != document.gap {
+            readerCapacity = nil
+        } else if let old = self.document, old.columns != document.columns {
+            let narrowing = old.columns > document.columns && previous?.lowerBound == 0
+                && lastClip.minY <= 0 && lastClip.maxY > 0
+            readerCapacity = narrowing ? min(48, positions.count) : nil
+        }
         if changedRows || resized {
             keepEnds = false
             if !resized, let old = self.document, !old.ids.isEmpty, let previous,
@@ -446,6 +465,7 @@ final class SessionGridBand {
         let jump = !clip.isEmpty && abs(clip.minY - oldClip.minY) >= clip.height
         let resized = clip.size != oldClip.size
         if keyboard || resized { pageCapacity = nil }
+        if keyboard || pressed || clip.isEmpty || clip.height < oldClip.height { readerCapacity = nil }
         if pressed || keyboard || resized {
             keepEnds = false
         } else if jump, let first = d.ids.first, let last = d.ids.last {
@@ -479,6 +499,11 @@ final class SessionGridBand {
         // keep those rows within 12 extra positions and 20% of the budget.
         let tailLimit = min(2 * per, budget / 5, 12)
         var length = count <= 100 && count - budget <= tailLimit ? count : budget
+        if let retained = readerCapacity {
+            // A tall or formerly very wide window must not keep a whole
+            // page mounted in a one-column reader.
+            length = min(count, max(length, min(retained, length + 20)))
+        }
         // spec[impl session.grid.layout]
         // A wide grid can fit its whole first page. Fill the spare positions
         // as the clip advances, then recycle rows that have left the clip.

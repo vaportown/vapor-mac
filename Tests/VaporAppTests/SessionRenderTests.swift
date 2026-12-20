@@ -1336,6 +1336,160 @@ final class SessionRenderTests: XCTestCase {
     }
 
     // spec[verify session.grid.layout]
+    func testReaderKeepsExistingGridPositionsUntilItsScopeChanges() {
+        let ids = (0..<200).map { "studio:work-\($0)" }
+        func page(_ columns: Int, reader: Bool, rows: [String]? = nil) -> SessionGridBand.Document {
+            let keys = rows ?? ids
+            return .init(ids: keys, columns: columns, size: CGSize(width: 280, height: 119.5), gap: 8,
+                         keep: [keys[0]], besideReader: reader)
+        }
+        func clip(_ columns: Int, y: CGFloat = -54, height: CGFloat = 345) -> CGRect {
+            CGRect(x: -12, y: y, width: 288 * CGFloat(columns), height: height)
+        }
+        func open(from wide: Int = 3, to narrow: Int = 1, withReader: Bool = true) -> SessionGridBand {
+            let band = SessionGridBand()
+            band.set(page(wide, reader: false))
+            band.update(clip: clip(wide), keyboard: false, pressed: false)
+            band.set(page(narrow, reader: withReader))
+            band.update(clip: clip(narrow), keyboard: false, pressed: false)
+            return band
+        }
+
+        let band = open()
+        let slots = band.positions.map(\.id)
+        XCTAssertEqual(slots.count, 24)
+        XCTAssertEqual(Set(band.positions.map(\.key)), Set(ids.prefix(24)))
+        band.set(page(3, reader: false))
+        band.update(clip: clip(3), keyboard: false, pressed: false)
+        XCTAssertEqual(band.positions.map(\.id), slots)
+        XCTAssertEqual(Set(band.positions.map(\.key)), Set(ids.prefix(24)))
+
+        let switched = open()
+        switched.set(page(1, reader: false))
+        XCTAssertEqual(switched.positions.count, 8)
+        let reordered = open()
+        var order = ids
+        order.swapAt(3, 97)
+        reordered.set(page(1, reader: true, rows: order))
+        XCTAssertEqual(Set(reordered.positions.map(\.key)), Set(order.prefix(8)))
+
+        let moved = open()
+        var replacement = ids
+        replacement[0] = "second:work-0"
+        replacement[17] = "second:work-17"
+        moved.set(page(1, reader: true, rows: replacement))
+        XCTAssertEqual(Set(moved.positions.map(\.key)), Set(replacement.prefix(8)))
+
+        let scrolled = SessionGridBand()
+        scrolled.set(page(3, reader: false))
+        scrolled.update(clip: clip(3, y: 12), keyboard: false, pressed: false)
+        scrolled.set(page(1, reader: true))
+        XCTAssertEqual(scrolled.positions.count, 8)
+        let wider = open()
+        wider.set(page(2, reader: true))
+        XCTAssertEqual(wider.positions.count, 16)
+
+        let resized = open()
+        resized.update(clip: clip(1, height: 240), keyboard: false, pressed: false)
+        XCTAssertEqual(resized.positions.count, 7)
+        let keyboard = open()
+        keyboard.update(clip: clip(1), keyboard: true, pressed: false)
+        XCTAssertTrue(keyboard.keyboard)
+        keyboard.update(clip: clip(1), keyboard: false, pressed: false)
+        XCTAssertEqual(keyboard.positions.count, 8)
+        let drag = open()
+        drag.update(clip: clip(1), keyboard: false, pressed: true)
+        drag.finishDrag()
+        XCTAssertEqual(drag.positions.count, 8)
+
+        XCTAssertEqual(open(withReader: false).positions.count, 8)
+        XCTAssertEqual(open(from: 8, to: 1).positions.count, 28)
+        XCTAssertEqual(open(from: 8, to: 5).positions.count, 48)
+    }
+
+    #if DEBUG
+    // spec[verify session.grid.layout]
+    func testSplitReaderPreservesMountedPositionsButDropsReplacedHosts() async throws {
+        let app = NSApplication.shared
+        let policy = app.activationPolicy()
+        _ = app.setActivationPolicy(.prohibited)
+        defer { _ = app.setActivationPolicy(policy) }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected a hidden grid") }
+        VaporFonts.register()
+        let prior = SessionGridMeasurement.active
+        let measurement = SessionGridMeasurement()
+        SessionGridMeasurement.active = measurement
+        defer { SessionGridMeasurement.active = prior }
+        let frame = CGRect(origin: .zero, size: CGSize(width: 960, height: 540))
+        let window = SessionMeasurementWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let pass = try ReaderDisplayPass(window: window, cadence: XCTUnwrap(ScrollCadence(maximum: 60)))
+        let host = pass.host, store = pass.fixture.store, model = pass.model
+        window.setContentSize(frame.size)
+        host.frame = frame
+        func settle(_ phase: String, until ready: () -> Bool) async throws {
+            let deadline = ContinuousClock.now + .seconds(4)
+            var last: [ObjectIdentifier] = []
+            repeat {
+                host.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                XCTAssertFalse(window.isVisible || window.isKeyWindow || store.allowConnections)
+                let slots = measurement.band?.positions.map(\.id) ?? []
+                if ready() && !slots.isEmpty {
+                    if slots == last { return }
+                    last = slots
+                } else {
+                    last = []
+                }
+                try await Task.sleep(for: .milliseconds(16))
+            } while ContinuousClock.now < deadline
+            XCTFail("The \(phase) grid did not settle at \(model.gridColumns) columns")
+        }
+        try await settle("initial") { model.gridColumns > 1 }
+        let band = try XCTUnwrap(measurement.band)
+        let wide = model.gridColumns
+        let original = band.positions.map(\.id)
+        XCTAssertGreaterThan(original.count, 12)
+        let selected = pass.fixture.tasks[0].hostIdentity
+        model.select(selected, store: store)
+        try await settle("reader") { measurement.besideReader && model.gridColumns < wide && model.panelSelection == selected }
+        let narrow = model.gridColumns
+        XCTAssertTrue(measurement.besideReader)
+        XCTAssertTrue(measurement.band === band)
+        XCTAssertEqual(band.positions.map(\.id), original)
+        model.request(.list(clearSelection: true), store: store)
+        try await settle("dismissed") { model.gridColumns == wide && model.panelSelection == nil }
+        XCTAssertTrue(measurement.band === band)
+        XCTAssertEqual(band.positions.map(\.id), original)
+
+        model.select(selected, store: store)
+        try await settle("reopened") { model.gridColumns == narrow && model.panelSelection == selected }
+        XCTAssertEqual(band.positions.map(\.id), original)
+        let old = try XCTUnwrap(band.positions.last?.key)
+        XCTAssertNotEqual(old, selected)
+        let index = try XCTUnwrap(store.state.tasks.firstIndex { $0.hostIdentity == old })
+        let task = store.state.tasks[index]
+        XCTAssertTrue(GridMenu.isCurrent(task, store: store, model: model))
+        store.state.tasks[index].hostId = "other-studio"
+        try await settle("replacement") { !band.positions.contains { $0.key == old } }
+        XCTAssertTrue(measurement.band === band)
+        XCTAssertEqual(model.gridColumns, narrow)
+        XCTAssertFalse(GridMenu.isCurrent(task, store: store, model: model))
+        XCTAssertFalse(band.positions.contains { $0.key == old })
+        XCTAssertLessThan(band.positions.count, original.count)
+
+        let compact = CGSize(width: 520, height: frame.height)
+        window.setContentSize(compact)
+        host.frame = CGRect(origin: .zero, size: compact)
+        try await settle("compact") { model.compactLayout && !model.compactShowsDetail && !measurement.besideReader }
+        XCTAssertEqual(model.panelSelection, selected)
+        XCTAssertFalse(model.showsPanel(compact: true, store: store))
+        XCTAssertFalse(measurement.besideReader)
+    }
+    #endif
+
+    // spec[verify session.grid.layout]
     func testGridLimitsExtraCardsAndRecyclesAgainWhenTheWindowShrinks() {
         func check(columns: Int, height: CGFloat, clip: CGFloat, budget: Int, limit: Int) {
             let band = SessionGridBand()

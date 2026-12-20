@@ -1518,8 +1518,9 @@ private struct RecycledSessionRows: View {
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
 
-    private func document(keeping keys: Set<String>) -> SessionGridBand.Document {
-        .init(ids: ids, columns: columns, size: size, gap: CGFloat(GridDensity.gap), keep: keys)
+    private func document(keeping keys: Set<String>, besideReader: Bool = false) -> SessionGridBand.Document {
+        .init(ids: ids, columns: columns, size: size, gap: CGFloat(GridDensity.gap),
+              keep: keys, besideReader: besideReader)
     }
 
     var body: some View {
@@ -1539,11 +1540,14 @@ private struct RecycledSessionRows: View {
                     let selected = model.pane == .sessions ? model.selection : nil
                     let keep = Set([selected, context].compactMap { $0 })
                     let selection = selected.flatMap { index[$0] }
+                    // An arrow can select a session in a compact list without opening its reader.
+                    let besideReader = !full && !model.compactLayout && !model.sessionsCovered && model.pane == .sessions
+                        && model.panelSelection.flatMap { index[$0] } != nil
                     let frame = selection.map { grid.rect($0, origin: geo.frame(in: .named("vaporSessionGrid")).origin) }
                     SessionDocumentFrames(grid: grid, index: index, origin: origin)
                         .equatable()
                         .preference(key: SelectedSessionFrameKey.self, value: frame ?? .zero)
-                        .onChange(of: document(keeping: keep), initial: true) { _, document in
+                        .onChange(of: document(keeping: keep, besideReader: besideReader), initial: true) { _, document in
                             window.attach(band, document: document)
                         }
                 }

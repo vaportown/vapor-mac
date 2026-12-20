@@ -1,0 +1,1 @@
+- Near the top of Sessions, closing a side-by-side conversation reuses the cards the grid already prepared.
