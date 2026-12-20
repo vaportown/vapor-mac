@@ -41,6 +41,64 @@ final class SessionChapterRetentionTests: XCTestCase {
         }
     }
 
+    // spec[ref summary.reader.disclosure] spec[ref summary.final.fallback]
+    func testOneSummaryCueWhileHistoryLoadsAndWhenANewerRawReplyReplacesTheLastTurn() throws {
+        let app = NSApplication.shared
+        let policy = app.activationPolicy()
+        _ = app.setActivationPolicy(.prohibited)
+        defer { _ = app.setActivationPolicy(policy) }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("An invisible chapter reader is required") }
+        VaporFonts.register()
+        let fixture = try ReaderScrollFixture(linkedReply: true)
+        let host = DaemonFeatures(version: nil, features: [
+            "history-session-summaries-v2", "history-reply-excerpt-v1", "history-chapters-v1",
+            "history-session-timeline-v1", "history-turn-original-v1"
+        ], host: "studio")
+        let query = try XCTUnwrap(SessionChapterRequest(task: fixture.tasks[0], features: host, local: true))
+        let row = fixture.replies[0]
+        let history = try XCTUnwrap(query.localHistory(expanding: nil).read(History(row).page))
+        let display = SessionChapterDisplay(summary: row)
+        func page(history: SessionChapters?, reply: LastReply?) -> some View {
+            let compact = CurrentChapterText(display: display, request: query, reply: reply)
+            return SessionChapterList(result: history, request: query, expanded: .constant(nil), preview: nil,
+                                      reply: reply, fallback: history == nil ? compact : nil)
+                .environment(VaporOverlayCoordinator())
+                .environment(\.accessibilityEnabled, true)
+                .transaction { $0.disablesAnimations = true }
+        }
+        let frame = CGRect(x: 0, y: 0, width: 360, height: 2400)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let view = NSHostingView(rootView: page(history: history, reply: nil))
+        view.sizingOptions = []
+        view.frame = frame
+        window.contentView = view
+        for reply in [nil, try XCTUnwrap(LastReply(row, request: query))] {
+            for result in [history, nil, history] {
+                view.rootView = page(history: result, reply: reply)
+                view.layoutSubtreeIfNeeded()
+                window.displayIfNeeded()
+                var pending: [NSObject] = [view]
+                var seen = Set<ObjectIdentifier>()
+                var labels: [String] = []
+                var headings: [String] = []
+                while let item = pending.popLast(), seen.count < 512 {
+                    guard seen.insert(ObjectIdentifier(item)).inserted else { continue }
+                    let spoken = [#selector(NSView.accessibilityLabel), #selector(NSView.accessibilityValue)]
+                        .compactMap { key -> String? in
+                            item.responds(to: key) ? item.perform(key)?.takeUnretainedValue() as? String : nil
+                        }.joined(separator: " ")
+                    if spoken.contains("Summary") { labels.append(spoken) }
+                    if !spoken.isEmpty && spoken.count < 85 { headings.append(spoken) }
+                    pending.append(contentsOf: SnapshotRenderer.accessibilityChildren(of: item))
+                }
+                XCTAssertTrue(pending.isEmpty, "Check the entire accessibility tree for repeated labels")
+                XCTAssertEqual(labels.count, 1, "history \(result != nil), raw reply \(reply != nil), labels \(headings)")
+            }
+        }
+    }
+
     // spec[ref session.timeline.chapter-reader] spec[ref summary.final.fallback] spec[ref session.live.revocation]
     func testKeepReadingTheCurrentChapterWhileItsNextReplyIsChecked() async throws {
         let app = NSApplication.shared

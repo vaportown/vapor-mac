@@ -79,6 +79,15 @@ extension SnapshotRenderer {
                     let group = try element(in: host, text: role)
                     guard chapterText(in: group).contains(text) else { throw CocoaError(.fileReadCorruptFile) }
                 }
+                // This short follow-up fits on one line. It should hug the
+                // trailing edge, leaving more than the minimum reply gutter.
+                let ask = try element(in: host, text: originals[0])
+                let answer = try element(in: host, text: originals[1])
+                guard let question = ask.accessibilityFrame?(), let response = answer.accessibilityFrame?(),
+                      question.minX > response.minX + 70, question.maxX <= response.minX + size.width - 36 else {
+                    throw NSError(domain: "VaporSnapshotRenderer", code: 9,
+                        userInfo: [NSLocalizedDescriptionKey: "The short request lost its trailing alignment."])
+                }
             }
             // spec[verify session.live.freshness] spec[verify session.timeline.live-history]
             // spec[verify session.activity.thinking-first] spec[verify session.activity.tools-summarized]

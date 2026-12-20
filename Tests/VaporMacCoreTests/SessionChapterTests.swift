@@ -284,11 +284,17 @@ final class SessionChapterTests: XCTestCase {
             XCTAssertTrue(SessionChapters.isGenerated(status + " Details below."))
         }
         XCTAssertFalse(SessionChapters.isGenerated("Excerpt · Build succeeded."))
-        let missing = "Summary unavailable. Open the original reply."
-        XCTAssertFalse(SessionChapters.isGenerated(missing))
         XCTAssertFalse(SessionChapters.isGenerated("The first turn has no generated summary."))
-        let completed = SessionChapters.Turn(turn: turn.turn, exchangeID: turn.exchangeID, summary: missing)
-        XCTAssertNotNil(scope.original(completed, trail: page.trailSessionID))
+        for missing in ["Summary unavailable. Open the original reply.",
+                        "Summary unavailable. This turn exceeds the helper fuel limit."] {
+            XCTAssertTrue(SessionChapters.isStatus(missing))
+            XCTAssertFalse(SessionChapters.isGenerated(missing))
+            XCTAssertTrue(SessionChapters.isGenerated(missing + " Details below."))
+            let completed = SessionChapters.Turn(turn: turn.turn, exchangeID: turn.exchangeID, summary: missing)
+            XCTAssertNotNil(scope.original(completed, trail: page.trailSessionID))
+            XCTAssertNil(legacy.original(completed))
+            XCTAssertNil(scope.original(completed, trail: "unrelated"))
+        }
         XCTAssertNil(scope.original(turn, trail: "unrelated"))
         let query = try XCTUnwrap(scope.original(turn, trail: page.trailSessionID))
         var output = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(query)) as? [String: Any])

@@ -53,7 +53,7 @@ struct OriginalReplyView: View {
                 } label: {
                     HStack(spacing: 5) {
                         if !isExcerpt && SessionChapters.isGenerated(summary) {
-                            Text("✦").foregroundStyle(VaporTheme.accent).accessibilityHidden(true)
+                            Text("✦").foregroundStyle(VaporTheme.accent).accessibilityLabel("Summary")
                         }
                         Text(verbatim: label)
                         Spacer(minLength: 4)

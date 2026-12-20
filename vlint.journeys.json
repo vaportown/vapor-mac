@@ -172,9 +172,9 @@
       "start": "The offscreen reader shows two chapters at 440 points. A second synthetic session stays open at 320 points as the host updates turn 4.",
       "steps": [
         {"action": "Expand the earlier chapter in session details.", "expect": "The current chapter appears above the latest turn. Summarizing turn 4 keeps both the original request and response visible. The earlier chapter expands to show its two turns.", "image": "session-chapters-expanded.png"},
-        {"action": "Change Reading files to Thinking while the narrow reader waits for turn 4.", "expect": "Thinking is current. Reading files appears only under Recent. The chapter and latest turn precede the indented request and the original answer. Previous chapters is closed.", "image": "session-chapters-pending.png"},
+        {"action": "Change Reading files to Thinking while the narrow reader waits for turn 4.", "expect": "Thinking is current. Reading files appears only under Recent. The latest summary has the only accent in the current chapter. The short request fits its text on the right. Its answer starts on the left. Previous chapters is closed.", "image": "session-chapters-pending.png"},
         {"action": "Open Previous chapters and expand Baseline. Wait for the next headline.", "expect": "Waiting replaces Thinking. Turn 1 is still open below the completed turn and pending preview.", "image": "session-chapters-waiting.png"},
-        {"action": "Finish turn 4 while chapter history still ends at turn 3.", "expect": "Searching and the new summary appear. The previous page and pending original disappear. You can retry history.", "image": "session-chapters-delayed.png"},
+        {"action": "Finish turn 4 while chapter history still ends at turn 3.", "expect": "Searching and the new summary appear. The generated result stays marked while the previous page and pending original disappear. You can retry history.", "image": "session-chapters-delayed.png"},
         {"action": "Retry after the history catches up.", "expect": "The fresh page opens Baseline at turn 1 below the completed turn 4 without another tap.", "image": "session-chapters-complete.png"},
         {"action": "Withdraw the summary while the history reader returns its last page.", "expect": "The old chapter and turn disappear. You can retry the chapter read.", "image": "session-chapters-withdrawn.png"},
         {"action": "Restore the pending preview, then switch conversations in the same session row.", "expect": "The new conversation shows its outcome and activity counts once. No text from the previous conversation remains.", "image": "session-chapters-rebound.png"},
@@ -199,6 +199,8 @@
         "scripts/replay-home.sh"
       ],
       "sources": [
+        "Tests/VaporAppTests/SessionChapterRetentionTests.swift",
+        "Sources/VaporUI/VaporMarkdown.swift",
         "Sources/VaporApp/MainWindow/SessionChapterPanel.swift",
         "Sources/VaporApp/SessionSummaryNote.swift",
         "Sources/VaporApp/MenuSessionsView.swift",
@@ -946,7 +948,7 @@
         {"action": "Find the second export by searching for printing, then clear the search.", "expect": "The print result fits on one page and the music question remains visible. The spreadsheet stays pinned.", "image": "invoice-15.png"},
         {"action": "Return to the spreadsheet in a narrower window after a close request goes unanswered.", "expect": "The reader shows the yen result. The unsent draft survives. The print job remains in the grid and the music session moves to Recent.", "image": "invoice-45.png"},
         {"action": "Check the reply field below the spreadsheet result at 360 points.", "expect": "The field still contains Use full precision. Reply is available and nothing has been sent.", "image": "invoice-reply.png"},
-        {"action": "Read the same conversation in a 320-point sidebar.", "expect": "The request comes before a single yen result. Session details stays closed. The reply draft and its send action are visible together.", "image": "invoice-narrow.png"},
+        {"action": "Read the same conversation in a 320-point sidebar.", "expect": "The request sits on the right above one yen result on the left. Original and Copy stay with the request. Session details stays closed. The reply draft and its send action are visible together.", "image": "invoice-narrow.png"},
         {"action": "At 560 points, open Session details to check the project before replying.", "expect": "The project is Invoices. The same reply editor stays in place with its unsent draft.", "image": "invoice-details.png"},
         {"action": "Receive the confirmed print closure and the music archive mark. Open Archive.", "expect": "Only the music session appears in Archive. Its result is unchanged and the spreadsheet keeps its draft.", "image": "invoice-60.png"},
         {"action": "Unarchive the music session and reopen its result.", "expect": "The music loop plays without a click. Reopening its result has left the session ended.", "image": "invoice-75.png"},
@@ -965,6 +967,8 @@
       ],
       "run": ["scripts/replay-session-windows.sh"],
       "sources": [
+        "Sources/VaporUI/VaporSubmittedPrompt.swift",
+        "Tests/VaporAppTests/SubmittedPromptTests.swift",
         "Tests/VaporAppTests/SessionWindowInvoices.swift",
         "scripts/fixtures/session-windows.json",
         "Sources/VaporApp/MainWindow/SessionDetailView.swift",

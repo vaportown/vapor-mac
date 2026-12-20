@@ -165,6 +165,7 @@ public struct SessionChapters: Decodable, Sendable {
 
     package static func isStatus(_ text: String) -> Bool {
         hasNoReply(text) || text == "Summary unavailable. Open the original reply."
+            || text == "Summary unavailable. This turn exceeds the helper fuel limit."
             || text == "The first turn has no generated summary."
     }
 

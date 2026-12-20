@@ -269,6 +269,10 @@ struct SessionChapterList: View {
         let open = expanded == position
         let id = earlier.map { "vapor.chapter.earlier.\($0.trail).\(chapter.first)" } ?? "vapor.chapter.\(chapter.first)"
         let canExpand = !current || chapter.last > chapter.first
+        // Give the latest result the single accent. History, excerpts and
+        // activity-only pages keep their own source cues.
+        let context = current && (fallback?.hasSummaryPair ?? (generated(chapter) && reply == nil
+            && result?.latestTurn.map { SessionChapters.isGenerated($0.summary) } == true))
         VStack(alignment: .leading, spacing: result == nil ? 10 : 4) {
             if let fallback {
                 fallback.label
@@ -279,7 +283,7 @@ struct SessionChapterList: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         VaporGlyphIcon(glyph: open ? .chevronDown : .chevronRight, size: 11)
                         if earlier == nil {
-                            if generated(chapter) { SummaryMark() }
+                            if !context && generated(chapter) { SummaryMark() }
                             VaporMarkdownPreview(chapterLabel(chapter, current: current), size: 11, role: .title, ink: VaporTheme.inkMuted)
                         } else {
                             Text(verbatim: chapterLabel(chapter, current: current))
@@ -297,7 +301,7 @@ struct SessionChapterList: View {
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
             } else {
                 HStack(spacing: 5) {
-                    if generated(chapter) { SummaryMark() }
+                    if !context && generated(chapter) { SummaryMark() }
                     VaporMarkdownPreview(chapterLabel(chapter, current: current), size: 11, role: .title, ink: VaporTheme.inkMuted)
                 }
                 .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
@@ -305,7 +309,7 @@ struct SessionChapterList: View {
             if let earlier {
                 earlierText(chapter.summary, source: earlier)
             } else if showsSummary {
-                let text = SessionSummaryBody(text: chapter.summary)
+                let text = SessionSummaryBody(text: chapter.summary, context: context)
                 if current {
                     // The compact heading and history control have different heights.
                     text.id(ChapterText(range: chapter.first...chapter.last, bytes: Data(chapter.summary.utf8)))
@@ -376,11 +380,16 @@ struct CurrentChapterText: View {
         return SessionIdentity.same(chapter.summary, reply?.text ?? latest.summary)
     }
 
+    fileprivate var hasSummaryPair: Bool {
+        guard reply == nil, let chapter = display.chapter, let latest = display.latest else { return false }
+        return SessionChapters.isGenerated(chapter.summary) && SessionChapters.isGenerated(latest.summary)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let chapter = display.chapter, !repeated {
                 label
-                SessionSummaryBody(text: chapter.summary)
+                SessionSummaryBody(text: chapter.summary, context: hasSummaryPair)
             }
             turns
         }
@@ -389,8 +398,7 @@ struct CurrentChapterText: View {
 
     fileprivate var label: some View {
         HStack(spacing: 5) {
-            if let chapter = display.chapter, let latest = display.latest,
-               SessionChapters.isGenerated(chapter.summary) && SessionChapters.isGenerated(latest.summary) {
+            if let chapter = display.chapter, !hasSummaryPair && SessionChapters.isGenerated(chapter.summary) {
                 SummaryMark()
             }
             Text(display.currentTitle(excluding: fallbackTitle) ?? "Current chapter").lineLimit(1)
@@ -444,7 +452,7 @@ private struct OriginalTurn: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if !turn.request.isEmpty {
-                VaporConversationRequest { excerpt(turn.request, label: "Request") }
+                VaporConversationRequest { excerpt(turn.request, label: "Request", request: true) }
             }
             Text("Summarizing turn \(turn.turn)")
                 .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
@@ -454,8 +462,9 @@ private struct OriginalTurn: View {
         .vaporListRow("pending.\(turn.turn).\(turn.exchangeID)")
     }
 
-    private func excerpt(_ text: String, label: String) -> some View {
+    private func excerpt(_ text: String, label: String, request: Bool = false) -> some View {
         VaporMarkdown(text, size: 13)
+            .fittingRequest(request)
             .modifier(SummaryShimmer(active: true))
             // spec[impl summary.pending.accessible]
             // The selectable text supplies its own value. Name its group separately.
@@ -468,6 +477,7 @@ private struct OriginalTurn: View {
 /// history, the current chapter, and the original reply disclosure.
 struct SessionSummaryBody: View {
     let text: String
+    var context = false
 
     var body: some View {
         if SessionChapters.isStatus(text) {
@@ -479,7 +489,7 @@ struct SessionSummaryBody: View {
                 VaporMarkdown(SessionDisplay.Prose.turn(text).source, size: 13)
             }
         } else {
-            VaporMarkdown(text, size: 13)
+            VaporMarkdown(text, size: context ? 12 : 13, ink: context ? VaporTheme.inkMuted : VaporTheme.ink)
         }
     }
 }
@@ -513,6 +523,6 @@ private struct TurnText: View {
 
 private struct SummaryMark: View {
     var body: some View {
-        Text("✦").foregroundStyle(VaporTheme.accent).accessibilityHidden(true)
+        Text("✦").foregroundStyle(VaporTheme.accent).accessibilityLabel("Summary")
     }
 }

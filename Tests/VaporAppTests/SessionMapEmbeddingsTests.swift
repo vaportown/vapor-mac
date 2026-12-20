@@ -77,7 +77,10 @@ final class SessionMapEmbeddingsTests: XCTestCase {
         let model = Model()
         var current = row("current")
         current["chapter"] = ["first_turn": 1, "last_turn": 2, "title": "Editor", "summary": "Chapter"]
-        model.reply = try reply([row("activity", source: "indexed_activity"),
+        var overLimit = row("empty", turn: "Summary unavailable. This turn exceeds the helper fuel limit.")
+        overLimit["chapter"] = ["first_turn": 1, "last_turn": 2, "title": " Summary unavailable\n",
+                                "summary": "The first turn has no generated summary."]
+        model.reply = try reply([overLimit, row("activity", source: "indexed_activity"),
                                  row("missing", chapter: "Excerpt · Original", turn: "Summary unavailable. Turn failed."), current])
         let tasks = [task("current"), task("missing"), task("activity", title: ""), task("empty", title: "", project: ""),
                      task("foreign", host: "another")]
