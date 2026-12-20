@@ -95,8 +95,12 @@ private struct PhoneTabEditor: View {
                         .onSubmit { focus = nil }
                     if stale {
                         Text("The tabs changed. Cancel and open the tab again.")
-                    } else if next == nil {
-                        Text("Use a name of up to 64 characters on one line.")
+                    } else if focus == "name" || next == nil {
+                        // Keep the scroll content the same height when the
+                        // first letter enables Save under the open keyboard.
+                        Text("Tab names use up to 64 characters on one line.")
+                            .foregroundStyle(next == nil ? VaporTheme.ink : VaporTheme.inkMuted)
+                            .accessibilityIdentifier("vapor.panel.name-guidance")
                     }
                     HStack {
                         Button(pinned ? "Unpin tab" : "Pin tab") { pinned.toggle() }
@@ -118,6 +122,7 @@ private struct PhoneTabEditor: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
+            .scrollDismissesKeyboard(.interactively)
             if focus != nil { VaporFormKeyboard { focus = nil } }
         }
         .padding()
