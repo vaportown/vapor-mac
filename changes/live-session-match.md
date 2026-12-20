@@ -1,0 +1,1 @@
+- Reduce the work needed to match session updates and dismissals to the right Mac.

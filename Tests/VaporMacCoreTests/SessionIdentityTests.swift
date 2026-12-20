@@ -256,6 +256,21 @@ final class SessionIdentityTests: XCTestCase {
         XCTAssertTrue(state.tasks.isEmpty)
     }
 
+    func testALaterExactMatchWinsAfterAmbiguousHostsAndEquivalentSpellings() {
+        let others = [row("studio", first, "A"), row("laptop", first, "B"),
+                      row(first, second, "Other ID"), row(second, first, "Other Mac")]
+        var state = PoolState()
+        state.tasks = others + [row(first, first, "Exact")]
+        PoolReducer.removeDismissedTask(state: &state, taskId: first, hostId: first)
+        XCTAssertEqual(state.tasks, others)
+
+        state.tasks.append(row(nil, first, "Bare"))
+        _ = PoolReducer.reduce(state: &state, event: .taskRemoved(taskId: first), nowSecs: 4)
+        XCTAssertEqual(state.tasks, others)
+        _ = PoolReducer.reduce(state: &state, event: .taskRemoved(taskId: first), nowSecs: 5)
+        XCTAssertEqual(state.tasks, others)
+    }
+
     func testTaskCapDoesNotDependOnTheInputOrderForTiedIDs() {
         for pair in [[row("studio", "same"), row("laptop", "same")], [row("studio", first), row("studio", second)]] {
             let left = PoolReducer.sortAndCapTasks(pair, limit: 1)

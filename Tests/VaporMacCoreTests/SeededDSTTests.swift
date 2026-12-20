@@ -311,8 +311,10 @@ private struct PoolSimulation {
         ids.removeAll(keepingCapacity: true)
         var seenInactive = false
         var previous: (active: Bool, updatedAtSecs: UInt64)?
-        for index in tasks.indices {
+        var index = 0
+        while index < tasks.count {
             let task = keys(of: tasks[index])
+            index += 1
             ids.insert(task.id)
             let active = task.active
             if !active {
