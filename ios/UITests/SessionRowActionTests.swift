@@ -806,7 +806,7 @@ final class SessionRowActionTests: XCTestCase {
         let expand = app.buttons["vapor.panel.expand"]
         let button = app.buttons.matching(identifier: "vapor.panel.new")
             .matching(NSPredicate(format: "label == %@", "New tab")).element
-        guard button.wait(for: \.isHittable, toEqual: true, timeout: 8),
+        guard waitForToolbarButton(button, in: app, timeout: 8),
               toggle.exists, toggle.value as? String == "Collapsed", !expand.exists,
               button.isEnabled,
               let frame = assertSheetTarget(button, "New tab", file: file, line: line),
@@ -2119,7 +2119,9 @@ final class SessionRowActionTests: XCTestCase {
         let mode = app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""
         let destination = ["app-design", "kept-session"].contains(mode)
             ? app.buttons["vapor.panel.new"] : app.buttons["ios.preview.next"]
-        guard destination.wait(for: \.isHittable, toEqual: true, timeout: 8) else {
+        // The heading can arrive before the control has a frame. Asking
+        // XCTest for a hit point then can end the run inside the query.
+        guard waitForToolbarButton(destination, in: app, timeout: 8) else {
             return failed("The current turn opened without its expected session control.")
         }
         return row
