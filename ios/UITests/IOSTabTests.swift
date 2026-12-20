@@ -685,20 +685,47 @@ private final class IOSTabStub: URLProtocol {
         XCTAssertNil(slowReads(60, 0, expectedReads: 1))
     }
 
+    func testRotationWaitsForTwoCompleteSnapshotsAndTheContent() async throws {
+        let portrait = CGRect(x: 0, y: 0, width: 393, height: 852)
+        let wide = CGRect(x: 0, y: 0, width: 852, height: 393)
+        let moved = wide.offsetBy(dx: 1, dy: 0)
+        var clock: TimeInterval = 0
+        var changes = 0
+        var samples = 0
+        var queries = 0
+        let sequence: [CGRect?] = [portrait, .zero, .infinite, wide, nil, wide, moved, moved, moved]
+        let result = try await settledRotation(
+            landscape: true, seconds: 20, change: { changes += 1 },
+            now: { clock }, pause: { clock += $0 }, frame: {
+                XCTAssertGreaterThan(clock, 0)
+                defer { samples += 1 }
+                return samples < sequence.count ? sequence[samples] : nil
+            }, content: { queries += 1; return queries == 2 }
+        )
+        XCTAssertTrue(result)
+        XCTAssertEqual(changes, 1)
+        XCTAssertEqual(samples, sequence.count)
+        XCTAssertEqual(queries, 2)
+
+        // A delayed snapshot must not trigger a content query past the deadline.
+        clock = 0
+        samples = 0
+        let late = try await settledRotation(
+            landscape: false, seconds: 20, change: { changes += 1 },
+            now: { clock }, pause: { clock += $0 }, frame: {
+                samples += 1
+                if samples == 2 { clock += 25 }
+                return portrait
+            }, content: { XCTFail("Read content after timeout"); return true }
+        )
+        XCTAssertFalse(late)
+        XCTAssertEqual(changes, 2)
+        XCTAssertEqual(samples, 2)
+    }
+
     private func rotate(_ app: XCUIApplication, landscape: Bool, line: UInt = #line) async throws {
-        XCUIDevice.shared.orientation = landscape ? .landscapeLeft : .portrait
-        // The device acknowledges the change before the app rotates. A control
-        // can exist in both layouts and move while XCTest dispatches a tap.
-        let window = app.windows.firstMatch
-        // A loaded simulator took 50 seconds to deliver the orientation
-        // change. Set it once and wait for the window itself to turn.
-        var poll = SheetTransitionPoll(deadline: ProcessInfo.processInfo.systemUptime + 60)
-        repeat {
-            let bounds = window.frame
-            if !bounds.isEmpty, landscape ? bounds.width > bounds.height : bounds.height > bounds.width { return }
-            guard let delay = poll.nextDelay(at: ProcessInfo.processInfo.systemUptime) else { break }
-            try await Task.sleep(for: .seconds(delay))
-        } while ProcessInfo.processInfo.systemUptime < poll.deadline
+        // One loaded simulator took 50 seconds to deliver the change.
+        if try await rotateWindow(app.windows.firstMatch, landscape: landscape, seconds: 60) { return }
         XCTFail("The shared tab window did not rotate.", line: line)
     }
 

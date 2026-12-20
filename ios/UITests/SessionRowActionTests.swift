@@ -1473,17 +1473,10 @@ final class SessionRowActionTests: XCTestCase {
         let problem = app.staticTexts["ios.turnImage.problem"]
         let confirm = app.buttons["ios.turnImage.confirm"]
         func rotate(wide: Bool) async throws {
-            XCUIDevice.shared.orientation = wide ? .landscapeLeft : .portrait
-            let until = ContinuousClock.now + .seconds(20)
-            var previous = CGRect.zero
-            repeat {
-                let frame = window.frame
-                if !frame.isEmpty, frame == previous, wide ? frame.width > frame.height : frame.width < frame.height {
-                    if !wide || (image.exists && image.frame.minX > title.frame.maxX) { return }
-                }
-                previous = frame
-                try await ContinuousClock().sleep(for: .milliseconds(100))
-            } while ContinuousClock.now < until
+            let settled = try await rotateWindow(window, landscape: wide, seconds: 20) {
+                !wide || (image.exists && image.frame.minX > title.frame.maxX)
+            }
+            if settled { return }
             struct RotationFailure: Error {
                 let window: CGRect
                 let imageVisible, lostAccess: Bool
