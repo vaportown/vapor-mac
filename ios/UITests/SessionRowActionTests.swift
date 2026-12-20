@@ -56,12 +56,25 @@ final class SessionRowActionTests: XCTestCase {
             }
             tapSheetTarget(button, in: app, name, file: file, line: line)
         }
-        tap("ios.question.scan")
+        // The first scan requires an active scene. Keep the two frame
+        // observations but resolve the live button again when tapping.
+        let scan = app.buttons["ios.question.scan"]
+        guard waitForToolbarButton(scan, in: app, timeout: 12),
+              let frame = assertSheetTarget(scan, "Scan question"),
+              app.state == .runningForeground, app.frame.contains(frame),
+              scan.isEnabled, scan.isHittable else {
+            checkpoint("ios-question-scan-unavailable", in: app)
+            return XCTFail("The scan button did not settle in the active session.")
+        }
+        scan.tap()
         // The first cold layout can move the choices as the question settles.
         // Hittability alone doesn't tell us the choice landed or Review is enabled.
         let option = app.buttons["notification-form-option-0"]
         let choose = app.buttons["notification-form-choose"]
-        XCTAssertTrue(choose.waitForExistence(timeout: 12))
+        guard choose.waitForExistence(timeout: 12) else {
+            checkpoint("ios-question-missing-form", in: app)
+            return XCTFail("The question did not open after one scan.")
+        }
         XCTAssertTrue(choose.wait(for: \.isEnabled, toEqual: false, timeout: 6))
         tap("notification-form-option-0")
         guard option.wait(for: \.isSelected, toEqual: true, timeout: 6) else {

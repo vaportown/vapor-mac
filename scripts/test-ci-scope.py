@@ -1729,6 +1729,15 @@ class CIScopeTests(unittest.TestCase):
     def test_question_keeps_failure_images_and_checks_the_receipt_before_and_after_each_frame(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         body = source.split("func testCheckQuestionReceiptAfterLostDeliveryResponse()", 1)[1].split("\n    }", 1)[0]
+        first = body.split('let scan = app.buttons["ios.question.scan"]', 1)[1].split('tap("notification-form-option-0")', 1)[0]
+        self.assertNotIn('tap("ios.question.scan")', body)
+        self.assertEqual(first.count(".tap()"), 1)
+        self.assertNotIn("tapSheetTarget(", first)
+        position = 0
+        for check in ("waitForToolbarButton(scan", "assertSheetTarget(scan", "app.state == .runningForeground",
+                      "scan.isEnabled", "scan.isHittable", "scan.tap()", "choose.waitForExistence(timeout: 12)",
+                      'checkpoint("ios-question-missing-form", in: app)', "XCTFail("):
+            position = first.index(check, position) + len(check)
         self.assertEqual(body.count("app.launch()"), 2)
         self.assertEqual(body.count('tap("notification-form-confirm")'), 1)
         self.assertEqual(body.count('tap("ios.question.resume")'), 1)
