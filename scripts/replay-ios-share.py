@@ -379,6 +379,9 @@ def xctest_timing(log):
     launches = first = retried = completed = 0
     misses = [0, 0]  # Before and after the first synthesized input in a launch.
     launch_to_query = window_span = attachment_gap = 0
+    attached = False
+    touch_start = None
+    touches = longest_touch = 0
     launching = pending = previous = None
     acted = 0
     for line in log.splitlines():
@@ -388,8 +391,12 @@ def xctest_timing(log):
         current = int(row[1]) * 100 + int(row[2])  # Hundredths of a second on the test clock.
         step = row[3]
         if step.startswith(("Start Test ", "Tear Down")) or previous is None or current < previous:
-            launching = pending = previous = None
+            launching = pending = previous = touch_start = None
+            attached = False
             acted = 0
+        if step.startswith(("Open ", "Activate ", "Launch ", "Terminate ", "Setting device orientation ",
+                            "Scroll ", "Swipe ", "Type ", "Drag ", "Rotate ", "Pinch ")):
+            attached, touch_start = False, None
         if step == "Launch town.vapor.ios":
             launches += 1
             launching, pending, acted = current, None, 0
@@ -397,7 +404,15 @@ def xctest_timing(log):
             first += 1
             launch_to_query = max(launch_to_query, current - launching)
             launching = None
+        # The first action after a capture can stall even after the screen
+        # has settled. Synthesis measures dispatch, never the app's response.
+        if step.startswith(("Tap ", "Press ")):
+            touch_start, attached = current if attached else None, False
         if step == "Synthesize event":
+            if touch_start is not None:
+                touches += 1
+                longest_touch = max(longest_touch, current - touch_start)
+            attached, touch_start = False, None
             acted = 1
         if step.startswith("App event loop idle notification not received"):
             misses[acted] += 1
@@ -414,15 +429,18 @@ def xctest_timing(log):
                 pending = None
         if window.fullmatch(step):
             pending = (current, step, 0)
-        if previous is not None and step.startswith("Added attachment named "):
-            attachment_gap = max(attachment_gap, current - previous)
+        if step.startswith("Added attachment named "):
+            attached, touch_start = True, None
+            if previous is not None:
+                attachment_gap = max(attachment_gap, current - previous)
         previous = current
     if not launches:
         return ""
     return (f"XCTest timing: first queries {first}/{launches}, longest from launch {launch_to_query / 100:.2f}s. "
             f"Missing idle signals before/after input {misses[0]}/{misses[1]}. "
             f"Window lookups retried twice {retried}, next events {completed}, longest span {window_span / 100:.2f}s. "
-            f"Longest gap before attachment {attachment_gap / 100:.2f}s.")
+            f"Longest gap before attachment {attachment_gap / 100:.2f}s. "
+            f"First taps or presses after an attachment {touches}, longest to synthesis {longest_touch / 100:.2f}s.")
 
 
 def run_prebuilt(cmd, result, device, *, confirmed_layout=False):

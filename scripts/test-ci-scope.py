@@ -2529,11 +2529,29 @@ class CIScopeTests(unittest.TestCase):
         timing = scope["xctest_timing"]
         self.assertEqual(timing(log), (
             "XCTest timing: first queries 2/2, longest from launch 72.05s. Missing idle signals before/after input 1/1. "
-            "Window lookups retried twice 2, next events 2, longest span 79.98s. Longest gap before attachment 1.60s."))
+            "Window lookups retried twice 2, next events 2, longest span 79.98s. Longest gap before attachment 1.60s. "
+            "First taps or presses after an attachment 0, longest to synthesis 0.00s."))
         self.assertEqual(timing("t = nans\nt = 99999999999.00s Launch town.vapor.ios"), "")
         self.assertIn("retried twice 0", timing(log.replace("(retry 1)", "(retry 3)")))
         self.assertIn("next events 0", timing(log.split("153.35s")[0]))
         self.assertIn("retried twice 0", timing(log.replace("Window (First Match)", "Keyboard (First Match)")))
+        capture = "t = 160.00s Added attachment named 'private answer'\n"
+        tap = "t = 170.00s Tap Window\nt = 170.39s Synthesize event\n"
+        press = ('t = 172.00s Added attachment named \'private draft\'\n'
+                 't = 172.14s Find the "private title" Button\n'
+                 't = 172.41s Press "private title" Button for 0.1 seconds\nt = 187.66s Synthesize event\n')
+        again = "t = 190.00s Tap Window\nt = 240.00s Synthesize event\n"
+        result = timing(log + capture + tap + press + again)
+        self.assertIn("after an attachment 2, longest to synthesis 15.25s.", result)
+        self.assertNotIn("private", result)
+        for interruption in ("Start Test new", "Tear Down", "Launch town.vapor.ios", "Activate other.app",
+                             "Open other.app", "Terminate town.vapor.ios", "Setting device orientation to Portrait",
+                             "Swipe up", "Type text", "Synthesize event", "Tap Window"):
+            with self.subTest(interruption=interruption):
+                self.assertIn("after an attachment 0,", timing(log + capture + f"t = 161.00s {interruption}\n" + tap))
+        self.assertIn("after an attachment 0,", timing(log + capture + "t = 0.00s Find the Window\n" + tap))
+        self.assertIn("after an attachment 0,", timing(log + capture + "t = 161.00s Tap Window\n"))
+
         for code in (0, 65):
             result = subprocess.CompletedProcess([], code, stdout=log, stderr="")
             printed = io.StringIO()
