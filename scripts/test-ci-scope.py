@@ -149,7 +149,9 @@ class CIScopeTests(unittest.TestCase):
                                  [("paired_last_sync", "1765000600")])
 
     def test_static_simulator_commands_are_timeboxed(self):
+        import io
         import json
+        from contextlib import redirect_stdout
         from unittest.mock import call, patch
         fixture = (ROOT / "scripts/replay-ios.sh").read_text()
         marker = 'python3 -IB - "$OUT_DIR/runner.json" "$@" <<\'PY\'\n'
@@ -164,15 +166,53 @@ class CIScopeTests(unittest.TestCase):
             with self.subTest(action=action), tempfile.TemporaryDirectory() as folder, patch("subprocess.run") as run:
                 receipt = Path(folder, "runner.json")
                 receipt.write_text(json.dumps(dict(ownedSimulator=device, previewBuild="Debug")))
-                command = ["xcrun", "simctl", action, device, bundle]
+                lookup = action == "get_app_container"
+                command = ["xcrun", "simctl", action, device, bundle] + (["data"] if lookup else [])
                 args = ["-", str(receipt), limit, *command[2:]]
                 run.side_effect = subprocess.TimeoutExpired(action, int(limit))
                 with patch("sys.argv", args), self.assertRaisesRegex(SystemExit, f"{action} timed out"):
                     exec(script, {})
-                calls = [call(command, timeout=int(limit), check=True)]
-                if action == "terminate":
-                    calls.append(call(command, timeout=60, check=True))
+                kwargs = {"stdout": subprocess.PIPE, "text": True} if lookup else {}
+                calls = [call(command, timeout=int(limit), check=True, **kwargs)]
+                if action == "terminate" or lookup:
+                    calls.append(call(command, timeout=60, check=True, **kwargs))
                 self.assertEqual(run.call_args_list, calls)
+
+        command = ["xcrun", "simctl", "get_app_container", device, bundle, "data"]
+        timeout = subprocess.TimeoutExpired(command, 60, output=b"/partial")
+        error = subprocess.CalledProcessError(1, command)
+        success = subprocess.CompletedProcess(command, 0, stdout="/example/Application Data\n")
+        lookup = call(command, timeout=60, check=True, stdout=subprocess.PIPE, text=True)
+        for case in ("ready", "late", "failed", "late-error", "relative", "extra", "other-device", "wrong-kind"):
+            with self.subTest(lookup=case), tempfile.TemporaryDirectory() as folder, patch("subprocess.run") as run:
+                receipt = Path(folder, "runner.json")
+                receipt.write_text(json.dumps(dict(ownedSimulator=device, previewBuild="Debug")))
+                args = ["-", str(receipt), "60", *command[2:]]
+                if case == "other-device":
+                    args[4] = device.replace("1", "2")
+                if case == "wrong-kind":
+                    args[-1] = "app"
+                run.side_effect = [success]
+                if case.startswith("late"):
+                    run.side_effect = [timeout, error if case == "late-error" else success]
+                if case == "failed":
+                    run.side_effect = error
+                if case in ("relative", "extra"):
+                    output = "folder\n" if case == "relative" else "/one\n/two\n"
+                    run.side_effect = [subprocess.CompletedProcess(command, 0, stdout=output)]
+                path = io.StringIO()
+                with patch("sys.argv", args), redirect_stdout(path):
+                    if case in ("ready", "late"):
+                        exec(script, {})
+                    elif case in ("failed", "late-error"):
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            exec(script, {})
+                    else:
+                        with self.assertRaisesRegex(SystemExit, "task-owned|container path"):
+                            exec(script, {})
+                self.assertEqual(path.getvalue(), success.stdout if case in ("ready", "late") else "")
+                count = 0 if case in ("other-device", "wrong-kind") else 2 if case.startswith("late") else 1
+                self.assertEqual(run.call_args_list, [lookup] * count)
 
         command = ["xcrun", "simctl", "terminate", device, bundle]
         timeout = subprocess.TimeoutExpired(command, 30)
@@ -362,9 +402,25 @@ class CIScopeTests(unittest.TestCase):
         import json
         from unittest.mock import patch
         replay = self.checkpoint_script()
+        # Timed-out read numbers and the complete expected lookup sequence.
+        lookups = {
+            "slow data": ((1,), ["data", "data", "app"]),
+            "slow app": ((2,), ["data", "app", "app"]),
+            "less time": ((1,), ["data", "data", "app"]),
+            "exhausted": ((1,), ["data"]),
+            "replaced": ((1,), ["data"]),
+            "lost device": ((1,), ["data"]),
+            "wrong data": ((1,), ["data", "data"]),
+            "wrong app": ((2,), ["data", "app", "app"]),
+            "error": ((), ["data"]),
+            "failed retry": ((1,), ["data", "data"]),
+            "timeout": ((1, 2), ["data", "data"]),
+            "both stall": ((1, 3), ["data", "data", "app"]),
+        }
         for fault in ("", "missing", "exited", "start", "late start", "path", "container", "other device",
-                      "bad PID", "misdirected", "invalid", "network", "timeout", "stale", "changed receipt"):
+                      "bad PID", "misdirected", "invalid", "network", "stale", "changed receipt", *lookups):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as folder:
+                stalls, expected_reads = lookups.get(fault, ((), None))
                 root = Path(folder)
                 data = root / "Data"
                 (data / "Documents").mkdir(parents=True)
@@ -383,6 +439,7 @@ class CIScopeTests(unittest.TestCase):
                 launch_ns = 1_700_000_000_000_000_000
                 now = 0
                 calls = []
+                reads = []
 
                 def delay(seconds):
                     nonlocal now
@@ -411,6 +468,8 @@ class CIScopeTests(unittest.TestCase):
                         if fault == "exited" and now >= 60:
                             raise subprocess.CalledProcessError(1, command)
                         replaced = fault == "start" and now >= 60 or fault == "late start" and now >= 77
+                        if fault == "replaced" and reads:
+                            replaced = True
                         stamp = "Fri Dec 18 11:13:30 2026" if replaced else "Fri Dec 18 11:13:29 2026"
                         path = root / "Other.app/Vapor" if fault == "path" else installed / "Vapor"
                         return subprocess.CompletedProcess(command, 0, f"{stamp} {path}\n")
@@ -419,10 +478,23 @@ class CIScopeTests(unittest.TestCase):
                     action = command[2]
                     calls.append(action)
                     if action == "get_app_container":
-                        if fault == "timeout":
-                            raise subprocess.TimeoutExpired(command, timeout)
-                        home = root / "unrelated" if fault == "container" else data
-                        return subprocess.CompletedProcess(command, 0, str(home if command[-1] == "data" else installed))
+                        kind = command[-1]
+                        self.assertEqual(command[4], "town.vapor.ios")
+                        self.assertIn(kind, ("app", "data"))
+                        self.assertEqual(timeout, min(15, 120 - now))
+                        self.assertTrue(options["check"] and options["capture_output"])
+                        reads.append(kind)
+                        if fault == "error" or (fault == "failed retry" and len(reads) > 1):
+                            raise subprocess.CalledProcessError(1, command)
+                        if len(reads) in stalls:
+                            if fault == "lost device":
+                                (root / "runner.json").write_text("{}")
+                            delay({"exhausted": 120 - now, "less time": 117 - now}.get(fault, timeout))
+                            raise subprocess.TimeoutExpired(command, timeout, output=b"/partial")
+                        target = data if kind == "data" else installed
+                        if fault == "container" or fault == "wrong " + kind:
+                            target = root / "unrelated"
+                        return subprocess.CompletedProcess(command, 0, str(target))
                     if action == "io":
                         command[-1].write_bytes(b"verified")
                         return subprocess.CompletedProcess(command, 0)
@@ -432,9 +504,11 @@ class CIScopeTests(unittest.TestCase):
                         patch("builtins.print"), patch("subprocess.run", run), \
                         patch("time.time_ns", return_value=launch_ns), \
                         patch("time.monotonic", lambda: now), patch("time.sleep", delay):
-                    if fault:
+                    if fault not in ("", "slow data", "slow app", "less time"):
                         failure = {"invalid": AssertionError, "network": AssertionError, "misdirected": AssertionError,
-                                   "timeout": subprocess.TimeoutExpired}.get(fault, SystemExit)
+                                   "error": subprocess.CalledProcessError, "failed retry": subprocess.CalledProcessError,
+                                   "timeout": subprocess.TimeoutExpired, "both stall": subprocess.TimeoutExpired
+                                   }.get(fault, SystemExit)
                         with self.assertRaises(failure):
                             exec(replay, {})
                         self.assertFalse(dest.with_suffix(".png").exists())
@@ -443,6 +517,8 @@ class CIScopeTests(unittest.TestCase):
                         exec(replay, {})
                         self.assertEqual(dest.with_suffix(".png").read_bytes(), b"verified")
                         self.assertGreaterEqual(calls.count("pid"), 3)
+                    if expected_reads is not None:
+                        self.assertEqual(reads, expected_reads)
                     self.assertLessEqual(now, 120.01)
                     self.assertNotIn("launch", calls)
 
