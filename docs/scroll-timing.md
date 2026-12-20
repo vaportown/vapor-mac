@@ -1,6 +1,6 @@
 # Read a Mac scroll timing report
 
-The Mac CI summary records the same session list and menu twice on the runner’s display. **Suite** keeps any windows and views left by earlier tests. **Fresh** runs the measurement alone in a new process. Compare each group with its own history. Use the display rate printed in the report.
+The Mac CI summary records the same session list, menu and reader twice on the runner’s display. **Suite** keeps any windows and views left by earlier tests. **Fresh** runs the measurement alone in a new process. Compare each group with its own history. Use the display rate printed in the report.
 
 Read a downloaded `scroll-performance` artifact without launching Vapor.
 
@@ -22,9 +22,26 @@ These Debug measurements locate costly work. A 60 Hz display cannot qualify 120 
 
 For a headless check, run `python3 -IB scripts/test-scroll-report.py`. The opt-in XCTest window takes focus. Run that measurement only on a dedicated display or in CI.
 
+## Follow a selection into the session reader
+
+**Reader from selection** starts in a grid of 100 sessions. The test opens the first session and supplies a bound reply on the next display callback. **First wheel at** includes every callback until the reader has enough content to scroll and shows all eight chapter links and the linked reply. A long delay here can hide behind a smooth wheel pass.
+
+**Reader wheel** measures two seconds of requested input through the native viewport, 360 points down and 360 back. **Reader wheel and reply** selects the 16 moves that also replace the reply. Both are subsets of the first row. The check follows the selected session, each clip position, the document height and the stationary grid. It reads the latest reply after timing stops. The fixture supplies parsed replies directly to the cache, so the timings exclude network and parsing work.
+
+Compare the synchronous selection, reply and wheel costs with the corresponding callback intervals. A small call cost and a late callback can point to deferred layout. For the overhead of hit testing and edits in other rows, run the hidden reader workload in `SessionScrollWorkTests`. Its reader starts with a reply already installed.
+
+After 12 warmup callbacks the runner records 24 idle intervals just before selection. **Estimated misses at 120 Hz** counts operations returning at or after the display link’s predicted target, including operations that started late. Runs are **Unscored** unless the display requested 120 Hz and the mean idle rate rounded to 120 Hz. You can still inspect every call and interval on a slower display. Only a presentation trace can confirm which frames reached the screen.
+
+Run the continuity checks offscreen without starting a display measurement.
+
+```sh
+bash scripts/check-apple.sh debug VaporAppTests.ReaderDisplayPassTests
+VAPOR_READER_WORK=1 bash scripts/check-apple.sh debug VaporAppTests.SessionScrollWorkTests/testOffscreenReaderWork
+```
+
 ## Find where a move ran out of time
 
-For newer runs the second table compares each move with the [display link’s target time](https://developer.apple.com/documentation/quartzcore/cadisplaylink/targettimestamp). The test takes the same clock sample it uses to start the interval. It records how much time is left until that target (`targetLeadMs`) and how long it takes to move the clip or deliver the wheel event and change the headline (`moveCostMs`). The final callback closes the last interval without adding a move.
+For newer runs the last table compares each move with the [display link’s target time](https://developer.apple.com/documentation/quartzcore/cadisplaylink/targettimestamp). The test takes the same clock sample it uses to start the interval. It records how much time is left until that target (`targetLeadMs`) and how long the synchronous work takes (`moveCostMs`). The final callback closes the last interval without adding a move.
 
 - **No time at entry** counts moves whose target had already arrived. Inspect the previous interval and any main thread wait.
 - **Crossed target** counts moves that started with time left and used it up before returning. Look for synchronous work in the view and its callers.

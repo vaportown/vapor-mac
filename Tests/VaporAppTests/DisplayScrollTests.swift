@@ -9,7 +9,7 @@ import VaporMacCore
 import XCTest
 @testable import VaporApp
 
-private struct ScrollCadence {
+struct ScrollCadence {
     let hz: Int
 
     init?(maximum: Int) {
@@ -40,7 +40,7 @@ private struct ScrollCadence {
 
 /// Keep the first traversal. A late display callback can also mean the
 /// main thread was waiting, so record its CPU time over the same interval.
-private struct ScrollTimings {
+struct ScrollTimings {
     private var previous: (time: CFTimeInterval, cpu: UInt64)?
     private(set) var intervals = [Double]()
     private(set) var mainThreadMs = [Double]()
@@ -56,7 +56,7 @@ private struct ScrollTimings {
 
 /// A callback can start late, or spend its remaining time doing the
 /// synchronous move. Neither tells us when the compositor presented it.
-private struct ScrollTargets {
+struct ScrollTargets {
     private var lead = [Double]()
     private var cost = [Double]()
     private let log = OSSignposter(subsystem: "town.vapor.mac", category: "ScrollTests")
@@ -890,6 +890,7 @@ final class DisplayScrollTests: XCTestCase {
         receipt["priorWindowCount"] = priorWindowCount
         receipt["maximumDisplayHz"] = display.maximumFramesPerSecond
         receipt["requestedHz"] = cadence.hz
+        receipt["readerVersion"] = 1
         receipt["measuredIntervalsMs"] = samples
         receipt["mainThreadMs"] = probe.mainThreadMs
 #if DEBUG
@@ -1107,6 +1108,42 @@ final class DisplayScrollTests: XCTestCase {
             XCTAssertGreaterThan(list.documentView?.bounds.height ?? 0, initial)
             XCTAssertEqual(list.contentView.bounds.minY, edge, accuracy: 1)
         }
+
+        // Reuse the same opt-in window. A reply follows the selection on the
+        // next callback, before the document is necessarily ready to scroll.
+        window.contentView = nil
+        window.setContentSize(ReaderDisplayPass.size)
+        window.setFrameOrigin(NSPoint(x: display.visibleFrame.midX - window.frame.width / 2,
+                                      y: display.visibleFrame.midY - window.frame.height / 2))
+        let reader = try ReaderDisplayPass(window: window, cadence: cadence)
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
+        let ready = ContinuousClock.now + .seconds(3)
+        while !window.occlusionState.contains(.visible), ContinuousClock.now < ready {
+            deliverAppEvents()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        guard window.occlusionState.contains(.visible), window.screen == display,
+              reader.host.bounds.size == ReaderDisplayPass.size else {
+            return XCTFail("Expected the session reader on the selected display")
+        }
+        let driver = reader.host.displayLink(target: reader, selector: #selector(ReaderDisplayPass.tick))
+        driver.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
+        driver.add(to: .main, forMode: .common)
+        defer { driver.invalidate() }
+        let deadline = ContinuousClock.now + .seconds(15)
+        while !reader.finished, ContinuousClock.now < deadline {
+            deliverAppEvents()
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        guard reader.finished, window.screen == display, reader.host.bounds.size == ReaderDisplayPass.size else {
+            return XCTFail("The selected session must open and scroll on the requested display")
+        }
+        let result = try await reader.receipt()
+        XCTAssertEqual(result["visibleThroughout"] as? Bool, true)
+        receipt["reader"] = result
+        try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys])
+            .write(to: output, options: .atomic)
     }
 }
 
