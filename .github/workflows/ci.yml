@@ -237,7 +237,9 @@ jobs:
         run: bash scripts/replay-speech-service.sh "$RUNNER_TEMP/packaging/Vapor.app/Contents/MacOS/Vapor"
 
       - name: Save display capability and scroll timing
+        id: scroll_upload
         if: always()
+        continue-on-error: true
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: scroll-performance
@@ -256,6 +258,17 @@ jobs:
             ${{ runner.temp }}/home-preview/menu-bar/events.jsonl
           if-no-files-found: error
           retention-days: ${{ github.event_name == 'pull_request' && 1 || 7 }}
+
+      # DNS can fail while creating this artifact and recover during the
+      # Home upload. Keep the original measurement and require the retry.
+      - name: Retry the same scroll timing upload
+        if: ${{ !cancelled() && steps.scroll_upload.outcome == 'failure' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: scroll-performance
+          path: ${{ runner.temp }}/scroll-performance.json
+          if-no-files-found: error
+          retention-days: 1
 
       - name: Save SwiftPM build cache
         if: github.ref == 'refs/heads/main' && steps.cache-restore.outputs.cache-hit != 'true'

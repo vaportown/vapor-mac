@@ -65,7 +65,9 @@ final class SessionRowActionTests: XCTestCase {
         // The first scan requires an active scene. Keep the two frame
         // observations but resolve the live button again when tapping.
         let scan = app.buttons["ios.question.scan"]
-        guard waitForToolbarButton(scan, in: app, timeout: 12),
+        // One cold accessibility read took 19 seconds on the simulator.
+        // Use the session row's startup budget so a second read can run.
+        guard waitForToolbarButton(scan, in: app, timeout: 60),
               let frame = assertSheetTarget(scan, "Scan question"),
               app.state == .runningForeground, app.frame.contains(frame),
               scan.isEnabled, scan.isHittable else {
@@ -812,7 +814,9 @@ final class SessionRowActionTests: XCTestCase {
             checkpoint("ios-picker-missing-new-tab", in: app)
             return XCTFail("Expected New tab in the folded session header.", file: file, line: line)
         }
-        button.tap()
+        // A short tap can leave the folded header untouched on a busy simulator.
+        // A second action could close the picker, so send one brief press.
+        button.press(forDuration: 0.15)
         let opened = waitForSheetValue(
             "Collapse Apps",
             now: { ProcessInfo.processInfo.systemUptime },
@@ -2099,7 +2103,9 @@ final class SessionRowActionTests: XCTestCase {
         guard app.state == .runningForeground, window.frame == target.window else {
             return failed("The build row lost its settled window.")
         }
-        row.tap()
+        // The row can miss a tap even after two identical snapshots. Keep
+        // contact across input samples and still require the real destination.
+        row.press(forDuration: 0.15)
         let heading = app.staticTexts["ios.activity.heading"]
         guard heading.waitForExistence(timeout: 8) else {
             let menuOpen = app.buttons["Open session"].exists && app.buttons["Close"].exists

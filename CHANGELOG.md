@@ -2,6 +2,14 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.108
+
+- New installations include Vapor 0.7.81. OpenCode setup keeps your draft when you cancel. If the first local model is incompatible, you can choose another installed model.
+- Reduce the work needed to match session updates and dismissals to the right Mac.
+- Keep the Mac window responsive while the local host starts a chapter or session summary lookup.
+- If an older question returns in another Rex pane, Needs You points to the current pane without repeating a notification you already received.
+- Choose which helpers can summarize a new conversation when Claude Sonnet is busy. In Settings → Intelligence, review Codex, Antigravity and OpenCode with local Ollama. Each backup starts off and requires a compatible host.
+
 ## 0.14.107
 
 - Keep selected text on the same line while Vapor checks a new reply against the local chapter history.

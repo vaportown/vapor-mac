@@ -327,7 +327,7 @@ final class IntelligenceSettingsTests: XCTestCase {
                     XCTAssertEqual(button.accessibilityPerformPress?(), true)
                 }
                 _ = try SnapshotRenderer.element(in: host, text: "Export my receipts")
-                _ = try SnapshotRenderer.element(in: host, text: "Up to 2 fuel per turn and 20 per UTC day. Medium reasoning effort.")
+                _ = try SnapshotRenderer.element(in: host, text: "Reserve 2 fuel per turn from 20 per UTC day. Medium reasoning effort.")
                 _ = try SnapshotRenderer.element(in: host, id: "vapor.summaries.send", enabled: true)
                 _ = try SnapshotRenderer.element(in: host, id: "vapor.summaries.decline", enabled: true)
             }
