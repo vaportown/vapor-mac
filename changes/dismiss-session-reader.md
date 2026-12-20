@@ -1,0 +1,1 @@
+- Close a side-by-side session immediately so the previous reply clears as the grid expands.
