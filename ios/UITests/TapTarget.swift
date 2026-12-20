@@ -101,27 +101,28 @@ func checkFormFocus(_ field: XCUIElement, text: String, in app: XCUIApplication,
 
 // VaporToggleStyle exposes a switch for VoiceOver but draws a single full-row button.
 // XCTest can fail inside a hittability query on the separate switch representation.
-// Measure the enabled row, then deliver one touch. The caller verifies the new value.
+// Require the off state in both settled samples. Give a busy simulator one
+// brief press and let the caller verify the result without toggling again.
 @MainActor
-func tapSheetSwitch(_ control: XCUIElement, in app: XCUIApplication, _ name: String,
-                    file: StaticString = #filePath, line: UInt = #line) {
-    guard control.elementType == .switch else {
-        XCTFail("\(name) is not a switch.", file: file, line: line)
-        return
-    }
+func pressSheetSwitchOn(_ control: XCUIElement, in app: XCUIApplication, _ name: String,
+                        file: StaticString = #filePath, line: UInt = #line) {
     let window = app.windows.firstMatch
     let result = measureSheetTarget(
         now: { ProcessInfo.processInfo.systemUptime },
         pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) },
-        read: { control.exists && control.isEnabled ? control.frame : nil }
+        read: {
+            guard app.state == .runningForeground, let row = try? control.snapshot(),
+                  row.elementType == .switch, row.isEnabled, row.value as? String == "0" else { return nil }
+            return row.frame
+        }
     )
     guard result.stable, let frame = result.frame,
           let point = sheetSwitchCenter(frame, in: window.frame) else {
-        XCTFail("\(name) needs a stable, enabled, visible 44-point target. Last frame \(String(describing: result.frame)).",
+        XCTFail("\(name) needs a stable, enabled, visible 44-point switch that is off. Last frame \(String(describing: result.frame)).",
                 file: file, line: line)
         return
     }
-    window.coordinate(withNormalizedOffset: point).tap()
+    window.coordinate(withNormalizedOffset: point).press(forDuration: 0.15)
 }
 
 func sheetSwitchCenter(_ frame: CGRect, in bounds: CGRect) -> CGVector? {

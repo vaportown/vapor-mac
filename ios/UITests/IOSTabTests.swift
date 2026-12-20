@@ -775,7 +775,7 @@ private final class IOSTabStub: URLProtocol {
         let local = app.switches["ios.browser.local"]
         XCTAssertTrue(local.waitForExistence(timeout: 5))
         XCTAssertEqual(local.value as? String, "0")
-        tapSheetSwitch(local, in: app, "Local screen updates")
+        pressSheetSwitchOn(local, in: app, "Local screen updates")
         guard confirmSheetSwitchOn(
             now: { ProcessInfo.processInfo.systemUptime },
             pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: $0)) },

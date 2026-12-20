@@ -825,6 +825,56 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('capture("ios-panel-reading")', result)
         self.assertNotRegex(open_link, r"\b(?:while|repeat)\b|sleep\(")
 
+    def test_schedule_draft_requires_one_live_edit_press_before_inspecting_the_draft(self):
+        source = (ROOT / "ios/UITests/MissionScheduleTests.swift").read_text()
+        start = source.split("func openSchedule() -> Bool {", 1)[1].split("guard openSchedule()", 1)[0]
+        self.assertEqual(start.count("start.press(forDuration: 0.15)"), 1)
+        self.assertNotRegex(start, r"\.tap\(|\b(?:while|repeat)\b")
+        for check in ("waitForToolbarButton(start,", "assertSheetTarget(start,", "app.frame.contains(frame)",
+                      "start.isEnabled", "start.isHittable", "start.frame == frame"):
+            self.assertIn(check, start.split("start.press(", 1)[0])
+        self.assertIn('attachScreen("schedule-draft-missing")', source)
+        self.assertIn('XCTAssertEqual(draft.value as? String, "Check every two hours.")', source)
+
+    def test_escape_needs_the_focused_accessory_before_and_after_one_edit(self):
+        source = (ROOT / "ios/UITests/ComposerHistoryTests.swift").read_text()
+        flow = source.split("private func leavePrompt(compact: Bool)", 1)[1].split("private func enterText(", 1)[0]
+        self.assertEqual(flow.count("enterText(text, in: prompt)"), 1)
+        self.assertEqual(flow.count("prompt.press(forDuration: 0.15)"), 1)
+        self.assertNotIn("prompt.tap()", flow)
+        before, after = flow.split("enterText(text, in: prompt)")
+        self.assertIn("keyboard.waitForExistence(timeout: 5)", before)
+        for section in (before, after):
+            self.assertIn("waitForToolbarButton(hide, in: app, timeout: 5)", section)
+            self.assertIn('capture("failed-escape-', section)
+        self.assertEqual(after.count("hide.tap()"), 1)
+        self.assertIn('app.buttons["Move up one line"].tap()', after)
+        self.assertIn("hide.waitForNonExistence", after)
+        self.assertIn("keyboard.waitForNonExistence", after)
+        self.assertIn("XCTAssertEqual(prompt.value as? String, text)", after)
+
+    def test_shared_tab_switch_requires_one_press_on_a_settled_off_row(self):
+        source = (ROOT / "ios/UITests/IOSTabTests.swift").read_text()
+        local = source.split('let local = app.switches["ios.browser.local"]', 1)[1]
+        flow = local.split('tapSheetTarget(open, in: app, "Open shared tab")', 1)[0]
+        self.assertEqual(flow.count("pressSheetSwitchOn(local,"), 1)
+        self.assertNotRegex(flow, r"\.(?:tap|press)\(")
+        self.assertIn('XCTAssertEqual(local.value as? String, "0")', flow)
+        self.assertIn("guard confirmSheetSwitchOn(", flow.split("pressSheetSwitchOn(local,", 1)[1])
+        self.assertIn('checkpoint: { capture("Shared tab local setup") }', flow)
+        self.assertIn("read: { local.value as? String }", flow)
+        self.assertIn("return XCTFail(", flow)
+        helpers = (ROOT / "ios/UITests/TapTarget.swift").read_text()
+        control = helpers.split("func pressSheetSwitchOn(", 1)[1].split("\n}", 1)[0]
+        self.assertNotRegex(control, r"\.tap\(|\.isHittable")
+        self.assertEqual(control.count(".press("), 1)
+        before = control.split(".press(forDuration: 0.15)")[0]
+        self.assertLess(len(before), len(control))
+        for guard in ("measureSheetTarget(", "app.state == .runningForeground", "try? control.snapshot()",
+                      "row.elementType == .switch", "row.isEnabled", 'row.value as? String == "0"',
+                      "result.stable", "sheetSwitchCenter(frame, in: window.frame)"):
+            self.assertIn(guard, before)
+
     def test_a_cold_toolbar_snapshot_precedes_every_live_hit_query(self):
         source = (ROOT / "ios/UITests/TapTarget.swift").read_text()
         self.assertIn("func waitForToolbarButton(", source)
