@@ -909,6 +909,17 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn(r"send.wait(for: \.isEnabled", helper)
         self.assertEqual(helper.count("tapSheetTarget(send,"), 1)
         self.assertNotRegex(helper, r"\b(while|repeat|for \w+ in)\b")
+        result = source.split("private func send(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(result.count("tapSend(in: app)"), 1)
+        self.assertIn("let failure = app.staticTexts[error]", result)
+        self.assertIn("guard failure.waitForExistence(timeout: 20)", result)
+        self.assertIn('capture("ios-send-missing", in: app)', result)
+        self.assertIn("XCTFail(", result)
+        self.assertNotRegex(result, r"\.tap\(|\b(while|repeat \{|for \w+ in)\b")
+        refused = source.split("func testEditingUndoRedoRefusedSendAndOrdinaryRelaunch()", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(refused.count("tapSend(in: app)"), 1)
+        self.assertIn("XCTAssertTrue(failure.waitForExistence(timeout: 20))", refused)
+        self.assertEqual(refused.count("XCTAssertFalse(failure.exists)"), 2)
         trial = source[source.index("func testUnreadableResponseRequiresConfirmationOnlyAfterDispatch"):]
         trial = trial[:trial.index("func testOnlyAnExplicitChoice")]
         self.assertEqual(trial.count("send(in: app,"), 2)
