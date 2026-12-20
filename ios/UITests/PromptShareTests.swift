@@ -63,14 +63,49 @@ final class PromptShareTests: XCTestCase {
         return (app, id)
     }
 
+    private typealias ActivityReading = (window: CGRect, ready: CGRect?)
+
+    // A cold main-window read can take 72 seconds after keyboard dismissal.
+    // Only a complete first source frame may earn one confirmation outside
+    // the ordinary deadline. The smaller remote row budgets do not change.
+    private func settledActivity(
+        timeout: TimeInterval, source: Bool, now: () -> TimeInterval,
+        pause: () -> Void, read: () -> ActivityReading?
+    ) -> (CGRect, CGRect)? {
+        let start = now()
+        let deadline = start + timeout
+        let limit = start + 90
+        var previous: ActivityReading?
+        var confirming = false
+        repeat {
+            guard let sample = read() else { return nil }
+            let (window, ready) = sample
+            let observed = now()
+            guard !source || observed <= limit else { return nil }
+            if let frame = ready, let previous, let prior = previous.ready,
+               window == previous.window, abs(frame.midX - prior.midX) < 1, abs(frame.midY - prior.midY) < 1,
+               !source || frame.size == prior.size {
+                return (window, frame)
+            }
+            guard !confirming else { return nil }
+            let first = previous == nil
+            confirming = source && first && ready != nil && observed >= deadline && observed < limit
+            guard observed < deadline || confirming else { return nil }
+            previous = sample
+            pause()
+        } while now() < (confirming ? limit : deadline)
+        return nil
+    }
+
     // The system can expose a stationary shareCell before it accepts taps.
     // Count only consecutive observations of a unique, hittable target.
     // Tap through the window so the remote cell need not supply an activation point.
     private func activityPoint(_ elements: XCUIElementQuery, in container: XCUIElement,
                                window: XCUIElement, timeout: TimeInterval, minimumSide: CGFloat? = nil) -> XCUICoordinate? {
-        let deadline = ProcessInfo.processInfo.systemUptime + timeout
-        var previous: CGRect?
-        repeat {
+        let result = settledActivity(
+            timeout: timeout, source: minimumSide != nil,
+            now: { ProcessInfo.processInfo.systemUptime }, pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) }
+        ) {
             guard container.exists else { return nil }
             let screen = window.frame
             let visible = container.frame.intersection(screen)
@@ -90,16 +125,12 @@ final class PromptShareTests: XCTestCase {
             } else {
                 ready = nil
             }
-            if let frame = ready, let previous,
-               abs(frame.midX - previous.midX) < 1, abs(frame.midY - previous.midY) < 1 {
-                let offset = CGVector(dx: (frame.midX - screen.minX) / screen.width,
-                                      dy: (frame.midY - screen.minY) / screen.height)
-                return window.coordinate(withNormalizedOffset: offset)
-            }
-            previous = ready
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
-        } while ProcessInfo.processInfo.systemUptime < deadline
-        return nil
+            return (screen, ready)
+        }
+        guard let (screen, frame) = result else { return nil }
+        let offset = CGVector(dx: (frame.midX - screen.minX) / screen.width,
+                              dy: (frame.midY - screen.minY) / screen.height)
+        return window.coordinate(withNormalizedOffset: offset)
     }
 
     // A cold activity service can leave the remote container blank past
@@ -208,6 +239,7 @@ final class PromptShareTests: XCTestCase {
         check(visible: [true, false], delay: 3)
         check(delay: 7)
         check(stalled: true)
+        checkShareTiming()
     }
 
     private enum Sample: String {
@@ -311,9 +343,109 @@ final class PromptShareTests: XCTestCase {
         return save
     }
 
-    private enum ShareAction { case save, cancel }
+    private func checkShareTiming() {
+        let screen = CGRect(x: 0, y: 0, width: 393, height: 852)
+        let rect = CGRect(x: 24, y: 302, width: 159, height: 48)
+        func reads(_ delay: TimeInterval, second: TimeInterval = 1, source: Bool = true,
+                   valid: Bool = true, moved: Bool = false) -> (Bool, Int) {
+            var time: TimeInterval = 0, count = 0
+            let result = settledActivity(timeout: 15, source: source, now: { time }, pause: { time += 0.1 }) {
+                count += 1
+                time += count == 1 ? delay : second
+                let frame = moved && count == 2 ? rect.offsetBy(dx: 4, dy: 0) : rect
+                return (screen, valid ? frame : nil)
+            }
+            return (result != nil, count)
+        }
+        XCTAssertTrue(reads(0).0)
+        XCTAssertTrue(reads(72).0)
+        XCTAssertEqual(reads(72, source: false).1, 1)
+        XCTAssertEqual(reads(72, valid: false).1, 1)
+        XCTAssertFalse(reads(72, moved: true).0)
+        XCTAssertFalse(reads(72, second: 19).0)
+        XCTAssertEqual(reads(90).1, 1)
 
-    private func finishShare(_ action: ShareAction, in app: XCUIApplication, phase: String) {
+        func verify(_ after: [TimeInterval], staged: Bool = false, read: TimeInterval = 0,
+                    action: ShareAction = .save, gone: Bool = true, editor: TimeInterval = 1,
+                    budgets: [TimeInterval], result: ShareReturn, line: UInt = #line) {
+            var time: TimeInterval = 0
+            var samples = after.makeIterator(), waits: [TimeInterval] = []
+            func observe(_ duration: TimeInterval, _ budget: TimeInterval) -> Bool {
+                time += duration
+                waits.append(budget)
+                return duration <= budget
+            }
+            let actual = waitForShareReturn(
+                action, now: { time },
+                waitForDismissal: { seconds in observe(samples.next() ?? 100, seconds) },
+                staged: { time += read; return staged }, bothGone: { gone },
+                waitForEditor: { seconds in observe(editor, seconds) }
+            )
+            XCTAssertEqual(actual, result, line: line)
+            XCTAssertEqual(waits, budgets, line: line)
+        }
+        verify([5], budgets: [40, 35], result: .ready)
+        verify([41], budgets: [40], result: .extensionOpen)
+        verify([41, 20], staged: true, read: 2, budgets: [40, 57, 37], result: .ready)
+        verify([41, 58], staged: true, budgets: [40, 59, 1], result: .ready)
+        verify([41, 58], staged: true, editor: 2, budgets: [40, 59, 1], result: .editorBlocked)
+        verify([41, 60], staged: true, budgets: [40, 59], result: .extensionOpen)
+        verify([41], staged: true, read: 59, budgets: [40], result: .extensionOpen)
+        verify([5], gone: false, budgets: [40], result: .extensionOpen)
+        verify([21], staged: true, action: .cancel, budgets: [20], result: .extensionOpen)
+        verify([2], action: .cancel, budgets: [20], result: .ready)
+    }
+
+    private enum ShareAction { case save, cancel }
+    private enum ShareReturn { case ready, extensionOpen, editorBlocked }
+
+    // The initial 40 seconds cover both the extension and the editor. Save
+    // disables only after staging succeeds when the preview is still visible.
+    // Allow the remote service to finish that same handoff without another tap.
+    private func waitForShareReturn(
+        _ action: ShareAction, now: () -> TimeInterval, waitForDismissal: (TimeInterval) -> Bool,
+        staged: () -> Bool, bothGone: () -> Bool, waitForEditor: (TimeInterval) -> Bool
+    ) -> ShareReturn {
+        let start = now()
+        let timeout: TimeInterval = action == .save ? 40 : 20
+        let limit = start + 100
+        let deadline: TimeInterval
+        if waitForDismissal(timeout) {
+            deadline = start + timeout
+        } else {
+            guard action == .save, now() < limit, staged() else { return .extensionOpen }
+            let remaining = limit - now()
+            guard remaining > 0, waitForDismissal(remaining) else { return .extensionOpen }
+            deadline = limit
+        }
+        guard bothGone(), now() <= deadline else { return .extensionOpen }
+        // Cancel can leave the system share sheet open to choose another app.
+        guard action == .save else { return .ready }
+        let remaining = deadline - now()
+        guard remaining > 0, waitForEditor(remaining), now() <= deadline else { return .editorBlocked }
+        return .ready
+    }
+
+    private func stagedSelection(_ excerpt: String?, in app: XCUIApplication) -> Bool {
+        guard let excerpt, app.state == .runningForeground, let snapshot = try? app.snapshot() else { return false }
+        var pending = snapshot.children
+        var matches = 0, saved = 0, cancel = 0
+        while let element = pending.popLast() {
+            pending.append(contentsOf: element.children)
+            if element.elementType == .alert { return false }
+            if element.elementType == .staticText, element.label == excerpt { matches += 1 }
+            if element.elementType == .button, element.identifier == "vapor.share.save" {
+                guard !element.isEnabled else { return false }
+                saved += 1
+            }
+            if element.elementType == .button, element.identifier == "vapor.share.cancel" { cancel += 1 }
+        }
+        let accepted = matches == 1 && saved == 1 && cancel == 1 && app.state == .runningForeground
+        if accepted { print("The extension staged the selection. Waiting for the system to dismiss it.") }
+        return accepted
+    }
+
+    private func finishShare(_ action: ShareAction, in app: XCUIApplication, phase: String, excerpt: String? = nil) {
         let save = app.buttons["vapor.share.save"]
         let cancel = app.buttons["vapor.share.cancel"]
         let button = action == .save ? save : cancel
@@ -323,26 +455,19 @@ final class PromptShareTests: XCTestCase {
         XCTAssertTrue(prompt.wait(for: \.isHittable, toEqual: false, timeout: 8),
                       "\(phase) did not cover the editor. \(app.debugDescription)")
         tapSheetTarget(button, in: app, phase)
-        // The extension can cover the editor for most of the return trip.
-        // Share one deadline between its dismissal and the editor becoming usable.
-        let timeout: TimeInterval = action == .save ? 40 : 20
-        let deadline = ProcessInfo.processInfo.systemUptime + timeout
-        guard button.waitForNonExistence(timeout: timeout), !save.exists, !cancel.exists else {
-            let failure = "\(phase) extension did not close."
-            diagnoseShare(failure, in: app)
-            capture("share-extension-open")
-            XCTFail(failure)
-            return
-        }
-        // Cancel can leave the system share sheet open to choose a different app.
-        guard action == .save else { return }
-        let remaining = max(0, deadline - ProcessInfo.processInfo.systemUptime)
-        if !prompt.wait(for: \.isHittable, toEqual: true, timeout: remaining) {
-            let failure = "\(phase) did not return to the editor."
-            diagnoseShare(failure, in: app)
-            capture("share-editor-blocked")
-            XCTFail(failure)
-        }
+        let result = waitForShareReturn(
+            action, now: { ProcessInfo.processInfo.systemUptime },
+            waitForDismissal: { button.waitForNonExistence(timeout: $0) },
+            staged: { stagedSelection(excerpt, in: app) },
+            bothGone: { !save.exists && !cancel.exists },
+            waitForEditor: { prompt.wait(for: \.isHittable, toEqual: true, timeout: $0) }
+        )
+        guard result != .ready else { return }
+        let failure = result == .extensionOpen ? "\(phase) extension did not close." : "\(phase) did not return to the editor."
+        diagnoseShare(failure, in: app)
+        // The last successful checkpoint and hierarchy identify the blocked
+        // screen even when the remote screenshot service is also unresponsive.
+        XCTFail(failure)
     }
 
     func testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce() {
@@ -358,7 +483,8 @@ final class PromptShareTests: XCTestCase {
         capture("ios-share-extension")
         assertTapTarget(save)
         XCTAssertGreaterThan(save.frame.midY, app.frame.midY, "Save \(save.frame), screen \(app.frame)")
-        finishShare(.save, in: app, phase: "Save link")
+        let address = "https://example.test/" + id + "."
+        finishShare(.save, in: app, phase: "Save link", excerpt: address)
         XCTAssertTrue(prompt.waitForExistence(timeout: 8))
         XCTAssertEqual(prompt.value as? String, "original writing")
         app.terminate()
@@ -374,7 +500,6 @@ final class PromptShareTests: XCTestCase {
         XCTAssertFalse(app.buttons[Sample.link.rawValue].exists, "The receiving composer should not show the sample source.")
         capture("ios-share-review")
         // The period belongs to the address. Review the destination before adding it.
-        let address = "https://example.test/" + id + "."
         let chip = app.links[address]
         XCTAssertTrue(chip.waitForExistence(timeout: 5), app.debugDescription)
         chip.tap()
@@ -417,7 +542,7 @@ final class PromptShareTests: XCTestCase {
         XCTAssertEqual(prompt.value as? String ?? "", "", "Cancel changed the empty draft.")
         XCTAssertFalse(add.exists, "Cancel must leave the draft without a shared item to add.")
         chooseVapor(.text, in: app, phase: "Save note")
-        finishShare(.save, in: app, phase: "Save note")
+        finishShare(.save, in: app, phase: "Save note", excerpt: text)
         // A pending selection survives cancellation of a different share.
         chooseVapor(.link, in: app, phase: "Cancel link")
         finishShare(.cancel, in: app, phase: "Cancel link")
