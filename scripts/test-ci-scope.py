@@ -263,6 +263,104 @@ class CIScopeTests(unittest.TestCase):
                     calls.append(call(command, timeout=60, check=True))
                 self.assertEqual(run.call_args_list, calls)
 
+    def test_static_stop_after_timeout_requires_same_captured_preview(self):
+        import json
+        from unittest.mock import patch
+
+        fixture = (ROOT / "scripts/replay-ios.sh").read_text()
+        marker = 'python3 -IB - "$OUT_DIR/runner.json" "$@" <<\'PY\'\n'
+        start = fixture.index(marker, fixture.index("preview_control()")) + len(marker)
+        script = compile(fixture[start:fixture.index("\nPY\n", start)], "preview-control", "exec")
+        device = "12345678-90AB-4CDE-8123-0123456789AB"
+        bundle = "town.vapor.ios"
+        stop = ["xcrun", "simctl", "terminate", device, bundle]
+        inventory = ["xcrun", "simctl", "list", "devices", "-j"]
+        lookup = ["xcrun", "simctl", "get_app_container", device, bundle, "data"]
+        missing = ("An error was encountered processing the command (domain=NSPOSIXErrorDomain, code=3):\n"
+                   "Simulator device failed to terminate town.vapor.ios.\nfound nothing to terminate\n")
+        cases = ("gone", "finishing", "primary", "second", "still-running", "first-error", "other-error", "mismatched-error",
+                 "dead-before", "wrong-pid", "wrong-scenario", "wrong-saved", "moved", "new-owner",
+                 "offline", "duplicate", "other-container", "lookup-error", "expired", "pid-reused")
+        for case in cases:
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                receipt = Path(folder, "runner.json")
+                receipt.write_text(json.dumps(dict(ownedSimulator=device, previewBuild="Debug", runtime="iOS")))
+                home = Path(folder, "Application Data")
+                source = home / "Documents/preview-checkpoint.json"
+                source.parent.mkdir(parents=True)
+                source.write_text(json.dumps(dict(scenario="apps-items" if case == "wrong-scenario" else "apps-empty",
+                                                  passed=True, processIdentifier=True if case == "wrong-pid" else 6474,
+                                                  networkAttempts=0, keychainLoaded=False, pushRegistrationRequested=False)))
+                saved = Path(folder, "ios-apps-empty.json")
+                saved.write_bytes(b"{}" if case == "wrong-saved" else source.read_bytes())
+                calls, clock = [], [10]
+                live = [case != "dead-before"]
+
+                def probe(pid, signal):
+                    self.assertEqual((pid, signal), (6474, 0))
+                    if not live[0]:
+                        raise ProcessLookupError
+
+                def run(command, *, timeout, check, **options):
+                    self.assertTrue(check)
+                    self.assertGreater(timeout, 0)
+                    calls.append(command)
+                    if len(calls) == 1:
+                        self.assertEqual((command, timeout), (stop, 30))
+                        if case == "primary":
+                            return subprocess.CompletedProcess(command, 0)
+                        if case == "first-error":
+                            raise subprocess.CalledProcessError(3, command, stderr=missing)
+                        if case == "new-owner":
+                            receipt.write_text("{}")
+                        if case == "moved":
+                            source.rename(source.with_suffix(".old"))
+                            source.write_bytes(saved.read_bytes())
+                        live[0] = case in ("finishing", "second", "still-running", "other-error", "mismatched-error")
+                        clock[0] += timeout
+                        raise subprocess.TimeoutExpired(command, timeout)
+                    self.assertLessEqual(clock[0] + timeout, 100)
+                    if command == stop:
+                        self.assertEqual(len(calls), 2)
+                        self.assertTrue(live[0])
+                        clock[0] += 29
+                        if case == "second":
+                            return subprocess.CompletedProcess(command, 0)
+                        live[0] = case == "still-running"
+                        raise subprocess.CalledProcessError(1 if case == "other-error" else 3, command,
+                                                            stderr="unknown" if case == "mismatched-error" else missing)
+                    if command == inventory:
+                        row = dict(udid=device, state="Booted", isAvailable=case != "offline")
+                        rows = [row, row] if case == "duplicate" else [row]
+                        clock[0] += 5
+                        return subprocess.CompletedProcess(command, 0, stdout=json.dumps(dict(devices={"iOS": rows})))
+                    self.assertEqual(command, lookup)
+                    if case == "lookup-error":
+                        raise subprocess.TimeoutExpired(command, timeout, output=str(home))
+                    if case == "expired":
+                        clock[0] = 101
+                    live[0] = case == "pid-reused"
+                    return subprocess.CompletedProcess(command, 0, stdout=str(home.parent if case == "other-container" else home))
+
+                args = ["-", str(receipt), "30", *stop[2:], str(source), "apps-empty:ios-apps-empty"]
+                with patch("sys.argv", args), patch("os.kill", probe), patch("subprocess.run", run), \
+                        patch("time.monotonic", lambda: clock[0]):
+                    if case in ("primary", "second"):
+                        exec(script, {})
+                        self.assertEqual(calls, [stop] * (2 if case == "second" else 1))
+                    elif case in ("gone", "finishing"):
+                        exec(script, {})
+                        self.assertEqual(calls, [stop] * (2 if case == "finishing" else 1) + [inventory, lookup])
+                    else:
+                        with self.assertRaises((SystemExit, subprocess.SubprocessError)):
+                            exec(script, {})
+                        if case == "first-error":
+                            self.assertEqual(calls, [stop])
+                        if case in ("dead-before", "wrong-pid", "wrong-scenario", "wrong-saved"):
+                            self.assertEqual(calls, [])
+        self.assertIn('preview_control 30 terminate "$TASK_DEVICE" "$BUNDLE_ID" "$CHECKPOINT" "$previous_pair"', fixture)
+        self.assertIn('previous_pair="$pair"\ndone', fixture)
+
     def test_static_onboarding_launch_recovers_only_a_timely_live_checkpoint(self):
         import json
         import time
