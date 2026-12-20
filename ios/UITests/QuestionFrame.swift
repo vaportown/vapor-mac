@@ -55,7 +55,7 @@ enum QuestionFrame {
         let first = name == "ios-question-review" || name == "ios-forum-image-copy"
             || name == "ios-turn-image-confirm" || name == "ios-access-retry"
             || name == "Shared tab on Studio" || name == "ios-layout-review"
-            || name == "ios-notes-recovered"
+            || name == "ios-notes-recovered" || name == "ios-interval-draft"
         let start = now()
         let capture = Duration.seconds(95)
         var deadline = start + (first ? capture : .seconds(50))

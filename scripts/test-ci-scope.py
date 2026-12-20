@@ -756,6 +756,11 @@ class CIScopeTests(unittest.TestCase):
                                      [step["image"] for step in journeys["ios-mission-schedule-review"]["steps"]])
                     checks = (ROOT / "ios/UITests/MissionScheduleTests.swift").read_text()
                     self.assertEqual(re.findall(r'capture\("(ios-interval-[-a-z]+)"\)', checks), list(interval))
+                    self.assertEqual(checks.count("QuestionFrame.request(name)"), 1)
+                    self.assertEqual(checks.count("app.state == .runningForeground, showing()"), 2)
+                    self.assertIn('attachScreen("ios-mission-check-failed")', checks)
+                    self.assertIn('name == "ios-interval-draft"',
+                                  (ROOT / "ios/UITests/QuestionFrame.swift").read_text())
                     frames = dict(selected(group))["PromptDraftRecoveryTests"]
                     notes = [name for name in frames if name.startswith("ios-notes-")]
                     self.assertEqual([name + ".png" for name in notes],
@@ -1841,6 +1846,11 @@ class CIScopeTests(unittest.TestCase):
         draft = "PromptDraftRecoveryTests"
         meeting = draft + "/testInterruptedMeetingSaveOpensTheReviewedTranscriptAndPreservesPrompt"
         checks += [((test,), failure) for test in (draft, meeting) for failure in errors]
+        schedule = "MissionScheduleTests"
+        review = schedule + "/testReviewOnePausedIntervalAndCheckALostReceiptWithoutSendingAgain"
+        checks += [((schedule,), failure) for failure in errors]
+        checks += [((review,), ""), ((review,), "missing"), ((schedule, draft), ""), ((draft, schedule), ""),
+                   ((draft, schedule), "interleave")]
         layout = "SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits"
         tabs = "IOSTabScreenTests"
         viewer = tabs + "/testSharedMacTabInPortraitAndLandscape"
@@ -1857,7 +1867,7 @@ class CIScopeTests(unittest.TestCase):
                 journey = "session-media" if image in cases else "session-details"
                 if recovery in cases or resumed in cases:
                     journey = "host-access"
-                if draft in cases or meeting in cases:
+                if draft in cases or meeting in cases or schedule in cases or review in cases:
                     journey = "draft-recovery"
                 if layout in cases:
                     # The combined local plan must still reject interleaved captures.
@@ -1880,6 +1890,10 @@ class CIScopeTests(unittest.TestCase):
                     elif test in (draft, meeting):
                         frames = [name for name in expected[draft] if name.startswith("ios-notes-")]
                         self.assertEqual(len(frames), 6)
+                    elif test in (schedule, review):
+                        frames = expected[schedule]
+                        self.assertEqual(len(frames), 6)
+                        self.assertEqual(frames[-2], "ios-interval-pending")
                     else:
                         frames = expected[tabs if test == viewer else test]
                     names.extend(frames)
@@ -1938,7 +1952,7 @@ class CIScopeTests(unittest.TestCase):
                     1 if failure in ("timeout", "empty", "interleave") else len(names))
                 self.assertEqual(actions, ([] if failure == "owner" else ["xcodebuild"]) + ["xcrun"] * calls)
 
-    def test_relaunch_without_the_meeting_does_not_request_meeting_frames(self):
+    def test_methods_without_meeting_or_schedule_screens_do_not_request_frames(self):
         import time
         from unittest.mock import patch
         script = ROOT / "scripts/replay-ios-share.py"
@@ -1949,7 +1963,8 @@ class CIScopeTests(unittest.TestCase):
             scope = {"__file__": str(script)}
             with patch("sys.argv", [str(script), phone, folder, "draft-recovery"]):
                 exec(plan, scope)
-            for case in ("PromptDraftRecoveryTests/testEditingUndoRedoRefusedSendAndOrdinaryRelaunch", "MissionScheduleTests"):
+            for case in ("PromptDraftRecoveryTests/testEditingUndoRedoRefusedSendAndOrdinaryRelaunch",
+                         "MissionScheduleTests/testSwitchAppsOnlyWhenHomeLeavesThePreviewInFront"):
                 command = ["xcodebuild", "-only-testing:VaporIOSUITests/" + case, "test-without-building"]
                 with self.subTest(case=case), patch("subprocess.run") as runner:
                     result = scope["run_xctest"](command, phone, time.monotonic() + 10, timeout=10)
