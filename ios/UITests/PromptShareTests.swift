@@ -266,7 +266,7 @@ final class PromptShareTests: XCTestCase {
             let more = choices.cells.matching(NSPredicate(format: "label == %@", "More"))
             if let late = activityPoint(vapor, in: choices, window: window, timeout: 1) {
                 original = late.screenPoint
-                route = "the activity row at \(late.screenPoint) after More appeared"
+                route = "the activity row at \(late.screenPoint) on the second lookup"
                 late.tap()
             } else {
                 let expand = activityPoint(more, in: choices, window: window, timeout: 5)
