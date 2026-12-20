@@ -2099,6 +2099,23 @@ class CIScopeTests(unittest.TestCase):
             position = first.index(check, position) + len(check)
         self.assertEqual(body.count("app.launch()"), 2)
         self.assertEqual(body.count('tap("notification-form-confirm")'), 1)
+        send = body.split('func tap(', 1)[1].split("\n        }", 1)[0]
+        self.assertEqual(send.count('tapSheetTarget('), 1)
+        self.assertNotIn(".tap()", send)
+        self.assertNotIn(".press(", send)
+        position = 0
+        for token in ("button.wait(for:", 'let sending = name == "notification-form-confirm"', "if sending",
+                      "app.state == .runningForeground", 'app.staticTexts["Now"].exists',
+                      '"Answer to session studio-build"', 'checkpoint("ios-question-changed-answer", in: app)',
+                      "return XCTFail(", "tapSheetTarget(button,", "briefPress: sending"):
+            position = send.index(token, position) + len(token)
+        sent = body.split('tap("notification-form-confirm")', 1)[1].split("app.terminate()", 1)[0]
+        self.assertIn(r'guard app.buttons["ios.question.receipt"].wait(for: \.isHittable, toEqual: true, timeout: 6)', sent)
+        self.assertIn('checkpoint("ios-question-no-receipt", in: app)', sent)
+        self.assertIn("return XCTFail(", sent)
+        self.assertNotIn("tap(", sent)
+        self.assertNotIn("press(", sent)
+        self.assertIn("XCTAssertFalse(confirm.exists)", sent)
         self.assertNotIn('tap("ios.question.resume")', body)
         resumed = body.split('checkpoint("ios-question-reopened", in: app)', 1)[1]
         self.assertEqual(resumed.count(".tap()"), 1)

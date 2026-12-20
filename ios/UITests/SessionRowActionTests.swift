@@ -60,7 +60,15 @@ final class SessionRowActionTests: XCTestCase {
                 XCTFail("Expected an enabled, hittable \(name)", file: file, line: line)
                 return
             }
-            tapSheetTarget(button, in: app, name, file: file, line: line)
+            let sending = name == "notification-form-confirm"
+            if sending {
+                guard app.state == .runningForeground, app.staticTexts["Now"].exists,
+                      app.staticTexts["notification-form-recipient"].label == "Answer to session studio-build" else {
+                    checkpoint("ios-question-changed-answer", in: app)
+                    return XCTFail("The answer or recipient changed after review.", file: file, line: line)
+                }
+            }
+            tapSheetTarget(button, in: app, name, briefPress: sending, file: file, line: line)
         }
         // The first scan requires an active scene. Keep the two frame
         // observations but resolve the live button again when tapping.
@@ -104,7 +112,10 @@ final class SessionRowActionTests: XCTestCase {
                 && app.staticTexts["notification-form-recipient"].label == "Answer to session studio-build"
         }
         tap("notification-form-confirm")
-        XCTAssertTrue(app.buttons["ios.question.receipt"].wait(for: \.isHittable, toEqual: true, timeout: 6))
+        guard app.buttons["ios.question.receipt"].wait(for: \.isHittable, toEqual: true, timeout: 6) else {
+            checkpoint("ios-question-no-receipt", in: app)
+            return XCTFail("Check receipt did not appear after sending the answer once.")
+        }
         XCTAssertFalse(confirm.exists)
         checkpoint("ios-question-check", in: app) { app.buttons["ios.question.receipt"].isHittable && !confirm.exists }
         app.terminate()
