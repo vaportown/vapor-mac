@@ -1317,6 +1317,30 @@ final class SessionRowActionTests: XCTestCase {
         capture("ios-links-cleared")
     }
 
+    // The session and the reader can both scroll. Drag only the pane containing
+    // the requested content. A long reply may span screens, a button must fit.
+    private func revealTurnContent(_ element: XCUIElement, in viewport: XCUIElement,
+                                   window: XCUIElement? = nil) -> Bool {
+        guard element.waitForExistence(timeout: 8), viewport.waitForExistence(timeout: 6) else { return false }
+        func visibleArea() -> CGRect {
+            guard let window else { return viewport.frame }
+            return window.frame.intersection(viewport.frame)
+        }
+        func fits() -> Bool {
+            window == nil || visibleArea().insetBy(dx: -1, dy: -1).contains(element.frame)
+        }
+        for _ in 0..<6 {
+            if element.isHittable && fits() { return true }
+            let area = visibleArea()
+            guard !area.isEmpty else { return false }
+            let above = element.frame.midY < area.midY
+            let start = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: above ? 0.28 : 0.72))
+            let end = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: above ? 0.72 : 0.28))
+            start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+        }
+        return element.wait(for: \.isHittable, toEqual: true, timeout: 6) && fits()
+    }
+
     // spec[verify summary.media.context] spec[verify session.attachment.verified]
     // spec[verify summary.reader.disclosure] spec[verify session.turn.fold+4]
     // spec[verify session.live.revocation] spec[verify session.content.relay-opt-in]
@@ -1336,16 +1360,7 @@ final class SessionRowActionTests: XCTestCase {
         let middle = app.staticTexts["The third check caught a scroll jump."]
         let last = app.staticTexts["All six checks passed on the last build."]
         func reveal(_ element: XCUIElement, in viewport: XCUIElement) {
-            XCTAssertTrue(element.waitForExistence(timeout: 8))
-            XCTAssertTrue(viewport.waitForExistence(timeout: 6))
-            for _ in 0..<6 where !element.isHittable {
-                let above = element.frame.midY < viewport.frame.midY
-                let start = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: above ? 0.28 : 0.72))
-                let end = viewport.coordinate(withNormalizedOffset: CGVector(dx: 0.75, dy: above ? 0.72 : 0.28))
-                start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
-            }
-            XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 6),
-                          "\(element.label) at \(element.frame) outside \(viewport.frame)")
+            XCTAssertTrue(revealTurnContent(element, in: viewport), "Could not reveal the requested reply content.")
         }
         func tap(_ id: String) {
             let identifier = "ios.turnReply." + id
@@ -1457,84 +1472,93 @@ final class SessionRowActionTests: XCTestCase {
             add(failure)
             throw RotationFailure(window: window.frame, imageVisible: image.exists, lostAccess: problem.exists)
         }
-        func tap(_ id: String) {
-            let button = app.buttons["ios.turnImage." + id]
-            XCTAssertTrue(button.waitForExistence(timeout: 8), id)
-            for _ in 0..<3 where !button.isHittable {
-                if button.frame.midY < window.frame.midY { app.swipeDown() }
-                else { app.swipeUp() }
-            }
-            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 6), id)
-            assertTapTarget(button)
-            button.tap()
+        struct ImageStepFailure: Error {
+            let step: String
+            let screen: String
         }
-        func review(_ sample: String, label: String = "PNG from turn 5") {
-            tap(sample)
-            XCTAssertTrue(confirm.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        func failed(_ step: String) -> ImageStepFailure {
+            checkpoint("ios-turn-image-failed-" + step, in: app)
+            let screen = "scan: \(app.buttons["ios.turnImage.scan"].exists), confirm: \(confirm.exists), " +
+                "image: \(image.exists), problem: \(problem.exists)"
+            return ImageStepFailure(step: step, screen: screen)
+        }
+        func tap(_ id: String) throws {
+            let identifier = "ios.turnImage." + id
+            let button = app.buttons[identifier]
+            let viewport = app.scrollViews.containing(.button, identifier: identifier).firstMatch
+            guard app.state == .runningForeground, revealTurnContent(button, in: viewport, window: window),
+                  button.isEnabled else { throw failed(id) }
+            tapSheetTarget(button, in: app, identifier)
+        }
+        func review(_ sample: String, label: String = "PNG from turn 5") throws {
+            try tap(sample)
+            guard confirm.wait(for: \.isHittable, toEqual: true, timeout: 8) else { throw failed("review-" + sample) }
             XCTAssertEqual(title.label, label)
             XCTAssertTrue(summary.exists)
             XCTAssertFalse(image.exists)
             XCTAssertFalse(problem.exists)
         }
-        func verifyImage(label: String = "PNG from turn 5") {
-            XCTAssertTrue(image.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        func verifyImage(label: String = "PNG from turn 5") throws {
+            guard image.wait(for: \.isHittable, toEqual: true, timeout: 8) else { throw failed("display") }
             XCTAssertEqual(image.label, label)
             XCTAssertTrue(summary.exists)
             XCTAssertTrue(title.exists)
             XCTAssertFalse(confirm.exists)
             XCTAssertTrue(window.frame.insetBy(dx: -1, dy: -1).contains(image.frame))
         }
-        func verifyRetired(_ message: String) {
-            XCTAssertTrue(problem.wait(for: \.label, toEqual: message, timeout: 8))
+        func verifyRetired(_ message: String) throws {
+            guard problem.wait(for: \.label, toEqual: message, timeout: 8) else { throw failed("retire") }
             XCTAssertFalse(image.exists)
             XCTAssertFalse(summary.exists)
             XCTAssertFalse(title.exists)
             XCTAssertFalse(confirm.exists)
         }
         try await rotate(wide: false)
-        tap("scan")
-        XCTAssertTrue(app.staticTexts["ios.turnImage.instructions"].waitForExistence(timeout: 6))
-        review("sample")
+        try tap("scan")
+        guard app.staticTexts["ios.turnImage.instructions"].waitForExistence(timeout: 6) else {
+            throw failed("open-scanner")
+        }
+        try review("sample")
         checkpoint("ios-turn-image-confirm", in: app) { confirm.isHittable && !image.exists }
         let portraitWidth = window.frame.width
-        tap("confirm")
-        verifyImage()
+        try tap("confirm")
+        try verifyImage()
         XCTAssertGreaterThan(image.frame.minY, summary.frame.maxY)
         checkpoint("ios-turn-image-open", in: app) { image.isHittable && image.frame.minY > summary.frame.maxY }
         try await rotate(wide: true)
         XCTAssertGreaterThan(window.frame.width, portraitWidth)
-        verifyImage()
+        try verifyImage()
         checkpoint("ios-turn-image-wide", in: app, landscapeLeft: true) { image.isHittable && image.frame.minX > title.frame.maxX }
-        tap("withdraw")
+        try tap("withdraw")
         let ended = "Image sharing ended. Share the image again on your Mac to get a new code."
-        verifyRetired(ended)
+        try verifyRetired(ended)
         checkpoint("ios-turn-image-withdrawn", in: app, landscapeLeft: true) { problem.label == ended && !image.exists }
         try await rotate(wide: false)
-        tap("retry")
-        review("damaged")
-        tap("confirm")
+        try tap("retry")
+        try review("damaged")
+        try tap("confirm")
         let damaged = "This PNG couldn’t be opened. Share the image again on your Mac."
-        verifyRetired(damaged)
+        try verifyRetired(damaged)
         checkpoint("ios-turn-image-unavailable", in: app) { problem.label == damaged && !image.exists }
-        tap("retry")
-        review("sample")
-        tap("confirm")
-        verifyImage()
+        try tap("retry")
+        try review("sample")
+        try tap("confirm")
+        try verifyImage()
         checkpoint("ios-turn-image-recovered", in: app) { image.isHittable && image.label == "PNG from turn 5" }
-        tap("withdraw")
-        verifyRetired(ended)
-        tap("retry")
+        try tap("withdraw")
+        try verifyRetired(ended)
+        try tap("retry")
         let page = "First PDF page from turn 5"
-        review("page", label: page)
+        try review("page", label: page)
         let scope = app.staticTexts["ios.turnImage.scope"]
         XCTAssertTrue(scope.label.contains("The PDF stays on your Mac."))
         checkpoint("ios-turn-image-page-review", in: app) { confirm.isHittable && title.label == page && !image.exists }
-        tap("confirm")
-        verifyImage(label: page)
+        try tap("confirm")
+        try verifyImage(label: page)
         XCTAssertFalse(scope.exists)
         checkpoint("ios-turn-image-page", in: app) { image.isHittable && image.label == page && !scope.exists }
         app.buttons["Close"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["ios.turnImage.scan"].waitForExistence(timeout: 5))
+        guard app.buttons["ios.turnImage.scan"].waitForExistence(timeout: 5) else { throw failed("close") }
         XCTAssertFalse(image.exists)
     }
 

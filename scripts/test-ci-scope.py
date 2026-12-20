@@ -1835,6 +1835,23 @@ class CIScopeTests(unittest.TestCase):
         self.assertLess(capture.index("app.state == .runningForeground"), capture.index("QuestionFrame.request(name)"))
         self.assertLess(capture.index("add(image)"), capture.rindex("app.state == .runningForeground"))
 
+    def test_turn_image_stops_at_the_first_missing_screen_after_one_scoped_tap(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        body = source.split("func testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage()", 1)[1].split("\n    }", 1)[0]
+        tap = body.split("func tap(", 1)[1].split("\n        }", 1)[0]
+        self.assertNotIn("app.swipe", body)
+        self.assertNotIn(".tap()", tap)
+        self.assertEqual(tap.count("tapSheetTarget("), 1)
+        for step in ("app.scrollViews.containing(.button", "revealTurnContent(", "button.isEnabled"):
+            self.assertLess(tap.index(step), tap.index("tapSheetTarget("))
+        self.assertIn('checkpoint("ios-turn-image-failed-', body)
+        self.assertEqual(body.count('try tap("scan")'), 1)
+        after = body.split('try tap("scan")', 1)[1].split('try review("sample")', 1)[0]
+        self.assertIn('guard app.staticTexts["ios.turnImage.instructions"].waitForExistence', after)
+        self.assertIn("throw failed(", after)
+        for screen in ("confirm", "image", "problem"):
+            self.assertIn("guard " + screen + ".wait(", body)
+
     def test_turn_image_holds_the_screen_for_every_capture_and_keeps_the_rotation_diagnostic(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         body = source.split("func testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage()", 1)[1].split("\n    }", 1)[0]
