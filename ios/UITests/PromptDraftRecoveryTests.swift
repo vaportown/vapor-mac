@@ -81,6 +81,23 @@ final class PromptDraftRecoveryTests: XCTestCase {
         add(capture)
     }
 
+    // Typing has already confirmed focus and the sample. The keyboard can close
+    // before XCTest returns from waiting for the edit. Never refocus or retype.
+    private func dismissDraftKeyboard(in app: XCUIApplication) {
+        let hide = app.buttons["Hide keyboard"]
+        let keyboard = app.keyboards.firstMatch
+        let prompt = app.textViews["vapor.compose.prompt"]
+        if hide.exists || keyboard.exists, waitForToolbarButton(hide, in: app, timeout: 5), hide.exists {
+            hide.tap()
+        }
+        guard keyboard.waitForNonExistence(timeout: 8), hide.waitForNonExistence(timeout: 5),
+              app.state == .runningForeground, prompt.exists, prompt.value as? String == "sample",
+              !keyboard.exists, !hide.exists else {
+            capture("ios-draft-keyboard", in: app)
+            return XCTFail("Expected the original sample draft with the keyboard and its toolbar dismissed.")
+        }
+    }
+
     // A dispatch warning can rebuild the header while the keyboard remains.
     // Aim at the new header's settled center. Never repeat a missing send.
     private func tapSend(in app: XCUIApplication) {
@@ -157,7 +174,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         let first = "Pat opened the call. Ana reviewed the build."
         let full = first + " Jae closed the call."
         let prompt = app.textViews["vapor.compose.prompt"]
-        app.buttons["Hide keyboard"].tap()
+        dismissDraftKeyboard(in: app)
         func tap(_ id: String) {
             let button = app.buttons[id]
             XCTAssertTrue(button.waitForExistence(timeout: 6), id)
@@ -189,8 +206,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         app.launch()
         openDraftAfterLaunch(in: app)
         XCTAssertEqual(prompt.value as? String, "sample")
-        let hide = app.buttons["Hide keyboard"]
-        if hide.waitForExistence(timeout: 2) { hide.tap() }
+        dismissDraftKeyboard(in: app)
         XCTAssertFalse(status.exists)
         XCTAssertTrue(interrupted.waitForExistence(timeout: 6))
         XCTAssertEqual(interrupted.label, "Recording was interrupted. Review the transcript for gaps before saving.")
@@ -262,7 +278,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertTrue(app.buttons["vapor.sessions.row.studio:studio-review"].waitForExistence(timeout: 10))
         XCTAssertFalse(build.exists)
         openDraftAfterLaunch(in: app)
-        if hide.waitForExistence(timeout: 2) { hide.tap() }
+        dismissDraftKeyboard(in: app)
         let library = app.buttons["vapor.notes.library"]
         let guidance = app.staticTexts["To read saved notes, choose an online device in the prompt’s Computer menu."]
         func recover() {
@@ -321,7 +337,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
     // spec[verify list.create-target] spec[verify compose.draft.recover]
     func testReviewPromptAsMissionAndReturnToNewSession() {
         let app = newSession(automatic: true)
-        app.buttons["Hide keyboard"].tap()
+        dismissDraftKeyboard(in: app)
         let review = app.buttons["vapor.session.draftBrief"]
         // Auto can route a session, but it cannot choose which Mac owns a Mission.
         XCTAssertFalse(review.exists)

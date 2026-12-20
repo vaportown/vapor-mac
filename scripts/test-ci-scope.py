@@ -912,6 +912,28 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(helper.count(".typeText("), 1)
         self.assertIn("XCTAssertEqual(editor.value as? String, text,", helper)
 
+    def test_meeting_and_mission_resume_the_same_draft_after_keyboard_dismissal(self):
+        source = (ROOT / "ios/UITests/PromptDraftRecoveryTests.swift").read_text()
+        self.assertNotIn('app.buttons["Hide keyboard"].tap()', source)
+        helper = source.split("private func dismissDraftKeyboard(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(helper.count(".tap()"), 1)
+        self.assertNotIn("typeText", helper)
+        self.assertNotIn("prompt.tap()", helper)
+        steps = ['app.buttons["Hide keyboard"]', "app.keyboards.firstMatch", "hide.exists || keyboard.exists",
+                 "waitForToolbarButton(hide,", "hide.tap()", "keyboard.waitForNonExistence(",
+                 "hide.waitForNonExistence(", "app.state == .runningForeground", "prompt.exists",
+                 'prompt.value as? String == "sample"', 'capture("ios-draft-keyboard', "XCTFail("]
+        pos = -1
+        for step in steps:
+            pos = helper.index(step, pos + 1)
+        self.assertEqual(source.count("dismissDraftKeyboard(in: app)"), 4)
+        meeting = source.split("func testInterruptedMeetingSave", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(meeting.count("dismissDraftKeyboard(in: app)"), 3)
+        for part, action in zip(meeting.split("openDraftAfterLaunch(in: app)"),
+                                ('tap("vapor.meeting.review")', 'tap("Review unsaved meeting")',
+                                 'let library = app.buttons["vapor.notes.library"]'), strict=True):
+            self.assertLess(part.index("dismissDraftKeyboard(in: app)"), part.index(action))
+
     def test_draft_recovery_sends_once_to_a_settled_enabled_button(self):
         source = (ROOT / "ios/UITests/PromptDraftRecoveryTests.swift").read_text()
         self.assertNotIn('app.buttons["ios.prompt.send"].tap()', source)
