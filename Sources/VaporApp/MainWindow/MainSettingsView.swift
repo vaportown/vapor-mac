@@ -186,6 +186,7 @@ struct MainSettingsView: View {
         case .general:
             SettingsView(
                 store: store,
+                model: model,
                 canCheckForUpdates: canCheckForUpdates,
                 onShowHarnesses: { model.showSettings(.accounts) },
                 onCheckForUpdates: onCheckForUpdates,
