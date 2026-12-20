@@ -1185,12 +1185,11 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("XCTAssertEqual(prompt.value as? String, draft)", inserted)
         self.assertIn('XCTAssertFalse(app.staticTexts["ios.input.receipt.queue.queued"].exists)', inserted)
 
-    def test_build_row_opens_once_through_the_settled_window_and_checks_the_destination(self):
+    def test_build_row_opens_once_by_name_after_settling_and_checks_the_destination(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         helper = source.split("private func openBuildSession(", 1)[1].split("\n    }", 1)[0]
-        self.assertEqual(helper.count("tapSheetTarget(row,"), 1)
-        self.assertIn('tapSheetTarget(row, in: app, "Mac Studio build", titleBand: true', helper)
-        before, after = helper.split("tapSheetTarget(row,", 1)
+        self.assertEqual(helper.count(".tap()"), 1)
+        before, after = helper.split("row.tap()", 1)
         self.assertIn('let rowID = "vapor.sessions.row.studio:studio-build"', before)
         self.assertIn('let actionsID = "ios.sessions.actions.studio:studio-build"', before)
         self.assertIn("let row = app.buttons[rowID]", before)
@@ -1200,8 +1199,10 @@ class CIScopeTests(unittest.TestCase):
                       "SettledSessionRow.sample(in: window, rowID: rowID, actionsID: actionsID)",
                       "app.frame.contains(sample.row)", "return sample"):
             self.assertIn(check, ready)
-        self.assertNotRegex(ready, r"(?:window|row|actions)\.(?:exists|isEnabled|frame)\b")
-        self.assertIn("settledRow: target", after)
+        self.assertNotRegex(ready.split(") else {", 1)[0], r"(?:window|row|actions)\.(?:exists|isEnabled|frame)\b")
+        self.assertIn("window.frame == target.window", ready)
+        self.assertNotIn("tapSheetTarget(", helper)
+        self.assertNotIn(".coordinate(", helper)
         self.assertNotRegex(helper, r"(?m)^\s*(?:repeat\s*\{|while\b|for\s+\w+\s+in\b)")
         targets = (ROOT / "ios/UITests/TapTarget.swift").read_text()
         settle = targets.split("struct SettledSessionRow:", 1)[1].split("\n}", 1)[0]
@@ -1216,17 +1217,30 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("current == previous", settle)
         self.assertNotIn(".tap()", settle)
         tap = targets.split("func tapSheetTarget(", 1)[1].split("\n}", 1)[0]
-        self.assertIn("bounds != settledRow.window", tap)
         self.assertIn("bounds.contains(frame)", tap)
         self.assertIn("frame.divided(atDistance: 44, from: .minYEdge).slice", tap)
         self.assertEqual(tap.count(".tap()"), 1)
-        self.assertNotIn("row.coordinate(", helper)
-        self.assertNotIn(".tap()", helper)
-        self.assertLess(helper.index("app.frame.contains(sample.row)"), helper.index("tapSheetTarget(row,"))
-        self.assertLess(helper.index("tapSheetTarget(row,"), helper.index("heading.waitForExistence("))
+        self.assertLess(helper.index("app.frame.contains(sample.row)"), helper.index("row.tap()"))
+        self.assertLess(helper.index("row.tap()"), helper.index("heading.waitForExistence("))
         self.assertLess(helper.index("heading.waitForExistence("), helper.index("heading.wait(for:"))
         self.assertIn('toEqual: "Current turn"', helper)
         self.assertIn('app.buttons["ios.preview.next"]', helper)
+
+    def test_layout_expands_once_and_confirms_the_restricted_guide_before_editing(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        test = source.split("func testReviewSessionTabsAfterAChangeAndKeepPersonalEdits()", 1)[1].split("\n    }", 1)[0]
+        steps = test.split('checkpoint("ios-layout-pins"', 1)[1].split('tap("vapor.panel.edit")', 1)[0]
+        self.assertEqual(steps.count(".tap()"), 1)
+        self.assertNotIn('tap("vapor.field.toggle")', test)
+        before, after = steps.split("toggle.tap()", 1)
+        for check in ('"Expand Examples"', '"Collapsed"', "assertSheetTarget(toggle,", "frame.contains(frame)",
+                      "toggle.isEnabled", "app.state == .runningForeground"):
+            self.assertIn(check, before)
+        for check in ('"Collapse Examples"', '"Expanded"', "examples.isSelected", "notice.exists",
+                      '"vapor.layout.local"', "local.isHittable", "waitForSheetValue(",
+                      'checkpoint("ios-layout-did-not-expand"', 'checkpoint("ios-layout-guide"', "XCTFail("):
+            self.assertIn(check, after)
+        self.assertNotIn("tap(", after)
 
     def test_nearby_reviews_read_the_entire_edit_before_saving_or_sending(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
@@ -2284,6 +2298,42 @@ class CIScopeTests(unittest.TestCase):
                         excerpt.replace("0 unexpected", "1 unexpected"),
                         excerpt.replace(pure, "testOther"), excerpt + "Unexpected crash"):
             self.assertEqual(parse(changed, cmd), [])
+
+    def test_verified_single_layout_test_recovers_only_an_initial_launch_timeout(self):
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        scope = {"__file__": str(script)}
+        with tempfile.TemporaryDirectory() as folder, patch("sys.argv", [str(script), "phone", folder, "session-layout"]):
+            exec(compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec"), scope)
+        cmd = scope["suites"]
+        name = "SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits"
+        self.assertEqual(cmd, ["-only-testing:VaporIOSUITests/" + name])
+        case = "-[VaporIOSUITests." + name.replace("/", " ") + "]"
+        log = (f"Test Case '{case}' started.\n"
+               " t = 0.00s Start Test at 2026-12-20 09:50:39.223\n t = 0.96s Set Up\n"
+               " t = 0.98s Open town.vapor.ios\n t = 0.98s Launch town.vapor.ios\n"
+               f"<unknown>:0: error: {case} : Failed to launch <XCUIApplicationImpl: 0x104bd6a40 town.vapor.ios at "
+               "/tmp/Debug-iphonesimulator/Vapor.app> via Xcode: Timed out while launching application via Xcode.\n"
+               " t = 104.30s Tear Down\n"
+               f"Test Case '{case}' failed (108.193 seconds).\n"
+               "Test Suite 'Selected tests' failed at 2026-12-20 09:52:27.418.\n"
+               " Executed 1 test, with 1 failure (0 unexpected) in 108.193 (108.197) seconds\n")
+        parse = scope["prelaunch_cases"]
+        self.assertEqual(parse(log, cmd), [])
+        self.assertEqual(parse(log, cmd, confirmed_layout=True), [name])
+        self.assertEqual(parse(log, cmd, recovery=True, confirmed_layout=True), [])
+        self.assertEqual(parse(log, [cmd[0].split("/test")[0]], confirmed_layout=True), [])
+        for changed in (log.replace("<unknown>", "Tap Window\n<unknown>"),
+                        log.replace("<unknown>", "Launch town.vapor.ios\n<unknown>"),
+                        log.replace("Timed out while launching", "Failed while launching"),
+                        log.replace("0 unexpected", "1 unexpected"),
+                        log.replace("1 test,", "2 tests,"),
+                        log + "unexpected crash\n", log + "XCTAssertTrue failed\n", log + log):
+            self.assertEqual(parse(changed, cmd, confirmed_layout=True), [])
+        other = "SessionRowActionTests/testOther"
+        self.assertEqual(parse(log.replace(name.split("/")[1], "testOther"),
+                               ["-only-testing:VaporIOSUITests/" + other], confirmed_layout=True), [])
 
     def test_only_initial_xcode_launch_timeouts_can_reach_missing_cases(self):
         from unittest.mock import patch

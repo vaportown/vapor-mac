@@ -850,10 +850,31 @@ final class SessionRowActionTests: XCTestCase {
         review()
         apply()
         checkpoint("ios-layout-pins", in: app) { forum.exists && examples.isSelected && !pocket.exists }
-        tap("vapor.field.toggle")
+        guard app.state == .runningForeground, toggle.label == "Expand Examples",
+              toggle.value as? String == "Collapsed", toggle.isEnabled,
+              let frame = assertSheetTarget(toggle, "Expand Examples"),
+              app.windows.firstMatch.frame.contains(frame) else {
+            checkpoint("ios-layout-not-folded", in: app)
+            return XCTFail("Expected the folded Examples tab before expanding it.")
+        }
+        toggle.tap()
         let notice = app.staticTexts["vapor.layout.no-access"]
-        XCTAssertTrue(notice.waitForExistence(timeout: 10))
-        XCTAssertTrue(app.buttons["vapor.layout.local"].wait(for: \.isHittable, toEqual: true, timeout: 8))
+        let local = app.buttons["vapor.layout.local"]
+        let expanded = waitForSheetValue(
+            "Collapse Examples", timeout: 18,
+            now: { ProcessInfo.processInfo.systemUptime },
+            pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: $0)) },
+            read: {
+                guard app.state == .runningForeground, toggle.exists,
+                      toggle.value as? String == "Expanded", notice.exists,
+                      local.exists, local.isHittable else { return nil }
+                return toggle.label
+            }
+        )
+        guard expanded else {
+            checkpoint("ios-layout-did-not-expand", in: app)
+            return XCTFail("Expected the layout-only notice and the separate local action after expanding Examples.")
+        }
         checkpoint("ios-layout-guide", in: app) { notice.exists && examples.isSelected && !app.buttons["vapor.panel.tab.files"].exists }
         tap("vapor.panel.edit")
         tap("vapor.panel.clear")
@@ -1894,8 +1915,8 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertEqual(field.value as? String, text, file: file, line: line)
     }
 
-    // Verify the whole build row is visible, then use its settled window
-    // coordinates. XCTest can resolve a row again while synthesizing a tap.
+    // A window tap can wait for system interruptions and land on an old
+    // position. Activate the named row only after both buttons settle.
     @discardableResult
     private func openBuildSession(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
         let rowID = "vapor.sessions.row.studio:studio-build"
@@ -1928,7 +1949,10 @@ final class SessionRowActionTests: XCTestCase {
         ) else {
             return failed("The Mac Studio build row and its actions did not settle in the foreground window.")
         }
-        tapSheetTarget(row, in: app, "Mac Studio build", titleBand: true, settledRow: target, file: file, line: line)
+        guard app.state == .runningForeground, window.frame == target.window else {
+            return failed("The build row lost its settled window.")
+        }
+        row.tap()
         let heading = app.staticTexts["ios.activity.heading"]
         guard heading.waitForExistence(timeout: 8) else {
             let menuOpen = app.buttons["Open session"].exists && app.buttons["Close"].exists

@@ -136,7 +136,7 @@ def prepare_schedule_switch(device, output, journey):
         sys.exit("The schedule replay could not confirm Settings launched.")
 
 
-def prelaunch_cases(log, cmd, *, recovery=False):
+def prelaunch_cases(log, cmd, *, recovery=False, confirmed_layout=False):
     """Accept only a complete XCTest report with an exact, cold launch failure prefix."""
     if re.search(r"unexpected crash|terminating app|test runner exited|XCTAssert\w* failed|signal SIG", log, re.I):
         return []
@@ -209,13 +209,16 @@ def prelaunch_cases(log, cmd, *, recovery=False):
             checked_row_only = bool(re.fullmatch(r"Start Test at [^\n]+\nSet Up\nTear Down", "\n".join(steps)))
         finished.add(name)
         current = None
-    # Require a passing test in the same runner. The only exception to
-    # ordering is the action-free Share check before the very first launch.
+    # Require a passing peer. The layout job runs exactly one method, so
+    # only its verified preflight and an explicit first launch timeout can
+    # substitute for a peer. A missing assertion, crash or app action fails.
+    layout = "SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits"
+    cold_layout = confirmed_layout and first_launch_timeout and finished == requested == {layout}
     # On recovery require a pass for every missing method, and only those.
     outcome = "passed" if recovery else "failed"
     reports = re.findall(r"^Test Suite 'Selected tests' (\w+) at .+\n\s*Executed (\d+) tests?, "
                          r"with (\d+) failures? \(0 unexpected\) in ", log, re.MULTILINE)
-    if (current or len(finished) <= len(missing)
+    if (current or (len(finished) <= len(missing) and not cold_layout)
             or reports != [(outcome, str(len(finished)), str(len(missing)))]
             or not requested.issubset(set(finished) | {key.split("/")[0] for key in finished})):
         return []
@@ -343,7 +346,7 @@ def run_xctest(arguments, device, deadline, **options):
         return result
 
 
-def run_prebuilt(cmd, result, device):
+def run_prebuilt(cmd, result, device, *, confirmed_layout=False):
     # The outer job also pays for first boot and migration. Give the
     # selected tests one deadline, including destination discovery.
     deadline = time.monotonic() + 20 * 60
@@ -371,7 +374,8 @@ def run_prebuilt(cmd, result, device):
     # checkpoints and recover only tests that never got past app launch.
     first = run(cmd)
     if first.returncode == 65 and result.is_dir():
-        absent = prelaunch_cases((first.stdout or "") + "\n" + (first.stderr or ""), cmd)
+        absent = prelaunch_cases((first.stdout or "") + "\n" + (first.stderr or ""), cmd,
+                                 confirmed_layout=confirmed_layout)
         if absent:
             prefix = "-only-testing:VaporIOSUITests/"
             resume = [arg for arg in cmd if not arg.startswith(prefix)]
@@ -645,7 +649,7 @@ with tempfile.TemporaryDirectory() as temp:
         cmd = ["xcodebuild", "-xctestrun", str(xctestruns[0]),
                "-destination", "platform=iOS Simulator,id=" + phone, "-resultBundlePath", str(result),
                "-parallel-testing-enabled", "NO", *suites, "test-without-building"]
-        attempt = run_prebuilt(cmd, result, phone)
+        attempt = run_prebuilt(cmd, result, phone, confirmed_layout=journey == "session-layout")
     else:
         cmd = ["xcodebuild", "-quiet", "-onlyUsePackageVersionsFromResolvedFile",
                "-project", "ios/VaporIOS.xcodeproj", "-scheme", "VaporIOS",
