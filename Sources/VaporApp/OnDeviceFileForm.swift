@@ -40,7 +40,7 @@ struct OnDeviceFileForm: View {
                         isEnabled: chat.activity == .idle, focusRequest: focus, takeFocus: { $0 > 0 },
                         onFocusChange: { _ in }, onSubmit: chat.proposeFile,
                         onAttach: { _ in }, onNotice: { chat.feedback = $0 },
-                        onWidthChange: { _ in }, onDropTargetChange: { _ in }, isTextOnly: true,
+                        onWidthChange: { _ in }, onDropTargetChange: { _ in }, destination: .onDevice,
                         localInputLabel: "Instructions for the new file"
                     )
                     .frame(height: compact ? 68 : 88)

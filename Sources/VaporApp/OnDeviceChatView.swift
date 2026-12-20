@@ -223,7 +223,7 @@ struct OnDeviceChatView: View {
                 isEnabled: !chat.confirmsClear && chat.chooser == nil,
                 focusRequest: chat.focus, onFocusChange: { _ in }, onSubmit: chat.send,
                 onAttach: { _ in }, onNotice: { chat.feedback = $0 },
-                onWidthChange: { _ in }, onDropTargetChange: { _ in }, isTextOnly: true
+                onWidthChange: { _ in }, onDropTargetChange: { _ in }, destination: .onDevice
             )
             .id(chat.document)
             .frame(height: compact ? 48 : 76)

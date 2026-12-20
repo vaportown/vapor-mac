@@ -465,7 +465,7 @@ To check Reply through a disconnect, start from the repository root on a Mac wit
 (cd Tests && bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk reply-and-reconnect)
 ```
 
-On a Mac with full Xcode, run the pinned `vlint walk read-session-chapters` offscreen. An edited attachment must disappear even when its ID and revision stay the same. Verify that the draft remains and that only Try again reveals the corrected label. The fixture uses a synthetic local conversation and requires no signed-in services.
+On a Mac with full Xcode, run the pinned `vlint walk read-session-chapters review-session-input` offscreen. Inspect the focused reply at 320 and 560 points. Check that the draft wraps above the actions and survives a refused correction without a second send. An edited attachment must disappear even when its ID and revision stay the same. Verify that the draft remains and that only Try again reveals the corrected label. The fixture uses a synthetic local conversation and requires no signed-in services.
 
 Run the offscreen Mac journey at narrow and wide widths. It uses the shared Mac and iPhone history view with a synthetic host. The first read of older sessions fails. Check the retry control, the rows on both sides of the page boundary, and the restored position after leaving a result. The replay runs without a simulator, sign-in, or daemon.
 

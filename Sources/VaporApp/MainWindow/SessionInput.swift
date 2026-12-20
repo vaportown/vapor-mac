@@ -132,9 +132,14 @@ final class SessionInput {
         return draft + " " + browserAttachment.reference
     }
 
+    var remainingDraftBytes: Int {
+        guard let browserAttachment else { return Self.byteLimit }
+        return max(0, Self.byteLimit - 1 - browserAttachment.reference.utf8.count)
+    }
+
     var draftCorrection: String? {
-        if let browserAttachment {
-            let available = Self.byteLimit - 1 - browserAttachment.reference.utf8.count
+        if browserAttachment != nil {
+            let available = remainingDraftBytes
             if draft.utf8.prefix(available + 1).count > available {
                 return "Shorten your reply to \(available) bytes or remove the browser context."
             }

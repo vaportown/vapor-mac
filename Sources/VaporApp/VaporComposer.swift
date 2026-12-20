@@ -490,14 +490,20 @@ final class VaporComposerTextView: NSTextView {
             for child in view.subviews where !visit(child) { return false }
             return true
         }
-        guard let root = window?.contentView, visit(root), let prompt, prompt.isTextOnly == onDevice,
+        guard let root = window?.contentView, visit(root), let prompt,
+              prompt.destination == (onDevice ? .onDevice : .dispatch),
               prompt.isEditable, !prompt.hasMarkedText() else { return }
         prompt.onSubmit?()
     }
 
     var onSubmit: (() -> Void)?
-    /// Offline chat must never turn pasted text into an attachment on disk.
-    var isTextOnly = false
+    /// Only a focused reply can target an existing turn. A window-wide
+    /// shortcut must never reinterpret it as a new prompt or a local chat.
+    enum Destination { case dispatch, onDevice, sessionReply }
+    var destination = Destination.dispatch
+    var isSessionReply: Bool { destination == .sessionReply }
+    /// Neither offline chat nor a PTY reply accepts file attachments.
+    var isTextOnly: Bool { destination != .dispatch }
     var onFocusChange: ((Bool) -> Void)?
     var onAttach: (@MainActor @Sendable ([ComposerAttachment]) -> Void)?
     var onNotice: ((String) -> Void)?
@@ -598,7 +604,7 @@ final class VaporComposerTextView: NSTextView {
         if event.type == .keyDown, !Self.isReturn(event) || !dictationHold.held { cancelDictationHold() }
         guard event.type == .keyDown, !hasMarkedText() else { return false }
         let flags = event.modifierFlags.intersection(Self.commandModifiers)
-        if isEditable, ComposerKeys.intent(
+        if !isSessionReply, isEditable, ComposerKeys.intent(
             keyCode: event.keyCode,
             characters: (event.characters.flatMap { $0.isEmpty ? nil : $0 } ?? event.charactersIgnoringModifiers) ?? "",
             command: flags.contains(.command),
@@ -612,6 +618,10 @@ final class VaporComposerTextView: NSTextView {
             return true
         }
         if Self.isReturn(event) {
+            if isSessionReply, flags.isEmpty || flags == [.command] {
+                if isEditable && !event.isARepeat { onSubmit?() }
+                return true
+            }
             if isEditable, flags == [.option], dictationHold.requestSubmit() { return true }
             guard flags == [.command] else { return false }
             if isEditable { onSubmit?() }
@@ -673,7 +683,7 @@ final class VaporComposerTextView: NSTextView {
 
     override func flagsChanged(with event: NSEvent) {
         // Right Option (`keyCode == 61`) hold-to-speak live dictation inside floating panel & main window.
-        if isEditable || dictationHold.held {
+        if !isSessionReply, isEditable || dictationHold.held {
             dictationArming?.cancel()
             if let transition = dictationHold.optionChanged(key: event.keyCode, flags: event.modifierFlags) {
                 onRightOptionHoldChange?(transition)
@@ -694,14 +704,14 @@ final class VaporComposerTextView: NSTextView {
     /// The Dictate menu item reaches the composer through the responder chain, so it acts
     /// only while a composer has the keyboard.
     @objc func toggleSpeech(_ sender: Any?) {
-        guard isEditable else { return }
+        guard isEditable, !isSessionReply else { return }
         onSpeechToggle?()
     }
 
     override func validateMenuItem(_ menuItem: NSMenuItem) -> Bool {
         if menuItem.action == #selector(toggleSpeech(_:)) {
             menuItem.title = speechMenuTitle
-            return isEditable
+            return isEditable && !isSessionReply
         }
         return super.validateMenuItem(menuItem)
     }
@@ -1119,7 +1129,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
     var beforeReplacingDraft: () -> Void = {}
     var speech = ComposerSpeech()
     var trailingInset: CGFloat = 0
-    var isTextOnly = false
+    var destination = VaporComposerTextView.Destination.dispatch
     var localInputLabel = "Message on this Mac"
 
     func makeCoordinator() -> Coordinator {
@@ -1131,11 +1141,11 @@ struct VaporComposerTextArea: NSViewRepresentable {
         let coordinator = context.coordinator
         let textView = scrollView.composerTextView
 
-        if isTextOnly {
-            textView.isTextOnly = true
+        textView.destination = destination
+        if textView.isTextOnly {
             textView.registerForDraggedTypes(textView.acceptableDragTypes)
-            textView.setAccessibilityIdentifier("vapor.local.input")
-            textView.setAccessibilityLabel(localInputLabel)
+            textView.setAccessibilityIdentifier(textView.isSessionReply ? "vapor.session.input.text" : "vapor.local.input")
+            if !textView.isSessionReply { textView.setAccessibilityLabel(localInputLabel) }
         }
         textView.delegate = coordinator
         textView.string = text
@@ -1255,6 +1265,9 @@ struct VaporComposerTextArea: NSViewRepresentable {
                 submit()
             }
             textView.onAttach = parent.onAttach
+            if textView.isSessionReply, textView.placeholder != parent.placeholder {
+                textView.setAccessibilityLabel(parent.placeholder)
+            }
             textView.placeholder = parent.placeholder
 
             if textView.isEditable != parent.isEnabled {
@@ -1377,7 +1390,7 @@ struct VaporComposerTextArea: NSViewRepresentable {
                 draft.compositionChanged(composerID, active: textView.hasMarkedText())
             } else {
                 promptUndo.separateTyping()
-                if parent.text != textView.string { parent.text = textView.string }
+                if !SessionIdentity.same(parent.text, textView.string) { parent.text = textView.string }
             }
             pendingEdit = nil
             scrollView?.settleScrollPosition()

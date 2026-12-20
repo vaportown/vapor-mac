@@ -1,0 +1,1 @@
+- Write session replies in the same expanding editor as a new prompt. Long instructions wrap above the controls. During a running turn, Return queues the next instruction and Steer now sends it to the current turn when available.
