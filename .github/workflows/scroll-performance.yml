@@ -17,7 +17,7 @@ jobs:
   display:
     name: Measure the optimized Mac reader
     runs-on: macos-26 # cost-lint: native-surface
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       SOURCE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
       SCROLL_TEST: VaporAppTests.DisplayScrollTests/testVisibleSessionListAtDisplayRate
@@ -53,7 +53,9 @@ jobs:
           key: macos-26-release-${{ steps.xcode.outputs.build }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
 
       - name: Build and measure the filtered Release test
-        timeout-minutes: 36
+        # The app cache saves dependencies, but the test graph still builds
+        # optimized modules with testing enabled. A cache hit took 35 minutes.
+        timeout-minutes: 50
         env:
           VAPOR_SCROLL_RECEIPT: ${{ runner.temp }}/release-scroll/run-1.json
         run: |

@@ -120,6 +120,27 @@ class CIScopeTests(unittest.TestCase):
                       "startsWith(github.event.head_commit.message, 'Release Vapor ') && 'release' || github.ref }}", queue)
         self.assertIn("cancel-in-progress: ${{ github.event_name == 'pull_request' }}", queue)
 
+    def test_release_display_bounds_a_stalled_build_and_reserves_time_for_the_receipt(self):
+        text = WORKFLOW.with_name("scroll-performance.yml").read_text(encoding="utf-8")
+        job, *steps = job_blocks(text)["display"].split("\n      - ")
+
+        def minutes(block, indent):
+            pattern = "^" + " " * indent + r"timeout-minutes: ([1-9][0-9]*)$"
+            values = re.findall(pattern, block, re.MULTILINE)
+            self.assertEqual(len(values), 1, block.splitlines()[0])
+            return int(values[0])
+
+        build, = [step for step in steps if "bash scripts/check-apple.sh release" in step]
+        repeat, = [step for step in steps if "python3 -IB scripts/run-scroll-test.py" in step]
+        total = minutes(job, 4)
+        compile_and_measure = minutes(build, 8)
+        replay = minutes(repeat, 8)
+        # A warm build took 35 minutes. Two cold builds were cut off at 36.
+        self.assertGreaterEqual(compile_and_measure, 45)
+        self.assertLessEqual(total, 60)
+        self.assertEqual(replay, 6)
+        self.assertGreaterEqual(total - compile_and_measure - replay, 4)
+
     @staticmethod
     def checkpoint_script():
         fixture = (ROOT / "scripts/replay-ios.sh").read_text(encoding="utf-8")
