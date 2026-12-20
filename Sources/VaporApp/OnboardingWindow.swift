@@ -210,13 +210,25 @@ struct OnboardingView: View {
                         "Claude, Codex, and Antigravity usage side by side, with sessions moved before a limit stops them.")
                 feature(.warning, "Know when you’re needed",
                         "Sessions waiting on you rise to the top, and a notification tells you.")
-                feature(.sparkle, "Ask questions offline",
-                        "Download a model once. Ask about text or a project folder without signing in.")
-                Button("Set up offline chat") { store.onOpenLocalWindow?() }
-                    .buttonStyle(VaporActionButtonStyle())
-                    .padding(.leading, 34)
-                    .accessibilityHint("Check the model on this Mac without signing in or starting a download.")
-                    .accessibilityIdentifier("vapor.onboarding.local")
+                HStack(spacing: 12) {
+                    feature(.sparkle, "Ask questions offline",
+                            "Download a model once to ask about text or a folder without signing in.")
+                    Spacer(minLength: 0)
+                    Button("Set up offline chat") { store.onOpenLocalWindow?() }
+                        .buttonStyle(VaporActionButtonStyle())
+                        .fixedSize()
+                        .accessibilityHint("Check the model on this Mac without signing in or starting a download.")
+                        .accessibilityIdentifier("vapor.onboarding.local")
+                }
+                if store.usesManagedHostEndpoint {
+                    HStack(alignment: .top, spacing: 12) {
+                        VaporGlyphIcon(glyph: .terminal, size: 15)
+                            .foregroundStyle(VaporTheme.accent)
+                            .frame(width: 22)
+                            .padding(.top, 1)
+                        OpenCodeSetup(store: store)
+                    }
+                }
             }
             .padding(.top, 8)
             Spacer()
