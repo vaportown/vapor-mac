@@ -41,10 +41,13 @@ struct SessionDetailView: View {
         // plug-in panels opt back into native hit testing for their own scroll.
         return VaporSmoothScrollView(controller: reading.controller, wheelTargetsViewport: true) {
             VStack(alignment: .leading, spacing: 18) {
+                // Track host selection, subscription and disconnection even
+                // while details are folded or the live controls are offline.
+                let presentation = store.gridPresentation
                 let selected = model.selection == task.hostIdentity && model.panelSelection == task.hostIdentity
                 let local = store.canReadLocalChapters && store.isMainWindowOpen
                 let active = selected && store.allowConnections && store.isMainWindowOpen && store.sessionsCurrent
-                    && !store.selectionNeedsSessionList && CompanionMacChoices(store.gridPresentation).permitsMissionSession(task.hostId)
+                    && !store.selectionNeedsSessionList && CompanionMacChoices(presentation).permitsMissionSession(task.hostId)
                 let chapters = SessionPanelChapters(task: task, store: store, model: model, local: local,
                                                     active: active, showing: { showingSession })
                 VStack(alignment: .leading, spacing: 18) {
@@ -126,7 +129,7 @@ struct SessionDetailView: View {
                             .accessibilityIdentifier("vapor.session.mission.open")
                         }
                     }
-                    factsBlock
+                    factsBlock(in: presentation)
                 }
                 .vaporListRow("facts")
                 VaporSessionSlot(.sessionDetailBodyCards, task: task, onAction: handleSlotAction)
@@ -487,9 +490,8 @@ struct SessionDetailView: View {
 
     // MARK: - Facts
 
-    private var factsBlock: some View {
+    private func factsBlock(in state: PoolState) -> some View {
         let relay = store.connectionMode.isCloudRelay
-        let state = store.gridPresentation
         let resolved = TaskModelResolver.resolve(task: task, leases: state.leases,
                                                  accounts: state.accounts, relay: relay)
         let account = TaskModelResolver.account(for: task, in: state.accounts, relay: relay)
