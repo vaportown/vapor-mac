@@ -57,22 +57,10 @@ func assertSheetTarget(_ button: XCUIElement, _ name: String,
 // discovery and activation. Tap its settled, visible center once through the window.
 @MainActor
 func tapSheetTarget(_ button: XCUIElement, in app: XCUIApplication, _ name: String, titleBand: Bool = false,
-                    settledRow: SettledSessionRow? = nil,
                     file: StaticString = #filePath, line: UInt = #line) {
     let window = app.windows.firstMatch
-    let frame: CGRect
-    if let settledRow {
-        // Use the same two reads that checked the neighboring button.
-        frame = settledRow.row
-        assertTapSize(frame.size, name, file: file, line: line)
-    } else {
-        guard let measured = assertSheetTarget(button, name, file: file, line: line) else { return }
-        frame = measured
-    }
+    guard let frame = assertSheetTarget(button, name, file: file, line: line) else { return }
     let bounds = window.frame
-    if let settledRow, bounds != settledRow.window || app.state != .runningForeground {
-        return XCTFail("\(name) lost its settled window.", file: file, line: line)
-    }
     // The middle of a two-part session row can fall in the gap above the
     // activity card. Aim at its title while requiring the entire row.
     let target = titleBand ? frame.divided(atDistance: 44, from: .minYEdge).slice : frame
