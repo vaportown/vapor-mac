@@ -6,6 +6,11 @@ import XCTest
 @MainActor
 final class MissionScheduleTests: XCTestCase {
     func testSwitchAppsOnlyWhenHomeLeavesThePreviewInFront() {
+        XCTAssertEqual(scheduleRetry(settings: .runningBackground), .openSimulatorSettings)
+        XCTAssertEqual(scheduleRetry(settings: .runningBackgroundSuspended), .openSimulatorSettings)
+        XCTAssertEqual(scheduleRetry(settings: .notRunning), .home)
+        XCTAssertEqual(scheduleRetry(settings: .unknown), .home)
+        XCTAssertNil(scheduleRetry(settings: .runningForeground))
         func verify(_ results: [XCUIApplication.State], recheck: XCUIApplication.State = .runningForeground,
                     actions expected: [BackgroundAction], entered: Bool) {
             var actions: [BackgroundAction] = []
@@ -29,6 +34,7 @@ final class MissionScheduleTests: XCTestCase {
     // spec[verify mission.edit.chat] spec[verify mission.edit.proposal] spec[verify mission.edit.metered+2]
     func testReviewOnePausedIntervalAndCheckALostReceiptWithoutSendingAgain() {
         continueAfterFailure = false
+        addTeardownBlock { try QuestionFrame.endGroup(startingAt: "ios-interval-draft") }
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "mission-schedule-review"
         app.launch()
