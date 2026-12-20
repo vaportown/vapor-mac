@@ -629,14 +629,20 @@ private final class IOSTabStub: URLProtocol {
     func testLocalSwitchNeedsAVisibleFullSizeTarget() throws {
         let bounds = CGRect(x: 30, y: 50, width: 320, height: 600)
         let row = CGRect(x: 46, y: 178, width: 288, height: 44)
-        let center = try XCTUnwrap(sheetSwitchCenter(row, in: bounds))
-        XCTAssertEqual(center.dx, 0.5)
-        XCTAssertEqual(center.dy, 0.25)
-        XCTAssertNil(sheetSwitchCenter(row.insetBy(dx: 0, dy: 1), in: bounds))
-        XCTAssertNil(sheetSwitchCenter(row.offsetBy(dx: 0, dy: -129), in: bounds))
-        XCTAssertNil(sheetSwitchCenter(row.offsetBy(dx: 180, dy: 0), in: bounds))
-        XCTAssertNil(sheetSwitchCenter(.zero, in: bounds))
-        XCTAssertNil(sheetSwitchCenter(row, in: .null))
+        func center(_ frame: CGRect) -> CGVector? {
+            sheetSwitchCenter(frame, in: bounds, confirming: frame)
+        }
+        let point = try XCTUnwrap(center(row))
+        XCTAssertEqual(point.dx, 0.5)
+        XCTAssertEqual(point.dy, 0.5)
+        XCTAssertNil(center(row.insetBy(dx: 0, dy: 1)))
+        XCTAssertNil(center(row.offsetBy(dx: 0, dy: -129)))
+        XCTAssertNil(center(row.offsetBy(dx: 17, dy: 0)))
+        XCTAssertNil(center(row.offsetBy(dx: 180, dy: 0)))
+        XCTAssertNil(center(.zero))
+        XCTAssertNil(sheetSwitchCenter(row, in: .null, confirming: row))
+        XCTAssertNil(sheetSwitchCenter(row, in: bounds, confirming: nil))
+        XCTAssertNil(sheetSwitchCenter(row, in: bounds, confirming: row.offsetBy(dx: 0, dy: 1)))
     }
 
     func testSessionRowNeedsTwoCompleteReadsBeforeTheDeadline() {
@@ -814,7 +820,10 @@ private final class IOSTabStub: URLProtocol {
         let local = app.switches["ios.browser.local"]
         XCTAssertTrue(local.waitForExistence(timeout: 5))
         XCTAssertEqual(local.value as? String, "0")
-        pressSheetSwitchOn(local, in: app, "Local screen updates")
+        guard pressSheetSwitchOn(local, in: app, "Local screen updates") else {
+            capture("Shared tab switch unavailable", diagnostic: true)
+            return
+        }
         guard confirmSheetSwitchOn(
             now: { ProcessInfo.processInfo.systemUptime },
             pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: $0)) },

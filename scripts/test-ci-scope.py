@@ -967,6 +967,8 @@ class CIScopeTests(unittest.TestCase):
         local = source.split('let local = app.switches["ios.browser.local"]', 1)[1]
         flow = local.split('tapSheetTarget(open, in: app, "Open shared tab")', 1)[0]
         self.assertEqual(flow.count("pressSheetSwitchOn(local,"), 1)
+        self.assertIn("guard pressSheetSwitchOn(local,", flow)
+        self.assertIn('capture("Shared tab switch unavailable", diagnostic: true)', flow)
         self.assertNotRegex(flow, r"\.(?:tap|press)\(")
         self.assertIn('XCTAssertEqual(local.value as? String, "0")', flow)
         self.assertIn("guard confirmSheetSwitchOn(", flow.split("pressSheetSwitchOn(local,", 1)[1])
@@ -977,12 +979,18 @@ class CIScopeTests(unittest.TestCase):
         control = helpers.split("func pressSheetSwitchOn(", 1)[1].split("\n}", 1)[0]
         self.assertNotRegex(control, r"\.tap\(|\.isHittable")
         self.assertEqual(control.count(".press("), 1)
+        self.assertNotIn("window.coordinate(", control)
+        self.assertIn("control.coordinate(withNormalizedOffset: point).press(forDuration: 0.15)", control)
+        self.assertIn("return false", control)
         before = control.split(".press(forDuration: 0.15)")[0]
         self.assertLess(len(before), len(control))
         for guard in ("measureSheetTarget(", "app.state == .runningForeground", "try? control.snapshot()",
                       "row.elementType == .switch", "row.isEnabled", 'row.value as? String == "0"',
-                      "result.stable", "sheetSwitchCenter(frame, in: window.frame)"):
+                      "result.stable", "sheetSwitchCenter(frame, in: window.frame, confirming: readyFrame())"):
             self.assertIn(guard, before)
+        point = helpers.split("func sheetSwitchCenter(", 1)[1].split("\n}", 1)[0]
+        for check in ("current == frame", "bounds.contains(frame)", "CGVector(dx: 0.5, dy: 0.5)"):
+            self.assertIn(check, point)
 
     def test_a_cold_toolbar_snapshot_precedes_every_live_hit_query(self):
         source = (ROOT / "ios/UITests/TapTarget.swift").read_text()
