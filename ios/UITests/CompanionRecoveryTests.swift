@@ -640,12 +640,17 @@ final class CompanionRecoveryTests: XCTestCase {
         guard app.state == .runningForeground, sessions.isSelected, unavailable.exists, settings.isEnabled else {
             return XCTFail("Expected Open settings on the unavailable Cloud Relay card.")
         }
-        tapSheetTarget(settings, in: app, "Open settings")
+        // On a busy simulator a momentary tap just after the screenshot
+        // left the unchanged card onscreen. Hold its settled center briefly
+        // and require the destination before consuming the next access reply.
+        tapSheetTarget(settings, in: app, "Open settings", briefPress: true)
         let plan = app.descendants(matching: .any)["ios.settings.planStatus"]
         guard plan.waitForExistence(timeout: 5) else {
             capture("ios-access-settings-failed")
             return XCTFail("Open settings did not show the Cloud Relay plan.")
         }
+        XCTAssertTrue(app.buttons["vapor.compact.tab.settings"].isSelected)
+        XCTAssertFalse(sessions.isSelected)
         XCTAssertEqual(plan.value as? String, "Unavailable")
         XCTAssertTrue(app.staticTexts["Vapor couldn't check Cloud Relay access. Check your connection and try again."].exists)
         capture("ios-settings-retry") { plan.value as? String == "Unavailable" }
