@@ -1357,11 +1357,25 @@ class CIScopeTests(unittest.TestCase):
         actions = ["UIContinuousPathIntroductionView", "keyboard.waitForExistence", "field.typeText(input)",
                    'NSPredicate(format: "value == %@", expected)', "XCTWaiter.wait(",
                    "field.value as? String == expected", "toEqual: false", "typeOnce(first, expected: first)",
-                   "toEqual: true", "keyboard.exists", "field.value as? String == first",
+                   "toEqual: true", "keyboard.exists", "hide.isHittable", "field.value as? String == first",
                    "String(text.dropFirst())", "typeOnce(remaining, expected: text)",
                    "XCTAssertEqual(field.value as? String, text"]
         positions = [helper.index(action) for action in actions]
         self.assertEqual(positions, sorted(positions))
+
+    def test_the_first_tab_letter_keeps_the_keyboard_and_guidance_in_place(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        edit = source.split("private func enterReviewText(", 1)[1].split("\n    }", 1)[0]
+        first, remaining = edit.split("typeOnce(first, expected: first)")
+        self.assertIn('app.staticTexts["vapor.panel.name-guidance"]', first)
+        self.assertIn('app.buttons["vapor.form.hide-keyboard"]', first)
+        self.assertIn("let height = guidance.frame.height", first)
+        checks = remaining.split("String(text.dropFirst())")[0]
+        self.assertIn("keyboard.exists", checks)
+        self.assertIn("hide.isHittable", checks)
+        self.assertIn("guidance.frame.height - height", checks)
+        self.assertIn('checkpoint("ios-layout-name-focus"', checks)
+        self.assertNotIn(".tap()", first.split("let keyboard =")[1] + remaining)
 
     def test_debug_device_preview_does_not_use_simulator_only_helpers(self):
         # The simulator job compiles both the fixture and its caller. On a
