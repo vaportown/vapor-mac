@@ -51,15 +51,15 @@ enum QuestionFrame {
         }
         let data = try JSONEncoder().encode(["device": device, "name": name, "nonce": nonce])
         try data.write(to: request, options: .atomic)
-        // The host gives the first simctl io command up to 90 seconds.
-        // Hold the screen for its response plus a short handoff allowance.
+        // A missing acknowledgment still fails sooner after the first frame.
         let first = name == "ios-question-review" || name == "ios-forum-image-copy"
             || name == "ios-turn-image-confirm" || name == "ios-access-retry"
             || name == "Shared tab on Studio" || name == "ios-layout-review"
             || name == "ios-notes-recovered"
-        let seconds = first ? 95 : 50
-        var deadline = now() + .seconds(seconds)
-        let latest = deadline + .seconds(30)
+        let start = now()
+        let capture = Duration.seconds(95)
+        var deadline = start + (first ? capture : .seconds(50))
+        let latest = start + capture + .seconds(30)
         var acknowledged = false
         while true {
             // XCTest can be descheduled until after a timely host capture.
@@ -69,7 +69,7 @@ enum QuestionFrame {
                 throw Failure("The host could not capture \(name). See the simctl log.")
             }
             let ready = fm.fileExists(atPath: response.path)
-            if ready || (!acknowledged && fm.fileExists(atPath: accepted.path)) {
+            if ready || (!acknowledged && observed < deadline && fm.fileExists(atPath: accepted.path)) {
                 guard (try? Data(contentsOf: accepted)) == data else {
                     throw Failure("The host did not acknowledge this request for \(name).")
                 }
@@ -80,10 +80,10 @@ enum QuestionFrame {
                     }
                     return bytes
                 }
-                // Allow a single scheduling delay at handoff. The host still
-                // enforces 90/45 seconds and the shared 20-minute deadline.
+                // Allow one 90-second capture and five seconds for delivery.
+                // Rechecking this receipt cannot restart the timer.
                 acknowledged = true
-                deadline = min(latest, observed + .seconds(seconds))
+                deadline = min(latest, observed + capture)
             }
             guard observed < deadline else {
                 throw Failure("Timed out waiting for \(name). Host acknowledged: \(acknowledged).")

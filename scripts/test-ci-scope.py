@@ -1862,7 +1862,7 @@ class CIScopeTests(unittest.TestCase):
                     actions.append(args[0])
                     if args[0] == "xcrun":
                         self.assertEqual(args[:-1], ["xcrun", "simctl", "io", phone, "screenshot"])
-                        self.assertEqual(timeout, 90 if len(actions) == 2 else 45)
+                        self.assertEqual(timeout, 90)
                         if failure == "timeout":
                             raise subprocess.TimeoutExpired(args, timeout)
                         Path(args[-1]).write_bytes(b"" if failure == "empty" else b"\x89PNG\r\n\x1a\nframe")
@@ -1927,53 +1927,84 @@ class CIScopeTests(unittest.TestCase):
                     self.assertIs(result, runner.return_value)
                     runner.assert_called_once_with(command, timeout=10)
 
-    def test_only_the_first_simctl_image_can_take_longer_than_45_seconds(self):
+    def test_each_held_image_respects_its_request_capture_cap_and_shared_deadline(self):
         import json
-        import threading
         from unittest.mock import patch
         script = ROOT / "scripts/replay-ios-share.py"
         text = script.read_text()
         plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
         phone = "12345678-90AB-4CDE-8123-0123456789AB"
-        names = ("ios-question-review", "ios-question-check")
-        for duration, second, remaining, count in ((54, 29.7, 150, 2), (91, 0, 150, 0), (54, 0, 46, 0),
-                                                  (54, 46, 150, 1), (54, 30, 80, 1)):
-            with self.subTest(duration=duration, second=second, remaining=remaining), tempfile.TemporaryDirectory() as folder:
+        png = b"\x89PNG\r\n\x1a\n"
+        # A slow fourth frame followed the two quick captures on host-access.
+        cases = [((54, 29.7), 150, 2, ""), ((91, 0), 150, 0, ""), ((54, 0), 46, 0, ""),
+                 ((54, 46), 150, 2, ""), ((54, 91), 150, 1, ""), ((54, 30), 80, 1, ""),
+                 ((47.8, 9.4, 0.8, 64), 150, 4, ""), ((47.8, 9.4, 0.8, 91), 150, 3, "")]
+        for fault in ("new", "replaced", "missing", "stale-image", "stop"):
+            cases.append(((47.8, 9.4, 0.8, 64), 150, 3, fault))
+        for times, remaining, count, fault in cases:
+            with self.subTest(times=times, fault=fault, remaining=remaining), tempfile.TemporaryDirectory() as folder:
                 frames = Path(folder)
                 scope = {"__file__": str(script)}
-                with patch("sys.argv", [str(script), phone, folder, "session-details"]):
+                with patch("sys.argv", [str(script), phone, folder, "host-access"]):
                     exec(plan, scope)
+                names = scope["ACCESS_RECOVERY_FRAMES"][:len(times)]
+                if len(times) == 4:
+                    self.assertEqual(names[-1], "ios-connected-macs")
                 limits, saved = [], []
+                stop = threading.Event()
                 now = 0
 
                 def request(index):
                     item = {"device": phone, "name": names[index], "nonce": phone[:-1] + str(index)}
                     (frames / "request").write_text(json.dumps(item))
 
+                def next_request(_):
+                    self.assertEqual(len(saved), len(limits))
+                    request(len(saved))
+                    return False
+
                 def capture(args, *, check, timeout):
                     nonlocal now
                     self.assertEqual(args[:-1], ["xcrun", "simctl", "io", phone, "screenshot"])
                     self.assertTrue(check)
-                    nonce = phone[:-1] + str(len(limits))
+                    self.assertEqual(timeout, min(remaining - now, 90))
+                    index = len(limits)
+                    nonce = phone[:-1] + str(index)
+                    receipt = frames / (nonce + ".accepted")
                     self.assertFalse((frames / "request").exists())
-                    self.assertEqual(json.loads((frames / (nonce + ".accepted")).read_bytes()),
-                                     {"device": phone, "name": names[len(limits)], "nonce": nonce})
+                    self.assertEqual(json.loads(receipt.read_bytes()),
+                                     {"device": phone, "name": names[index], "nonce": nonce})
                     limits.append(timeout)
-                    if len(limits) == 1:
-                        now += duration
-                        request(1)
-                    else:
-                        now += second
-                    Path(args[-1]).write_bytes(b"\x89PNG\r\n\x1a\nframe")
+                    now += times[index]
+                    Path(args[-1]).write_bytes(png + bytes([index]))
+                    if index != len(times) - 1:
+                        return
+                    if fault == "new":
+                        request(0)
+                    elif fault == "replaced":
+                        receipt.write_bytes(b"other")
+                    elif fault == "missing":
+                        receipt.unlink()
+                    elif fault == "stale-image":
+                        (frames / (nonce + ".png")).write_bytes(png + b"stale")
+                    elif fault == "stop":
+                        stop.set()
 
                 request(0)
-                with patch("time.monotonic", lambda: now), patch("subprocess.run", capture):
-                    scope["capture_checkpoints"](frames, phone, (names,), threading.Event(), remaining, saved)
-                self.assertEqual(limits, [min(remaining, 90)] + ([min(45, remaining - duration)] if count else []))
+                with patch("time.monotonic", lambda: now), patch("subprocess.run", capture), patch.object(
+                        stop, "wait", next_request):
+                    scope["capture_checkpoints"](frames, phone, (names,), stop, remaining, saved)
+                self.assertEqual(len(limits), min(count + 1, len(times)))
                 self.assertEqual(saved, list(names[:count]))
                 self.assertEqual((frames / "failed").exists(), count < len(names))
                 for index in range(len(names)):
-                    self.assertEqual((frames / (phone[:-1] + str(index) + ".png")).exists(), index < count)
+                    reply = frames / (phone[:-1] + str(index) + ".png")
+                    if index < count:
+                        self.assertEqual(reply.read_bytes(), png + bytes([index]))
+                    elif fault == "stale-image":
+                        self.assertEqual(reply.read_bytes(), png + b"stale")
+                    else:
+                        self.assertFalse(reply.exists())
 
     def test_only_the_owned_schedule_simulator_prepares_the_fallback_before_xctest(self):
         import json

@@ -225,9 +225,9 @@ def prelaunch_cases(log, cmd, *, recovery=False, confirmed_layout=False):
     return sorted(finished) if recovery else missing
 
 
-# The first simctl io connection on a cold simulator can exceed 45 seconds.
-# Keep the same single request and the original enclosing replay deadline.
-FIRST_FRAME_SECONDS = 90
+# A later simctl capture can stall even after a fast frame. Each
+# acknowledged request gets one command within the same replay deadline.
+FRAME_SECONDS = 90
 
 # The access shard selects the whole class. Only its access recovery method
 # holds these ten screens for simctl. Other tests can run before or after it.
@@ -254,7 +254,8 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
                     return
             if request.is_symlink() or request.stat().st_size > 512:
                 raise ValueError("Invalid frame request")
-            item = json.loads(request.read_bytes())
+            data = request.read_bytes()
+            item = json.loads(data)
             if not current:
                 current = next((group for group in pending if group[0] == item.get("name")), ())
                 if not current:
@@ -267,11 +268,11 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
                 raise ValueError("Wrong simulator, step or request ID")
             image = frames / (nonce + ".png")
             accepted = frames / (nonce + ".accepted")
-            temp = frames / "capture.png"
+            temp = frames / (nonce + ".pending.png")
             if any(path.exists() or path.is_symlink() for path in (accepted, image, temp)):
                 raise ValueError("Stale checkpoint request or image")
             start = time.monotonic()
-            limit = min(45 if saved else FIRST_FRAME_SECONDS, deadline - start)
+            limit = min(FRAME_SECONDS, deadline - start)
             if limit <= 0 or stop.is_set():
                 raise TimeoutError("No time remains for a checkpoint image")
             # Acknowledge the exact request once. Waiting for the host to
@@ -279,12 +280,18 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
             request.rename(accepted)
             print(f"Capturing {name} on the owned simulator (up to {limit:.1f}s)", flush=True)
             subprocess.run(["xcrun", "simctl", "io", device, "screenshot", str(temp)], check=True, timeout=limit)
+            # The held screen and exact request must still be current.
+            if (request.exists() or request.is_symlink() or accepted.is_symlink()
+                    or accepted.read_bytes() != data or temp.is_symlink()):
+                raise ValueError("Checkpoint changed during capture")
             with temp.open("rb") as file:
                 if file.read(8) != b"\x89PNG\r\n\x1a\n":
                     raise ValueError("Simulator did not produce a PNG")
             if stop.is_set() or time.monotonic() > start + limit:
                 raise TimeoutError("Late checkpoint image")
-            temp.rename(image)
+            # Publish the complete file only if no other reply exists.
+            os.link(temp, image)
+            temp.unlink()
             saved.append(name)
             print(f"Captured {name} in {time.monotonic() - start:.1f}s", flush=True)
     except (OSError, ValueError, TypeError, AttributeError, subprocess.SubprocessError) as error:
@@ -337,7 +344,7 @@ def run_xctest(arguments, device, deadline, **options):
             result = subprocess.run(arguments, **options, env=env)
         finally:
             stop.set()
-            worker.join(timeout=FIRST_FRAME_SECONDS + 1)
+            worker.join(timeout=FRAME_SECONDS + 1)
         missing = len(saved) != sum(map(len, groups))
         if worker.is_alive() or (frames / "failed").exists() or (not result.returncode and missing):
             print(f"Expected {groups}, captured {saved}", file=sys.stderr)
