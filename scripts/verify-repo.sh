@@ -8,6 +8,11 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
+if [[ $# -gt 1 || ( $# -eq 1 && $1 != --preflight ) ]]; then
+  echo 'Usage: bash scripts/verify-repo.sh [--preflight]' >&2
+  exit 2
+fi
+
 python3 - <<'PY'
 import hashlib, json, pathlib, re, sys
 
@@ -216,7 +221,7 @@ python3 scripts/test-cut-release.py
 python3 scripts/test-ci-scope.py
 python3 -IB scripts/test-scroll-report.py
 python3 -B -m unittest discover -s scripts/tests -p 'test_session_window*.py'
-python3 scripts/test-host-install.py
+python3 scripts/test-host-install.py "$@"
 python3 scripts/test-speech-model-release.py
 python3 scripts/test-stage-browser-release.py
 python3 scripts/test-check-budgets.py
