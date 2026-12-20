@@ -676,7 +676,8 @@ public enum PoolReducer {
         state: inout PoolState,
         event: PoolEvent,
         nowSecs: UInt64,
-        hostId: String? = nil
+        hostId: String? = nil,
+        delivered: NeedsYouNotificationSnapshot? = nil
     ) -> [NotificationIntent] {
         if let hostId {
             // A rejected origin must never be applied by the forward-compatible reducer.
@@ -738,6 +739,9 @@ public enum PoolReducer {
                 return []
             }
             guard checkAttention else { return [] }
+            // A question can return after falling outside the row limit. Update the
+            // destination above, but leave the next request's cooldown untouched.
+            if previousTask == nil, delivered?.containsQuestion(task) == true { return [] }
             let needsYouIntent = state.notificationPolicy.evaluateNeedsYou(
                 task: task,
                 previous: previousTask,

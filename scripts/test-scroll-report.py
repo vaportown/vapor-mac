@@ -5,21 +5,66 @@
 """No window, display link or live sessions are needed for this check."""
 
 import copy
+import json
 import os
 import runpy
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 report = runpy.run_path(str(Path(__file__).with_name("scroll-report.py")))["report"]
 
 
 class DisplayBuildTests(unittest.TestCase):
+    def test_release_launcher_uses_the_resolved_tool_and_only_the_verified_framework_directory(self):
+        launch = runpy.run_path(str(Path(__file__).with_name("run-scroll-test.py")))["run"]
+        selector = "VaporAppTests.DisplayScrollTests/testVisibleSessionListAtDisplayRate"
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.dict(os.environ, clear=True, DYLD_FRAMEWORK_PATH="prior", VAPOR_SCROLL_RECEIPT="run-2.json"), \
+                mock.patch("subprocess.check_output", return_value="/Xcode/bin/xctest\n") as find, \
+                mock.patch("subprocess.run") as process:
+            products = Path(folder) / "Build Products"
+            frameworks = products / "PackageFrameworks"
+            with self.assertRaisesRegex(SystemExit, "Sparkle"):
+                launch(products, selector)
+            process.assert_not_called()
+            binary = frameworks / "Sparkle.framework/Versions/B/Sparkle"
+            binary.parent.mkdir(parents=True)
+            binary.touch()
+            launch(products, selector)
+            find.assert_called_once_with(["xcrun", "--find", "xctest"], text=True, timeout=12)
+            process.assert_called_once_with(
+                ["/Xcode/bin/xctest", "-XCTest", selector, str(products / "VaporAppTests.xctest")],
+                env=dict(os.environ, DYLD_FRAMEWORK_PATH=str(frameworks)), check=True, timeout=150)
+            self.assertEqual(os.environ["DYLD_FRAMEWORK_PATH"], "prior")
+
+    @unittest.skipUnless(sys.platform == "darwin", "The app targets are declared on macOS.")
+    def test_measurement_manifest_only_replaces_test_targets_and_leaves_no_cached_override(self):
+        root = Path(__file__).resolve().parents[1]
+
+        def manifest(*options):
+            return json.loads(subprocess.check_output(
+                ["xcrun", "swift", "package", *options, "dump-package"], cwd=root, timeout=60))
+
+        ordinary = manifest()
+        measured = manifest("-Xbuild-tools-swiftc", "-DVAPOR_SCROLL_MEASUREMENT")
+        self.assertEqual(manifest(), ordinary)
+        tests = {t["name"]: t for t in ordinary["targets"] if t["type"] == "test"}
+        self.assertIn("VaporMacCoreTests", tests)
+        app = tests["VaporAppTests"]
+        self.assertIsNone(app.get("path"))
+        self.assertIn("MediaFixtures", [r["path"] for r in app["resources"]])
+        expected = [t for t in ordinary["targets"] if t["type"] != "test"]
+        expected.append(dict(app, path="Tests/VaporAppTests/Scroll", resources=[]))
+        self.assertEqual(measured, dict(ordinary, targets=expected))
+
     def test_only_a_filtered_release_scroll_run_builds_the_measurement_sources(self):
         visible = "VaporAppTests.DisplayScrollTests/testVisibleSessionListAtDisplayRate"
         reader = "VaporAppTests.ReaderDisplayPassTests"
-        focused = "-c release --target VaporAppTests -Xbuild-tools-swiftc -DVAPOR_SCROLL_MEASUREMENT"
+        focused = "-c release --build-tests -Xbuild-tools-swiftc -DVAPOR_SCROLL_MEASUREMENT"
         with tempfile.TemporaryDirectory() as folder:
             scripts = Path(folder) / "scripts"
             scripts.mkdir()
@@ -84,6 +129,29 @@ class ReportTests(unittest.TestCase):
             positions=pos, afterInput=pos[1:], documentHeights=[900] * (n + 1), gridPositions=[0] * (n + 1),
             scrollPointsTraversed=720)
         return sample
+
+    def test_isolated_release_reports_every_reader_without_scoring_a_slow_display(self):
+        samples = [self.with_reader(60) for _ in range(3)]
+        samples[0]["reader"]["measuredIntervalsMs"][0] = 210
+        text = report(samples, isolated_release=True)
+        self.assertIn("| Isolated | Reader from selection | 1 | 1/372 |", text)
+        self.assertIn("| Isolated | Reader wheel and reply | 48 |", text)
+        self.assertIn("| Isolated 3 | 60.00 |", text)
+        self.assertEqual(text.count("| Unscored |"), 3)
+        self.assertIn("Presentation was not measured", text)
+        self.assertNotIn("Fresh runs cover", text)
+        self.assertNotIn("Suite", text)
+
+    def test_isolated_release_rejects_missing_or_mixed_measurements(self):
+        sample = self.with_reader()
+        for invalid in (dict(sample, configuration="debug"), self.with_targets(),
+                        dict(eligible=False, maximumDisplayHz=0), dict(sample, freshProcess=sample)):
+            with self.assertRaisesRegex(ValueError, "isolated Release"):
+                report([invalid], isolated_release=True)
+        damaged = copy.deepcopy(sample)
+        damaged["reader"]["measuredIntervalsMs"].pop()
+        with self.assertRaises(ValueError):
+            report([sample, damaged], isolated_release=True)
 
     def test_reader_pairs_each_live_reply_with_its_wheel_and_keeps_layout_delay(self):
         sample = self.with_reader()

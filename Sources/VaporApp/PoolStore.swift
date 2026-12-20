@@ -2015,7 +2015,8 @@ final class PoolStore {
             }
         }
         let result = feed.metadata(frame, state: state)
-            ?? feed.apply(frame, state: &state, now: UInt64(Date().timeIntervalSince1970))
+            ?? feed.apply(frame, state: &state, now: UInt64(Date().timeIntervalSince1970),
+                          delivered: readingNotificationInventory ? nil : retainedNeedsYou)
         VaporAppCoreBridge.shared.reconcileSessionProjections(frame.change, update: result)
         if result.confirmedCatalog, case .projects = frame.change { projectsCurrent = true }
         if result.needsBaseline { activeConnection?.refresh() }
@@ -4492,13 +4493,17 @@ final class PoolStore {
         if !withdrawals.isEmpty { notificationDelivery.withdraw(withdrawals.sorted()) }
         guard notificationsEnabled else { return }
         let now = UInt64(Date().timeIntervalSince1970)
+        func remember(_ intent: NotificationIntent, for task: TaskRecord) {
+            retainedNeedsYou?.postedQuestion(task)
+            reminders.posted(intent, sinceSecs: task.attention?.sinceSecs ?? 0, nowSecs: now)
+        }
         var posted = Set<String>()
         for intent in intents {
             notificationDelivery.post(intent)
             posted.insert(intent.identifier)
             if intent.category == NotificationPolicy.needsYouCategory,
                let task = needsYou.first(where: { NeedsYouReminders.identifier(for: $0) == intent.identifier }) {
-                reminders.posted(intent, sinceSecs: task.attention?.sinceSecs ?? 0, nowSecs: now)
+                remember(intent, for: task)
             }
         }
         // A new request under an open notification, held back by the reducer's cooldown:
@@ -4507,7 +4512,7 @@ final class PoolStore {
             let intent = NotificationPolicy.needsYouIntent(task: task, approval: state.escalatedApproval(for: task))
             guard !posted.contains(intent.identifier) else { continue }
             notificationDelivery.post(intent)
-            reminders.posted(intent, sinceSecs: task.attention?.sinceSecs ?? 0, nowSecs: now)
+            remember(intent, for: task)
         }
         // macOS shows no banner while the panel is open, and the person is looking at it.
         if isPopoverOpen { reminders.markSeen() }
@@ -4539,7 +4544,7 @@ final class PoolStore {
         if let retainedNeedsYou {
             let previous = retainedNeedsYou.openIdentifiers
             let resolved = previous.subtracting(listed.openIdentifiers)
-            if !readingNotificationInventory { listed.retainOpen(among: previous) }
+            if !readingNotificationInventory { listed.retainOpen(among: previous, continuing: retainedNeedsYou) }
             self.retainedNeedsYou = listed
             return resolved
         }

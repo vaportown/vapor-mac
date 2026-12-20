@@ -1,1 +1,0 @@
-- Open a session beside the grid at its final width. You can start reading without waiting for the panel to slide in. The grid resizes once when you open or close the reader.

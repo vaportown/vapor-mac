@@ -1,1 +1,0 @@
-- Keep your place in an expanded turn or submitted prompt when a summary appears or disappears above it.

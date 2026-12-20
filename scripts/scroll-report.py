@@ -238,8 +238,13 @@ def reader_summary(groups):
     return lines
 
 
-def report(samples, require_pair=False):
+def report(samples, require_pair=False, isolated_release=False):
     require(samples and all(isinstance(sample, dict) for sample in samples), "input")
+    if isolated_release:
+        require(not require_pair and all(
+            r.get("eligible") is True and r.get("configuration") == "release"
+            and "reader" in r and "freshProcess" not in r for r in samples
+        ), "isolated Release runs require a visible display and a complete reader measurement")
     if all(r.get("eligible") is False and not r.get("maximumDisplayHz") and "freshProcess" not in r for r in samples):
         return "### Scroll timing\n\nNo eligible display. No timing result."
     hz = samples[0].get("requestedHz")
@@ -255,16 +260,21 @@ def report(samples, require_pair=False):
              "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
     coverage = [f"Fresh runs cover {len(fresh)}/{len(samples)} suite runs."]
     groups = (("Suite", samples), ("Fresh", fresh))
+    if isolated_release:
+        groups = (("Isolated", samples),)
+        coverage = [f"Each of the {len(samples)} Release runs starts a separate process with only the display test."]
     for group, runs in groups:
         if not runs:
             continue
         cases = [passes(sample, hz) for sample in runs]
         for name in dict.fromkeys(k for case in cases for k in case):
             lines.append(row(group, name, [case[name] for case in cases if name in case], hz))
-        for key in ("trackedMixed", "mixed"):
-            coverage.append(f"{group} {key} covers {sum(key in run for run in runs)}/{len(runs)} runs.")
+        if not isolated_release:
+            for key in ("trackedMixed", "mixed"):
+                coverage.append(f"{group} {key} covers {sum(key in run for run in runs)}/{len(runs)} runs.")
+    history = "" if isolated_release else " The two processes have different window histories."
     lines += ["", "On edit is a subset of Updating. Percentiles are medians of per-run percentiles. "
-              "CPU covers the main thread over the same interval. The two processes have different window histories.",
+              "CPU covers the main thread over the same interval." + history,
               "", " ".join(coverage)]
     lines += reader_summary(groups)
     lines += target_summary(groups, hz)
@@ -274,10 +284,12 @@ def report(samples, require_pair=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("inputs", type=Path, nargs="+")
-    parser.add_argument("--require-pair", action="store_true", help="Require a fresh run for each eligible suite")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--require-pair", action="store_true", help="Require a fresh run for each eligible suite")
+    mode.add_argument("--isolated-release", action="store_true", help="Require complete filtered Release runs")
     args = parser.parse_args()
     try:
-        print(report([json.loads(p.read_bytes()) for p in args.inputs], args.require_pair))
+        print(report([json.loads(p.read_bytes()) for p in args.inputs], args.require_pair, args.isolated_release))
     except (OSError, ValueError, TypeError, OverflowError) as exc:
         parser.error(str(exc))
 
