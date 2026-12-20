@@ -2125,6 +2125,7 @@ class CIScopeTests(unittest.TestCase):
         tap = body.split("func tap(", 1)[1].split("\n        }", 1)[0]
         self.assertNotIn("app.swipe", body)
         self.assertNotIn(".tap()", tap)
+        self.assertIn('tapSheetTarget(button, in: app, identifier, briefPress: id == "confirm")', tap)
         self.assertEqual(tap.count("tapSheetTarget("), 1)
         for step in ("app.scrollViews.containing(.button", "revealTurnContent(", "button.isEnabled"):
             self.assertLess(tap.index(step), tap.index("tapSheetTarget("))

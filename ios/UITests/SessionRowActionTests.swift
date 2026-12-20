@@ -1502,7 +1502,9 @@ final class SessionRowActionTests: XCTestCase {
             let viewport = app.scrollViews.containing(.button, identifier: identifier).firstMatch
             guard app.state == .runningForeground, revealTurnContent(button, in: viewport, window: window),
                   button.isEnabled else { throw failed(id) }
-            tapSheetTarget(button, in: app, identifier)
+            // A short tap on Open image left the confirmation untouched.
+            // Hold across input samples once, then require the image.
+            tapSheetTarget(button, in: app, identifier, briefPress: id == "confirm")
         }
         func review(_ sample: String, label: String = "PNG from turn 5") throws {
             try tap(sample)
