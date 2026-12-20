@@ -81,6 +81,9 @@ final class AutomaticSummaries {
             if !backups.isEmpty, let lastIssue, ["model", "capacity"].contains(lastIssue) {
                 return "No selected summary helper was available at the last check. You can still read the original reply."
             }
+            if lastIssue == "unavailable" {
+                return Self.unavailableNotice
+            }
             if lastIssue == "model" { return "Waiting for the selected model and reasoning effort. Review Intelligence in Settings." }
             if lastIssue == "capacity" { return "The last summary is waiting for a signed-in Claude login with available capacity." }
             return "On for new conversations. Earlier conversations show a short reply when available."

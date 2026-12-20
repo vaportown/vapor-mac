@@ -171,6 +171,11 @@ struct AutomaticSummaryForm: View {
             }
         } else if model.supportsSelection && (model.checkingModels || !model.checkedModels) {
             Text("Checking available models…")
+        } else if policy.enabled && !editing && !policy.hasRoomForTurn {
+            // SummaryFuelUsage already explains the pause.
+            EmptyView()
+        } else if policy.enabled && !editing && policy.lastIssue == "unavailable" {
+            if sessionProvider == nil { Text(AutomaticSummaries.Policy.unavailableNotice) }
         } else if model.canEditWithoutClaude && !model.choices.contains(model.effort) {
             Text(model.backups.isEmpty
                  ? "You can remove all backups now. Summaries will wait for Claude."
@@ -193,7 +198,6 @@ struct AutomaticSummaryForm: View {
                 Text("No selected helper was available at the last check. Vapor will check again.")
             case "model": Text("The last check couldn’t find the selected model and effort. Vapor will check again.")
             case "capacity": Text("The last check found too little available capacity. Vapor will check again.")
-            case "unavailable": Text("The last attempt didn’t produce a verified summary. Open the original reply in the session.")
             case "" where policy.lastGenerated == 0 && policy.reserved == 0 && sessionProvider == nil:
                 Text(policy.source == "claude"
                      ? "Finish a turn in a new Claude Code conversation to try summaries."

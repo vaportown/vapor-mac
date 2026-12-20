@@ -122,6 +122,17 @@ final class AutomaticSummaryFallbackTests: XCTestCase {
         XCTAssertTrue(model.backups.isEmpty)
     }
 
+    func testUnavailableSummaryIsHostWideAndCanHaveFuelRemaining() async throws {
+        let model = Model()
+        await model.read { _ in try self.status(4, ["codex"], ["last_issue": "unavailable"]) }
+        let policy = try XCTUnwrap(model.policy)
+        XCTAssertTrue(policy.hasRoomForTurn)
+        XCTAssertEqual(policy.guidance(for: .codex), Model.Policy.unavailableNotice)
+        XCTAssertEqual(policy.guidance(for: .claude), Model.Policy.unavailableNotice)
+        await model.read { _ in try self.status(4, ["codex"], ["last_issue": "unavailable", "over_turn_limit": true]) }
+        XCTAssertEqual(model.policy?.guidance(for: .codex), Model.Policy.overLimitNotice)
+    }
+
     func testRejectsMisleadingStatusAndExplainsAChargeAboveReservation() async throws {
         let model = Model()
         let malformed: [[String: Any]] = [

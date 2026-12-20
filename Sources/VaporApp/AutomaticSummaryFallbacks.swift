@@ -34,6 +34,7 @@ extension AutomaticSummaries {
 
 extension AutomaticSummaries.Policy {
     static let overLimitNotice = "A summary used more fuel than the per-turn limit. Summaries pause until midnight UTC."
+    static let unavailableNotice = "The last check on this Mac produced no verified summary. Original replies are still available."
     var backups: [AutomaticSummaries.Backup] { fallbacks ?? [] }
 
     var validDestinations: Bool {
@@ -52,10 +53,10 @@ private struct BackupNotice: View {
 
     var body: some View {
         if backups.contains(where: \.usesSubscription) {
-            Text("Vapor skips subscriptions it can’t verify. It estimates fuel before sending and records actual usage afterward. A turn over its limit pauses summaries until midnight UTC.")
+            Text("A cloud backup requires a verified personal subscription. Vapor estimates fuel first and records actual use. A turn over its limit pauses summaries until midnight UTC.")
         }
         if backups.contains(.opencode) {
-            Text("The OpenCode option uses an installed Ollama model on this Mac. It never calls OpenRouter.")
+            Text("OpenCode uses a local Ollama model on this Mac. It never calls OpenRouter.")
         }
     }
 }
@@ -65,7 +66,7 @@ struct SummaryBackupOrder: View {
 
     var body: some View {
         if !backups.isEmpty {
-            Text("If Sonnet is unavailable, in order")
+            Text("Backup order when Sonnet is unavailable")
             ForEach(Array(backups.enumerated()), id: \.element) { i, entry in
                 Text("\(i + 1). \(entry.title)").foregroundStyle(VaporTheme.ink)
             }
@@ -79,34 +80,40 @@ struct SummaryBackupPicker: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("If Sonnet is unavailable").font(VaporFont.regular(12)).foregroundStyle(VaporTheme.ink)
-            if !model.allowsBackups {
-                Text("Backups require all three conversation sources, Sonnet following available releases, and low effort.")
+            if !model.allowsBackups && model.backups.isEmpty {
+                Text(model.includeOthers
+                     ? "Backups are available with automatic Sonnet updates and low effort."
+                     : "Backups are available for all three sources with Sonnet at low effort.")
             } else {
-                Text("Allow the selected helpers to receive the same text, in this order. Vapor chooses one available helper before sending.")
+                Text("If Sonnet is unavailable").font(VaporFont.regular(12)).foregroundStyle(VaporTheme.ink)
+                Text("Vapor checks selected backups in order. Only one helper receives the text.")
+                backupOptions
             }
-            ForEach(model.offeredBackups, id: \.self) { helper in
-                let binding = Binding(get: {
-                    model.backups.contains(helper)
-                }, set: { selected in
-                    if selected { model.backups.insert(helper) }
-                    else { model.backups.remove(helper) }
-                })
-                let unavailable = !model.allowsBackups && !model.backups.contains(helper)
-                Toggle(helper.title, isOn: binding)
-                    .toggleStyle(VaporToggleStyle())
-                    .accessibilityRepresentation {
-                        Toggle(helper.title, isOn: binding)
-                            .accessibilityIdentifier("vapor.summaries.backup." + helper.rawValue)
-                            .disabled(unavailable)
-                    }
-                    .disabled(unavailable)
-            }
-            if !model.backups.isEmpty && !model.allowsBackups {
-                Text("Turn off the backups or restore the compatible sources, model and effort before saving.")
-                    .foregroundStyle(VaporTheme.ink)
-            }
-            BackupNotice(backups: model.selectedBackups)
         }
+    }
+
+    @ViewBuilder private var backupOptions: some View {
+        ForEach(model.offeredBackups, id: \.self) { helper in
+            let binding = Binding(get: {
+                model.backups.contains(helper)
+            }, set: { selected in
+                if selected { model.backups.insert(helper) }
+                else { model.backups.remove(helper) }
+            })
+            let unavailable = !model.allowsBackups && !model.backups.contains(helper)
+            Toggle(helper.title, isOn: binding)
+                .toggleStyle(VaporToggleStyle())
+                .accessibilityRepresentation {
+                    Toggle(helper.title, isOn: binding)
+                        .accessibilityIdentifier("vapor.summaries.backup." + helper.rawValue)
+                        .disabled(unavailable)
+                }
+                .disabled(unavailable)
+        }
+        if !model.backups.isEmpty && !model.allowsBackups {
+            Text("Turn off the backups or restore the compatible sources, model and effort before saving.")
+                .foregroundStyle(VaporTheme.ink)
+        }
+        BackupNotice(backups: model.selectedBackups)
     }
 }

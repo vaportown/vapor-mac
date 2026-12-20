@@ -532,7 +532,7 @@ enum SnapshotRenderer {
         let narrow = folder.appendingPathComponent("summary-local-backup.png")
         let wide = folder.appendingPathComponent("summary-backup-order.png")
         try renderPNG(view: form, to: initial, size: CGSize(width: 380, height: 750)) { host in
-            _ = try element(in: host, id: "vapor.summaries.backup.codex")
+            _ = try element(in: host, text: "Backups are available for all three sources with Sonnet at low effort.")
             let send = try element(in: host, id: "vapor.summaries.send")
             guard send.isAccessibilityEnabled?() == false else { throw failure("Unexpected recipient") }
         }
@@ -543,7 +543,7 @@ enum SnapshotRenderer {
                     guard toggle.accessibilityPerformPress?() == true else { throw failure("Cannot select " + control) }
                 }
                 _ = try element(in: host, text: "Allow Sonnet and selected backups", enabled: true)
-                _ = try element(in: host, text: "The OpenCode option uses an installed Ollama model on this Mac. It never calls OpenRouter.")
+                _ = try element(in: host, text: "OpenCode uses a local Ollama model on this Mac. It never calls OpenRouter.")
             }
         }
         guard !wrote else { throw failure("Reviewing backups must never grant access") }
