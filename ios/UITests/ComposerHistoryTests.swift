@@ -16,6 +16,18 @@ final class ComposerHistoryTests: XCTestCase {
         add(image)
     }
 
+    // XCTest can find the toolbar before it has settled after launch or dismissal.
+    // Send one tap at the visible center, then let the caller check the editor.
+    private func tapNewSession(in app: XCUIApplication, timeout: TimeInterval = 10,
+                               file: StaticString = #filePath, line: UInt = #line) {
+        let button = app.buttons["New session"]
+        guard button.wait(for: \.isHittable, toEqual: true, timeout: timeout), app.state == .runningForeground else {
+            capture("failed-new-session", in: app)
+            return XCTFail("New session was unavailable on the Sessions screen.", file: file, line: line)
+        }
+        tapSheetTarget(button, in: app, "New session", file: file, line: line)
+    }
+
     private func reveal(_ control: XCUIElement, in app: XCUIApplication) {
         let scroll = app.scrollViews.firstMatch
         XCTAssertTrue(control.waitForExistence(timeout: 5), control.identifier)
@@ -141,9 +153,7 @@ final class ComposerHistoryTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = compact ? "compact-prompt" : "session-row-actions"
         app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = UUID().uuidString
         app.launch()
-        let compose = app.buttons["New session"]
-        XCTAssertTrue(compose.wait(for: \.isHittable, toEqual: true, timeout: 10), "Missing New session.")
-        compose.tap()
+        tapNewSession(in: app)
         let prompt = app.textViews["vapor.compose.prompt"]
         XCTAssertTrue(prompt.wait(for: \.isHittable, toEqual: true, timeout: 8), "Prompt did not open.")
         prompt.tap()
@@ -192,8 +202,7 @@ final class ComposerHistoryTests: XCTestCase {
         XCTAssertFalse(app.alerts.firstMatch.exists)
         if !compact { capture("ios-prompt-unfocused", in: app) }
         tapSheetTarget(app.buttons["Cancel"], in: app, "Leave the unsent draft")
-        XCTAssertTrue(compose.wait(for: \.isHittable, toEqual: true, timeout: 5), "Cancel did not return to Sessions.")
-        compose.tap()
+        tapNewSession(in: app, timeout: 5)
         XCTAssertTrue(prompt.waitForExistence(timeout: 5), "Prompt did not reopen.")
         XCTAssertEqual(prompt.value as? String, text)
     }
@@ -235,9 +244,7 @@ final class ComposerHistoryTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
         continueAfterFailure = false
         app.launch()
-        let newSession = app.buttons["New session"]
-        XCTAssertTrue(newSession.waitForExistence(timeout: 8))
-        newSession.tap()
+        tapNewSession(in: app, timeout: 8)
         let editor = app.textViews["vapor.compose.prompt"]
         XCTAssertTrue(editor.waitForExistence(timeout: 5))
         editor.tap()
@@ -283,9 +290,7 @@ final class ComposerHistoryTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
         app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = UUID().uuidString
         app.launch()
-        let compose = app.buttons["New session"]
-        XCTAssertTrue(compose.waitForExistence(timeout: 10))
-        compose.tap()
+        tapNewSession(in: app)
         let editor = app.textViews["vapor.compose.prompt"]
         XCTAssertTrue(editor.waitForExistence(timeout: 8))
         editor.tap()
@@ -345,8 +350,7 @@ final class ComposerHistoryTests: XCTestCase {
         XCTAssertTrue(editor.waitForNonExistence(timeout: 8), "The composer did not close before relaunch.")
         app.terminate()
         app.launch()
-        XCTAssertTrue(compose.waitForExistence(timeout: 10))
-        compose.tap()
+        tapNewSession(in: app)
         XCTAssertTrue(editor.waitForExistence(timeout: 8))
         expectPrompt(later, after: "relaunch")
         let use = app.buttons["vapor.composer.history.useDraft"]
@@ -379,9 +383,7 @@ final class ComposerHistoryTests: XCTestCase {
         continueAfterFailure = false
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
         app.launch()
-        let compose = app.buttons["New session"]
-        XCTAssertTrue(compose.waitForExistence(timeout: 10))
-        compose.tap()
+        tapNewSession(in: app)
         let editor = app.textViews["vapor.compose.prompt"]
         XCTAssertTrue(editor.waitForExistence(timeout: 8))
         editor.tap()

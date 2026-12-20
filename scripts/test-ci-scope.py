@@ -803,6 +803,21 @@ class CIScopeTests(unittest.TestCase):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
 
+    def test_composer_after_launch_requires_a_single_settled_new_session_tap(self):
+        source = (ROOT / "ios/UITests/ComposerHistoryTests.swift").read_text()
+        self.assertIn("private func tapNewSession(", source)
+        helper = source.split("private func tapNewSession(", 1)[1].split("\n    }", 1)[0]
+        self.assertLess(helper.index(r"button.wait(for: \.isHittable"), helper.index("tapSheetTarget(button,"))
+        self.assertEqual(helper.count("tapSheetTarget("), 1)
+        self.assertNotRegex(helper, r"\.tap\(|\b(?:while|repeat)\b")
+        for method in ("leavePrompt(", "testSearchingPastPrompts", "testHistoryRecoversBothDrafts", "testAttachmentHelp"):
+            case = source.split("func " + method, 1)[1].split("\n    }", 1)[0]
+            launches = case.split("app.launch()")[1:]
+            self.assertTrue(launches)
+            for launched in launches:
+                self.assertTrue(launched.lstrip().startswith("tapNewSession(in: app"))
+                self.assertRegex(launched, r"(?:prompt|editor)\.wait(?:ForExistence)?\(")
+
     def test_attachment_context_switch_checks_both_destinations_after_one_settled_tap(self):
         source = (ROOT / "ios/UITests/ComposerHistoryTests.swift").read_text()
         test = source.split("func testAttachmentHelpOpensNoPickerAndSwitchingMacDropsPhoneContext()", 1)[1].split("\n    }", 1)[0]
