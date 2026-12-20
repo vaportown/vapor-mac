@@ -1237,8 +1237,10 @@ class CIScopeTests(unittest.TestCase):
     def test_build_row_opens_once_by_name_after_settling_and_checks_the_destination(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         helper = source.split("private func openBuildSession(", 1)[1].split("\n    }", 1)[0]
-        self.assertEqual(helper.count(".tap()"), 1)
-        before, after = helper.split("row.tap()", 1)
+        self.assertEqual(helper.count(".press("), 1)
+        self.assertNotIn(".tap()", helper)
+        press = "row.press(forDuration: 0.15)"
+        before, after = helper.split(press, 1)
         self.assertIn('let rowID = "vapor.sessions.row.studio:studio-build"', before)
         self.assertIn('let actionsID = "ios.sessions.actions.studio:studio-build"', before)
         self.assertIn("let row = app.buttons[rowID]", before)
@@ -1269,8 +1271,8 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("bounds.contains(frame)", tap)
         self.assertIn("frame.divided(atDistance: 44, from: .minYEdge).slice", tap)
         self.assertEqual(tap.count(".tap()"), 1)
-        self.assertLess(helper.index("app.frame.contains(sample.row)"), helper.index("row.tap()"))
-        self.assertLess(helper.index("row.tap()"), helper.index("heading.waitForExistence("))
+        self.assertLess(helper.index("app.frame.contains(sample.row)"), helper.index(press))
+        self.assertLess(helper.index(press), helper.index("heading.waitForExistence("))
         self.assertLess(helper.index("heading.waitForExistence("), helper.index("heading.wait(for:"))
         self.assertIn('toEqual: "Current turn"', helper)
         self.assertIn('app.buttons["ios.preview.next"]', helper)
@@ -1425,9 +1427,11 @@ class CIScopeTests(unittest.TestCase):
     def test_new_tab_in_a_folded_session_targets_the_button_once_and_confirms_apps(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         helper = source.split("private func openAppsFromFoldedHeader(", 1)[1].split("\n    }", 1)[0]
-        self.assertEqual(helper.count(".tap()"), 1)
+        self.assertEqual(helper.count(".press("), 1)
+        self.assertNotIn(".tap()", helper)
+        self.assertNotIn(".coordinate(", helper)
         self.assertNotIn("tapSheetTarget(", helper)
-        before, after = helper.split("button.tap()")
+        before, after = helper.split("button.press(forDuration: 0.15)")
         for check in ('identifier: "vapor.panel.new"', '"New tab"', '"Collapsed"', '!expand.exists',
                       'assertSheetTarget(button,', 'frame.contains(frame)'):
             self.assertIn(check, before)
@@ -1885,7 +1889,7 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(first.count(".tap()"), 1)
         self.assertNotIn("tapSheetTarget(", first)
         position = 0
-        for check in ("waitForToolbarButton(scan", "assertSheetTarget(scan", "app.state == .runningForeground",
+        for check in ("waitForToolbarButton(scan, in: app, timeout: 60)", "assertSheetTarget(scan", "app.state == .runningForeground",
                       "scan.isEnabled", "scan.isHittable", "scan.tap()", "choose.waitForExistence(timeout: 12)",
                       'checkpoint("ios-question-missing-form", in: app)', "XCTFail("):
             position = first.index(check, position) + len(check)
