@@ -1017,7 +1017,7 @@
       "review": "Compare the labels, shortcuts, and connections in both diagram themes with the Mac handlers and Sparkle configuration. Check the image references and text alternative. At the pinned host release, confirm pane selection, the default tab limit, and direct terminal commands. Keep a local menu launch separate from a terminal session. Compare two ready logins from one provider. Check the draft, attachments, and provider before sending. Check which setup button appears with no service, no Rex, or zero harnesses. Compare the welcome window with the menu checklist. Follow the signature check and the Finder handoff in RexInstaller."
     },
     "opencode.setup": {
-      "statement": "The local Mac setup offers two explicit Terminal commands for OpenCode. Ollama runs locally. OpenRouter bills separately. Copy never starts a session or changes the draft.",
+      "statement": "Local Mac setup offers two explicit OpenCode commands. In General a person can also review a folder and ask a compatible CLI for a separate terminal. Ollama runs locally. OpenRouter bills separately. Copy and review leave the current draft alone. A terminal receipt confirms the folder only.",
       "dependsOn": ["host.release"],
       "sources": [
         {"path": "Sources/VaporApp/OpenCodeSetup.swift", "line": "case .local: \"vapor opencode --local\""},
@@ -1026,16 +1026,32 @@
         {"path": "Sources/VaporApp/OpenCodeSetup.swift", "line": "guard store.usesManagedHostEndpoint else { return }"},
         {"path": "Sources/VaporApp/OnboardingWindow.swift", "line": "OpenCodeSetup(store: store)"},
         {"path": "Sources/VaporApp/SetupSection.swift", "line": "OpenCodeSetup(store: store)"},
-        {"path": "Sources/VaporApp/SnapshotRenderer+OpenCode.swift", "line": "guard writes == [\"vapor opencode --local\", \"vapor opencode --local\", \"vapor opencode --auto\"],"}
+        {"path": "Sources/VaporApp/SnapshotRenderer+OpenCode.swift", "line": "guard writes == [\"vapor opencode --local\", \"vapor opencode --local\", \"vapor opencode --auto\"],"},
+        {"path": "Sources/VaporApp/SetupSection.swift", "line": "OpenCodeProjectSetup(store: store)"},
+        {"path": "Sources/VaporApp/OpenCodeProjectSetup.swift", "line": "await OpenCodeTerminal.open(source, in: project, current: current)"},
+        {"path": "Sources/VaporApp/OpenCodeProjectSetup.swift", "line": "Button(\"Set up OpenRouter · paid\") { submit(.start(.paid, project)) }"},
+        {"path": "Sources/VaporApp/OpenCodeTerminal.swift", "line": "case .open(let source, _): [\"opencode\", \"setup\", source == .local ? \"local\" : \"auto\", \"--json\"]"},
+        {"path": "Sources/VaporApp/OpenCodeTerminal.swift", "line": "guard let help = try? await run(executable, .help), supported(help) else { return .manual }"},
+        {"path": "Sources/VaporApp/OpenCodeTerminal.swift", "line": "let checked = try? await inspect(project.url), checked.identity == project.identity,"},
+        {"path": "Sources/VaporApp/OpenCodeTerminal.swift", "line": "return Status.read(response, for: source)"},
+        {"path": "Sources/VaporApp/CloudHostLinker.swift", "line": "process.currentDirectoryURL = openCode.project?.url"},
+        {"path": "Sources/VaporApp/CloudHostLinker.swift", "line": "environment[\"VAPOR_OPENCODE_PROJECT_ID\"] = openCode.project?.identity"},
+        {"path": "Sources/VaporApp/SnapshotRenderer+OpenCode.swift", "line": "guard !clipboard, picked == 3, calls == [.paid, .local, .paid, .local],"},
+        {"path": "Tests/VaporAppTests/OpenCodeTerminalTests.swift", "line": "func testEveryUnknownReplyStopsAfterOneExplicitRequest() async throws {"}
       ],
       "terms": ["OpenCode", "OpenRouter", "Ollama"],
       "maxAgeDays": 365,
-      "review": "Compare --local and --auto against the pinned CLI help. Run the OpenCode setup test for managed and custom endpoints. Walk onboarding-first-run offscreen. Check the 320-point manual entry, retry and separately billed selection. Watch the command, draft and login list without writing to a real clipboard.",
+      "review": "Compare --local and --auto against the pinned release. Check both setup options in help before making a request. Run OpenCodeTerminalTests and the setup test on managed and custom endpoints. Walk onboarding-first-run offscreen. At 320 points check manual entry, retry, folder review and the separate paid choice. Verify the pending charge, lost reply and older CLI paths. Verify the draft, login list, clipboard and launch count.",
       "targets": [
         {"path": "AGENTS.md", "quote": "Check the separate OpenCode commands", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"At 320 points the failure shows the complete command for manual entry", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"Only the local button confirms the copy", "context": "line"},
-        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Only the OpenRouter button confirms the copy", "context": "line"}
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Only the OpenRouter button confirms the copy", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"At 320 points the reviewed path", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The review points to the charge", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The terminal reached the folder. The", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The review advises checking Terminal first.", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Upgrade guidance and both copy commands", "context": "line"}
       ]
     },
     "host.release": {

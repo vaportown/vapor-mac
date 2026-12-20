@@ -27,6 +27,7 @@ struct OpenCodeProjectSetup: View {
 
     @State private var expanded = false
     @State private var picking = false
+    @State private var pickerGeneration: UInt64?
     @State private var job: Job?
     @State private var project: NearbyFolder.Root?
     @State private var status: Status?
@@ -71,7 +72,10 @@ struct OpenCodeProjectSetup: View {
                         Button("Choose project folder…") {
                             guard job == nil, !picking, store.usesManagedHostEndpoint else { return }
                             if let choose { submit(.select(choose())) }
-                            else { picking = true }
+                            else {
+                                pickerGeneration = store.connectionGeneration
+                                picking = true
+                            }
                         }
                         .accessibilityIdentifier("vapor.opencode.choose")
                     }
@@ -82,6 +86,8 @@ struct OpenCodeProjectSetup: View {
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
             }
             .fileImporter(isPresented: $picking, allowedContentTypes: [.folder]) { result in
+                defer { pickerGeneration = nil }
+                guard pickerGeneration == store.connectionGeneration else { return }
                 if case .success(let url) = result { submit(.select(url)) }
             }
             .task(id: job?.id) { [job] in if let job { await perform(job) } }
@@ -100,9 +106,18 @@ struct OpenCodeProjectSetup: View {
 
     private func submit(_ step: Job.Step) {
         guard expanded, job == nil, store.usesManagedHostEndpoint else { return }
+        // An old accessibility action may outlive the button that offered
+        // it. In particular, don't repeat an unconfirmed terminal request.
+        switch step {
+        case .select:
+            guard project == nil, status == nil || status == .changed else { return }
+            service = nil
+        case .start(let source, let root):
+            guard project === root, status == nil || status == .busy || status == .reviewRequired || status == .blocked
+            else { return }
+            service = source
+        }
         status = nil
-        if case .start(let source, _) = step { service = source }
-        else { service = nil }
         job = Job(step: step, generation: store.connectionGeneration)
     }
 
@@ -123,7 +138,7 @@ struct OpenCodeProjectSetup: View {
             guard current() else { return }
             status = result
             switch result {
-            case .busy, .reviewRequired: break
+            case .busy, .reviewRequired, .blocked: break
             default: project = nil
             }
         }
@@ -136,6 +151,7 @@ struct OpenCodeProjectSetup: View {
         service = nil
         status = nil
         picking = false
+        pickerGeneration = nil
     }
 
     private func message(_ status: Status) -> String {
@@ -149,7 +165,7 @@ struct OpenCodeProjectSetup: View {
         case .unconfirmed: "A terminal may have opened. Check Terminal before trying again."
         case .busy: "OpenRouter is busy. Wait for sign-in, checkout or the current request to finish, or choose Ollama."
         case .reviewRequired: "Review the pending charge with vapor opencode resolve before using OpenRouter. Ollama is available separately."
-        case .blocked: "Vapor couldn’t send the Terminal request. Use a copy command above to review setup yourself."
+        case .blocked: "Vapor couldn’t open Terminal. Check the folder or use a copy command above."
         }
     }
 }

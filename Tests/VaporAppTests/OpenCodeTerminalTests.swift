@@ -1,6 +1,7 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import AppKit
 import Foundation
 import XCTest
 @testable import VaporApp
@@ -18,6 +19,18 @@ final class OpenCodeTerminalTests: XCTestCase {
         addTeardownBlock { try? FileManager.default.removeItem(at: base) }
         return try NearbyFolder.Root.selected(url)
     }
+
+    #if DEBUG
+    // Exercise both setup flows without starting a terminal or reading a person's clipboard.
+    func testReviewFromFolderToTerminalAndRecoverAnUnknownResult() throws {
+        let application = NSApplication.shared
+        application.setActivationPolicy(.prohibited)
+        guard application.activationPolicy() == .prohibited else { return XCTFail("Offscreen test only") }
+        let folder = try project()
+        let images = try SnapshotRenderer.renderOpenCode(to: folder.url, baseNow: 1_765_000_000)
+        XCTAssertEqual(Set(images).count, 8)
+    }
+    #endif
 
     // spec[verify ui.button.effect] spec[ref routing.filter.extra-billing]
     func testOnlyAcknowledgedSourceAndKnownOutcomeHaveMeaning() {
@@ -116,13 +129,28 @@ final class OpenCodeTerminalTests: XCTestCase {
         #!/bin/sh
         set -eu
         if read -r body; then exit 81; fi
+        if test "$#" = 2; then
+            test "$1" = opencode && test "$2" = --help && test -z "${VAPOR_OPENCODE_PROJECT_ID+x}" || exit 84
+            printf 'help'
+            exit 0
+        fi
         test "$#" = 4 && test "$1" = opencode && test "$2" = setup && test "$4" = --json || exit 82
         test "$3" = local || exit 83
+        test "$VAPOR_OPENCODE_PROJECT_ID" = "\(root.identity)" || exit 85
         /bin/pwd -P
         """
         try Data(script.utf8).write(to: tool)
         try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
+        let help = try await CloudHostLinker.runOpenCode(executable: tool.path, command: .help)
+        XCTAssertEqual(help, Data("help".utf8))
         let answer = try await CloudHostLinker.runOpenCode(executable: tool.path, command: .open(.local, root))
-        XCTAssertEqual(String(decoding: answer, as: UTF8.self), root.url.resolvingSymlinksInPath().path + "\n")
+        // Foundation may spell /private/var as /var even after resolving links.
+        // Compare the physical directory that pwd reached, including its leaf.
+        let path = try XCTUnwrap(String(data: answer, encoding: .utf8))
+        XCTAssertEqual(path.filter(\.isNewline), "\n")
+        XCTAssertTrue(path.hasSuffix("\n"))
+        let observed = try NearbyFolder.Root.selected(URL(fileURLWithPath: String(path.dropLast())))
+        XCTAssertEqual(observed.identity, root.identity)
+        XCTAssertEqual(observed.url.lastPathComponent, root.url.lastPathComponent)
     }
 }

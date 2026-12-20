@@ -211,7 +211,14 @@ private final class CloudHostCommand {
          modelDispatch: Bool, onLaunch: ((Int32) -> Void)?, openCode: OpenCodeTerminal.Command? = nil) {
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
-        process.environment = CloudHostLinker.commandEnvironment(ProcessInfo.processInfo.environment, endpoint: endpoint, host: host)
+        var environment = CloudHostLinker.commandEnvironment(ProcessInfo.processInfo.environment, endpoint: endpoint, host: host)
+        if let openCode {
+            // This is a precondition, never an access grant. A replacement
+            // between folder review and chdir must not receive the terminal.
+            // Remove any inherited value for help, which has no project.
+            environment["VAPOR_OPENCODE_PROJECT_ID"] = openCode.project?.identity
+        }
+        process.environment = environment
         if openCode == nil { process.standardInput = stdin }
         else { process.standardInput = FileHandle.nullDevice }
         process.standardOutput = stdout

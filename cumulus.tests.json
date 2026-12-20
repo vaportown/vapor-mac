@@ -905,10 +905,13 @@
     "opencode.setup.instructions": {
       "kind": "document",
       "path": "AGENTS.md",
-      "before": "The replay substitutes a private clipboard and never launches a client.",
+      "before": "The replay supplies a private clipboard, folder and terminal responses. It never opens a picker or terminal.",
       "after": "The replay starts a live client.",
       "expect": ["opencode.setup"]
     },
+    "opencode.setup.service-wire": {"path": "Sources/VaporApp/OpenCodeTerminal.swift", "before": "source == .local ? \"local\" : \"auto\"", "after": "source == .local ? \"auto\" : \"local\"", "expect": ["opencode.setup"], "expectBroken": ["opencode.setup"]},
+    "opencode.setup.folder-wire": {"path": "Sources/VaporApp/CloudHostLinker.swift", "before": "process.currentDirectoryURL = openCode.project?.url", "after": "process.currentDirectoryURL = nil", "expect": ["opencode.setup"], "expectBroken": ["opencode.setup"]},
+    "opencode.setup.identity-wire": {"path": "Sources/VaporApp/CloudHostLinker.swift", "before": "environment[\"VAPOR_OPENCODE_PROJECT_ID\"] = openCode.project?.identity", "after": "environment[\"VAPOR_OPENCODE_PROJECT_ID\"] = nil", "expect": ["opencode.setup"], "expectBroken": ["opencode.setup"]},
     "opencode.setup.command-ollama": {
       "path": "Sources/VaporApp/OpenCodeSetup.swift",
       "before": "vapor opencode --local",
