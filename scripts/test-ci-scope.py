@@ -1159,8 +1159,8 @@ class CIScopeTests(unittest.TestCase):
             self.assertEqual(edit["expect"], ["journeys.replay"])
             self.assertEqual(edit["expectBroken"], edit["expect"] if edit["pointer"].endswith("/image") else [])
         documents = json.loads(script["DOCUMENT_CASES"].read_bytes())
-        self.assertEqual(len(documents), 26)
-        for step in ("manual", "local", "paid", "folder", "charge", "requested", "uncertain", "upgrade"):
+        self.assertEqual(len(documents), 27)
+        for step in ("manual", "local", "paid", "folder", "charge", "requested", "uncertain", "check", "upgrade"):
             self.assertEqual(documents[f"opencode.setup.{step}"]["expect"], ["opencode.setup"])
         # Keep edits to the on-screen wording out of the shared quote scan.
         # The neighboring text must leave every claim unchanged.

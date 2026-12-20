@@ -28,7 +28,34 @@ final class OpenCodeTerminalTests: XCTestCase {
         guard application.activationPolicy() == .prohibited else { return XCTFail("Offscreen test only") }
         let folder = try project()
         let images = try SnapshotRenderer.renderOpenCode(to: folder.url, baseNow: 1_765_000_000)
-        XCTAssertEqual(Set(images).count, 8)
+        XCTAssertEqual(Set(images).count, 9)
+    }
+
+    func testHiddenWindowOrReplacedConnectionCannotLoseAnUnseenReceipt() async throws {
+        let alternate = try XCTUnwrap(DaemonEndpoint.parse("http://studio.example:7845"))
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [], mode: .local(.defaultLocal))
+        XCTAssertFalse(store.allowConnections)
+        let handoff = store.openCodeHandoff
+        for switchHost in [true, false] {
+            store.isMainWindowOpen = true
+            let visit = store.windowToolVisit
+            let result = await handoff.request(current: { store.windowToolVisit == visit }) {
+                if switchHost {
+                    store.connectionModeOverride = .local(alternate)
+                    XCTAssertFalse(store.usesManagedHostEndpoint)
+                    store.connectionModeOverride = .local(.defaultLocal)
+                } else {
+                    store.isMainWindowOpen = false
+                    store.isMainWindowOpen = true
+                }
+                return .requested
+            }
+            XCTAssertNil(result)
+            XCTAssertTrue(store.usesManagedHostEndpoint)
+            guard case .check(let id) = handoff.state else { return XCTFail("Lost the terminal request") }
+            handoff.acknowledge(id)
+            XCTAssertEqual(handoff.state, .ready)
+        }
     }
     #endif
 
@@ -119,6 +146,62 @@ final class OpenCodeTerminalTests: XCTestCase {
                                        ["opencode", "setup", source == .local ? "local" : "auto", "--json"]])
                 XCTAssertEqual(result, .unconfirmed)
             }
+        }
+    }
+
+    func testCancellationNeedsReviewOnlyOnceTheSetupCommandMayHaveStarted() async throws {
+        let root = try project()
+        for source in [OpenCodeSource.local, .paid] {
+            for duringHelp in [true, false] {
+                let handoff = OpenCodeHandoff()
+                var calls = [[String]]()
+                let result = await Task { @MainActor in
+                    await handoff.request(current: { true }) {
+                        await OpenCodeTerminal.open(source, in: root, current: { true }, authorize: {},
+                                                    locate: { "/fixture" }) { _, command in
+                            calls.append(command.arguments)
+                            if calls.count == 1 && !duringHelp { return self.help }
+                            withUnsafeCurrentTask { $0?.cancel() }
+                            return self.help
+                        }
+                    }
+                }.value
+                XCTAssertNil(result)
+                XCTAssertEqual(handoff.needsCheck, !duringHelp)
+                XCTAssertEqual(calls.count, duringHelp ? 1 : 2)
+                if duringHelp { XCTAssertEqual(handoff.state, .ready) }
+            }
+        }
+    }
+
+    func testOnlyTheCurrentAcknowledgementAllowsAnotherRequest() async throws {
+        let handoff = OpenCodeHandoff()
+        func duplicate() async {
+            let result = await handoff.request(current: { true }) {
+                XCTFail("Repeated a terminal request")
+                return .requested
+            }
+            XCTAssertNil(result)
+        }
+        var previous: UUID?
+        for _ in 0..<2 {
+            let result = await handoff.request(current: { true }) {
+                XCTAssertEqual(handoff.state, .waiting)
+                await duplicate()
+                return .unconfirmed
+            }
+            XCTAssertNil(result)
+            guard case .check(let id) = handoff.state else { return XCTFail("Missing review") }
+            if let previous { handoff.acknowledge(previous) }
+            await duplicate()
+            XCTAssertEqual(handoff.state, .check(id))
+            handoff.acknowledge(id)
+            previous = id
+        }
+        for outcome in [OpenCodeTerminal.Status.manual, .changed, .outsideSession, .blocked, .busy, .reviewRequired, .requested] {
+            let result = await handoff.request(current: { true }) { outcome }
+            XCTAssertEqual(result, outcome)
+            XCTAssertEqual(handoff.state, .ready)
         }
     }
 

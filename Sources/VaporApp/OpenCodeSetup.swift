@@ -48,20 +48,42 @@ struct OpenCodeSetup: View {
     }
 
     var body: some View {
+        let visit = store.windowToolVisit
         if store.usesManagedHostEndpoint {
             VStack(alignment: .leading, spacing: 5) {
                 Text("Use OpenCode in Terminal")
                     .font(VaporFont.regular(13)).foregroundStyle(VaporTheme.ink)
-                Text(instructions)
-                    .font(VaporFont.reading(11.5))
-                    .foregroundStyle(result?.copied == false ? VaporTheme.warn : VaporTheme.inkMuted)
-                    .fixedSize(horizontal: false, vertical: true)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 8) { sources }.fixedSize()
-                    VStack(alignment: .leading, spacing: 6) { sources }
+                switch store.openCodeHandoff.state {
+                case .ready:
+                    Text(instructions)
+                        .foregroundStyle(result?.copied == false ? VaporTheme.warn : VaporTheme.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { sources }.fixedSize()
+                        VStack(alignment: .leading, spacing: 6) { sources }
+                    }
+                case .waiting:
+                    Text("Waiting for a reply from Terminal…")
+                case .check(let request):
+                    Text("A terminal may have opened. Check Terminal before trying again.")
+                        .foregroundStyle(VaporTheme.warn)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("vapor.opencode.result")
+                    Text("If OpenCode is waiting, continue in that window.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button("I checked Terminal") {
+                        guard store.usesManagedHostEndpoint, visit == store.windowToolVisit else { return }
+                        store.openCodeHandoff.acknowledge(request)
+                    }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    .accessibilityIdentifier("vapor.opencode.checked")
                 }
             }
+            .font(VaporFont.reading(11.5))
+            .foregroundStyle(VaporTheme.inkMuted)
             .accessibilityElement(children: .contain)
+            .onChange(of: visit) { _, _ in result = nil }
+            .onChange(of: store.openCodeHandoff.state) { _, _ in result = nil }
             .onDisappear { result = nil }
         }
     }
@@ -74,8 +96,9 @@ struct OpenCodeSetup: View {
     // spec[impl ui.button.effect]
     private func copyButton(_ source: Source) -> some View {
         let copied = result?.source == source && result?.copied == true
-        return Button {
-            guard store.usesManagedHostEndpoint else { return }
+        return Button { [visit = store.windowToolVisit] in
+            guard store.usesManagedHostEndpoint, visit == store.windowToolVisit,
+                  store.openCodeHandoff.state == .ready else { return }
             result = (source, write(source.command))
         } label: {
             HStack(spacing: 5) {
