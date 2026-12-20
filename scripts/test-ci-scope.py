@@ -1443,16 +1443,27 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("waitForEditor(remaining)", wait)
         self.assertNotRegex(stable + wait, r"\.tap\(|tapSheetTarget\(")
         self.assertNotRegex(wait, r"\b(?:for|while|repeat)\b")
-        confirmed = source.split("private func stagedSelection(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("guard pressConfirmedButton(button, in: app, phase", source)
+        confirmed = source.split("private func shareSelection(", 1)[1].split("\n    }", 1)[0]
         for gate in ("app.state == .runningForeground", "try? app.snapshot()", "element.label == excerpt",
-                     "element.elementType == .alert", "!element.isEnabled", "vapor.share.cancel", "vapor.share.save"):
+                     "element.elementType == .alert", "element.isEnabled == (state == .ready)",
+                     "vapor.share.cancel", "vapor.share.save", "matches == 1 && saved == 1 && cancel == 1"):
             self.assertIn(gate, confirmed)
         finish = source.split("private func finishShare(", 1)[1].split("\n    }", 1)[0]
-        self.assertEqual(finish.count("tapSheetTarget("), 1)
-        self.assertNotIn(".tap()", finish)
+        self.assertEqual(finish.count("pressConfirmedButton(button, in: app, phase"), 1)
+        self.assertNotRegex(finish, r"\.(?:tap|press)\(|tapSheetTarget\(|\b(?:while|repeat)\b")
+        self.assertNotIn("excerpt: String?", finish)
+        checks = ["guard button.wait(", "prompt.wait(", "guard pressConfirmedButton(",
+                  "shareSelection(excerpt, in: app, state: .ready)", "else { return false }",
+                  "waitForShareReturn(", "shareSelection(excerpt, in: app, state: .staged)"]
+        positions = [finish.index(check) for check in checks]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(source.count("guard finishShare("), 4)
         self.assertIn("bothGone: { !save.exists && !cancel.exists }", finish)
         self.assertIn('phase: "Save link", excerpt: address', source)
         self.assertIn('phase: "Save note", excerpt: text', source)
+        self.assertIn('phase: "Cancel note", excerpt: text', source)
+        self.assertIn('phase: "Cancel link", excerpt: address', source)
         self.assertIn("checkShareTiming()", source.split("func testOnlyAnUnchangedActivityRowGetsOneMoreSelection()", 1)[1].split("\n    }", 1)[0])
 
     def test_share_link_supplies_one_url_and_separate_local_metadata(self):

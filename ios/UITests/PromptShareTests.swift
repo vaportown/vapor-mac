@@ -426,8 +426,12 @@ final class PromptShareTests: XCTestCase {
         return .ready
     }
 
-    private func stagedSelection(_ excerpt: String?, in app: XCUIApplication) -> Bool {
-        guard let excerpt, app.state == .runningForeground, let snapshot = try? app.snapshot() else { return false }
+    private enum SelectionState { case ready, staged }
+
+    // A different sheet can appear in the same place. Check the selection and
+    // both controls in a single snapshot before acting or extending the wait.
+    private func shareSelection(_ excerpt: String, in app: XCUIApplication, state: SelectionState) -> Bool {
+        guard app.state == .runningForeground, let snapshot = try? app.snapshot() else { return false }
         var pending = snapshot.children
         var matches = 0, saved = 0, cancel = 0
         while let element = pending.popLast() {
@@ -435,39 +439,48 @@ final class PromptShareTests: XCTestCase {
             if element.elementType == .alert { return false }
             if element.elementType == .staticText, element.label == excerpt { matches += 1 }
             if element.elementType == .button, element.identifier == "vapor.share.save" {
-                guard !element.isEnabled else { return false }
+                guard element.isEnabled == (state == .ready) else { return false }
                 saved += 1
             }
-            if element.elementType == .button, element.identifier == "vapor.share.cancel" { cancel += 1 }
+            if element.elementType == .button, element.identifier == "vapor.share.cancel" {
+                guard element.isEnabled else { return false }
+                cancel += 1
+            }
         }
         let accepted = matches == 1 && saved == 1 && cancel == 1 && app.state == .runningForeground
-        if accepted { print("The extension staged the selection. Waiting for the system to dismiss it.") }
+        if accepted && state == .staged { print("The extension staged the selection. Waiting for the system to dismiss it.") }
         return accepted
     }
 
-    private func finishShare(_ action: ShareAction, in app: XCUIApplication, phase: String, excerpt: String? = nil) {
+    private func finishShare(_ action: ShareAction, in app: XCUIApplication, phase: String, excerpt: String) -> Bool {
         let save = app.buttons["vapor.share.save"]
         let cancel = app.buttons["vapor.share.cancel"]
         let button = action == .save ? save : cancel
-        XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8),
-                      "\(phase) action unavailable. \(app.debugDescription)")
         let prompt = app.textViews["vapor.compose.prompt"]
-        XCTAssertTrue(prompt.wait(for: \.isHittable, toEqual: false, timeout: 8),
-                      "\(phase) did not cover the editor. \(app.debugDescription)")
-        tapSheetTarget(button, in: app, phase)
+        guard button.wait(for: \.isHittable, toEqual: true, timeout: 8),
+              prompt.wait(for: \.isHittable, toEqual: false, timeout: 8) else {
+            let failure = "\(phase) needs a visible action covering the editor."
+            diagnoseShare(failure, in: app)
+            XCTFail(failure)
+            return false
+        }
+        guard pressConfirmedButton(button, in: app, phase, current: {
+            shareSelection(excerpt, in: app, state: .ready)
+        }) else { return false }
         let result = waitForShareReturn(
             action, now: { ProcessInfo.processInfo.systemUptime },
             waitForDismissal: { button.waitForNonExistence(timeout: $0) },
-            staged: { stagedSelection(excerpt, in: app) },
+            staged: { shareSelection(excerpt, in: app, state: .staged) },
             bothGone: { !save.exists && !cancel.exists },
             waitForEditor: { prompt.wait(for: \.isHittable, toEqual: true, timeout: $0) }
         )
-        guard result != .ready else { return }
+        guard result != .ready else { return true }
         let failure = result == .extensionOpen ? "\(phase) extension did not close." : "\(phase) did not return to the editor."
         diagnoseShare(failure, in: app)
         // The last successful checkpoint and hierarchy identify the blocked
         // screen even when the remote screenshot service is also unresponsive.
         XCTFail(failure)
+        return false
     }
 
     func testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce() {
@@ -487,7 +500,7 @@ final class PromptShareTests: XCTestCase {
         assertTapTarget(save)
         XCTAssertGreaterThan(save.frame.midY, app.frame.midY, "Save \(save.frame), screen \(app.frame)")
         let address = "https://example.test/" + id + "."
-        finishShare(.save, in: app, phase: "Save link", excerpt: address)
+        guard finishShare(.save, in: app, phase: "Save link", excerpt: address) else { return }
         XCTAssertTrue(prompt.waitForExistence(timeout: 8))
         XCTAssertEqual(prompt.value as? String, "original writing")
         app.terminate()
@@ -530,13 +543,14 @@ final class PromptShareTests: XCTestCase {
 
     // spec[verify files.compose.system-share]
     func testTextShareCanBeCancelledAndThenAddedUsingTheNormalSessionsEntry() {
-        let (app, _) = compose()
+        let (app, id) = compose()
         let review = app.buttons["Review shared item"]
         let add = app.buttons["vapor.share.add"]
         let prompt = app.textViews["vapor.compose.prompt"]
         let text = "A note from the share sheet."
+        let address = "https://example.test/" + id + "."
         chooseVapor(.text, in: app, phase: "Cancel note")
-        finishShare(.cancel, in: app, phase: "Cancel note")
+        guard finishShare(.cancel, in: app, phase: "Cancel note", excerpt: text) else { return }
         app.terminate()
         app.launch()
         openComposer(in: app, after: "cancel-note",
@@ -545,10 +559,10 @@ final class PromptShareTests: XCTestCase {
         XCTAssertEqual(prompt.value as? String ?? "", "", "Cancel changed the empty draft.")
         XCTAssertFalse(add.exists, "Cancel must leave the draft without a shared item to add.")
         chooseVapor(.text, in: app, phase: "Save note")
-        finishShare(.save, in: app, phase: "Save note", excerpt: text)
+        guard finishShare(.save, in: app, phase: "Save note", excerpt: text) else { return }
         // A pending selection survives cancellation of a different share.
         chooseVapor(.link, in: app, phase: "Cancel link")
-        finishShare(.cancel, in: app, phase: "Cancel link")
+        guard finishShare(.cancel, in: app, phase: "Cancel link", excerpt: address) else { return }
         app.terminate()
         app.launchEnvironment["VAPOR_IOS_SAMPLE_SHARE"] = "review"
         app.launch()
