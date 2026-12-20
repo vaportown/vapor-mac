@@ -146,8 +146,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "At 4dd3dc50 I traced the sample link through ShareViewController and IOSSessionsView to PromptShareTransfer.append. The unchanged prompt stays under review until Add to draft. The three link checkpoints show one URL after restart. Both lanes passed in 50592568891. In 50595763756 the link lane passed but the text lane exposed an empty collection for over 35 seconds before Vapor and More appeared. The same total wait now goes to the actual destinations before stable tap checks. The source opens once and the extension still checks cancellation and the complete result after relaunch. All 65 runner checks, the Swift 6 type check and the earlier 41 Mac draft tests passed. Dedicated simulator checks cover the revised path.",
-    "fingerprint": "87f9d9271879bf95b2468b2a73d89c57710c4c17e730674e5fe89d5e39d931c1"
+    "evidence": "I traced PromptShareTests, ShareSelection.save, the share extension and the draft review. In iOS job 156258188386 the selected link remained visible and Save disabled after the one touch. Saving can disable that button with the excerpt present only after the inbox stores the selection. In 156260526410 the first complete 159 by 48 frame arrived late. Swift 6 checked all UI tests and a synthetic clock covered the original and cold budgets, changed frames and cancellation. All 73 scope checks passed. The hosted share and share-text lanes check dismissal, the original prompt, review before adding, and one copy after restart.",
+    "fingerprint": "5366bd6177651560bccdc57fbc5a2427a45b65818176e039931b9fff01511b12"
   },
   "shortcut.notation": {
     "assessment": "supported",

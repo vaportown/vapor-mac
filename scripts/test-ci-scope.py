@@ -1295,6 +1295,38 @@ class CIScopeTests(unittest.TestCase):
             self.assertIn('openComposer(in: app, after: "' + phase + '"', source)
         self.assertIn('_ = newSession(in: app, after: "add-note")', source)
 
+    def test_share_cold_source_and_acknowledged_save_are_read_only(self):
+        source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
+        production = (ROOT / "ios/Share/ShareViewController.swift").read_text()
+        self.assertLess(production.index("try inbox.stage("), production.index("saved = true"))
+        self.assertIn(".disabled(model.excerpt == nil || model.saved)", production)
+        self.assertIn("private func settledActivity(", source)
+        stable = source.split("private func settledActivity(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("source && first && ready != nil", stable)
+        self.assertIn("window == previous.window", stable)
+        self.assertIn("let limit = start + 90", stable)
+        self.assertIn("source: minimumSide != nil", source)
+        self.assertIn("private func waitForShareReturn(", source)
+        wait = source.split("private func waitForShareReturn(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("let limit = start + 100", wait)
+        self.assertIn("action == .save ? 40 : 20", wait)
+        self.assertIn("guard action == .save, now() < limit, staged()", wait)
+        self.assertIn("guard bothGone()", wait)
+        self.assertIn("waitForEditor(remaining)", wait)
+        self.assertNotRegex(stable + wait, r"\.tap\(|tapSheetTarget\(")
+        self.assertNotRegex(wait, r"\b(?:for|while|repeat)\b")
+        confirmed = source.split("private func stagedSelection(", 1)[1].split("\n    }", 1)[0]
+        for gate in ("app.state == .runningForeground", "try? app.snapshot()", "element.label == excerpt",
+                     "element.elementType == .alert", "!element.isEnabled", "vapor.share.cancel", "vapor.share.save"):
+            self.assertIn(gate, confirmed)
+        finish = source.split("private func finishShare(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(finish.count("tapSheetTarget("), 1)
+        self.assertNotIn(".tap()", finish)
+        self.assertIn("bothGone: { !save.exists && !cancel.exists }", finish)
+        self.assertIn('phase: "Save link", excerpt: address', source)
+        self.assertIn('phase: "Save note", excerpt: text', source)
+        self.assertIn("checkShareTiming()", source.split("func testOnlyAnUnchangedActivityRowGetsOneMoreSelection()", 1)[1].split("\n    }", 1)[0])
+
     def test_share_link_supplies_one_url_and_separate_local_metadata(self):
         fixture = (ROOT / "Sources/VaporIOS/IOSSessionsView.swift").read_text()
         link = fixture.split('private struct SampleLinkSheet:', 1)[-1].split('#endif', 1)[0]
