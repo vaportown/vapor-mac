@@ -2,6 +2,13 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.109
+
+- Close a side-by-side session immediately so the previous reply clears as the grid expands.
+- In General, review a project folder before opening OpenCode setup in Terminal with a compatible Vapor CLI. Choose local Ollama or separately billed OpenRouter. Your draft stays in Vapor.
+- Read the request above the reply. Repeated summaries appear once, with earlier chapters folded until you ask for them. Open Session details to start a new browser tab or manage iPhone access. Questions, existing tabs and permission requests stay in view.
+- Short messages fit their text on the right of a conversation. The latest result stands out above the reply field, with quieter chapter context and the original text still available.
+
 ## 0.14.108
 
 - New installations include Vapor 0.7.81. OpenCode setup keeps your draft when you cancel. If the first local model is incompatible, you can choose another installed model.

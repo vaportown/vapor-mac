@@ -1,1 +1,0 @@
-- In General, review a project folder before opening OpenCode setup in Terminal with a compatible Vapor CLI. Choose local Ollama or separately billed OpenRouter. Your draft stays in Vapor.
