@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "Map e2000b3f. Pinned vlint 0.9.3 listed 93 journeys and 44 commands. Checked documented names, source files, VLINT_WALK_DIR writers, 18 session-window images, three composer images and 210 iPhone checkpoints in the iOS 17 and 26 plans. Version 2 and a missing action failed. A note and an extra step passed. With the revised panel, seven synthetic Mac journeys passed with 76 distinct images. The keyboard replay rejected the blank grid reader and both corrected reader images matched their prior pixels. Visible and simulator runs stay on dedicated runners.",
-    "fingerprint": "a144fdb6cef471e9b4f47640763442e3da13d54569c9776cd730eaa7689bd38c"
+    "evidence": "Checked the paired 320, 360 and 560 point readers including request order, selection, retained draft, one visible result and explicit session details. Seven pinned offscreen journeys passed, covering 94 distinct images across the five shared outputs. The retained reading position, late edits, current browser request, first local question and access withdrawal all remained covered. Verified editor, browser, approvals and store tests against the integrated reader. The following main update 387992fb changes only iPhone recovery tests.",
+    "fingerprint": "5a69d0786d246e86d46c2fdaf81bc55dded2de08dc1a5c6369a12d23f8e19942"
   },
   "mac.minimum": {
     "assessment": "supported",
