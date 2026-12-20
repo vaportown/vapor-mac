@@ -630,19 +630,22 @@ private final class IOSTabStub: URLProtocol {
         let bounds = CGRect(x: 30, y: 50, width: 320, height: 600)
         let row = CGRect(x: 46, y: 178, width: 288, height: 44)
         func center(_ frame: CGRect) -> CGVector? {
-            sheetSwitchCenter(frame, in: bounds, confirming: frame)
+            sheetControlCenter(frame, in: bounds, confirming: frame)
         }
         let point = try XCTUnwrap(center(row))
         XCTAssertEqual(point.dx, 0.5)
         XCTAssertEqual(point.dy, 0.5)
+        let button = CGRect(x: 60, y: 293, width: 137, height: 44)
+        XCTAssertEqual(center(button), point)
+        XCTAssertNil(sheetControlCenter(button, in: bounds, confirming: button.offsetBy(dx: 1, dy: 0)))
         XCTAssertNil(center(row.insetBy(dx: 0, dy: 1)))
         XCTAssertNil(center(row.offsetBy(dx: 0, dy: -129)))
         XCTAssertNil(center(row.offsetBy(dx: 17, dy: 0)))
         XCTAssertNil(center(row.offsetBy(dx: 180, dy: 0)))
         XCTAssertNil(center(.zero))
-        XCTAssertNil(sheetSwitchCenter(row, in: .null, confirming: row))
-        XCTAssertNil(sheetSwitchCenter(row, in: bounds, confirming: nil))
-        XCTAssertNil(sheetSwitchCenter(row, in: bounds, confirming: row.offsetBy(dx: 0, dy: 1)))
+        XCTAssertNil(sheetControlCenter(row, in: .null, confirming: row))
+        XCTAssertNil(sheetControlCenter(row, in: bounds, confirming: nil))
+        XCTAssertNil(sheetControlCenter(row, in: bounds, confirming: row.offsetBy(dx: 0, dy: 1)))
     }
 
     func testSessionRowNeedsTwoCompleteReadsBeforeTheDeadline() {

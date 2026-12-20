@@ -977,19 +977,26 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("return XCTFail(", flow)
         helpers = (ROOT / "ios/UITests/TapTarget.swift").read_text()
         control = helpers.split("func pressSheetSwitchOn(", 1)[1].split("\n}", 1)[0]
-        self.assertNotRegex(control, r"\.tap\(|\.isHittable")
+        self.assertNotRegex(control, r"\.(?:tap|press)\(|\.isHittable")
+        self.assertEqual(control.count("pressSheetCenter("), 1)
+        for guard in ("try? control.snapshot()", "row.elementType == .switch",
+                      "row.isEnabled", 'row.value as? String == "0"'):
+            self.assertIn(guard, control)
+
+    def test_live_control_center_fails_closed_before_the_single_press(self):
+        helpers = (ROOT / "ios/UITests/TapTarget.swift").read_text()
+        control = helpers.split("func pressSheetCenter(", 1)[1].split("\n}", 1)[0]
+        self.assertNotRegex(control, r"\.tap\(|\.isHittable|window\.coordinate\(")
         self.assertEqual(control.count(".press("), 1)
-        self.assertNotIn("window.coordinate(", control)
-        self.assertIn("control.coordinate(withNormalizedOffset: point).press(forDuration: 0.15)", control)
-        self.assertIn("return false", control)
-        before = control.split(".press(forDuration: 0.15)")[0]
-        self.assertLess(len(before), len(control))
-        for guard in ("measureSheetTarget(", "app.state == .runningForeground", "try? control.snapshot()",
-                      "row.elementType == .switch", "row.isEnabled", 'row.value as? String == "0"',
-                      "result.stable", "sheetSwitchCenter(frame, in: window.frame, confirming: readyFrame())"):
-            self.assertIn(guard, before)
-        point = helpers.split("func sheetSwitchCenter(", 1)[1].split("\n}", 1)[0]
-        for check in ("current == frame", "bounds.contains(frame)", "CGVector(dx: 0.5, dy: 0.5)"):
+        step = 0
+        for guard in ("app.state == .runningForeground", "measureSheetTarget(", "read: readyFrame",
+                      "result.stable", "current()", "sheetControlCenter(frame, in: window.frame, confirming: readyFrame())",
+                      "return false", "control.coordinate(withNormalizedOffset: point).press(forDuration: 0.15)",
+                      "return true"):
+            step = control.index(guard, step) + len(guard)
+        point = helpers.split("func sheetControlCenter(", 1)[1].split("\n}", 1)[0]
+        for check in ("current == frame", "bounds.contains(frame)", "min(frame.width, frame.height)",
+                      "CGVector(dx: 0.5, dy: 0.5)"):
             self.assertIn(check, point)
 
     def test_a_cold_toolbar_snapshot_precedes_every_live_hit_query(self):
@@ -1707,19 +1714,20 @@ class CIScopeTests(unittest.TestCase):
     def test_access_settings_opens_from_the_unavailable_card_in_one_touch(self):
         source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
         flow = source.split('capture("ios-access-retry")', 1)[1].split('capture("ios-settings-retry")', 1)[0]
-        self.assertEqual(flow.count("tapSheetTarget("), 1)
-        self.assertNotIn(".tap()", flow)
-        self.assertNotIn(".press(", flow)
-        self.assertNotIn("sleep(", flow)
+        self.assertEqual(flow.count("pressConfirmedButton("), 1)
+        self.assertNotRegex(flow, r"\.(?:tap|press)\(|tapSheetTarget\(|sleep\(")
         helper = (ROOT / "ios/UITests/TapTarget.swift").read_text()
-        touch = helper.split("func tapSheetTarget(", 1)[1].split("\n}", 1)[0]
-        self.assertIn("briefPress: Bool = false", touch)
-        self.assertIn("if briefPress { point.press(forDuration: 0.15) } else { point.tap() }", touch)
-        self.assertEqual(touch.count(".press("), 1)
-        self.assertEqual(touch.count(".tap()"), 1)
+        touch = helper.split("func pressConfirmedButton(", 1)[1].split("\n}", 1)[0]
+        self.assertNotRegex(touch, r"\.(?:tap|press)\(|window\.coordinate\(")
+        self.assertEqual(touch.count("pressSheetCenter("), 1)
+        step = 0
+        for check in ("current: current", "try? control.snapshot()", "row.elementType == .button",
+                      "row.isEnabled", "row.frame", "app.frame.contains(frame)", "control.isHittable"):
+            step = touch.index(check, step) + len(check)
         position = 0
         for step in ('button("ios.access.settings")', 'app.state == .runningForeground', "sessions.isSelected",
-                     "unavailable.exists", "settings.isEnabled", "tapSheetTarget(settings,", "briefPress: true",
+                     "unavailable.exists", "settings.isEnabled", 'guard pressConfirmedButton(settings,',
+                     "sessions.isSelected && unavailable.exists", 'capture("ios-access-settings-unavailable")', 'return',
                      '["ios.settings.planStatus"]',
                      "guard plan.waitForExistence(timeout: 5)", 'capture("ios-access-settings-failed")',
                      "return XCTFail", 'XCTAssertTrue(app.buttons["vapor.compact.tab.settings"].isSelected)',

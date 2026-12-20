@@ -99,27 +99,48 @@ func checkFormFocus(_ field: XCUIElement, text: String, in app: XCUIApplication,
     XCTAssertEqual(field.value as? String, text, file: file, line: line)
 }
 
+// After a screenshot the simulator has accepted a Window press while
+// the named control stayed unchanged. Keep the element through activation.
+@MainActor
+func pressConfirmedButton(_ control: XCUIElement, in app: XCUIApplication, _ name: String,
+                          current: () -> Bool, file: StaticString = #filePath, line: UInt = #line) -> Bool {
+    pressSheetCenter(control, in: app, name, current: current, file: file, line: line) {
+        guard let row = try? control.snapshot(), row.elementType == .button, row.isEnabled else { return nil }
+        let frame = row.frame
+        guard !frame.isEmpty, !frame.isInfinite, min(frame.width, frame.height) + 1e-9 >= 44,
+              app.frame.contains(frame), control.isHittable else { return nil }
+        return frame
+    }
+}
+
 // VaporToggleStyle draws one full-row button but exposes a switch to VoiceOver.
-// Bind the press to that switch. After a slow capture a press on its old Window
-// coordinate can be synthesized without changing the switch. Avoid an extra
-// isHittable query on the separate accessibility representation.
+// Avoid a live hit query on the separate accessibility representation.
 @MainActor
 func pressSheetSwitchOn(_ control: XCUIElement, in app: XCUIApplication, _ name: String,
                         file: StaticString = #filePath, line: UInt = #line) -> Bool {
+    pressSheetCenter(control, in: app, name, current: { true }, file: file, line: line) {
+        guard let row = try? control.snapshot(), row.elementType == .switch,
+              row.isEnabled, row.value as? String == "0" else { return nil }
+        return row.frame
+    }
+}
+
+@MainActor
+private func pressSheetCenter(_ control: XCUIElement, in app: XCUIApplication, _ name: String,
+                              current: () -> Bool, file: StaticString, line: UInt, read: () -> CGRect?) -> Bool {
     let window = app.windows.firstMatch
     func readyFrame() -> CGRect? {
-        guard app.state == .runningForeground, let row = try? control.snapshot(),
-              row.elementType == .switch, row.isEnabled, row.value as? String == "0" else { return nil }
-        return row.frame
+        guard app.state == .runningForeground else { return nil }
+        return read()
     }
     let result = measureSheetTarget(
         now: { ProcessInfo.processInfo.systemUptime },
         pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) },
         read: readyFrame
     )
-    guard result.stable, let frame = result.frame,
-          let point = sheetSwitchCenter(frame, in: window.frame, confirming: readyFrame()) else {
-        XCTFail("\(name) needs a stable, enabled, visible 44-point switch that is off. Last frame \(String(describing: result.frame)).",
+    guard result.stable, let frame = result.frame, current(),
+          let point = sheetControlCenter(frame, in: window.frame, confirming: readyFrame()) else {
+        XCTFail("\(name) needs a stable, enabled, visible 44-point control. Last frame \(String(describing: result.frame)).",
                 file: file, line: line)
         return false
     }
@@ -127,7 +148,7 @@ func pressSheetSwitchOn(_ control: XCUIElement, in app: XCUIApplication, _ name:
     return true
 }
 
-func sheetSwitchCenter(_ frame: CGRect, in bounds: CGRect, confirming current: CGRect?) -> CGVector? {
+func sheetControlCenter(_ frame: CGRect, in bounds: CGRect, confirming current: CGRect?) -> CGVector? {
     guard current == frame, !frame.isEmpty, !frame.isInfinite, !bounds.isEmpty, !bounds.isInfinite,
           bounds.contains(frame), min(frame.width, frame.height) + 1e-9 >= 44 else { return nil }
     return CGVector(dx: 0.5, dy: 0.5)
