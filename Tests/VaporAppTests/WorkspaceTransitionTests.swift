@@ -31,6 +31,13 @@ final class WorkspaceTransitionTests: XCTestCase {
                page.bounds.height > scroll.contentView.bounds.height + 360 { return [scroll] }
             return view.subviews.flatMap(panes)
         }
+        func reply(in view: NSView) -> NSTextView? {
+            if let text = view as? NSTextView, text.string.contains("Passed step ") { return text }
+            for child in view.subviews {
+                if let text = reply(in: child) { return text }
+            }
+            return nil
+        }
         scene.store.summaries.installFixture([scene.replies[0]], store: scene.store)
         for _ in 0..<8 {
             host.layoutSubtreeIfNeeded()
@@ -47,9 +54,10 @@ final class WorkspaceTransitionTests: XCTestCase {
         let initial = list.contentView.bounds.minY
         XCTAssertEqual(initial, 36, accuracy: 1)
 
-        func widths(from start: CGFloat) async throws -> [CGFloat] {
+        func widths(from start: CGFloat, closing reader: NSScrollView? = nil) async throws -> [CGFloat] {
             var seen = [start]
             var readerEdges: [CGFloat] = []
+            var coveredGrid = false
             let deadline = ContinuousClock.now + .milliseconds(650)
             repeat {
                 host.layoutSubtreeIfNeeded()
@@ -58,8 +66,15 @@ final class WorkspaceTransitionTests: XCTestCase {
                    let reader = panes(in: host).first(where: { $0 !== list }) {
                     readerEdges.append(reader.convert(reader.bounds, to: host).maxX)
                 }
+                // A dismissed conversation must leave the visible view tree
+                // by the first layout that returns its space to the grid.
+                if let reader, page.frame.width == width, reader.isDescendant(of: host),
+                   !reader.isHiddenOrHasHiddenAncestor {
+                    coveredGrid = true
+                }
                 try await Task.sleep(for: .milliseconds(8))
             } while ContinuousClock.now < deadline
+            XCTAssertFalse(coveredGrid, "The dismissed reader still covers the restored grid.")
             if model.panelSelection != nil {
                 // The reader must be in reach as soon as its long reply mounts.
                 let edge = try XCTUnwrap(readerEdges.last)
@@ -79,10 +94,19 @@ final class WorkspaceTransitionTests: XCTestCase {
         XCTAssertLessThan(split, width - 200)
         XCTAssertEqual(opening, [width, split])
         XCTAssertEqual(model.panelSelection, scene.tasks[0].hostIdentity)
+        let reader = try XCTUnwrap(panes(in: host).first(where: { $0 !== list }))
+        let text = try XCTUnwrap(reply(in: reader))
+        let selection = NSRange(location: 0, length: 6)
+        XCTAssertTrue(window.makeFirstResponder(text))
+        text.setSelectedRange(selection)
+        XCTAssertTrue(window.firstResponder === text)
+        XCTAssertEqual(text.selectedRange(), selection)
         model.request(.list(clearSelection: true), store: scene.store)
-        let closing = try await widths(from: split)
+        let closing = try await widths(from: split, closing: reader)
         XCTAssertEqual(page.frame.width, width, accuracy: 1)
         XCTAssertEqual(closing, [split, width])
         XCTAssertNil(model.panelSelection)
+        XCTAssertFalse(text.isDescendant(of: host))
+        XCTAssertFalse(window.firstResponder === text)
     }
 }
