@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "Map e2000b3f. Pinned vlint 0.9.3 listed 93 journeys and 44 commands. Checked documented names, source files, VLINT_WALK_DIR writers, 18 session-window images, three composer images and 210 iPhone checkpoints in the iOS 17 and 26 plans. Version 2 and a missing action failed. A note and an extra step passed. With the revised panel, seven synthetic Mac journeys passed with 76 distinct images. The keyboard replay rejected the blank grid reader and both corrected reader images matched their prior pixels. Visible and simulator runs stay on dedicated runners.",
-    "fingerprint": "a144fdb6cef471e9b4f47640763442e3da13d54569c9776cd730eaa7689bd38c"
+    "evidence": "The offscreen Mac Settings, Welcome and session chapter journeys passed all 50 checkpoints. Inspected fresh reviews at 380, 320 and 552 points. With Claude unavailable, no additional source or backup is selected on entry, a local-only review excludes OpenRouter and reverse toggle order still displays Codex, Antigravity, OpenCode. The fixture fails on any write. The legacy host review still offers originals without backup controls. Seven focused suites passed 148 tests.",
+    "fingerprint": "61ec05bb2f244eafd3e06984b918bc967175d62d74db7b8ef6a059e049ec4ed1"
   },
   "mac.minimum": {
     "assessment": "supported",
