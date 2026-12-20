@@ -85,7 +85,7 @@ final class CompanionRecoveryTests: XCTestCase {
     }
 
     /// Changing either receipt can move the message field.
-    /// Resolve the new layout before the one tap. Never type a second time.
+    /// Resolve the new layout before the one tap. Never replay a typed piece.
     private func typeMessage(_ text: String, stage: String, file: StaticString = #filePath, line: UInt = #line) {
         let prompt = app.textFields["ios.input.text"]
         let keyboard = app.keyboards.firstMatch
