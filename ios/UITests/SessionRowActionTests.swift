@@ -870,11 +870,47 @@ final class SessionRowActionTests: XCTestCase {
         openAppsFromFoldedHeader(in: app)
         expandAndScan()
         review()
-        checkpoint("ios-layout-review", in: app) { scope.exists && preview[1].exists && use.isEnabled }
-        tap("ios.layout.change")
-        XCTAssertTrue(issue.waitForExistence(timeout: 12))
-        XCTAssertTrue(issue.label.contains("Your tabs are unchanged"))
-        checkpoint("ios-layout-changed", in: app) { issue.exists && !use.exists && !preview[0].exists }
+        let change = app.buttons["ios.layout.change"]
+        let retry = app.buttons["ios.design.retry"]
+        func reviewing() -> Bool {
+            scope.exists && preview[1].exists && use.exists && use.isEnabled && !issue.exists &&
+                change.exists && change.isEnabled && change.value as? String == "Under review"
+        }
+        checkpoint("ios-layout-review", in: app, check: reviewing)
+        guard app.state == .runningForeground,
+              let reviewFrame = assertSheetTarget(change, "Change tabs on Mac"), app.windows.firstMatch.frame.contains(reviewFrame),
+              change.label == "Change tabs on Mac", reviewing() else {
+            checkpoint("ios-layout-lost-review", in: app)
+            return XCTFail("Expected the reviewed tabs and the test Mac’s change button.")
+        }
+        change.tap()
+        // The test Mac can acknowledge the tap before the phone checks its
+        // next page. Only the withdrawn review and a fresh scan complete it.
+        func revoked() -> Bool {
+            issue.exists && issue.label.contains("Your tabs are unchanged") &&
+                !use.exists && !change.exists && !scope.exists && preview.allSatisfy { !$0.exists } &&
+                retry.exists && retry.isEnabled && retry.isHittable
+        }
+        let withdrawn = app.buttons.matching(identifier: "ios.layout.change")
+            .matching(NSPredicate(format: "value == %@", "Changed on Mac")).firstMatch
+        var acknowledged = false
+        let changed = waitForSheetValue(
+            "Scan a new code", timeout: 18,
+            now: { ProcessInfo.processInfo.systemUptime },
+            pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: $0)) },
+            read: {
+                guard app.state == .runningForeground else { return nil }
+                if withdrawn.exists { acknowledged = true }
+                guard revoked() else { return nil }
+                return retry.label
+            }
+        )
+        guard changed else {
+            checkpoint("ios-layout-did-not-change", in: app)
+            return XCTFail(acknowledged ? "The Mac changed its tabs but the phone did not retire the review."
+                : "The phone did not show the changed tabs or acknowledge the Mac action.")
+        }
+        checkpoint("ios-layout-changed", in: app) { revoked() && retry.label == "Scan a new code" }
         tap("ios.design.retry")
         review()
         apply()

@@ -1239,6 +1239,30 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('toEqual: "Current turn"', helper)
         self.assertIn('app.buttons["ios.preview.next"]', helper)
 
+    def test_tab_change_uses_the_reviewed_button_once_and_waits_for_actual_revocation(self):
+        preview = (ROOT / "Sources/VaporIOS/IOSAppDesign.swift").read_text()
+        self.assertIn('Button("Change tabs on Mac") { withdrawn = true }', preview)
+        self.assertIn('accessibilityValue(Text(withdrawn ? "Changed on Mac" : "Under review"))', preview)
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        test = source.split("func testReviewSessionTabsAfterAChangeAndKeepPersonalEdits()", 1)[1].split("\n    }", 1)[0]
+        steps = test.split("        review()\n", 1)[1].split('tap("ios.design.retry")', 1)[0]
+        self.assertEqual(steps.count(".tap()"), 1)
+        self.assertNotRegex(steps, r"\b(?:while|repeat|tapSheetTarget)\b|(?<!\.)\btap\(")
+        before, after = steps.split("change.tap()", 1)
+        for check in ('app.buttons["ios.layout.change"]', 'checkpoint("ios-layout-review"', "scope.exists",
+                      "use.isEnabled", "change.isEnabled", 'change.value as? String == "Under review"',
+                      "!issue.exists", "app.state == .runningForeground", "assertSheetTarget(change,",
+                      "frame.contains(reviewFrame)", 'change.label == "Change tabs on Mac"'):
+            self.assertIn(check, before)
+        for check in ('"Your tabs are unchanged"', "issue.exists", "!use.exists", "!change.exists",
+                      "!scope.exists", "preview.allSatisfy", "retry.isHittable", "retry.isEnabled",
+                      'waitForSheetValue(', '"Scan a new code"', "return retry.label",
+                      'checkpoint("ios-layout-did-not-change"', 'checkpoint("ios-layout-changed"', "XCTFail("):
+            self.assertIn(check, after)
+        self.assertLess(after.index("guard changed else"), after.index('checkpoint("ios-layout-changed"'))
+        self.assertNotIn("return acknowledged", after)
+        self.assertNotIn("|| acknowledged", after)
+
     def test_layout_expands_once_and_confirms_the_restricted_guide_before_editing(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         test = source.split("func testReviewSessionTabsAfterAChangeAndKeepPersonalEdits()", 1)[1].split("\n    }", 1)[0]

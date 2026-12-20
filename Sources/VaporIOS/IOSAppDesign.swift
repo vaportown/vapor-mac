@@ -246,6 +246,7 @@ struct IOSAppDesign: View {
                     Button("Change tabs on Mac") { withdrawn = true }
                         .buttonStyle(.ios(.secondary, fill: true))
                         .accessibilityIdentifier("ios.layout.change")
+                        .accessibilityValue(Text(withdrawn ? "Changed on Mac" : "Under review"))
                 }
                 #endif
             }
