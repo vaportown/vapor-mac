@@ -26,19 +26,17 @@ final class WorkspaceTransitionTests: XCTestCase {
         let model = pass.model
         let scene = pass.fixture
 
-        func grid(in view: NSView) -> NSScrollView? {
+        func panes(in view: NSView) -> [NSScrollView] {
             if let scroll = view as? NSScrollView, let page = scroll.documentView,
-               page.bounds.height > scroll.contentView.bounds.height + 360 { return scroll }
-            for child in view.subviews {
-                if let match = grid(in: child) { return match }
-            }
-            return nil
+               page.bounds.height > scroll.contentView.bounds.height + 360 { return [scroll] }
+            return view.subviews.flatMap(panes)
         }
+        scene.store.summaries.installFixture([scene.replies[0]], store: scene.store)
         for _ in 0..<8 {
             host.layoutSubtreeIfNeeded()
             try await Task.sleep(for: .milliseconds(8))
         }
-        let list = try XCTUnwrap(grid(in: host))
+        let list = try XCTUnwrap(panes(in: host).first)
         let page = try XCTUnwrap(list.documentView)
         // Keep the first card fully visible. Changing the number of columns
         // intentionally reveals a clipped selection.
@@ -51,11 +49,22 @@ final class WorkspaceTransitionTests: XCTestCase {
 
         func widths(from start: CGFloat) async throws -> [CGFloat] {
             var seen = [start]
+            var readerEdges: [CGFloat] = []
             let deadline = ContinuousClock.now + .milliseconds(650)
-            while ContinuousClock.now < deadline {
-                try await Task.sleep(for: .milliseconds(8))
+            repeat {
                 host.layoutSubtreeIfNeeded()
                 if seen.last != page.frame.width { seen.append(page.frame.width) }
+                if model.panelSelection != nil,
+                   let reader = panes(in: host).first(where: { $0 !== list }) {
+                    readerEdges.append(reader.convert(reader.bounds, to: host).maxX)
+                }
+                try await Task.sleep(for: .milliseconds(8))
+            } while ContinuousClock.now < deadline
+            if model.panelSelection != nil {
+                // The reader must be in reach as soon as its long reply mounts.
+                let edge = try XCTUnwrap(readerEdges.last)
+                XCTAssertEqual(edge, host.bounds.maxX, accuracy: 1)
+                XCTAssertTrue(readerEdges.allSatisfy { abs($0 - edge) <= 1 }, "\(readerEdges)")
             }
             XCTAssertFalse(window.isVisible)
             XCTAssertTrue(list.isDescendant(of: host) && list.documentView === page)
