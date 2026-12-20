@@ -23,7 +23,9 @@ struct SessionDetailView: View {
 
     var document: VaporSmoothScrollView<some View> {
         let handleSlotAction = SessionActions.slotHandler(for: task, store: store)
-        return VaporSmoothScrollView {
+        // The prompt and its links move with this document. Embedded
+        // plug-in panels opt back into native hit testing for their own scroll.
+        return VaporSmoothScrollView(wheelTargetsViewport: true) {
             VStack(alignment: .leading, spacing: 18) {
                 let selected = model.selection == task.hostIdentity && model.panelSelection == task.hostIdentity
                 let local = store.canReadLocalChapters && store.isMainWindowOpen

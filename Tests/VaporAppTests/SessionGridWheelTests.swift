@@ -150,6 +150,61 @@ final class SessionGridWheelTests: XCTestCase {
         }
     }
 
+    // spec[ref session.timeline.chapter-reader]
+    func testSessionReaderRoutesTheWheelPastLinkedTextAndKeepsSelection() async throws {
+        _ = NSApplication.shared.setActivationPolicy(.prohibited)
+        guard NSApp.activationPolicy() == .prohibited else { return XCTFail("Expected an offscreen reader") }
+        let text = "Review https://example.invalid/build/123 on the test phone."
+        let task = TaskRecord(id: "reader", prompt: text, title: "Review release notes", provider: .codex,
+                              cwd: "/work/app", project: "app", rexSession: "fixture", state: .working,
+                              headline: "Reading files", createdAtSecs: 1, updatedAtSecs: 2)
+        let store = SnapshotRenderer.makeStore(nowSecs: 60, tasks: [task])
+        let model = MainWindowModel(defaults: nil)
+        model.select(task.hostIdentity)
+        model.openPanelNow()
+        let detail = SessionDetailView(task: task, store: store, model: model)
+        let host = NSHostingView(rootView: detail.environment(VaporOverlayCoordinator()))
+        host.sizingOptions = []
+        let size = NSRect(x: 0, y: 0, width: 380, height: 170)
+        let window = FixtureWindow(contentRect: size, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        await settle(host)
+        func paragraph(in view: NSView) -> MarkdownLinkView? {
+            if let link = view as? MarkdownLinkView, !link.chips.isEmpty { return link }
+            for child in view.subviews {
+                if let link = paragraph(in: child) { return link }
+            }
+            return nil
+        }
+        let link = try XCTUnwrap(paragraph(in: host))
+        let scroll = try XCTUnwrap(link.enclosingScrollView)
+        let document = try XCTUnwrap(scroll.documentView)
+        let clip = scroll.contentView
+        XCTAssertGreaterThan(document.frame.height, clip.bounds.height)
+        let center = NSPoint(x: link.bounds.midX, y: link.bounds.midY)
+        let y = document.convert(center, from: link).y - clip.bounds.height / 2
+        clip.scroll(to: NSPoint(x: 0, y: min(max(y, 0), document.bounds.height - clip.bounds.height)))
+        scroll.reflectScrolledClipView(clip)
+        await settle(host)
+        let point = scroll.convert(center, from: link)
+        XCTAssertTrue(link.isSelectable)
+        let selection = NSRange(location: 0, length: 6)
+        XCTAssertTrue(window.makeFirstResponder(link))
+        link.setSelectedRange(selection)
+        XCTAssertTrue(clip.hitTest(point) === link)
+        for input in try flick() {
+            window.input = input
+            XCTAssertTrue(clip.hitTest(point) === clip)
+        }
+        window.input = nil
+        XCTAssertTrue(clip.hitTest(point) === link)
+        XCTAssertTrue(window.firstResponder === link)
+        XCTAssertEqual(link.selectedRange(), selection)
+        XCTAssertFalse(window.isVisible)
+    }
+
     // spec[verify session.grid.layout]
     func testElapsedMinuteLabelsOnlyWakeWhenTheClockCrossesTheirSecond() {
         let clock = SessionScrollActivity()
