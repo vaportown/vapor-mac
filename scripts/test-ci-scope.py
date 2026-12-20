@@ -769,6 +769,9 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(re.findall(r'captureNote\("(ios-notes-[-a-z]+)"\) \{', source), notes)
                     self.assertEqual(source.count("QuestionFrame.request(name)"), 1)
                     self.assertIn('name == "ios-notes-recovered"', (ROOT / "ios/UITests/QuestionFrame.swift").read_text())
+                    for body, first in ((checks, interval[0]), (source, notes[0])):
+                        self.assertIn('addTeardownBlock { try QuestionFrame.endGroup(startingAt: "' + first + '") }',
+                                      body.split("QuestionFrame.request(name)", 1)[0])
                 groups = {"session-media": dict(media), "session-actions": dict(actions)}
                 for journey, test, shard in [
                     ("ios-nearby-folder", "testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect", "session-media"),
@@ -1975,6 +1978,10 @@ class CIScopeTests(unittest.TestCase):
         checks += [((schedule,), failure) for failure in errors]
         checks += [((review,), ""), ((review,), "missing"), ((schedule, draft), ""), ((draft, schedule), ""),
                    ((draft, schedule), "interleave")]
+        # An interrupted schedule left four outstanding frames and poisoned
+        # an independent meeting replay. Keep both directions under test.
+        for order in ((schedule, draft), (draft, schedule)):
+            checks += [(order, "ended"), (order, "ended-error")]
         layout = "SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits"
         tabs = "IOSTabScreenTests"
         viewer = tabs + "/testSharedMacTabInPortraitAndLandscape"
@@ -2025,7 +2032,10 @@ class CIScopeTests(unittest.TestCase):
                     names[1] = expected[cases[1]][0]
                 ended = failure in ("ended", "ended-error")
                 if ended:
-                    names.remove("ios-question-received")
+                    if case in cases:
+                        names.remove("ios-question-received")
+                    else:
+                        del names[2:6]
                 actions = []
 
                 def run(args, *, timeout, **options):
@@ -2050,8 +2060,8 @@ class CIScopeTests(unittest.TestCase):
                         if failure == "stale-receipt": receipt.write_bytes(b"old")
                         if failure == "interleave" and cases[0] == case and i == 1:
                             (frames / "finished").write_text("ios-forum-image-copy")
-                        if ended and name == "ios-forum-image-copy":
-                            (frames / "finished").write_text("ios-question-review")
+                        if ended and (name == "ios-forum-image-copy" or (case not in cases and i == 2)):
+                            (frames / "finished").write_text(names[0])
                         data = {"device": phone if failure != "device" else "booted",
                                 "name": name if failure != "unexpected" else names[-1], "nonce": nonce}
                         request = frames / "writing"
