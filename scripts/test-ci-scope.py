@@ -1115,14 +1115,17 @@ class CIScopeTests(unittest.TestCase):
         self.assertLess(launch.index("sourcePoint.tap()"), launch.index("waitForActivityChoices("))
         self.assertIn('app.collectionViews["activityCollectionView"]', launch)
         self.assertIn('window.otherElements["ShareSheet.RemoteContainerView"]', launch)
-        self.assertIn("waitForChoices: { choices.waitForExistence(timeout: $0) }", launch)
+        self.assertIn('choices.cells.matching(NSPredicate(format: "label IN %@", ["Vapor", "More"]))', launch)
+        self.assertIn("waitForChoices: { destinations.firstMatch.waitForExistence(timeout: $0) }", launch)
+        self.assertNotIn("more.firstMatch.waitForExistence", source)
+        self.assertLess(launch.index("let destinations ="), launch.index("sourcePoint.tap()"))
         self.assertIn("guard loaded, app.state == .runningForeground, choices.exists", launch)
         sheet = launch.split("sameRemoteSheet: {", 1)[1].split("\n            }", 1)[0]
         for check in ("app.state == .runningForeground", "window.exists", "window.frame == bounds",
                       "remote.exists", "!app.alerts.firstMatch.exists", "!save.exists", "!cancel.exists"):
             self.assertIn(check, sheet)
         helper = source.split("private func waitForActivityChoices(", 1)[1].split("\n    }", 1)[0]
-        self.assertIn("let deadline = now() + 90", helper)
+        self.assertIn("let deadline = now() + 100", helper)
         self.assertIn("if waitForChoices(40)", helper)
         self.assertLess(helper.index("guard now() < deadline, sameRemoteSheet()"),
                         helper.index("let remaining = deadline - now()"))
@@ -1374,6 +1377,14 @@ class CIScopeTests(unittest.TestCase):
         self.assertLess(helper.index("tapSheetTarget("), helper.index("keyboard.waitForExistence"))
         self.assertLess(helper.index("keyboard.waitForExistence"), helper.index(".typeText("))
         self.assertLess(helper.index(".typeText("), helper.index("value == %@"))
+        self.assertLess(helper.index("typeOnce(text)"), helper.index(".typeText("))
+        self.assertLess(helper.index("keyboard.exists"), helper.index(".typeText("))
+        self.assertIn("prompt.value as? String == expected", helper)
+        parts = source.split("private func typeOnce(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("String(text.prefix(1))", parts)
+        self.assertIn("guard send(first, first) else { return false }", parts)
+        self.assertIn("String(text.dropFirst())", parts)
+        self.assertNotRegex(parts, r"\b(?:for|while|repeat)\b")
 
     def test_cleanup_bounds_every_action_and_verifies_its_own_device_is_gone(self):
         import io
@@ -1929,6 +1940,54 @@ class CIScopeTests(unittest.TestCase):
                 self.assertEqual((frames / "failed").exists(), count < len(names))
                 for index in range(len(names)):
                     self.assertEqual((frames / (phone[:-1] + str(index) + ".png")).exists(), index < count)
+
+    def test_only_the_owned_schedule_simulator_prepares_the_fallback_before_xctest(self):
+        import json
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        source = script.read_text()
+        start = source.index("        confirm_first_launch(phone,")
+        end = source.index("        attempt = run_prebuilt", start)
+        self.assertIn("prepare_schedule_switch(phone, output, journey)", source[start:end])
+        plan = compile(source[:source.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        phone = "12345678-90AB-4CDE-8123-0123456789AB"
+        for case in ("draft-recovery", "ci", "share-text", "host-access", "wrong-device", "release",
+                     "not-booted", "alias", "timeout", "wrong-app", "bad-pid", "error"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                device = "booted" if case == "alias" else phone
+                output = Path(folder)
+                scope = {"__file__": str(script)}
+                with patch("sys.argv", [str(script), device, folder, "draft-recovery"]):
+                    exec(plan, scope)
+                (output / "runner.json").write_text(json.dumps({
+                    "ownedSimulator": "other" if case == "wrong-device" else device,
+                    "previewBuild": "Release" if case == "release" else "Debug",
+                }))
+                name = case if case in ("ci", "share-text", "host-access") else "draft-recovery"
+                def prepare():
+                    scope["prepare_schedule_switch"](device, output, name)
+                with patch.dict(scope, {"booted": lambda d: d == phone and case != "not-booted"}), \
+                        patch("subprocess.run") as launch:
+                    launch.return_value.stdout = {"bad-pid": "com.apple.Preferences: 0",
+                                                  "wrong-app": "example: 2"}.get(case, "com.apple.Preferences: 239\n")
+                    if case == "timeout":
+                        launch.side_effect = subprocess.TimeoutExpired("simctl", 90)
+                    if case == "error":
+                        launch.side_effect = subprocess.CalledProcessError(1, "simctl")
+                    if case in ("alias", "wrong-device", "release", "not-booted", "wrong-app", "bad-pid"):
+                        with self.assertRaises(SystemExit):
+                            prepare()
+                    elif case in ("error", "timeout"):
+                        with self.assertRaises(subprocess.SubprocessError):
+                            prepare()
+                    else:
+                        prepare()
+                    if case in ("draft-recovery", "timeout", "error", "wrong-app", "bad-pid"):
+                        launch.assert_called_once_with(
+                            ["xcrun", "simctl", "launch", phone, "com.apple.Preferences"],
+                            capture_output=True, text=True, timeout=90, check=True)
+                    else:
+                        launch.assert_not_called()
 
     def test_first_launch_proves_offline_readiness_before_xctest_without_retrying(self):
         import json

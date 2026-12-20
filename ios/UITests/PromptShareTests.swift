@@ -104,10 +104,12 @@ final class PromptShareTests: XCTestCase {
 
     // A cold activity service can leave the remote container blank past
     // 40 seconds. Spend the remaining time only on that same sheet.
+    // An empty activityCollectionView can stay on screen for another
+    // 35 seconds. Share the old More lookup budget with the row itself.
     private func waitForActivityChoices(
         now: () -> TimeInterval, waitForChoices: (TimeInterval) -> Bool, sameRemoteSheet: () -> Bool
     ) -> Bool {
-        let deadline = now() + 90
+        let deadline = now() + 100
         if waitForChoices(40) { return now() <= deadline }
         guard now() < deadline, sameRemoteSheet() else { return false }
         let remaining = deadline - now()
@@ -158,12 +160,12 @@ final class PromptShareTests: XCTestCase {
             XCTAssertEqual(waits, budgets, line: line)
         }
         choices(on: 1, sheet: [], budgets: [40], expected: true)
-        choices(on: 2, read: 3, budgets: [40, 47], expected: true)
-        choices(on: nil, budgets: [40, 50])
+        choices(on: 2, read: 3, budgets: [40, 57], expected: true)
+        choices(on: nil, budgets: [40, 60])
         choices(on: 2, sheet: [false], budgets: [40])
-        choices(on: 2, sheet: [true, false], budgets: [40, 50])
-        choices(on: 2, read: 50, budgets: [40])
-        choices(on: 2, read: 25, budgets: [40, 25])
+        choices(on: 2, sheet: [true, false], budgets: [40, 60])
+        choices(on: 2, read: 60, budgets: [40])
+        choices(on: 2, read: 30, budgets: [40, 30])
 
         func check(direct: Bool = true, opensOnWait: Int? = nil, visible: [Bool] = [true, true],
                    stable: Bool = true, delay: TimeInterval = 1, stalled: Bool = false,
@@ -220,6 +222,7 @@ final class PromptShareTests: XCTestCase {
         let launchTimeout: TimeInterval = 40
         let window = app.windows.firstMatch
         let choices = app.collectionViews["activityCollectionView"]
+        let destinations = choices.cells.matching(NSPredicate(format: "label IN %@", ["Vapor", "More"]))
         let remote = window.otherElements["ShareSheet.RemoteContainerView"]
         let save = app.buttons["vapor.share.save"]
         let cancel = app.buttons["vapor.share.cancel"]
@@ -238,14 +241,14 @@ final class PromptShareTests: XCTestCase {
         sourcePoint.tap()
         let loaded = waitForActivityChoices(
             now: { ProcessInfo.processInfo.systemUptime },
-            waitForChoices: { choices.waitForExistence(timeout: $0) },
+            waitForChoices: { destinations.firstMatch.waitForExistence(timeout: $0) },
             sameRemoteSheet: {
                 app.state == .runningForeground && window.exists && window.frame == bounds
                     && remote.exists && !app.alerts.firstMatch.exists && !save.exists && !cancel.exists
             }
         )
         guard loaded, app.state == .runningForeground, choices.exists else {
-            let reason = remote.exists ? "system share sheet opened without its choices" : "system share sheet missing"
+            let reason = remote.exists ? "system share sheet opened without Vapor or More" : "system share sheet missing"
             let failure = "\(phase) \(reason)."
             diagnoseShare(failure, in: app)
             if app.state == .runningForeground { capture("failed-share-sheet-" + phase) }
@@ -261,7 +264,6 @@ final class PromptShareTests: XCTestCase {
             point.tap()
         } else {
             let more = choices.cells.matching(NSPredicate(format: "label == %@", "More"))
-            _ = more.firstMatch.waitForExistence(timeout: 10)
             if let late = activityPoint(vapor, in: choices, window: window, timeout: 1) {
                 original = late.screenPoint
                 route = "the activity row at \(late.screenPoint) after More appeared"

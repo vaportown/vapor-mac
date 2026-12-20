@@ -48,6 +48,42 @@ final class CompanionRecoveryTests: XCTestCase {
     }
 
     #if DEBUG && targetEnvironment(simulator)
+    // The first key can arrive before the keyboard accepts the rest of a
+    // synthetic burst. Wait for that exact edit before sending the suffix.
+    private func typeOnce(_ text: String, send: (String, String) -> Bool) -> Bool {
+        let first = String(text.prefix(1))
+        guard !first.isEmpty else { return false }
+        guard send(first, first) else { return false }
+        let rest = String(text.dropFirst())
+        return rest.isEmpty || send(rest, text)
+    }
+
+    func testOnlyAConfirmedFirstEditAllowsTheRestOfTheMessage() {
+        var parts: [String] = []
+        var values: [String] = []
+        func record(_ piece: String, _ expected: String) -> Bool {
+            parts.append(piece)
+            values.append(expected)
+            return true
+        }
+        XCTAssertFalse(typeOnce("", send: record))
+        XCTAssertTrue(typeOnce("C", send: record))
+        XCTAssertFalse(typeOnce("Check") { part, value in
+            _ = record(part, value)
+            return false
+        })
+        XCTAssertEqual(parts, ["C", "C"])
+        XCTAssertTrue(typeOnce("🧑‍💻 ok", send: record))
+        XCTAssertEqual(parts, ["C", "C", "🧑‍💻", " ok"])
+        XCTAssertEqual(values, ["C", "C", "🧑‍💻", "🧑‍💻 ok"])
+        XCTAssertFalse(typeOnce("Check") { part, value in
+            _ = record(part, value)
+            return part == "C"
+        })
+        XCTAssertEqual(parts.suffix(2), ["C", "heck"])
+        XCTAssertEqual(values.suffix(2), ["C", "Check"])
+    }
+
     /// Changing either receipt can move the message field.
     /// Resolve the new layout before the one tap. Never type a second time.
     private func typeMessage(_ text: String, stage: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -65,10 +101,15 @@ final class CompanionRecoveryTests: XCTestCase {
             capture("ios-input-\(stage)-focus")
             return XCTFail("The session input did not open the keyboard.", file: file, line: line)
         }
-        prompt.typeText(text)
-        let value = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: prompt)
-        _ = XCTWaiter.wait(for: [value], timeout: 6)
-        guard prompt.value as? String == text else {
+        let entered = typeOnce(text) { piece, expected in
+            guard app.state == .runningForeground, keyboard.exists,
+                  prompt.exists, prompt.isHittable, prompt.isEnabled else { return false }
+            prompt.typeText(piece)
+            let value = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: prompt)
+            _ = XCTWaiter.wait(for: [value], timeout: 6)
+            return prompt.value as? String == expected
+        }
+        guard entered, prompt.value as? String == text else {
             capture("ios-input-\(stage)-incomplete")
             return XCTFail("The message did not match the typed draft.", file: file, line: line)
         }
