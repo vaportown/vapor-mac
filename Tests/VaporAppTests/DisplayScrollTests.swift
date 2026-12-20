@@ -59,7 +59,7 @@ private struct ScrollTimings {
 private struct ScrollTargets {
     private var lead = [Double]()
     private var cost = [Double]()
-    private static let log = OSSignposter(subsystem: "town.vapor.mac", category: "ScrollTests")
+    private let log = OSSignposter(subsystem: "town.vapor.mac", category: "ScrollTests")
 
     struct Move {
         let index: Int
@@ -77,14 +77,13 @@ private struct ScrollTargets {
         lead.append((target - start) * 1_000)
         // An unfinished move must fail the JSON check, never produce a fast sample.
         cost.append(.nan)
-        let log = Self.log
         let state = log.isEnabled ? log.beginInterval("Scroll move", id: log.makeSignpostID()) : nil
         return Move(index: index, start: start, signpost: state)
     }
 
     mutating func finish(_ move: Move, at end: CFTimeInterval) {
         cost[move.index] = (end - move.start) * 1_000
-        if let state = move.signpost { Self.log.endInterval("Scroll move", state) }
+        if let state = move.signpost { log.endInterval("Scroll move", state) }
     }
 
     func add(to receipt: inout [String: Any]) {
