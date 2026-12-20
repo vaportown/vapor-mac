@@ -36,8 +36,11 @@ Run the continuity checks offscreen without starting a display measurement.
 
 ```sh
 bash scripts/check-apple.sh debug VaporAppTests.ReaderDisplayPassTests
+bash scripts/check-apple.sh release VaporAppTests.ReaderDisplayPassTests
 VAPOR_READER_WORK=1 bash scripts/check-apple.sh debug VaporAppTests.SessionScrollWorkTests/testOffscreenReaderWork
 ```
+
+The two filtered Release probes build just the scroll tests and their fixtures. This keeps Debug-only helpers out of the optimized app. The offscreen check verifies the full selection and wheel sequence. Use the dedicated display run below for callback timing.
 
 ## Find where a move ran out of time
 
