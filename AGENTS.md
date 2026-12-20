@@ -106,6 +106,8 @@ The security build uses the standard Intel Mac runner and cross-compiles both pr
 
 ## Architecture and Linux-first CI
 
+For a quick local check before pushing, run `bash scripts/verify-repo.sh --preflight`. It runs every installer test with representative older versions when the installer inputs are unchanged from `origin/main`. Changes to those inputs, missing Git history and CI use the complete version matrix. The default `bash scripts/verify-repo.sh` always runs the full matrix.
+
 `Required` is the one check `main` requires. It passes when the Linux tests pass and the Mac and iOS jobs pass or have nothing to build. Queue squash auto-merge when you open a pull request.
 
 `scripts/check-budgets.sh` runs the built `VaporMacCoreTests` classes three times, outside the build, package loading, and test discovery, and judges `core_test_ms` on the sum of each class's fastest time across the runs and `core_test_overhead_ms` (250 ms) on the smallest time a run spends outside test classes. A test failure, a run over 60 s, or a test count that differs from the listing fails the check in any run. The Linux budget binary uses SwiftPM’s generated XCTest list with `scripts/LinuxBudgetMain.swift`. Its 2 ms main queue timer wakes the run loop if it misses a setup or teardown completion. It leaves timeouts, assertions and timing measurements to XCTest and the budget script.
