@@ -6,12 +6,53 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest.mock import Mock
 
 INSTALL = Path(__file__).with_name("install.sh").resolve()
 HOST = "0.7.81"
 HOST_PATCH = int(HOST.rsplit(".", 1)[1])
+PREFLIGHT = False
+
+
+def unchanged_locally(env, run):
+    """Limit repeated version checks only on an unrelated local change."""
+    if env.get("CI") or env.get("GITHUB_ACTIONS"):
+        return False
+    paths = ["scripts/install.sh", "scripts/test-host-install.py", "scripts/verify-repo.sh",
+             "Sources/VaporMacCore/AccountHelpers.swift", "Tests/VaporMacCoreTests/DaemonFeaturesTests.swift",
+             "Sources/VaporApp/PoolStore.swift"]
+    try:
+        for scope in (["origin/main", "HEAD"], ["--cached"], []):
+            if run(["git", "diff", "--quiet", "--no-ext-diff", *scope, "--", *paths],
+                   cwd=INSTALL.parents[1], timeout=10, check=False).returncode:
+                return False
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    return True
+
+
+class PreflightTests(unittest.TestCase):
+    def test_full_history_in_ci_and_on_uncertain_or_changed_inputs(self):
+        clean = Mock(return_value=subprocess.CompletedProcess([], 0))
+        self.assertTrue(unchanged_locally({}, clean))
+        commands = [call[0][0] for call in clean.call_args_list]
+        self.assertEqual([args[4:args.index("--")] for args in commands], [["origin/main", "HEAD"], ["--cached"], []])
+        for args in commands:
+            self.assertIn("scripts/install.sh", args)
+            self.assertIn("scripts/test-host-install.py", args)
+            self.assertIn("Sources/VaporMacCore/AccountHelpers.swift", args)
+        for key in ["CI", "GITHUB_ACTIONS"]:
+            self.assertFalse(unchanged_locally({key: "true"}, clean))
+        for failure in [1, 128]:
+            for changed in range(3):
+                codes = [0] * changed + [failure] + [0] * (2 - changed)
+                results = [subprocess.CompletedProcess([], code) for code in codes]
+                self.assertFalse(unchanged_locally({}, Mock(side_effect=results)))
+        for error in [FileNotFoundError(), subprocess.TimeoutExpired("git", 10)]:
+            self.assertFalse(unchanged_locally({}, Mock(side_effect=error)))
 
 
 class NativeHostRestarts(unittest.TestCase):
@@ -123,7 +164,7 @@ esac""")
 
     def install(self, success, **environment):
         result = subprocess.run(["/bin/sh", str(INSTALL), "--host-only"], env=self.env | environment,
-                                capture_output=True, text=True, check=False)
+                                capture_output=True, text=True, check=False, timeout=30)
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         return result.stdout + result.stderr
 
@@ -179,6 +220,10 @@ esac""")
         for patch in range(24, HOST_PATCH):
             older.extend([f"0.7.{patch}", f"0.7.{patch}+build.1",
                           f"0.7.{patch + 1}-rc.1", f"0.7.{patch + 1}-local.1.gabcdef"])
+        if PREFLIGHT:
+            # Earliest upgrade, absent GUI domain, historical prerelease,
+            # previous stable and build, and both current prereleases.
+            older = ["0.7.14", "0.7.17", "0.7.24-rc.1", *older[-4:]]
         for version in older:
             with self.subTest(version=version):
                 self.binaries(version, version, update=True)
@@ -187,11 +232,14 @@ esac""")
                 (self.root / "staged").unlink()
 
     def test_stable_and_local_builds_wait_for_sessions_and_jobs_before_updating(self):
-        for version in ["0.7.29", "0.7.30", "0.7.31", "0.7.32", "0.7.33", "0.7.33-local.1.gabcdef",
-                        "0.7.34", "0.7.34-local.1.gabcdef", "0.7.35-local.1.gabcdef", "0.7.35",
-                        "0.7.36", "0.7.37", "0.7.38", "0.7.39-local.1.gabcdef",
-                        "0.7.39", "0.7.40-local.1.gabcdef", "0.7.40",
-                        *(f"0.7.{patch}" for patch in range(45, HOST_PATCH)), HOST + "-local.1.gabcdef"]:
+        versions = ["0.7.29", "0.7.30", "0.7.31", "0.7.32", "0.7.33", "0.7.33-local.1.gabcdef",
+                    "0.7.34", "0.7.34-local.1.gabcdef", "0.7.35-local.1.gabcdef", "0.7.35",
+                    "0.7.36", "0.7.37", "0.7.38", "0.7.39-local.1.gabcdef",
+                    "0.7.39", "0.7.40-local.1.gabcdef", "0.7.40",
+                    *(f"0.7.{patch}" for patch in range(45, HOST_PATCH)), HOST + "-local.1.gabcdef"]
+        if PREFLIGHT:
+            versions = [versions[0], *versions[-2:]]
+        for version in versions:
             self.binaries(version, version, update=True)
             for environment in [dict(SERVICE_STATUS="0"), dict(SERVICE_STATUS="1"), dict(RUNNING="0"),
                                 dict(RUNNING="2"), dict(PROBE="0"), dict(PROBE="28")]:
@@ -266,7 +314,7 @@ echo keep > "$5/document"
         # Match the documented pipe, with a disposable default even if argument parsing fails.
         script = INSTALL.read_text().replace('APP_DIR="/Applications"', 'APP_DIR="$HOME/default"')
         result = subprocess.run(["/bin/sh", "-s", "--", "--app-dir", folder, "--version", "1.2.3", *options],
-                                input=script, env=self.env | env, capture_output=True, text=True)
+                                input=script, env=self.env | env, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode == 0, success, result.stdout + result.stderr)
         if not race:
             self.assertEqual(list(folder.iterdir()), [folder / "Vapor.app"])
@@ -352,4 +400,8 @@ echo keep > "$5/document"
 
 
 if __name__ == "__main__":
+    if "--preflight" in sys.argv:
+        sys.argv.remove("--preflight")
+        PREFLIGHT = unchanged_locally(os.environ, subprocess.run)
+    print("Installer checks:", "local version boundaries" if PREFLIGHT else "all historical versions", flush=True)
     unittest.main()
