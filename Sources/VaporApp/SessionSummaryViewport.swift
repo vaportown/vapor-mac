@@ -555,15 +555,18 @@ final class SessionGridBand {
             if range == previous { return }
         }
         // spec[impl session.grid.activity] spec[impl session.grid.layout]
-        // Paint the edit immediately. If the mounted cards cover both
-        // edges plus half a row, the next clip change can recycle this
-        // spare position. A faster scroll needs its full lead.
+        // Paint the edit immediately. Defer a spare card only while both
+        // edges have half a row to spare and another move at this speed
+        // would stay in the same slot. Otherwise continuous edits can
+        // leave two replacements for the next frame.
         if edited, !refresh, !pressed, !released, !keepEnds, let previous,
            !resized, abs(range.lowerBound - previous.lowerBound) == 1,
            abs(clip.minY - oldClip.minY) * CGFloat(per) <= d.step / 2 {
             let firstNeeded = max(0, Int(floor(clip.minY / d.step - 0.5)) * per)
             let endNeeded = min(count, Int(ceil(clip.maxY / d.step + 0.5)) * per)
-            if previous.lowerBound <= firstNeeded, previous.upperBound >= endNeeded { return }
+            let nextY = clip.minY + (clip.minY - oldClip.minY)
+            if previous.lowerBound <= firstNeeded, previous.upperBound >= endNeeded,
+               floor(nextY / d.step * CGFloat(per)) == CGFloat(top) { return }
         }
         previous = range
         var ids = Array(d.ids[max(0, range.lowerBound)..<min(count, range.upperBound)])
