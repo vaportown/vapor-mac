@@ -204,25 +204,34 @@ import json, re, subprocess, sys
 from pathlib import Path
 receipt, timeout, *arguments = sys.argv[1:]
 command = ["xcrun", "simctl", *arguments]
-if arguments[0] == "terminate":
+action = arguments[0]
+lookup = action == "get_app_container"
+if lookup or action == "terminate":
     record = json.loads(Path(receipt).read_bytes())
     device = record.get("ownedSimulator", "")
-    if (record.get("previewBuild") != "Debug" or arguments != ["terminate", device, "town.vapor.ios"]
+    expected = [action, device, "town.vapor.ios"] + (["data"] if lookup else [])
+    if (record.get("previewBuild") != "Debug" or arguments != expected
             or not re.fullmatch(r"[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}", device)):
-        sys.exit("Close requires the task-owned preview simulator.")
+        sys.exit(f"{action} requires the task-owned preview simulator.")
+# A timed-out client may have written part of the path. Only emit a
+# complete result from a successful query of the same installed app.
+options = {"stdout": subprocess.PIPE, "text": True} if lookup else {}
 try:
-    subprocess.run(command, timeout=int(timeout), check=True)
+    result = subprocess.run(command, timeout=int(timeout), check=True, **options)
 except subprocess.TimeoutExpired:
-    # The simulator may still be processing the first close after 45s.
-    # Give the one retry the same time as a container lookup. Never
-    # relaunch the app or address another device on this path.
-    if arguments[0] != "terminate":
-        sys.exit(f"Simulator preview {arguments[0]} timed out after {timeout}s.")
-    print("::warning::Simulator preview close timed out. Retrying once.", file=sys.stderr, flush=True)
+    # Never repeat an install or launch.
+    if not lookup and action != "terminate":
+        sys.exit(f"Simulator preview {action} timed out after {timeout}s.")
+    print(f"::warning::Simulator preview {action} timed out. Retrying once.", file=sys.stderr, flush=True)
     try:
-        subprocess.run(command, timeout=60, check=True)
+        result = subprocess.run(command, timeout=60, check=True, **options)
     except subprocess.TimeoutExpired:
-        sys.exit("Simulator preview terminate timed out again after 60s.")
+        sys.exit(f"Simulator preview {action} timed out again after 60s.")
+if lookup:
+    paths = result.stdout.splitlines()
+    if len(paths) != 1 or not Path(paths[0]).is_absolute() or "\0" in paths[0]:
+        sys.exit("Unexpected simulator container path.")
+    print(paths[0])
 PY
 }
 preview_control 120 install "$TASK_DEVICE" "$APP_PATH"

@@ -149,7 +149,9 @@ class CIScopeTests(unittest.TestCase):
                                  [("paired_last_sync", "1765000600")])
 
     def test_static_simulator_commands_are_timeboxed(self):
+        import io
         import json
+        from contextlib import redirect_stdout
         from unittest.mock import call, patch
         fixture = (ROOT / "scripts/replay-ios.sh").read_text()
         marker = 'python3 -IB - "$OUT_DIR/runner.json" "$@" <<\'PY\'\n'
@@ -164,15 +166,53 @@ class CIScopeTests(unittest.TestCase):
             with self.subTest(action=action), tempfile.TemporaryDirectory() as folder, patch("subprocess.run") as run:
                 receipt = Path(folder, "runner.json")
                 receipt.write_text(json.dumps(dict(ownedSimulator=device, previewBuild="Debug")))
-                command = ["xcrun", "simctl", action, device, bundle]
+                lookup = action == "get_app_container"
+                command = ["xcrun", "simctl", action, device, bundle] + (["data"] if lookup else [])
                 args = ["-", str(receipt), limit, *command[2:]]
                 run.side_effect = subprocess.TimeoutExpired(action, int(limit))
                 with patch("sys.argv", args), self.assertRaisesRegex(SystemExit, f"{action} timed out"):
                     exec(script, {})
-                calls = [call(command, timeout=int(limit), check=True)]
-                if action == "terminate":
-                    calls.append(call(command, timeout=60, check=True))
+                kwargs = {"stdout": subprocess.PIPE, "text": True} if lookup else {}
+                calls = [call(command, timeout=int(limit), check=True, **kwargs)]
+                if action == "terminate" or lookup:
+                    calls.append(call(command, timeout=60, check=True, **kwargs))
                 self.assertEqual(run.call_args_list, calls)
+
+        command = ["xcrun", "simctl", "get_app_container", device, bundle, "data"]
+        timeout = subprocess.TimeoutExpired(command, 60, output=b"/partial")
+        error = subprocess.CalledProcessError(1, command)
+        success = subprocess.CompletedProcess(command, 0, stdout="/example/Application Data\n")
+        lookup = call(command, timeout=60, check=True, stdout=subprocess.PIPE, text=True)
+        for case in ("ready", "late", "failed", "late-error", "relative", "extra", "other-device", "wrong-kind"):
+            with self.subTest(lookup=case), tempfile.TemporaryDirectory() as folder, patch("subprocess.run") as run:
+                receipt = Path(folder, "runner.json")
+                receipt.write_text(json.dumps(dict(ownedSimulator=device, previewBuild="Debug")))
+                args = ["-", str(receipt), "60", *command[2:]]
+                if case == "other-device":
+                    args[4] = device.replace("1", "2")
+                if case == "wrong-kind":
+                    args[-1] = "app"
+                run.side_effect = [success]
+                if case.startswith("late"):
+                    run.side_effect = [timeout, error if case == "late-error" else success]
+                if case == "failed":
+                    run.side_effect = error
+                if case in ("relative", "extra"):
+                    output = "folder\n" if case == "relative" else "/one\n/two\n"
+                    run.side_effect = [subprocess.CompletedProcess(command, 0, stdout=output)]
+                path = io.StringIO()
+                with patch("sys.argv", args), redirect_stdout(path):
+                    if case in ("ready", "late"):
+                        exec(script, {})
+                    elif case in ("failed", "late-error"):
+                        with self.assertRaises(subprocess.CalledProcessError):
+                            exec(script, {})
+                    else:
+                        with self.assertRaisesRegex(SystemExit, "task-owned|container path"):
+                            exec(script, {})
+                self.assertEqual(path.getvalue(), success.stdout if case in ("ready", "late") else "")
+                count = 0 if case in ("other-device", "wrong-kind") else 2 if case.startswith("late") else 1
+                self.assertEqual(run.call_args_list, [lookup] * count)
 
         command = ["xcrun", "simctl", "terminate", device, bundle]
         timeout = subprocess.TimeoutExpired(command, 30)
