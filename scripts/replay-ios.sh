@@ -204,25 +204,34 @@ import json, re, subprocess, sys
 from pathlib import Path
 receipt, timeout, *arguments = sys.argv[1:]
 command = ["xcrun", "simctl", *arguments]
-if arguments[0] == "terminate":
+action = arguments[0]
+lookup = action == "get_app_container"
+if lookup or action == "terminate":
     record = json.loads(Path(receipt).read_bytes())
     device = record.get("ownedSimulator", "")
-    if (record.get("previewBuild") != "Debug" or arguments != ["terminate", device, "town.vapor.ios"]
+    expected = [action, device, "town.vapor.ios"] + (["data"] if lookup else [])
+    if (record.get("previewBuild") != "Debug" or arguments != expected
             or not re.fullmatch(r"[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}", device)):
-        sys.exit("Close requires the task-owned preview simulator.")
+        sys.exit(f"{action} requires the task-owned preview simulator.")
+# A timed-out client may have written part of the path. Only emit a
+# complete result from a successful query of the same installed app.
+options = {"stdout": subprocess.PIPE, "text": True} if lookup else {}
 try:
-    subprocess.run(command, timeout=int(timeout), check=True)
+    result = subprocess.run(command, timeout=int(timeout), check=True, **options)
 except subprocess.TimeoutExpired:
-    # The simulator may still be processing the first close after 45s.
-    # Give the one retry the same time as a container lookup. Never
-    # relaunch the app or address another device on this path.
-    if arguments[0] != "terminate":
-        sys.exit(f"Simulator preview {arguments[0]} timed out after {timeout}s.")
-    print("::warning::Simulator preview close timed out. Retrying once.", file=sys.stderr, flush=True)
+    # Never repeat an install or launch.
+    if not lookup and action != "terminate":
+        sys.exit(f"Simulator preview {action} timed out after {timeout}s.")
+    print(f"::warning::Simulator preview {action} timed out. Retrying once.", file=sys.stderr, flush=True)
     try:
-        subprocess.run(command, timeout=60, check=True)
+        result = subprocess.run(command, timeout=60, check=True, **options)
     except subprocess.TimeoutExpired:
-        sys.exit("Simulator preview terminate timed out again after 60s.")
+        sys.exit(f"Simulator preview {action} timed out again after 60s.")
+if lookup:
+    paths = result.stdout.splitlines()
+    if len(paths) != 1 or not Path(paths[0]).is_absolute() or "\0" in paths[0]:
+        sys.exit("Unexpected simulator container path.")
+    print(paths[0])
 PY
 }
 preview_control 120 install "$TASK_DEVICE" "$APP_PATH"
@@ -334,13 +343,33 @@ def container(kind, deadline):
     return path.resolve()
 
 def slow_preview(pid, original, deadline):
-    record = json.loads((dest.parent / "runner.json").read_text())
-    if (record.get("ownedSimulator") != device or record.get("previewBuild") != "Debug"
-            or bundle != "town.vapor.ios" or not original or identity(pid) != original):
+    def current():
+        record = json.loads((dest.parent / "runner.json").read_text())
+        return (record.get("ownedSimulator") == device and record.get("previewBuild") == "Debug"
+                and bundle == "town.vapor.ios" and original and identity(pid, deadline) == original)
+
+    if not current():
         sys.exit(f"Cannot confirm the original live {scenario} process after 60 seconds.")
 
-    if (source.resolve() != container("data", deadline) / "Documents/preview-checkpoint.json"
-            or original[1] != container("app", deadline) / "Vapor"):
+    # One read across both paths can stall. Keep the same launch and
+    # deadline, even if its checkpoint arrives during the lookup.
+    retried = False
+
+    def lookup(kind):
+        nonlocal retried
+        try:
+            return container(kind, deadline)
+        except subprocess.TimeoutExpired:
+            if retried:
+                raise
+            if not current():
+                sys.exit(f"Lost the original live {scenario} process during the {kind} lookup.")
+            retried = True
+            print(f"::warning::Rechecking the {scenario} {kind} container for process {pid}.", flush=True)
+            return container(kind, deadline)
+
+    if (source.resolve() != lookup("data") / "Documents/preview-checkpoint.json"
+            or original[1] != lookup("app") / "Vapor"):
         sys.exit(f"The {scenario} process or container changed.")
     print(f"::warning::No {scenario} checkpoint after 60s. Waiting for the same process {pid} (120s maximum).",
           flush=True)
@@ -353,8 +382,8 @@ def slow_preview(pid, original, deadline):
         sys.exit(f"Stale or late {scenario} checkpoint.")
     proof = source.read_bytes()
     checkpoint_pid = validate(proof).get("processIdentifier")
-    if (type(checkpoint_pid) is not int or checkpoint_pid != pid or identity(pid) != original
-            or source.read_bytes() != proof):
+    if (type(checkpoint_pid) is not int or checkpoint_pid != pid or not current()
+            or source.read_bytes() != proof or time.monotonic() > deadline):
         sys.exit(f"The {scenario} receipt did not come from the original live process.")
     return proof
 
