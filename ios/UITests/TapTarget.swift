@@ -198,7 +198,9 @@ struct SettledSessionRow: Equatable {
     }
 
     static func measure(now: () -> TimeInterval, pause: (TimeInterval) -> Void, read: () -> Sample?) -> Self? {
-        var poll = SheetTransitionPoll(deadline: now() + 15)
+        // On a cold simulator the first two successful accessibility
+        // reads took 15 and 23 seconds. Keep one deadline across both.
+        var poll = SheetTransitionPoll(deadline: now() + 60)
         var previous: Self?
         repeat {
             let current = read().flatMap(Self.init)

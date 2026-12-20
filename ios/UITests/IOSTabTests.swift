@@ -668,15 +668,21 @@ private final class IOSTabStub: URLProtocol {
         let small: Sample = (window, row, CGRect(x: 333, y: 269, width: 43, height: 44))
         check([clipped, clipped, small, small, ready, ready])
 
-        var time: TimeInterval = 0
-        var reads = 0
-        let expired = SettledSessionRow.measure(now: { time }, pause: { time += $0 }) {
-            reads += 1
-            time += 8
-            return ready
+        func slowReads(_ first: TimeInterval, _ second: TimeInterval,
+                       expectedReads: Int, line: UInt = #line) -> SettledSessionRow? {
+            var time: TimeInterval = 0
+            var reads = 0
+            let target = SettledSessionRow.measure(now: { time }, pause: { time += $0 }) {
+                time += reads == 0 ? first : second
+                reads += 1
+                return ready
+            }
+            XCTAssertEqual(reads, expectedReads, line: line)
+            return target
         }
-        XCTAssertNil(expired)
-        XCTAssertEqual(reads, 2)
+        XCTAssertEqual(slowReads(15.25, 22.5, expectedReads: 2)?.row, row)
+        XCTAssertNil(slowReads(30, 30, expectedReads: 2))
+        XCTAssertNil(slowReads(60, 0, expectedReads: 1))
     }
 
     private func rotate(_ app: XCUIApplication, landscape: Bool, line: UInt = #line) async throws {
