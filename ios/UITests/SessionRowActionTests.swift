@@ -1477,15 +1477,14 @@ final class SessionRowActionTests: XCTestCase {
                 !wide || (image.exists && image.frame.minX > title.frame.maxX)
             }
             if settled { return }
-            struct RotationFailure: Error {
-                let window: CGRect
-                let imageVisible, lostAccess: Bool
-            }
+            // A live accessibility query can hang on the window that
+            // just timed out. Keep the screenshot and the intended layout.
+            struct RotationFailure: Error { let requested: String }
             let failure = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
             failure.name = "Turn image rotation failed"
             failure.lifetime = .keepAlways
             add(failure)
-            throw RotationFailure(window: window.frame, imageVisible: image.exists, lostAccess: problem.exists)
+            throw RotationFailure(requested: wide ? "landscape left" : "portrait")
         }
         struct ImageStepFailure: Error {
             let step: String

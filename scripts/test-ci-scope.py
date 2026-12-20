@@ -2137,6 +2137,11 @@ class CIScopeTests(unittest.TestCase):
         body = source.split("func testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage()", 1)[1].split("\n    }", 1)[0]
         self.assertEqual(body.count("XCUIScreen.main.screenshot()"), 1)
         self.assertIn('failure.name = "Turn image rotation failed"', body)
+        rotation = body.split("func rotate(wide: Bool)", 1)[1].split("struct ImageStepFailure:", 1)[0]
+        self.assertIn("!wide || (image.exists && image.frame.minX > title.frame.maxX)", rotation)
+        failed = rotation.split("if settled { return }", 1)[1]
+        self.assertNotRegex(failed, r"\b(?:window|image|problem)\.")
+        self.assertIn('throw RotationFailure(requested: wide ? "landscape left" : "portrait")', failed)
         for step in ("confirm", "open", "wide", "withdrawn", "unavailable", "recovered", "page-review", "page"):
             rotation = ", landscapeLeft: true" if step in ("wide", "withdrawn") else ""
             self.assertEqual(body.count('checkpoint("ios-turn-image-' + step + '", in: app' + rotation + ') {'), 1)
