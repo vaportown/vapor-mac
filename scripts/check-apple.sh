@@ -28,7 +28,7 @@ if [[ "$measurement" == true ]]; then
 elif [[ -n "${2:-}" ]]; then
   suite="${2%%.*}"
   case "$suite" in VaporAppTests|VaporMLTests|VaporMacCoreTests|VaporMacSpeechTests|VaporMacComposeTests|VaporMacCaptureTests|VaporMacSpeechServiceTests|VaporSpeechXPCTests|VaporTabLinkTests) ;; *) echo "Unknown test bundle." >&2; exit 2 ;; esac
-  xcrun xctest -XCTest "$2" "$products/$suite.xctest"
+  python3 -IB scripts/run-xctest.py -XCTest "$2" "$products/$suite.xctest"
 else
   # Run isolated non-AppKit bundles concurrently, then run VaporAppTests uncontended.
   python3 - "$products" <<'PY'
@@ -50,7 +50,7 @@ parallel_suites = [
 ]
 
 def run_suite(suite):
-    cmd = ["xcrun", "xctest", os.path.join(products, f"{suite}.xctest")]
+    cmd = [sys.executable, "-IB", "scripts/run-xctest.py", os.path.join(products, f"{suite}.xctest")]
     proc = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     return suite, cmd, proc.returncode, proc.stdout
 
@@ -66,7 +66,7 @@ for suite, cmd, code, out in results:
     if code != 0:
         raise subprocess.CalledProcessError(code, cmd)
 PY
-  xcrun xctest "$products/VaporAppTests.xctest"
+  python3 -IB scripts/run-xctest.py "$products/VaporAppTests.xctest"
   # Keep the full-suite timing. Compare its first scroll with the same
   # window in a new process, away from views retained by earlier tests.
   if [[ "$configuration" == debug && "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == macOS && -n "${VAPOR_SCROLL_RECEIPT:-}" ]]; then
@@ -84,7 +84,8 @@ if suite["eligible"]:
     with tempfile.TemporaryDirectory(dir=target.parent) as scratch:
         result = Path(scratch) / "scroll.json"
         test = "VaporAppTests.DisplayScrollTests/testVisibleSessionListAtDisplayRate"
-        subprocess.run(["xcrun", "xctest", "-XCTest", test, sys.argv[1]], check=True, timeout=150,
+        subprocess.run([sys.executable, "-IB", "scripts/run-xctest.py", "-XCTest", test, sys.argv[1]],
+                       check=True, timeout=150,
                        env=dict(os.environ, VAPOR_SCROLL_RECEIPT=str(result)))
         suite["freshProcess"] = json.loads(result.read_bytes())
         result.write_text(json.dumps(suite, indent=2, sort_keys=True) + "\n")

@@ -118,6 +118,7 @@ For a quick local check before pushing, run `bash scripts/verify-repo.sh --prefl
   ```bash
   bash scripts/check-apple.sh
   ```
+- For an already built Mac test use `python3 -IB scripts/run-xctest.py -XCTest VaporAppTests.SessionInputTests .build/debug/VaporAppTests.xctest`. Use `scripts/run-scroll-test.py` for optimized scroll measurements. The launchers verify the test executable and pass only test inputs and tool settings. Inherited session markers stay present with empty values in XCTest. Use these launchers only for test bundles. Keep the normal session environment for the app and CLI.
 - Run `ci-cost-lint` before opening a PR on public repositories:
   ```bash
   gh api repos/vaportown/.github/contents/scripts/ci-cost-lint.py --jq .content | base64 -d > "$TMPDIR/ci-cost-lint.py"
