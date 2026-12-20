@@ -251,7 +251,12 @@ struct PoolView: View {
         } else if !isConnected {
             DaemonRecoveryView(store: store)
         } else {
-            MenuHome(store: store, overlayCoordinator: overlayCoordinator, homeScroll: homeScroll)
+            // The stack probes its flexible child with an unbounded height
+            // as the menu scrolls. Give AppKit only the space left between
+            // the prompt and footer so it needn't fit the entire document.
+            Color.clear.overlay(alignment: .topLeading) {
+                MenuHome(store: store, overlayCoordinator: overlayCoordinator, homeScroll: homeScroll)
+            }
         }
     }
 
