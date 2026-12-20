@@ -177,8 +177,8 @@ extension SessionWindowReplayTests {
                 _ = try SnapshotRenderer.element(in: host, text: "Latest turn 3")
                 let copies = SnapshotRenderer.chapterText(in: host).filter { $0.contains("The totals match in yen too.") }
                 XCTAssertEqual(copies.count, 1, "\(copies)")
-                let field = try XCTUnwrap(SnapshotRenderer.visibleTextField(in: host, placeholder: "Reply to this session"))
-                XCTAssertEqual(field.stringValue, draft)
+                let field = try XCTUnwrap(SnapshotRenderer.visibleReply(in: host, placeholder: "Reply to this session"))
+                XCTAssertEqual(field.string, draft)
                 let frame = field.convert(field.bounds, to: host)
                 XCTAssertTrue(host.bounds.contains(frame))
                 XCTAssertTrue(host.isFlipped ? frame.midY > host.bounds.midY : frame.midY < host.bounds.midY)

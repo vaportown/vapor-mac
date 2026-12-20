@@ -246,10 +246,11 @@ extension SnapshotRenderer {
         let recovered = folder.appendingPathComponent("session-original-recovered.png")
         try renderPNG(view: reader, to: recovered, size: size) { host in
             _ = try element(in: host, id: "vapor.session.input.send")
-            guard let edit = visibleTextField(in: host, placeholder: "Reply to this session") else {
+            guard let edit = visibleReply(in: host, placeholder: "Reply to this session") else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            let before = edit.convert(edit.bounds, to: nil)
+            guard let viewport = edit.enclosingScrollView else { throw CocoaError(.fileReadCorruptFile) }
+            let before = viewport.convert(viewport.bounds, to: nil)
             // spec[verify markdown.rich.shared] spec[verify markdown.link.target-shown]
             _ = try element(in: host, id: "vapor.markdown.link", text: "Release")
             try rejectChapterText(["checksum"], in: host)
@@ -259,9 +260,10 @@ extension SnapshotRenderer {
             }
             _ = try element(in: host, text: "Original reply")
             _ = try element(in: host, id: "vapor.markdown.link", text: "checksum")
-            guard visibleTextField(in: host, placeholder: "Reply to this session") === edit,
-                  abs(edit.convert(edit.bounds, to: nil).minY - before.minY) < 1,
-                  (0...45).contains(before.minY) else { throw CocoaError(.fileReadCorruptFile) }
+            guard visibleReply(in: host, placeholder: "Reply to this session") === edit,
+                  edit.enclosingScrollView === viewport,
+                  abs(viewport.convert(viewport.bounds, to: nil).minY - before.minY) < 1,
+                  (24...68).contains(before.minY), before.maxY < 130 else { throw CocoaError(.fileReadCorruptFile) }
             try writePNG(host, to: opened, size: size)
             let close = try element(in: host, id: "vapor.session.original", enabled: true)
             guard close.accessibilityPerformPress?() == true else { throw CocoaError(.fileReadCorruptFile) }
@@ -283,7 +285,7 @@ extension SnapshotRenderer {
             _ = try element(in: host, id: "vapor.session.original.retry", enabled: true)
             try rejectChapterText(["Signature verification log", "Corrected signature log", "checksum"], in: host)
             _ = try element(in: host, id: "vapor.markdown.link", text: "Release")
-            guard edit.stringValue == draft, source.timeouts == [.seconds(20), .seconds(20), .seconds(4)]
+            guard edit.string == draft, source.timeouts == [.seconds(20), .seconds(20), .seconds(4)]
             else { throw CocoaError(.fileReadCorruptFile) }
             try writePNG(host, to: withdrawn, size: size)
             // A later poll alone must not re-open the replacement.
@@ -294,7 +296,7 @@ extension SnapshotRenderer {
             else { throw CocoaError(.fileReadCorruptFile) }
             _ = try element(in: host, text: "Corrected signature log")
             try rejectChapterText(["Original reply", "Signature verification log", "checksum"], in: host)
-            guard edit.stringValue == draft, visibleTextField(in: host, placeholder: "Reply to this session") === edit,
+            guard edit.string == draft, visibleReply(in: host, placeholder: "Reply to this session") === edit,
                   source.timeouts.count == 4, source.timeouts.last == .seconds(20)
             else { throw CocoaError(.fileReadCorruptFile) }
         }
@@ -366,7 +368,7 @@ extension SnapshotRenderer {
     // spec[verify session.live.steer]
     private static func renderSteering(in folder: URL, subject: SessionApprovalSubject) throws -> [String] {
         let token = String(repeating: "c", count: 32)
-        let draft = "Check both mirrors"
+        let draft = "Check both mirrors before publishing the release."
         var paths = [String]()
         for width in [320, 560] {
             var sends = 0
@@ -387,7 +389,6 @@ extension SnapshotRenderer {
                 sends += 1
                 return try JSONSerialization.data(withJSONObject: ["request_id": id, "phase": "refused"])
             }
-            editor.draft = draft
             let size = NSSize(width: width, height: 194)
             let view = SessionInputControl(editor: editor, boundedFeedback: width > 320,
                                            accepting: true, visible: true, state: .working, current: { true })
@@ -396,6 +397,12 @@ extension SnapshotRenderer {
             let ready = folder.appendingPathComponent("session-steer-\(width).png")
             let retry = folder.appendingPathComponent("session-steer-retry-\(width).png")
             try renderPNG(view: view, to: retry, size: size) { host in
+                _ = try element(in: host, id: "vapor.session.input.steer", enabled: false)
+                guard let reply = visibleReply(in: host, placeholder: "Queue for the next turn"),
+                      !reply.hasMarkedText(), host.window?.makeFirstResponder(reply) == true else {
+                    throw CocoaError(.fileReadCorruptFile)
+                }
+                reply.insertText(draft, replacementRange: reply.selectedRange())
                 let steer = try element(in: host, id: "vapor.session.input.steer", text: "Steer now", enabled: true)
                 _ = try element(in: host, id: "vapor.session.input.send", text: "Queue", enabled: true)
                 try writePNG(host, to: ready, size: size)
@@ -405,7 +412,8 @@ extension SnapshotRenderer {
                 guard check.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
                 _ = try element(in: host, id: "vapor.session.input.send", text: "Queue", enabled: true,
                                 excluding: "vapor.session.input.steer")
-                guard sends == 1, editor.draft == draft else { throw CocoaError(.fileReadCorruptFile) }
+                guard sends == 1, editor.draft == draft,
+                      visibleReply(in: host, placeholder: "Queue for the next turn")?.string == draft else { throw CocoaError(.fileReadCorruptFile) }
             }
             paths += [ready.path, retry.path]
         }

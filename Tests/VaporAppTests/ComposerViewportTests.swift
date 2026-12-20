@@ -28,6 +28,58 @@ final class ComposerViewportTests: XCTestCase {
     }
 
     // spec[verify ui.action.check-before-repeat] spec[verify writing.send.draft-only]
+    func testReplyNeedsItsOwnKeyboardAndNeverSubmitsThroughTheWindow() throws {
+        let app = NSApplication.shared
+        let prior = app.activationPolicy()
+        _ = app.setActivationPolicy(.prohibited)
+        defer { _ = app.setActivationPolicy(prior) }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected an offscreen editor") }
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 100),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let scroll = VaporComposerScrollView()
+        let field = scroll.composerTextView
+        field.destination = .sessionReply
+        var submissions = [String]()
+        field.onSubmit = { [weak field] in
+            if let field { submissions.append(field.string) }
+        }
+        window.contentView = scroll
+        scroll.layoutSubtreeIfNeeded()
+        XCTAssertTrue(window.makeFirstResponder(field))
+        XCTAssertFalse(window.isVisible)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        let draft = "Cafe\u{301} and a second line\n/command"
+        pasteboard.setString(draft, forType: .string)
+        field.pasteTextOnly(from: pasteboard)
+        XCTAssertTrue(field.string.utf8.elementsEqual(draft.utf8))
+        XCTAssertFalse(SessionInput.valid(field.string))
+        VaporComposerTextView.submit(in: window)
+        VaporComposerTextView.submit(in: window, onDevice: true)
+        XCTAssertTrue(submissions.isEmpty)
+        func enter(_ modifiers: NSEvent.ModifierFlags = [], repeating: Bool = false) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers,
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\r",
+                charactersIgnoringModifiers: "\r", isARepeat: repeating, keyCode: 36))
+        }
+        field.selectAll(nil)
+        field.insertText("Review", replacementRange: field.selectedRange())
+        field.setMarkedText("確認", selectedRange: NSRange(location: 2, length: 0),
+                            replacementRange: field.selectedRange())
+        XCTAssertTrue(field.hasMarkedText())
+        XCTAssertFalse(field.performKeyEquivalent(with: try enter(.command)))
+        XCTAssertTrue(submissions.isEmpty)
+        field.unmarkText()
+        XCTAssertTrue(field.performKeyEquivalent(with: try enter(.command)))
+        field.keyDown(with: try enter(.command, repeating: true))
+        XCTAssertEqual(submissions, ["Review確認"])
+        field.isEditable = false
+        field.keyDown(with: try enter())
+        XCTAssertEqual(submissions.count, 1)
+    }
+
     func testWindowSendUsesTheOnlyVisiblePrompt() {
         _ = NSApplication.shared
         let frame = CGRect(x: 0, y: 0, width: 420, height: 240)
