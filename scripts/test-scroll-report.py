@@ -13,11 +13,34 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 report = runpy.run_path(str(Path(__file__).with_name("scroll-report.py")))["report"]
 
 
 class DisplayBuildTests(unittest.TestCase):
+    def test_release_launcher_uses_the_resolved_tool_and_only_the_verified_framework_directory(self):
+        launch = runpy.run_path(str(Path(__file__).with_name("run-scroll-test.py")))["run"]
+        selector = "VaporAppTests.DisplayScrollTests/testVisibleSessionListAtDisplayRate"
+        with tempfile.TemporaryDirectory() as folder, \
+                mock.patch.dict(os.environ, clear=True, DYLD_FRAMEWORK_PATH="prior", VAPOR_SCROLL_RECEIPT="run-2.json"), \
+                mock.patch("subprocess.check_output", return_value="/Xcode/bin/xctest\n") as find, \
+                mock.patch("subprocess.run") as process:
+            products = Path(folder) / "Build Products"
+            frameworks = products / "PackageFrameworks"
+            with self.assertRaisesRegex(SystemExit, "Sparkle"):
+                launch(products, selector)
+            process.assert_not_called()
+            binary = frameworks / "Sparkle.framework/Versions/B/Sparkle"
+            binary.parent.mkdir(parents=True)
+            binary.touch()
+            launch(products, selector)
+            find.assert_called_once_with(["xcrun", "--find", "xctest"], text=True, timeout=12)
+            process.assert_called_once_with(
+                ["/Xcode/bin/xctest", "-XCTest", selector, str(products / "VaporAppTests.xctest")],
+                env=dict(os.environ, DYLD_FRAMEWORK_PATH=str(frameworks)), check=True, timeout=150)
+            self.assertEqual(os.environ["DYLD_FRAMEWORK_PATH"], "prior")
+
     @unittest.skipUnless(sys.platform == "darwin", "The app targets are declared on macOS.")
     def test_measurement_manifest_only_replaces_test_targets_and_leaves_no_cached_override(self):
         root = Path(__file__).resolve().parents[1]
