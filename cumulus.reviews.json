@@ -38,14 +38,14 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "Compared both SVG label sets and README source and alt text with the menu and window shortcuts, setup checks, picker, Sparkle, Rex signature and Finder handoff. ModelPickerTests and RexDistributionTests passed. At adf2d761 dispatch.rs defaults to four panes in Rex. Terminal launches stay in that terminal. The new setup buttons only copy a command. Neither invokes the menu dispatcher.",
-    "fingerprint": "b172545222f57462645861b1c593632c940fffeacc353ffab1ad1dd1a8572036"
+    "evidence": "Compared both SVG label sets and README source and alt text with the menu and window shortcuts, setup checks, picker, Sparkle, Rex signature and Finder handoff. ModelPickerTests and RexDistributionTests passed. At ba996b94 dispatch.rs defaults to four panes in Rex. Terminal launches stay in that terminal. The new setup buttons only copy a command. Neither invokes the menu dispatcher.",
+    "fingerprint": "99caf0e8e46c21c8737f2ff561f23461e8b1680e835215386caf2bd75132e7f6"
   },
   "dispatch.recovery": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "Compared the pending, refusal, timeout, missing and ambiguous launch checkpoints. Model picker, timeout, queue, sequence, file, connection, ordering and receipt tests passed against local fixtures, including restart and another host. The draft stays associated with its original host and request. At adf2d761 model_dispatch.rs requires the local caller and state.rs checks the stored receipt before selecting a pane. A lookup cannot start work. Neither OpenCode choice calls this API.",
-    "fingerprint": "3db0d1daecae07479429535be1e2fa7b26428ce32ea1c0e601b3bede0f3f55d6"
+    "evidence": "Compared the pending, refusal, timeout, missing and ambiguous launch checkpoints. Model picker, timeout, queue, sequence, file, connection, ordering and receipt tests passed against local fixtures, including restart and another host. The draft stays associated with its original host and request. At ba996b94 model_dispatch.rs requires the local caller and state.rs checks the stored receipt before selecting a pane. A lookup cannot start work. Neither OpenCode choice calls this API. The 0.7.80 change in state.rs concerns lease attribution, outside the launch receipt check.",
+    "fingerprint": "85894dd0c4d4212feea0b48d5d44a9e15beff2ce2d8b74fac60fe31cf9dce26d"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -56,20 +56,20 @@
   "host.install": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "Ran all 20 installer cases with private homes, stub services and downloads for 0.7.79 plus four HostInstallation cases. Compared app-only, --with-vapor and --host-only. Both launch paths require a fresh install plus --start-new-host before starting a service. A partial or already managed installation cannot be claimed by a fresh install.",
-    "fingerprint": "ad93d902548493ef2ccc9f2aca311ace3cd78b52bdf575ab13067479e692e1b9"
+    "evidence": "Ran all 20 installer cases with private homes, stub services and downloads for 0.7.80 plus four HostInstallation cases. Compared app-only, --with-vapor and --host-only. Both launch paths require a fresh install plus --start-new-host before starting a service. A partial or already managed installation cannot be claimed by a fresh install.",
+    "fingerprint": "52b5578dc785b0a40101f9b00553c2b1b5ae0ebf47f98f49e62ffe42457babee"
   },
   "host.release": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "The shell and Swift pins agree on v0.7.79 for fresh and managed hosts at 5ea30dac. The updater signature, listed digest and source commit adf2d761 matched the signed Apple Silicon archive. All 20 disposable installer and 11 DaemonFeatures cases passed. Existing local hosts still report their own features.",
-    "fingerprint": "3c08082cad3e0313c68564f26919a504f3afe62d2b283babd291271ddb035187"
+    "evidence": "On the Mac pin change above 2f2c7d00, Swift and the shell installer agree on v0.7.80. Checked the updater signature, listed size and digest against the archive, the source stamp ba996b94 and both executable versions. All 20 disposable installer and 11 DaemonFeatures cases passed. Both managed and fresh installs use the pin. Existing hosts still report their own capabilities.",
+    "fingerprint": "4621ce5e84425ee959ec7f9774fcb70797930a6ef51edbc802e2358d5b97ca05"
   },
   "host.update": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "Followed the managed endpoint and version checks in setup, PoolStore.installLocalDaemon, TerminalLauncher, LocalDaemonDiscovery and install.sh to the stopped-host v0.7.79 command. The fixtures reject loaded services, active processes and occupied ports, stage eligible older installs and leave current or newer pairs alone. Copying OpenCode commands changes none of them.",
-    "fingerprint": "557ca01e6b57652dfad8a5e6f07f858793094a19943e4fe64582e8d6dece05fb"
+    "evidence": "Followed the managed endpoint and version checks in setup, PoolStore.installLocalDaemon, TerminalLauncher, LocalDaemonDiscovery and install.sh to the stopped-host v0.7.80 command. The fixtures reject loaded services, active processes and occupied ports, stage eligible older installs and leave current or newer pairs alone. Copying OpenCode commands changes none of them.",
+    "fingerprint": "4f51aa545f51ff224767b731e8c9f7926a301dbf9159d535d6046a18d0b4e4c8"
   },
   "journeys.replay": {
     "assessment": "supported",
@@ -86,8 +86,8 @@
   "opencode.setup": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "At 5ea30dac, inspected the explicit v0.7.79 commands against the signed release and the loopback OpenCode 2.6.4 journeys at 60 and 120 columns. The local and custom endpoint test and six offscreen journeys passed. At 320 points the refused copy leaves the complete local command on its own line. After retry and a separately billed selection the exact two commands reached the injected writer, with one confirmation each, an unchanged draft, no login change and no automatic launch.",
-    "fingerprint": "6d1b7897f1124e606d2ba31015a3e0346d8700d43f865824f98664bcab9637ed"
+    "evidence": "At 2f2c7d00 with the new host pin, inspected the explicit v0.7.80 commands against the signed release and the loopback OpenCode 2.6.4 journeys at 60 and 120 columns. The local and custom endpoint test and six offscreen journeys passed. At 320 points the refused copy leaves the complete local command on its own line. After retry and a separately billed selection the exact two commands reached the injected writer, with one confirmation each, an unchanged draft, no login change and no automatic launch. Both explicit commands still have a 0.7.79 floor. I tested the signed 0.7.80 client with Ollama at 65,536 and 2,048 active tokens. The latter explained the context issue after one request. No paid model or web checkout was used.",
+    "fingerprint": "03a3c2ca3ea48934f0d705a7d07d35936bab13658d27de8b15b016daadfce046"
   },
   "panel.controls": {
     "assessment": "supported",
@@ -128,14 +128,14 @@
   "rotation.handoff": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "At adf2d761, swap.rs tests readiness of the replacement then checks the original pane, transcript watermark, input and latest refusal before committing. The optional Claude and Codex history readers select completed public turns. Antigravity requires current refusal evidence, including the terminal state and a matching, current error. The new commands enter a separate supervised OpenCode client. They neither join a rotation nor import its draft.",
-    "fingerprint": "31712d0955b8a00a103c2cbf4dab1472606af37761253579c2753f2ea3d88317"
+    "evidence": "At ba996b94, swap.rs tests readiness of the replacement then checks the original pane, transcript watermark, input and latest refusal before committing. The optional Claude and Codex history readers select completed public turns. Antigravity requires current refusal evidence, including the terminal state and a matching, current error. The new commands enter a separate supervised OpenCode client. They neither join a rotation nor import its draft. The 0.7.80 check also excludes replacements at the same model limit. A complete terminal report cannot suppress Enter by racing the input classification.",
+    "fingerprint": "721fc90aa3257ee8dfe6a7082a27053877fbe837d5db36aa2337a8a1da7c0607"
   },
   "session.archive": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "Verified stop, working session visibility, host confirmation, menu and keyboard handling in 41 grid, 13 keyboard and 16 older-session cases. Checked the archive images, retry, continuation and Report 26 preview. The host, wrapper and capability checks precede the mark. At adf2d761 state/archive.rs requires pane ownership and confirmed closure or a missing closed task pane. Unarchive clears the mark without relaunch. Reviewed mark order, 24-row paging and host, filter and cursor retention.",
-    "fingerprint": "4a39e44dccbc7808d806b7313dd61ee806fdeada2fba3a82b15c428c7049edf8"
+    "evidence": "Verified stop, working session visibility, host confirmation, menu and keyboard handling in 41 grid, 13 keyboard and 16 older-session cases. Checked the archive images, retry, continuation and Report 26 preview. The host, wrapper and capability checks precede the mark. At ba996b94 state/archive.rs requires pane ownership and confirmed closure or a missing closed task pane. Unarchive clears the mark without relaunch. Reviewed mark order, 24-row paging and host, filter and cursor retention.",
+    "fingerprint": "2fa041d8b817aa5ead19e584540f61ad064b770f80714ccf321e5ea9cd2b0c49"
   },
   "session.prompts": {
     "assessment": "supported",
