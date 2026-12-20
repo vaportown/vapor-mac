@@ -42,6 +42,24 @@ VAPOR_READER_WORK=1 bash scripts/check-apple.sh debug VaporAppTests.SessionScrol
 
 The two filtered Release probes build just the scroll tests and their fixtures. This keeps Debug-only helpers out of the optimized app. The offscreen check verifies the full selection and wheel sequence. Use the dedicated display run below for callback timing.
 
+## Measure the optimized app in CI
+
+Run **Release scroll timing** on the revision you want to measure. It uses a dedicated GitHub-hosted Mac. Pull requests run this extra job only when changing its workflow file.
+
+```sh
+gh workflow run scroll-performance.yml --ref main
+gh run list --workflow scroll-performance.yml --event workflow_dispatch
+```
+
+Set `RUN_ID` to the run for your revision. Download its three traces and reproduce the summary without opening a window.
+
+```sh
+gh run download "$RUN_ID" --name release-scroll --dir "$RUN_ID"
+python3 -IB scripts/scroll-report.py --isolated-release "$RUN_ID"/run-{1,2,3}.json
+```
+
+Each **Isolated** run starts a separate process with the same optimized test binary. Keep the first run. Check the source revision, runner and Xcode in `provenance.txt` before comparing results. The workflow requires complete visible grid, menu and reader traces. It has no speed cutoff. On a 60 Hz display the callback intervals remain useful and the 120 Hz estimate stays unscored. The traces cannot confirm when the compositor presented a frame.
+
 ## Find where a move ran out of time
 
 For newer runs the last table compares each move with the [display link’s target time](https://developer.apple.com/documentation/quartzcore/cadisplaylink/targettimestamp). The test takes the same clock sample it uses to start the interval. It records how much time is left until that target (`targetLeadMs`) and how long the synchronous work takes (`moveCostMs`). The final callback closes the last interval without adding a move.

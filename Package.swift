@@ -150,8 +150,9 @@ targets.append(.testTarget(name: "VaporMLTests", dependencies: ["VaporML", "Vapo
 targets.append(.testTarget(name: "VaporSpeechXPCTests", dependencies: ["VaporSpeechXPC", "VaporSpeech"]))
 let appTestDependencies: [Target.Dependency] = ["VaporApp", "VaporUI", "VaporML", "VaporSpeechXPC", "VaporTabLink", vaporAgents]
 #if VAPOR_SCROLL_MEASUREMENT
-// Build only the display probes when measuring the optimized app. The rest
-// of the suite uses snapshot helpers that are present only in Debug.
+// Xcode 26 SwiftBuild needs --build-tests to discover XCTest bundles. Keep
+// only the probes here. Other tests use helpers built only in Debug.
+targets.removeAll { $0.type == .test }
 targets.append(.testTarget(name: "VaporAppTests", dependencies: appTestDependencies, path: "Tests/VaporAppTests/Scroll"))
 #else
 targets.append(.testTarget(name: "VaporAppTests", dependencies: appTestDependencies, resources: [.copy("MediaFixtures")]))
