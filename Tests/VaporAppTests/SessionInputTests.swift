@@ -858,6 +858,25 @@ final class SessionInputTests: XCTestCase {
         XCTAssertEqual(cli.calls.last, "send")
     }
 
+    func testCancellingANewerReplyCannotReorderAnOlderConfirmation() async throws {
+        let cli = CLI()
+        cli.idle = false
+        let editor = SessionInput(subject: subject, run: cli.run)
+        for message in ["First", "Second"] {
+            await editor.read { true }
+            editor.draft = message
+            await editor.send(try XCTUnwrap(editor.intent)) { true }
+        }
+        cli.phase = "cancelled"
+        await editor.check(try XCTUnwrap(editor.items.last), cancel: true) { true }
+        editor.dismiss(try XCTUnwrap(editor.items.last))
+        XCTAssertEqual(editor.items.map(\.text), ["First"])
+        cli.phase = "submitted"
+        await editor.check(try XCTUnwrap(editor.items.first)) { true }
+        XCTAssertEqual(editor.items.first?.phase, .submitted)
+        XCTAssertNil(editor.submittedReplyID)
+    }
+
     func testACommandTypedByHandIsPartOfTheOutgoingMessage() async throws {
         let cli = CLI()
         let editor = SessionInput(subject: subject, run: cli.run)
@@ -1061,6 +1080,12 @@ final class SessionInputTests: XCTestCase {
     }
 
     func testDisplacedDraftWaitsForItsMatchingReceipt() async throws {
+        for result in ["expired", "submitted"] {
+            try await checkDisplacedDraft(result: result)
+        }
+    }
+
+    private func checkDisplacedDraft(result: String) async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
         let cli = CLI()
@@ -1097,8 +1122,10 @@ final class SessionInputTests: XCTestCase {
         XCTAssertNil(restored.intent)
         XCTAssertEqual(try Data(contentsOf: file), saved)
         cli.loseReply = false
-        cli.phase = "expired"
+        cli.phase = result
         await restored.check(receipt) { true }
+        XCTAssertEqual(restored.items.first?.phase.rawValue, result)
+        XCTAssertNil(restored.submittedReplyID, "A displaced receipt can confirm delivery without echoing a fresh message")
         XCTAssertNotNil(restored.intent)
         XCTAssertEqual(cli.calls, ["read", "send", "read", "status", "status"])
     }

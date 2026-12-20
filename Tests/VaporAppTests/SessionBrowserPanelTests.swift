@@ -89,7 +89,7 @@ private final class BrowserPanelFixture: SessionTabSource {
         return fresh
     }
 
-    func editor(host: String = "desk") -> SessionInput {
+    func editor(host: String = "desk", submitted: Bool = false) -> SessionInput {
         let key = SessionApprovalSubject(hostID: host, taskID: subject.taskID,
                                          createdAtSecs: subject.createdAtSecs, sessionID: subject.sessionID)
         return SessionInput(subject: key) { args, data, _ in
@@ -103,7 +103,8 @@ private final class BrowserPanelFixture: SessionTabSource {
             }
             XCTAssertEqual(args[2], "send")
             self.sent.append(try XCTUnwrap(body["text"] as? String))
-            return try JSONSerialization.data(withJSONObject: ["request_id": body["request_id"]!, "phase": "queued"])
+            return try JSONSerialization.data(withJSONObject: ["request_id": body["request_id"]!,
+                                                               "phase": submitted ? "submitted" : "queued"])
         }
     }
 }
@@ -133,6 +134,7 @@ final class SessionBrowserPanelTests: XCTestCase {
                                          (element ? browser.picked : browser.document)])
             let receipt = try XCTUnwrap(editor.items.first)
             XCTAssertEqual(receipt.text, "Increase the contrast.")
+            XCTAssertTrue(receipt.hasBrowserContext)
             XCTAssertEqual(receipt.phase, .queued)
             XCTAssertEqual(browser.calls, ["refresh"])
             XCTAssertNil(editor.browserAttachment)
@@ -146,6 +148,25 @@ final class SessionBrowserPanelTests: XCTestCase {
             XCTAssertNil(editor.intent, "The host would receive the same bytes even without an attachment")
             XCTAssertEqual(browser.sent.count, 1)
         }
+    }
+
+    func testReceiptShowsTheMessageAndAttachmentWithoutTheCommand() async throws {
+        let browser = BrowserPanelFixture()
+        let editor = browser.editor(submitted: true)
+        let tab = browser.tab(selected: browser.picked)
+        browser.listed = [tab]
+        let window = offscreen(browser, editor: editor, width: 320, inWindow: true)
+        defer { window.contentView = nil }
+        let host = try XCTUnwrap(window.contentView)
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.session.input.send", text: "Reply")
+        let attachment = try XCTUnwrap(SessionBrowserAttachment(source: browser, task: browser.row(), tab: tab, useElement: false))
+        editor.draft = "Check the contrast."
+        editor.attach(attachment)
+        try press("vapor.session.input.send", in: host)
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.session.input.submitted", text: "Check the contrast.")
+        _ = try SnapshotRenderer.element(in: host, id: "vapor.session.input.attached", text: "Browser context")
+        try SnapshotRenderer.rejectChapterText(["vapor-browser context", browser.document], in: host)
+        XCTAssertEqual(browser.sent, ["Check the contrast. " + attachment.reference])
     }
 
     func testAChangedComponentDoesNotReuseAnAttachment() throws {
@@ -378,12 +399,13 @@ final class SessionBrowserPanelTests: XCTestCase {
     }
 
     private func offscreen(_ browser: BrowserPanelFixture, editor: SessionInput? = nil, need: String? = nil,
-                           pin: String? = nil, width: CGFloat) -> NSWindow {
+                           pin: String? = nil, width: CGFloat, inWindow: Bool = false) -> NSWindow {
         let view = VStack(alignment: .leading, spacing: 18) {
             SessionBrowserPanel(source: browser, task: browser.row(need: need), link: browser.link,
                                 editor: editor, current: { true }, pinnedTab: pin)
             if let editor {
-                SessionInputControl(editor: editor, accepting: true, visible: true, state: .idle, current: { true })
+                SessionInputControl(editor: editor, boundedFeedback: inWindow, accepting: true, visible: true,
+                                    state: .idle, current: { true })
             }
         }
         .padding(MainWindowMetrics.detailPadding)

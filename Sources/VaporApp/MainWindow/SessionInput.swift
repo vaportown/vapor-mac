@@ -73,7 +73,11 @@ final class SessionInput {
     private(set) var items: [Item] = []
     // A new confirmation can show a short outgoing message in the open
     // reader. Removing a later receipt cannot promote an older one.
-    private(set) var submittedReplyID: String?
+    private var latestSendID: String?
+    var submittedReplyID: String? {
+        guard let latestSendID, let last = items.last, last.id == latestSendID, last.phase == .submitted else { return nil }
+        return latestSendID
+    }
     enum Operation: String { case send, status, cancel }
     private struct Request: Equatable {
         let operation: Operation
@@ -256,6 +260,7 @@ final class SessionInput {
     }
 
     func invalidate() {
+        latestSendID = nil
         removeBrowserAttachment()
         reading = nil
         offer = nil
@@ -377,7 +382,7 @@ final class SessionInput {
             return
         }
         receiptError = nil
-        submittedReplyID = nil
+        latestSendID = id
         items.removeAll { $0.phase == .submitted }
         let steering = displayed.timing == .steer
         items.append(Item(id: id, text: draft, phase: .unknown, offerID: offerID, steering: steering,
@@ -485,9 +490,6 @@ final class SessionInput {
         let exhausted = schedules[id]?.next == Self.delays.count
         if operation == .status && phase == nil && (items[index].phase == .queued || !exhausted) { return }
         items[index].phase = phase ?? .unknown
-        if phase == .submitted, index == items.count - 1, !items[index].text.isEmpty {
-            submittedReplyID = id
-        }
         if operation == .send && items[index].phase == .unknown {
             schedules[id] = Schedule()
         } else if !items[index].unsettled || (items[index].phase == .unknown && exhausted) {
@@ -512,7 +514,7 @@ final class SessionInput {
         guard item.phase != .queued, busy[item.id] == nil, items.contains(item) else { return }
         schedules[item.id] = nil
         if item.unsettled { forget(item.id) }
-        if submittedReplyID == item.id { submittedReplyID = nil }
+        if latestSendID == item.id { latestSendID = nil }
         items.removeAll { $0 == item }
     }
 }

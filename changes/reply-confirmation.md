@@ -1,1 +1,1 @@
-- See the reply you just sent above the next draft. Browser attachments show a paperclip in the receipt. Dismiss the receipt without losing what you’re typing.
+- In an open session, see the reply you just sent above the next draft. A paperclip marks an attached browser selection or page. Dismiss the receipt without losing what you’re typing.

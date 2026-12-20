@@ -265,7 +265,9 @@ struct SessionInputControl: View {
                     .accessibilityIdentifier("vapor.session.input.status")
                 if item.hasBrowserContext && (outgoing || item.phase != .submitted) {
                     VaporGlyphIcon(glyph: .paperclip, size: 12)
+                        .accessibilityElement(children: .ignore)
                         .accessibilityLabel("Browser context")
+                        .accessibilityIdentifier("vapor.session.input.attached")
                         .help("Browser context")
                 }
                 if item.unsettled {
