@@ -47,6 +47,10 @@ struct SetupSection: View {
                 ForEach(SetupStep.allCases, id: \.self) { step in
                     row(step, checklist: checklist)
                 }
+                if inSettings {
+                    VaporHairline().padding(.vertical, 6)
+                    OpenCodeSetup(store: store)
+                }
             }
             .padding(.horizontal, inSettings ? 0 : VaporTheme.horizontalMargin)
             .padding(.top, 6)
