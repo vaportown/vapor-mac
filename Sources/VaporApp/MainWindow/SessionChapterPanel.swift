@@ -171,6 +171,7 @@ struct SessionChapterList: View {
     var currentTitle: String?
     var reply: LastReply?
     var fallback: CurrentChapterText?
+    @State private var showPrevious = false
 
     // A correction can reuse a range. Different UTF-8 offsets must not inherit
     // the previous selection, link disclosure or text layout.
@@ -181,7 +182,15 @@ struct SessionChapterList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let result { heading(result) }
+            if let result, result.source == .activity || result.earlier?.isEmpty == false {
+                HStack(spacing: 5) {
+                    if result.earlier?.isEmpty == false, let provider = result.currentProvider {
+                        Text(verbatim: provider.displayName)
+                    }
+                    if result.source == .activity { Text("Recorded activity") }
+                }
+                .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+            }
             // A new reply retires the history page until its read completes.
             // Keep the current paragraph at the same position in both layouts.
             if let current = result?.current ?? fallback?.display.chapter {
@@ -190,7 +199,7 @@ struct SessionChapterList: View {
                 let repeatsTurn = result?.source != .activity &&
                     SessionIdentity.same(current.summary, reply?.text ?? latest?.summary)
                 // A full page keeps its expansion control even if the text repeats.
-                if !repeatsCounts && (result != nil || !repeatsTurn) {
+                if !repeatsCounts && (!repeatsTurn || (result != nil && current.first < current.last)) {
                     chapterRow(current, current: true, showsSummary: !repeatsTurn)
                 }
             }
@@ -201,19 +210,6 @@ struct SessionChapterList: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func heading(_ result: SessionChapters) -> some View {
-        HStack(spacing: 5) {
-            let generated = result.latestTurn.map { SessionChapters.isGenerated($0.summary) } != false
-                && result.current.map { SessionChapters.isGenerated($0.summary) } != false
-            if result.source == .summaries && generated { SummaryMark() }
-            Text(result.source == .activity ? "Recorded activity" : (generated ? "Chapter summaries" : "Chapter history"))
-            if result.earlier?.isEmpty == false, let provider = result.currentProvider {
-                Text(verbatim: "· " + provider.displayName)
-            }
-        }
-        .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
     }
 
     @ViewBuilder private func history(_ result: SessionChapters) -> some View {
@@ -236,25 +232,31 @@ struct SessionChapterList: View {
                 .font(VaporFont.reading(11)).foregroundStyle(VaporTheme.inkMuted)
         }
         if result.chapters.count > 1 || result.earlier?.isEmpty == false {
-            Text("Previous chapters")
-                .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.inkMuted)
-                .accessibilityAddTraits(.isHeader)
-            ForEach(result.chapters.dropLast().reversed(), id: \.first) { chapter in
-                chapterRow(chapter, current: false)
+            let readingPrevious = expanded.map { $0.earlier != nil || $0.first != result.current?.first } ?? false
+            let shown = showPrevious || readingPrevious
+            SessionReaderButton(title: "Previous chapters", expanded: shown) {
+                showPrevious = !shown
+                if readingPrevious { expanded = nil }
             }
-            // spec[impl session.timeline.one-across-harnesses]
-            // Previous chapters already read newest first. Continue in
-            // that order across each verified change of conversation.
-            ForEach((result.earlier ?? []).reversed(), id: \.trail) { source in
-                HStack(spacing: 5) {
-                    Text(verbatim: source.name)
-                    if source.source == .activity { Text("· Recorded activity") }
-                    VaporHairline(subtle: true)
+            .accessibilityIdentifier("vapor.chapter.previous")
+            if shown {
+                ForEach(result.chapters.dropLast().reversed(), id: \.first) { chapter in
+                    chapterRow(chapter, current: false)
                 }
-                .font(VaporFont.bold(12)).foregroundStyle(VaporTheme.inkMuted)
-                .accessibilityAddTraits(.isHeader)
-                ForEach(source.chapters.reversed(), id: \.first) { chapter in
-                    chapterRow(chapter, current: false, earlier: source)
+                // spec[impl session.timeline.one-across-harnesses]
+                // Previous chapters already read newest first. Continue in
+                // that order across each verified change of conversation.
+                ForEach((result.earlier ?? []).reversed(), id: \.trail) { source in
+                    HStack(spacing: 5) {
+                        Text(verbatim: source.name)
+                        if source.source == .activity { Text("· Recorded activity") }
+                        VaporHairline(subtle: true)
+                    }
+                    .font(VaporFont.bold(12)).foregroundStyle(VaporTheme.inkMuted)
+                    .accessibilityAddTraits(.isHeader)
+                    ForEach(source.chapters.reversed(), id: \.first) { chapter in
+                        chapterRow(chapter, current: false, earlier: source)
+                    }
                 }
             }
         }
@@ -277,6 +279,7 @@ struct SessionChapterList: View {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         VaporGlyphIcon(glyph: open ? .chevronDown : .chevronRight, size: 11)
                         if earlier == nil {
+                            if generated(chapter) { SummaryMark() }
                             VaporMarkdownPreview(chapterLabel(chapter, current: current), size: 11, role: .title, ink: VaporTheme.inkMuted)
                         } else {
                             Text(verbatim: chapterLabel(chapter, current: current))
@@ -293,8 +296,11 @@ struct SessionChapterList: View {
                 .accessibilityIdentifier(id)
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
             } else {
-                VaporMarkdownPreview(chapterLabel(chapter, current: current), size: 11, role: .title, ink: VaporTheme.inkMuted)
-                    .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                HStack(spacing: 5) {
+                    if generated(chapter) { SummaryMark() }
+                    VaporMarkdownPreview(chapterLabel(chapter, current: current), size: 11, role: .title, ink: VaporTheme.inkMuted)
+                }
+                .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
             }
             if let earlier {
                 earlierText(chapter.summary, source: earlier)
@@ -342,7 +348,12 @@ struct SessionChapterList: View {
 
     private func turnRow(_ turn: SessionChapters.Turn, label: String = "Turn") -> some View {
         TurnText(turn: turn, label: label, original: result?.source == .summaries
-                 ? request?.original(turn, trail: result?.trailSessionID) : nil)
+                 ? request?.original(turn, trail: result?.trailSessionID) : nil,
+                 marked: result?.source == .summaries && SessionChapters.isGenerated(turn.summary))
+    }
+
+    private func generated(_ chapter: SessionChapters.Chapter) -> Bool {
+        result?.source == .summaries && SessionChapters.isGenerated(chapter.summary)
     }
 
     private func chapterLabel(_ chapter: SessionChapters.Chapter, current: Bool) -> String {
@@ -392,7 +403,7 @@ struct CurrentChapterText: View {
             reply.vaporListRow(reply.rowID)
         } else if let latest = display.latest {
             TurnText(turn: latest, label: "Latest turn", original: request?.original(latest),
-                     marked: repeated && SessionChapters.isGenerated(latest.summary))
+                     marked: SessionChapters.isGenerated(latest.summary))
                 .vaporListRow("latest.\(latest.turn).\(latest.exchangeID)")
         }
         if let pending = display.preview { OriginalTurn(turn: pending) }
@@ -431,10 +442,12 @@ private struct OriginalTurn: View {
     let turn: SessionChapters.PendingTurn
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 8) {
+            if !turn.request.isEmpty {
+                VaporConversationRequest { excerpt(turn.request, label: "Request") }
+            }
             Text("Summarizing turn \(turn.turn)")
                 .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
-            if !turn.request.isEmpty { excerpt(turn.request, label: "Request") }
             if !turn.response.isEmpty { excerpt(turn.response, label: "Response") }
         }
         .accessibilityElement(children: .contain)
@@ -442,7 +455,7 @@ private struct OriginalTurn: View {
     }
 
     private func excerpt(_ text: String, label: String) -> some View {
-        VaporMarkdown(text, size: 12)
+        VaporMarkdown(text, size: 13)
             .modifier(SummaryShimmer(active: true))
             // spec[impl summary.pending.accessible]
             // The selectable text supplies its own value. Name its group separately.

@@ -152,7 +152,7 @@ extension SessionWindowReplayTests {
 
         // The disconnected grid cannot grant input. Show the same editor and
         // detail document in the shipping conversation with a local read fixture.
-        @MainActor func captureReply(_ task: TaskRecord) throws {
+        @MainActor func captureReply(_ task: TaskRecord, name: String, width: CGFloat, checkDetails: Bool = false) throws {
             let currentEditor = try editor(task)
             XCTAssertTrue(task.acceptsSessionInput)
             let detail = SessionDetailView(task: task, store: store, model: model)
@@ -168,20 +168,39 @@ extension SessionWindowReplayTests {
             }
             .background(VaporTheme.panelBg).preferredColorScheme(.dark)
             .environment(\.accessibilityEnabled, true)
-            let file = output.appendingPathComponent("invoice-reply.png")
-            try SnapshotRenderer.renderPNG(view: conversation, to: file, size: CGSize(width: 360, height: 480)) { host in
+            let file = output.appendingPathComponent(name)
+            try SnapshotRenderer.renderPNG(view: conversation, to: file, size: CGSize(width: width, height: 480)) { host in
                 XCTAssertFalse(host.window?.isVisible ?? true)
                 _ = try SnapshotRenderer.element(in: host, id: "vapor.session.input.send", text: "Reply", enabled: true)
                 // Status, chapter and turn describe the same result here.
                 // Keep the turn, its generator mark and the editor.
-                _ = try SnapshotRenderer.element(in: host, text: "Latest turn 3")
-                let copies = SnapshotRenderer.chapterText(in: host).filter { $0.contains("The totals match in yen too.") }
+                let prompt = try SnapshotRenderer.element(in: host, id: "vapor.main.detail.copyPrompt", enabled: true)
+                let answer = try SnapshotRenderer.element(in: host, text: "Latest turn 3")
+                let details = try SnapshotRenderer.element(in: host, id: "vapor.session.details", enabled: true)
+                let promptFrame = try XCTUnwrap(prompt.accessibilityFrame?())
+                let answerFrame = try XCTUnwrap(answer.accessibilityFrame?())
+                let detailsFrame = try XCTUnwrap(details.accessibilityFrame?())
+                XCTAssertGreaterThanOrEqual(promptFrame.minY, answerFrame.maxY)
+                XCTAssertGreaterThanOrEqual(answerFrame.minY, detailsFrame.maxY)
+                let words = SnapshotRenderer.chapterText(in: host)
+                let copies = words.filter { $0.contains("The totals match in yen too.") }
                 XCTAssertEqual(copies.count, 1, "\(copies)")
+                for title in ["Continue on iPhone", "Open browser", "Manage iPhone access…", "Keep as Mission…"] {
+                    XCTAssertFalse(words.contains(title))
+                }
                 let field = try XCTUnwrap(SnapshotRenderer.visibleReply(in: host, placeholder: "Reply to this session"))
                 XCTAssertEqual(field.string, draft)
                 let frame = field.convert(field.bounds, to: host)
                 XCTAssertTrue(host.bounds.contains(frame))
                 XCTAssertTrue(host.isFlipped ? frame.midY > host.bounds.midY : frame.midY < host.bounds.midY)
+                if checkDetails {
+                    XCTAssertEqual(details.accessibilityPerformPress?(), true)
+                    _ = try SnapshotRenderer.element(in: host, text: "Invoices")
+                    let again = try XCTUnwrap(SnapshotRenderer.visibleReply(in: host, placeholder: "Reply to this session"))
+                    XCTAssertTrue(field === again)
+                    XCTAssertEqual(again.string, draft)
+                    XCTAssertEqual(again.convert(again.bounds, to: host), frame)
+                }
             }
         }
 
@@ -264,7 +283,11 @@ extension SessionWindowReplayTests {
                 model.request(.archive, store: store)
             } else {
                 try capture(minute, size: minute == 45 ? compact : wide, showing: selected.id)
-                if minute == 45 { try captureReply(selected) }
+                if minute == 45 {
+                    try captureReply(selected, name: "invoice-reply.png", width: 360)
+                    try captureReply(selected, name: "invoice-narrow.png", width: 320)
+                    try captureReply(selected, name: "invoice-details.png", width: 560, checkDetails: true)
+                }
             }
         }
     }

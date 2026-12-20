@@ -213,6 +213,17 @@ final class SessionBrowserPanelTests: XCTestCase {
         XCTAssertNil(editor.browserAttachment)
     }
 
+    func testOnlyCurrentBrowserWorkAppearsOutsideSessionDetails() {
+        let browser = BrowserPanelFixture()
+        let other = BrowserSessionLink(sessionId: "elsewhere", taskId: "other")
+        let unrelated = browser.tab(owner: other)
+        XCTAssertFalse(SessionBrowserPanel.needsSessionSpace(task: browser.row(), link: browser.link, tabs: []))
+        XCTAssertFalse(SessionBrowserPanel.needsSessionSpace(task: browser.row(), link: browser.link, tabs: [unrelated]))
+        XCTAssertTrue(SessionBrowserPanel.needsSessionSpace(task: browser.row(need: "pick"), link: browser.link, tabs: []))
+        XCTAssertTrue(SessionBrowserPanel.needsSessionSpace(task: browser.row(), link: browser.link, tabs: [browser.tab()]))
+        XCTAssertTrue(browser.calls.isEmpty)
+    }
+
     // spec[verify ui.action.gesture] spec[verify ui.action.primary]
     func testPointReviewAndRemoveInTheNarrowAndWideReplyEditors() async throws {
         for width: CGFloat in [320, 688] {

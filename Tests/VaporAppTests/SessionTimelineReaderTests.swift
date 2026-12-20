@@ -75,6 +75,9 @@ import XCTest
                     _ = try SnapshotRenderer.element(in: host, text: label, timeout: .seconds(4))
                 }
                 try visible("Restored both lines.")
+                let history = try SnapshotRenderer.element(in: host, id: "vapor.chapter.previous", enabled: true)
+                try SnapshotRenderer.rejectChapterText(["Two lines were missing.", "Checked the sample."], in: host)
+                XCTAssertEqual(history.accessibilityPerformPress?(), true)
                 try visible("Claude")
                 try visible("Two lines were missing.")
                 try SnapshotRenderer.rejectChapterText(["Checked the sample."], in: host)
