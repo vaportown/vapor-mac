@@ -902,6 +902,27 @@
       "expect": ["dispatch.diagram"],
       "expectBroken": ["dispatch.diagram"]
     },
+    "opencode.setup.instructions": {
+      "kind": "document",
+      "path": "AGENTS.md",
+      "before": "The replay substitutes a private clipboard and never launches a client.",
+      "after": "The replay starts a live client.",
+      "expect": ["opencode.setup"]
+    },
+    "opencode.setup.command-ollama": {
+      "path": "Sources/VaporApp/OpenCodeSetup.swift",
+      "before": "vapor opencode --local",
+      "after": "vapor opencode",
+      "expect": ["opencode.setup"],
+      "expectBroken": ["opencode.setup"]
+    },
+    "opencode.setup.command-openrouter": {
+      "path": "Sources/VaporApp/OpenCodeSetup.swift",
+      "before": "vapor opencode --auto",
+      "after": "vapor opencode",
+      "expect": ["opencode.setup"],
+      "expectBroken": ["opencode.setup"]
+    },
     "host.update.result-onboarding-first-run.1": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/onboarding-first-run/steps/1/expect",
@@ -2103,19 +2124,19 @@
       "path": "scripts/install.sh",
       "before": "VAPOR_PINNED_RELEASE=\"v0.",
       "after": "VAPOR_PINNED_RELEASE=\"v1.",
-      "expect": ["dispatch.diagram", "dispatch.recovery", "host.install", "host.release", "host.update", "rotation.handoff", "session.archive"]
+      "expect": ["dispatch.diagram", "dispatch.recovery", "host.install", "host.release", "host.update", "opencode.setup", "rotation.handoff", "session.archive"]
     },
     "host.app-pin": {
       "path": "Sources/VaporMacCore/AccountHelpers.swift",
       "before": "let pinnedRelease = \"v0.",
       "after": "let pinnedRelease = \"v1.",
-      "expect": ["dispatch.diagram", "dispatch.recovery", "host.install", "host.release", "host.update", "rotation.handoff", "session.archive"]
+      "expect": ["dispatch.diagram", "dispatch.recovery", "host.install", "host.release", "host.update", "opencode.setup", "rotation.handoff", "session.archive"]
     },
     "host.default-release": {
       "path": "scripts/install.sh",
       "before": "VAPOR_TAG=\"$VAPOR_PINNED_RELEASE\"",
       "after": "VAPOR_TAG=\"latest\"",
-      "expect": ["dispatch.diagram", "dispatch.recovery", "host.install", "host.release", "host.update", "rotation.handoff", "session.archive"]
+      "expect": ["dispatch.diagram", "dispatch.recovery", "host.install", "host.release", "host.update", "opencode.setup", "rotation.handoff", "session.archive"]
     },
     "host.start-default": {
       "path": "scripts/install.sh",
@@ -2634,7 +2655,7 @@
       "path": "README.md",
       "before": "request the same host release by default.",
       "after": "request different host releases by default.",
-      "expect": ["dispatch.diagram", "dispatch.recovery", "host.install", "host.release", "host.update", "rotation.handoff", "session.archive"]
+      "expect": ["dispatch.diagram", "dispatch.recovery", "host.install", "host.release", "host.update", "opencode.setup", "rotation.handoff", "session.archive"]
     },
     "docs.host.install-flags": {
       "kind": "document",

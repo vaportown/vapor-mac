@@ -958,7 +958,9 @@ class CIScopeTests(unittest.TestCase):
             self.assertEqual(edit["expect"], ["journeys.replay"])
             self.assertEqual(edit["expectBroken"], edit["expect"] if edit["pointer"].endswith("/image") else [])
         documents = json.loads(script["DOCUMENT_CASES"].read_bytes())
-        self.assertEqual(len(documents), 7)
+        self.assertEqual(len(documents), 10)
+        for step in ("manual", "local", "paid"):
+            self.assertEqual(documents[f"opencode.setup.{step}"]["expect"], ["opencode.setup"])
         self.assertEqual(sum(not edit["expect"] for edit in documents.values()), 2)
         standard = json.loads((ROOT / "cumulus.tests.json").read_bytes())["cases"]
         self.assertTrue(cases.keys().isdisjoint(standard))

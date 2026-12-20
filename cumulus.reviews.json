@@ -37,15 +37,15 @@
   },
   "dispatch.diagram": {
     "assessment": "supported",
-    "date": "2026-12-19",
-    "evidence": "Compared the light and dark diagram sources and both launch paths with the composer, keyboard shortcuts, menu, setup, and Rex signature and Finder flows at Mac 9380ffbb. The model picker and Rex distribution tests passed. Vapor 129d326f1d uses DEFAULT_MAX_PANES_PER_WINDOW from dispatch.rs for four panes in Rex. Direct CLI launches stay in the selected terminal. The host pin changes neither path.",
-    "fingerprint": "53a1beeb6a68f9d6f3e8374a7364269d0d3975d247934cb961416243ad6c6411"
+    "date": "2026-12-20",
+    "evidence": "Compared both SVG label sets and README source and alt text with the menu and window shortcuts, setup checks, picker, Sparkle, Rex signature and Finder handoff. ModelPickerTests and RexDistributionTests passed. At adf2d761 dispatch.rs defaults to four panes in Rex. Terminal launches stay in that terminal. The new setup buttons only copy a command. Neither invokes the menu dispatcher.",
+    "fingerprint": "b172545222f57462645861b1c593632c940fffeacc353ffab1ad1dd1a8572036"
   },
   "dispatch.recovery": {
     "assessment": "supported",
-    "date": "2026-12-19",
-    "evidence": "The Mac model picker, timeout, queued dispatch, and saved receipt tests passed on 9380ffbb with the new pin. The menu and window fixtures cover refusal, the original draft, request ID and model, stale replies, disconnection, and a retry after restart. At Vapor 129d326f1d, model_dispatch.rs checks the local caller and state.rs looks up the receipt before selecting a pane. A Check request cannot reserve a new launch.",
-    "fingerprint": "1e2fd0ea9a8a6976fc6484baa27742b6560774268d3dda6def85f4c119c1c384"
+    "date": "2026-12-20",
+    "evidence": "Compared the pending, refusal, timeout, missing and ambiguous launch checkpoints. Model picker, timeout, queue, sequence, file, connection, ordering and receipt tests passed against local fixtures, including restart and another host. The draft stays associated with its original host and request. At adf2d761 model_dispatch.rs requires the local caller and state.rs checks the stored receipt before selecting a pane. A lookup cannot start work. Neither OpenCode choice calls this API.",
+    "fingerprint": "3db0d1daecae07479429535be1e2fa7b26428ce32ea1c0e601b3bede0f3f55d6"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -55,21 +55,21 @@
   },
   "host.install": {
     "assessment": "supported",
-    "date": "2026-12-19",
-    "evidence": "Ran scripts/test-host-install.py against temporary homes, a simulated service, and stub downloads for v0.7.76. Verified app-only, --with-vapor, and --host-only paths. The Shell and Swift entry points start a service only after a fresh installation requests --start-new-host. A partial installation blocks a second one. All 20 cases passed.",
-    "fingerprint": "4627bcb61168643e36253787d195fe4c9df9f82963f50407b2a84be9a700748d"
+    "date": "2026-12-20",
+    "evidence": "Ran all 20 installer cases with private homes, stub services and downloads for 0.7.79 plus four HostInstallation cases. Compared app-only, --with-vapor and --host-only. Both launch paths require a fresh install plus --start-new-host before starting a service. A partial or already managed installation cannot be claimed by a fresh install.",
+    "fingerprint": "ad93d902548493ef2ccc9f2aca311ace3cd78b52bdf575ab13067479e692e1b9"
   },
   "host.release": {
     "assessment": "supported",
-    "date": "2026-12-19",
-    "evidence": "Compared VAPOR_PINNED_RELEASE with LocalDaemonDiscovery.pinnedRelease at Mac 9380ffbb plus the installer change. Both request v0.7.76. The Vapor release candidate 129d326f1d builds as 0.7.76. The 20 installer fixtures and 11 DaemonFeaturesTests passed. hostInstallCommand uses the same release for fresh and managed paths. Connected hosts continue to supply their own feature list.",
-    "fingerprint": "e281c2eb4c8768b4f6057c9f3370b72ed68e611524e17532418efd1fb1d643a2"
+    "date": "2026-12-20",
+    "evidence": "The shell and Swift pins agree on v0.7.79 for fresh and managed hosts at 5ea30dac. The updater signature, listed digest and source commit adf2d761 matched the signed Apple Silicon archive. All 20 disposable installer and 11 DaemonFeatures cases passed. Existing local hosts still report their own features.",
+    "fingerprint": "3c08082cad3e0313c68564f26919a504f3afe62d2b283babd291271ddb035187"
   },
   "host.update": {
     "assessment": "supported",
-    "date": "2026-12-19",
-    "evidence": "Compared the Update daemon action in ProviderLoginsSection with PoolStore.installLocalDaemon, TerminalLauncher, LocalDaemonDiscovery, and scripts/install.sh on 9380ffbb plus the pin. Verified the managed endpoint, current version, and v0.7.76 command. Test fixtures rejected a loaded agent, an active process, or an occupied port. Earlier versions staged, and current and newer versions stayed in place.",
-    "fingerprint": "d13e0cd115cca8054a4cc76e2322f4efcfdd91044991810f0730731a554f24f3"
+    "date": "2026-12-20",
+    "evidence": "Followed the managed endpoint and version checks in setup, PoolStore.installLocalDaemon, TerminalLauncher, LocalDaemonDiscovery and install.sh to the stopped-host v0.7.79 command. The fixtures reject loaded services, active processes and occupied ports, stage eligible older installs and leave current or newer pairs alone. Copying OpenCode commands changes none of them.",
+    "fingerprint": "557ca01e6b57652dfad8a5e6f07f858793094a19943e4fe64582e8d6dece05fb"
   },
   "journeys.replay": {
     "assessment": "supported",
@@ -82,6 +82,12 @@
     "date": "2026-12-17",
     "evidence": "At 83a8c36e, Package.swift sets macOS v14 and scripts/bundle-app.sh sets LSMinimumSystemVersion to 14.0. README, AGENTS and all seven journey prerequisites still agree. The separate Rex requirement stays in place. Pinned 0.16.0 located all 12 passages and detected a change at each revised journey pointer.",
     "fingerprint": "22b0ade1a6ddfc1de3fbef211b9d56eceab6a296ad20101503908082e64e0b00"
+  },
+  "opencode.setup": {
+    "assessment": "supported",
+    "date": "2026-12-20",
+    "evidence": "At 5ea30dac, inspected the explicit v0.7.79 commands against the signed release and the loopback OpenCode 2.6.4 journeys at 60 and 120 columns. The local and custom endpoint test and six offscreen journeys passed. At 320 points the refused copy leaves the complete local command on its own line. After retry and a separately billed selection the exact two commands reached the injected writer, with one confirmation each, an unchanged draft, no login change and no automatic launch.",
+    "fingerprint": "6d1b7897f1124e606d2ba31015a3e0346d8700d43f865824f98664bcab9637ed"
   },
   "panel.controls": {
     "assessment": "supported",
@@ -110,8 +116,8 @@
   "review.scope": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "Cumulus 0.16.0 at the CI pin and 0.18.0 passed all 626 standard cases, 46 iPhone probes and seven document probes. Compared all 679 original names, payloads and expected results after moving 28 image edits. An extra six-step journey failed before the move. Five extra journeys and ten extra probes passed after it. In an isolated checkout both versions passed the 17 command and guide probes, minimum version edit, read-only review generation, Accessibility wording and source filter, shortcut defaults, nearby headings, split paragraph, exclusions, exact move, missing base and unmarked terms in both directions. Required rejected failed and skipped detection.",
-    "fingerprint": "b6a0aada57260e16c342fceca3116ebb0e28dec8899bb5e7e8752277456b1ec5"
+    "evidence": "On the pinned Cumulus 0.16.0 the expanded OpenCode journey passed 629 registered cases, 46 iPhone probes and 10 text probes. The new three document edits use the same individual replay as the other journey outcomes and keep every prior case. All seven existing host reviews and the command, billing and setup checks were rechecked.",
+    "fingerprint": "af2d58b1037e8d8932e9af407031e23919a6d3b4bedfc886641846d91d407c96"
   },
   "rex.requirements": {
     "assessment": "supported",
@@ -121,15 +127,15 @@
   },
   "rotation.handoff": {
     "assessment": "supported",
-    "date": "2026-12-19",
-    "evidence": "At Vapor 129d326f1d, swap.rs checks replacement readiness, drains the original pane, and rechecks input, progress, and refusal. The Claude menu grace period keeps these checks. claude.rs public_history and codex.rs CodexHistory retain up to 20 public turns, with optional transcript paths. antigravity_screen.rs checks the quota message, reset, error identifier, and composer state before treating the notice as a refusal.",
-    "fingerprint": "f0cd24f0c1701fb3243ee0978e474d0d102ea35cbddc997661676d20c620871d"
+    "date": "2026-12-20",
+    "evidence": "At adf2d761, swap.rs tests readiness of the replacement then checks the original pane, transcript watermark, input and latest refusal before committing. The optional Claude and Codex history readers select completed public turns. Antigravity requires current refusal evidence, including the terminal state and a matching, current error. The new commands enter a separate supervised OpenCode client. They neither join a rotation nor import its draft.",
+    "fingerprint": "31712d0955b8a00a103c2cbf4dab1472606af37761253579c2753f2ea3d88317"
   },
   "session.archive": {
     "assessment": "supported",
-    "date": "2026-12-19",
-    "evidence": "Reviewed archive and menu images, marked preview, retained Report 25, Retry and continuation on Mac 2052fd1e. SessionGridAppTests, MainWindowKeysTests and OlderSessionTests passed. Host, capability, wrapper and connection guards precede the local mark. Vapor v0.7.76 state/archive.rs requires a confirmed close or a missing pane for a finished task. Stop leaves work visible. Unarchive only clears the mark. Verified descending mark times, groups of 24, automatic and explicit paging, and the older reader’s host, filter, cursor and empty scan guards.",
-    "fingerprint": "d3d003f64d8f3e2f9d9211dd157d6753484c241d080f24f9833b9bd41ef3d36f"
+    "date": "2026-12-20",
+    "evidence": "Verified stop, working session visibility, host confirmation, menu and keyboard handling in 41 grid, 13 keyboard and 16 older-session cases. Checked the archive images, retry, continuation and Report 26 preview. The host, wrapper and capability checks precede the mark. At adf2d761 state/archive.rs requires pane ownership and confirmed closure or a missing closed task pane. Unarchive clears the mark without relaunch. Reviewed mark order, 24-row paging and host, filter and cursor retention.",
+    "fingerprint": "4a39e44dccbc7808d806b7313dd61ee806fdeada2fba3a82b15c428c7049edf8"
   },
   "session.prompts": {
     "assessment": "supported",

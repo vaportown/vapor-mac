@@ -1011,6 +1011,28 @@
       "maxAgeDays": 180,
       "review": "Compare the labels, shortcuts, and connections in both diagram themes with the Mac handlers and Sparkle configuration. Check the image references and text alternative. At the pinned host release, confirm pane selection, the default tab limit, and direct terminal commands. Keep a local menu launch separate from a terminal session. Compare two ready logins from one provider. Check the draft, attachments, and provider before sending. Check which setup button appears with no service, no Rex, or zero harnesses. Compare the welcome window with the menu checklist. Follow the signature check and the Finder handoff in RexInstaller."
     },
+    "opencode.setup": {
+      "statement": "The local Mac setup offers two explicit Terminal commands for OpenCode. Ollama runs locally. OpenRouter bills separately. Copy never starts a session or changes the draft.",
+      "dependsOn": ["host.release"],
+      "sources": [
+        {"path": "Sources/VaporApp/OpenCodeSetup.swift", "line": "case .local: \"vapor opencode --local\""},
+        {"path": "Sources/VaporApp/OpenCodeSetup.swift", "line": "case .paid: \"vapor opencode --auto\""},
+        {"path": "Sources/VaporApp/OpenCodeSetup.swift", "line": "case .paid: \"OpenRouter · billed separately\""},
+        {"path": "Sources/VaporApp/OpenCodeSetup.swift", "line": "guard store.usesManagedHostEndpoint else { return }"},
+        {"path": "Sources/VaporApp/OnboardingWindow.swift", "line": "OpenCodeSetup(store: store)"},
+        {"path": "Sources/VaporApp/SetupSection.swift", "line": "OpenCodeSetup(store: store)"},
+        {"path": "Sources/VaporApp/SnapshotRenderer+OpenCode.swift", "line": "guard writes == [\"vapor opencode --local\", \"vapor opencode --local\", \"vapor opencode --auto\"],"}
+      ],
+      "terms": ["OpenCode", "OpenRouter", "Ollama"],
+      "maxAgeDays": 365,
+      "review": "Compare --local and --auto against the pinned CLI help. Run the OpenCode setup test for managed and custom endpoints. Walk onboarding-first-run offscreen. Check the 320-point manual entry, retry and separately billed selection. Watch the command, draft and login list without writing to a real clipboard.",
+      "targets": [
+        {"path": "AGENTS.md", "quote": "Check the separate OpenCode commands", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"At 320 points the failure shows the complete command for manual entry", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Only the local button confirms the copy", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"Only the OpenRouter button confirms the copy", "context": "line"}
+      ]
+    },
     "host.release": {
       "statement": "The Mac app and shell installer select the same host release by default.",
       "sources": [

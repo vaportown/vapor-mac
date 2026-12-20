@@ -229,6 +229,55 @@ final class RexSetupTests: XCTestCase {
         XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
     }
 
+    // spec[verify ui.button.effect] spec[ref routing.filter.extra-billing]
+    @MainActor
+    func testOpenCodeHasSeparateCommandsOutsideTheSubscriptionPool() async throws {
+        let application = NSApplication.shared
+        application.setActivationPolicy(.prohibited)
+        guard application.activationPolicy() == .prohibited else { return XCTFail("Offscreen test only") }
+        let alternate = try XCTUnwrap(DaemonEndpoint.parse("http://127.0.0.1:29992"))
+        let ids = ["vapor.opencode.local", "vapor.opencode.paid"]
+        for endpoint in [DaemonEndpoint.defaultLocal, alternate] {
+            let (store, session) = makeStore(rex: nil, host: endpoint)
+            defer { session.invalidateAndCancel() }
+            let permissions = PermissionCenter()
+            permissions.freeze([:])
+            let welcome = OnboardingView(store: store, model: OnboardingModel(), permissions: permissions, onFinish: {})
+            let form = SetupSection(store: store, location: .settings(openHarnesses: { XCTFail("Opened Logins") }))
+            let windows = [mount(welcome, width: 640), mount(form, width: 340)]
+            windows[0].setContentSize(NSSize(width: 640, height: 520))
+            defer { withExtendedLifetime(windows) {} }
+            for window in windows {
+                window.isReleasedWhenClosed = false
+                let root = try XCTUnwrap(window.contentView)
+                root.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(50))
+                XCTAssertFalse(window.isVisible)
+                let footer = element(root, "vapor.onboarding.continue")?.accessibilityFrame?()
+                var occupied: [CGRect] = []
+                for id in ids {
+                    guard endpoint == .defaultLocal else {
+                        XCTAssertNil(element(root, id))
+                        continue
+                    }
+                    let button = try XCTUnwrap(element(root, id), id)
+                    let rect = try XCTUnwrap(button.accessibilityFrame?())
+                    XCTAssertGreaterThan(rect.width, 80)
+                    XCTAssertGreaterThan(rect.height, 16)
+                    XCTAssertGreaterThanOrEqual(rect.minX, window.frame.minX)
+                    XCTAssertLessThanOrEqual(rect.maxX, window.frame.maxX)
+                    if let footer { XCTAssertGreaterThan(rect.minY, footer.maxY) }
+                    XCTAssertFalse(occupied.contains(where: { $0.intersects(rect) }))
+                    occupied.append(rect)
+                }
+            }
+            XCTAssertEqual(store.dispatchPrompt, "Fix the flaky test")
+            XCTAssertTrue(store.state.accounts.isEmpty)
+            XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
+        }
+    }
+
+
     // spec[verify ui.button.effect]
     @MainActor
     func testWelcomePermissionActionsHaveRoomForTheirLabels() throws {
