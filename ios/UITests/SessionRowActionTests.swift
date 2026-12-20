@@ -60,15 +60,7 @@ final class SessionRowActionTests: XCTestCase {
                 XCTFail("Expected an enabled, hittable \(name)", file: file, line: line)
                 return
             }
-            let sending = name == "notification-form-confirm"
-            if sending {
-                guard app.state == .runningForeground, app.staticTexts["Now"].exists,
-                      app.staticTexts["notification-form-recipient"].label == "Answer to session studio-build" else {
-                    checkpoint("ios-question-changed-answer", in: app)
-                    return XCTFail("The answer or recipient changed after review.", file: file, line: line)
-                }
-            }
-            tapSheetTarget(button, in: app, name, briefPress: sending, file: file, line: line)
+            tapSheetTarget(button, in: app, name, file: file, line: line)
         }
         // The first scan requires an active scene. Keep the two frame
         // observations but resolve the live button again when tapping.
@@ -111,7 +103,15 @@ final class SessionRowActionTests: XCTestCase {
             confirm.isHittable && app.staticTexts["Now"].exists
                 && app.staticTexts["notification-form-recipient"].label == "Answer to session studio-build"
         }
-        tap("notification-form-confirm")
+        // A Window press can miss the button after the review screenshot.
+        // Recheck the choice and destination on the live control before the only send.
+        guard pressConfirmedButton(confirm, in: app, "Send answer", current: {
+            let current = app.state == .runningForeground && app.staticTexts["Now"].exists
+                && app.staticTexts["notification-form-recipient"].label == "Answer to session studio-build"
+                && !app.buttons["ios.question.receipt"].exists
+            if !current { checkpoint("ios-question-changed-answer", in: app) }
+            return current
+        }) else { return }
         guard app.buttons["ios.question.receipt"].wait(for: \.isHittable, toEqual: true, timeout: 6) else {
             checkpoint("ios-question-no-receipt", in: app)
             return XCTFail("Check receipt did not appear after sending the answer once.")
