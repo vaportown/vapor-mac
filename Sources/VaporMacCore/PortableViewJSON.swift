@@ -90,12 +90,20 @@ public enum PortableViewJSON {
         mutating func string() -> String? {
             let start = index
             guard take(34) else { return nil }
+            var escaped = false
             while let byte = next {
                 index += 1
                 switch byte {
                 case 34:
+                    // Plain keys and values already have their final spelling.
+                    // Validate UTF-8 strictly so malformed input cannot turn into
+                    // a replacement character or hide a duplicate key.
+                    if !escaped {
+                        return String(validating: bytes[(start + 1)..<(index - 1)], as: UTF8.self)
+                    }
                     return try? JSONDecoder().decode(String.self, from: Data(bytes[start..<index]))
                 case 92:
+                    escaped = true
                     guard let escape = next else { return nil }
                     index += 1
                     switch escape {

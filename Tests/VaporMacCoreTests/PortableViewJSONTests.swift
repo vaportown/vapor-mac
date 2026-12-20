@@ -21,6 +21,19 @@ final class PortableViewJSONTests: XCTestCase {
         XCTAssertFalse(accepts(String(repeating: " ", count: 8192) + "0"))
     }
 
+    func testPlainAndEscapedStringsShareOneKeySetAndRequireStrictUTF8() {
+        XCTAssertTrue(accepts(#"{"":"","é":"雨","🧭":"\uD83E\uDDED","�":"\uFEFF"}"#))
+        for text in [#"{"":0,"":1}"#, #"{"é":0,"e\u0301":1}"#, #"{"\u00e9":0,"é":1}"#,
+                     #"{"🧭":0,"\uD83E\uDDED":1}"#, #"{"\uD83E":0}"#] {
+            XCTAssertFalse(accepts(text), text)
+        }
+        for invalid: [UInt8] in [[0x80], [0xc0, 0xaf], [0xe2, 0x82], [0xed, 0xa0, 0x80], [0xf4, 0x90, 0x80, 0x80]] {
+            let value = [UInt8(34)] + invalid + [34]
+            XCTAssertFalse(PortableViewJSON.accepts(Data(value)))
+            XCTAssertFalse(PortableViewJSON.accepts(Data([123] + value + [58, 48, 125])))
+        }
+    }
+
     func testEveryTruncationOfANestedObjectFails() {
         let doc = #"{"a":[1,2,{"b":"é\\[]{}\u0041"}],"c":{"a":true}}"#
         let bytes = Data(doc.utf8)
