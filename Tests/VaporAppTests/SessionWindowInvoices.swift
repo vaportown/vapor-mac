@@ -175,9 +175,14 @@ extension SessionWindowReplayTests {
                 // Status, chapter and turn describe the same result here.
                 // Keep the turn, its generator mark and the editor.
                 let prompt = try SnapshotRenderer.element(in: host, id: "vapor.main.detail.copyPrompt", enabled: true)
+                let message = try SnapshotRenderer.element(in: host, text: task.prompt)
                 let answer = try SnapshotRenderer.element(in: host, text: "Latest turn 3")
                 let details = try SnapshotRenderer.element(in: host, id: "vapor.session.details", enabled: true)
                 let promptFrame = try XCTUnwrap(prompt.accessibilityFrame?())
+                let messageFrame = try XCTUnwrap(message.accessibilityFrame?())
+                XCTAssertGreaterThanOrEqual(promptFrame.minX, messageFrame.maxX)
+                XCTAssertLessThan(promptFrame.minY, messageFrame.maxY)
+                XCTAssertGreaterThan(promptFrame.maxY, messageFrame.minY)
                 let answerFrame = try XCTUnwrap(answer.accessibilityFrame?())
                 let detailsFrame = try XCTUnwrap(details.accessibilityFrame?())
                 XCTAssertGreaterThanOrEqual(promptFrame.minY, answerFrame.maxY)
@@ -185,7 +190,7 @@ extension SessionWindowReplayTests {
                 let words = SnapshotRenderer.chapterText(in: host)
                 let copies = words.filter { $0.contains("The totals match in yen too.") }
                 XCTAssertEqual(copies.count, 1, "\(copies)")
-                for title in ["Continue on iPhone", "Open browser", "Manage iPhone access…", "Keep as Mission…"] {
+                for title in ["Original", "Show original prompt", "Continue on iPhone", "Open browser", "Manage iPhone access…", "Keep as Mission…"] {
                     XCTAssertFalse(words.contains(title))
                 }
                 let field = try XCTUnwrap(SnapshotRenderer.visibleReply(in: host, placeholder: "Reply to this session"))

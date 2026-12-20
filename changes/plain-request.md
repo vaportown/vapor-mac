@@ -1,0 +1,1 @@
+- Copy a plain request directly from its message in the Mac sidebar. Formatted and folded requests still offer the original text.

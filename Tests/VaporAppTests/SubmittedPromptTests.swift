@@ -124,6 +124,39 @@ final class SubmittedPromptTests: XCTestCase {
         try press("vapor.main.detail.copyPrompt")
         XCTAssertTrue(try XCTUnwrap(copied).utf8.elementsEqual(queued.utf8))
 
+        // A plain line has only one representation. Keep the copy target
+        // next to the message and leave the text in place after a copy.
+        let plain = "Check totals"
+        host.rootView = reader(plain, conversation: true)
+        func promptFrame(of value: String) throws -> CGRect {
+            let item: AnyObject = try XCTUnwrap(elements().first {
+                $0.responds(to: NSSelectorFromString("accessibilityValue")) &&
+                    $0.value(forKey: "accessibilityValue") as? String == value
+            })
+            return try XCTUnwrap(item.accessibilityFrame?())
+        }
+        XCTAssertFalse(elements().contains { ($0 as AnyObject).accessibilityIdentifier?() == "vapor.prompt.original" })
+        let copy: AnyObject = try XCTUnwrap(elements().first {
+            ($0 as AnyObject).accessibilityIdentifier?() == "vapor.main.detail.copyPrompt"
+        })
+        let before = try promptFrame(of: plain)
+        let target = try XCTUnwrap(copy.accessibilityFrame?())
+        XCTAssertGreaterThanOrEqual(target.width, 20)
+        XCTAssertGreaterThanOrEqual(target.height, 20)
+        XCTAssertGreaterThanOrEqual(target.minX, before.maxX)
+        XCTAssertGreaterThan(before.maxY, target.minY)
+        XCTAssertLessThan(before.minY, target.maxY)
+        try press("vapor.main.detail.copyPrompt", named: "Copy prompt")
+        XCTAssertTrue(try XCTUnwrap(copied).utf8.elementsEqual(plain.utf8))
+        XCTAssertEqual(try promptFrame(of: plain), before)
+        XCTAssertLessThanOrEqual(host.fittingSize.width, width + 1)
+
+        for value in ["Confirm  twice", "Confirm ", "An\u{202e}update", "Check\nagain", "See https://example.invalid"] {
+            host.rootView = reader(value, conversation: true)
+            try press("vapor.prompt.original", named: "Show original prompt")
+            try press("vapor.main.detail.copyPrompt")
+            XCTAssertTrue(try XCTUnwrap(copied).utf8.elementsEqual(value.utf8))
+        }
         let followup = "**Yes**"
         host.rootView = reader(followup, conversation: true)
         XCTAssertTrue(values().contains("Yes"))
