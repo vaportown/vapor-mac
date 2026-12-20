@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "Map e2000b3f. Pinned vlint 0.9.3 map and summary listed 93 journeys and 44 commands. Checked the documented names, source files and VLINT_WALK_DIR writers. Compared 18 session-window images, three composer images and 210 iPhone checkpoints in the iOS 17 and 26 runner plans. Version 2 and a missing action failed. A note and an extra step passed. Nine synthetic offscreen Mac journeys passed with 90 distinct images. The new four-step reader kept the same prompt pixels as the summary arrived and left. Visible and simulator runs stay on dedicated runners.",
-    "fingerprint": "1633ed003307f563b5e43602b89a6609ff6a9ac56662bed327b782016c87fe13"
+    "evidence": "Map e2000b3f. Pinned vlint 0.9.3 listed 93 journeys and 44 commands. Checked documented names, source files, VLINT_WALK_DIR writers, 18 session-window images, three composer images and 210 iPhone checkpoints in the iOS 17 and 26 plans. Version 2 and a missing action failed. A note and an extra step passed. With the revised panel, seven synthetic Mac journeys passed with 76 distinct images. The keyboard replay rejected the blank grid reader and both corrected reader images matched their prior pixels. Visible and simulator runs stay on dedicated runners.",
+    "fingerprint": "a144fdb6cef471e9b4f47640763442e3da13d54569c9776cd730eaa7689bd38c"
   },
   "mac.minimum": {
     "assessment": "supported",
