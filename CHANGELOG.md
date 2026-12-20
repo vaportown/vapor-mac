@@ -2,6 +2,16 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.107
+
+- Keep selected text on the same line while Vapor checks a new reply against the local chapter history.
+- When you rename a tab on iPhone, the name guidelines stay in place as you type.
+- Copy a command for a local Ollama model or a separately billed OpenRouter session from Welcome or Settings → General. Run it in your project folder in Terminal. New installations include Vapor 0.7.79.
+- Open a session beside the grid at its final width. You can start reading without waiting for the panel to slide in. The grid resizes once when you open or close the reader.
+- Keep the session title and controls in place as the latest reply updates, even in a narrow window.
+- Keep your place in an expanded turn or submitted prompt when a summary appears or disappears above it.
+- Write session replies in the same expanding editor as a new prompt. Long instructions wrap above the controls. During a running turn, Return queues the next instruction and Steer now sends it to the current turn when available.
+
 ## 0.14.106
 
 - Show a reply that arrives just after you open a session without waiting for the next full refresh.

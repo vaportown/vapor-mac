@@ -621,12 +621,34 @@ public enum ApprovalPresentation {
 // MARK: - Notifications that stay until answered
 
 /// Compact session evidence for notifications. The display keeps the most recent rows, but
-/// a delivered notification can belong to an older session. Keep only the clock and open state.
+/// a delivered notification can belong to an older session. Keep enough of an open question
+/// to recognize a redraw without retaining its entire task.
 public struct NeedsYouNotificationSnapshot: Sendable {
+    private final class Question: Equatable, Sendable {
+        let session: String
+        let created: UInt64
+        let request: TaskAttention
+
+        init?(_ task: TaskRecord) {
+            guard let request = task.attention, request.kind == .question,
+                  let session = task.sessionId, !session.isEmpty else { return nil }
+            self.session = session
+            created = task.createdAtSecs
+            self.request = request
+        }
+
+        static func == (lhs: Question, rhs: Question) -> Bool {
+            lhs.created == rhs.created && SessionIdentity.same(lhs.session, rhs.session)
+                && lhs.request.sinceSecs == rhs.request.sinceSecs
+                && SessionIdentity.same(lhs.request.message, rhs.request.message)
+        }
+    }
+
     private struct Row: Sendable {
         let updated: UInt64
         let open: Bool
         let host: String?
+        var question: Question?
     }
     private var rows: [String: Row] = [:]
     // A long session list usually spans only a few Macs. During replay,
@@ -688,9 +710,31 @@ public struct NeedsYouNotificationSnapshot: Sendable {
         Set(rows.compactMap { $0.value.open ? $0.key : nil })
     }
 
-    public mutating func retainOpen(among identifiers: Set<String>) {
+    public mutating func retainOpen(among identifiers: Set<String>, continuing previous: Self? = nil) {
         rows = rows.filter { $0.value.open && identifiers.contains($0.key) }
         hostComponents = nil
+        // Each session reuses its notification identifier. A list can reveal
+        // a new question under it before the event that will post the alert.
+        if let previous {
+            for (id, row) in rows where row.question != previous.rows[id]?.question {
+                rows[id]?.question = nil
+            }
+        }
+    }
+
+    // The system inventory runs once per connection. Keep a question posted
+    // later until an answer, a removal or the next complete list retires it.
+    package mutating func postedQuestion(_ task: TaskRecord) {
+        guard task.needsYou, task.attention?.kind == .question else { return }
+        update(task, onlyTracked: false)
+    }
+
+    /// A different pane can show the same request. Its location alone proves nothing
+    /// about which wrapper asked the question or whether someone answered it.
+    func containsQuestion(_ task: TaskRecord) -> Bool {
+        guard task.attention?.kind == .question,
+              let prior = rows[NeedsYouReminders.identifier(for: task)]?.question else { return false }
+        return prior == Question(task)
     }
 
     /// Returns the identifier if the event resolves an open request. Host-qualified identity and
@@ -773,7 +817,9 @@ public struct NeedsYouNotificationSnapshot: Sendable {
             rows.removeValue(forKey: identifier)
         } else {
             if previous == nil || prior != identifier { rememberHost(task.hostId) }
-            rows[identifier] = Row(updated: task.updatedAtSecs, open: task.needsYou, host: task.hostId)
+            let question = task.needsYou ? Question(task) : nil
+            rows[identifier] = Row(updated: task.updatedAtSecs, open: task.needsYou, host: task.hostId,
+                                   question: onlyTracked && question != previous?.question ? nil : question)
         }
         return previous?.open == true && (!task.needsYou || prior != identifier) ? prior : nil
     }

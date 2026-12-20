@@ -10,10 +10,12 @@ source scripts/apple-toolchain.sh
 configuration="${1:-debug}"
 case "$configuration" in debug|release) ;; *) echo "Expected debug or release." >&2; exit 2 ;; esac
 filter="${2:-}"
+measurement=false
 case "$configuration:${filter%%/*}" in
   release:VaporAppTests.DisplayScrollTests|release:VaporAppTests.ReaderDisplayPassTests)
+    measurement=true
     # Pass the define to SwiftPM's build tools only. No Debug hooks in the measured app.
-    vapor_swift_test_build -c release --target VaporAppTests -Xbuild-tools-swiftc -DVAPOR_SCROLL_MEASUREMENT
+    vapor_swift_test_build -c release --build-tests -Xbuild-tools-swiftc -DVAPOR_SCROLL_MEASUREMENT
     ;;
   *) vapor_swift_test_build -c "$configuration" --build-tests ;;
 esac
@@ -21,7 +23,9 @@ esac
 python3 scripts/swift-notices.py --check
 products="$(vapor_development_products -c "$configuration")"
 test -s "$products/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
-if [[ -n "${2:-}" ]]; then
+if [[ "$measurement" == true ]]; then
+  python3 -IB scripts/run-scroll-test.py "$products" "$filter"
+elif [[ -n "${2:-}" ]]; then
   suite="${2%%.*}"
   case "$suite" in VaporAppTests|VaporMLTests|VaporMacCoreTests|VaporMacSpeechTests|VaporMacComposeTests|VaporMacCaptureTests|VaporMacSpeechServiceTests|VaporSpeechXPCTests|VaporTabLinkTests) ;; *) echo "Unknown test bundle." >&2; exit 2 ;; esac
   xcrun xctest -XCTest "$2" "$products/$suite.xctest"

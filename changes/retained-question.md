@@ -1,0 +1,1 @@
+- If an older question returns in another Rex pane, Needs You points to the current pane without repeating a notification you already received.
