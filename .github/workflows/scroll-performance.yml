@@ -61,6 +61,9 @@ jobs:
         run: |
           set -euo pipefail
           python3 -IB scripts/test-scroll-report.py DisplayBuildTests
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/perf/grid-visibility-measure-1220 ]]; then
+            python3 -IB scripts/grid-measure/grid.py prepare
+          fi
           bash scripts/check-apple.sh release "$SCROLL_TEST"
 
       - name: Repeat twice with the same binary in separate processes
@@ -79,6 +82,9 @@ jobs:
           echo "Measured commit \`$SOURCE_SHA\`" >> "$GITHUB_STEP_SUMMARY"
           python3 -IB scripts/scroll-report.py --isolated-release "$folder"/run-{1,2,3}.json \
             | tee "$folder/report.md" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" == refs/heads/perf/grid-visibility-measure-1220 ]]; then
+            python3 -IB scripts/grid-measure/grid.py replay "$products"
+          fi
 
       - name: Keep the raw display callbacks and measurement details
         if: always()

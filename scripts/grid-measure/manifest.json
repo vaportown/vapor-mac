@@ -1,0 +1,18 @@
+{
+  "base": "229d626cf487be13f01019f79398ab92fa882505",
+  "patch": "1c7db49e0814add6e4d30ea53a836e235dfa0d082874dbdfa3c4c4c8d9eea2a2",
+  "files": {
+    "Sources/VaporApp/MainWindow/SessionGridView.swift": {
+      "before": "42d9ee7ff21aa0d324cdbfdfe2613ab76f5e0fc1a4d1361a94afcac15f3bfcf0",
+      "after": "a9ae8608aab45b9236e182c950a0c5d16795121920bfee4ba6e422b0d66d21d6"
+    },
+    "Sources/VaporApp/SessionSummaryViewport.swift": {
+      "before": "668f79cdd79d6452642332b27fc8f5d387ff7d9b03cb3f86593ff5953cd1491d",
+      "after": "03f25178d9392a0ba89eb8fdd4e644ad76dd65aa7ea10cd881e2cf0e925e2020"
+    },
+    "Tests/VaporAppTests/Scroll/ReaderDisplayPassTests.swift": {
+      "before": "b0b3d54de29432c7da1d78167e1a18cc673327290eafd412e11a925337f9c987",
+      "after": "5088781df8da0b861144a6d285a9d4e982724de79a3ccb42de63aa1c1ebb05c9"
+    }
+  }
+}

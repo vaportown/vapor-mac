@@ -1,0 +1,605 @@
+--- a/Sources/VaporApp/MainWindow/SessionGridView.swift
++++ b/Sources/VaporApp/MainWindow/SessionGridView.swift
+@@ -516 +516,2 @@
+-                               isSelected: model.pane == .sessions && model[highlighted: key])
++                               isSelected: model.pane == .sessions && model[highlighted: key],
++                               gridDisplay: pooled && SessionGridBand.testMode == "prior" ? store.display(task) : nil)
+@@ -855,0 +857,3 @@
++    // Pooled cells observe both the row and its chapter in SessionCellContent.
++    // A chapter-only change can then release an expired offscreen occupant.
++    var gridDisplay: SessionDisplay?
+@@ -911 +915 @@
+-        let _ = SessionGridMeasurement.active?.recordBody(identity)
++        let _ = SessionGridMeasurement.active?.recordBody(identity, headline: task.headline)
+@@ -914 +918,2 @@
+-        let display = store.display(task)
++        let _ = CardCost.body(identity,task.headline,isSelected)
++        let display = gridDisplay ?? store.display(task)
+@@ -1662,0 +1668 @@
++    var slot: SessionGridBand.Position?
+@@ -1669 +1675 @@
+-                SessionCellContent(id: id, make: make)
++                SessionCellContent(id: id, slot: slot, make: make)
+@@ -1675,0 +1682 @@
++    let slot: SessionGridBand.Position?
+@@ -1679 +1686,5 @@
+-        make(id)
++        // Keep the frame while this task is too far away to need an update.
++        // A returning slot reads the latest authorized row from the model.
++        let eligible = slot?.needsContent != false
++        let _ = CardCost.asked(id,eligible)
++        eligible ? make(id) : nil
+@@ -1711 +1722 @@
+-    @ViewBuilder func row(_ key: String) -> some View {
++    @ViewBuilder func row(_ key: String, slot: SessionGridBand.Position? = nil) -> some View {
+@@ -1717 +1728 @@
+-            SessionCellFrame(id: key, size: grid.size, make: make)
++            SessionCellFrame(id: key, size: grid.size, slot: slot, make: make)
+@@ -1727,2 +1738,2 @@
+-    var body: some View { rows.row(position.key) }
+-}
++    var body: some View { rows.row(position.key, slot: position) }
++}
+--- a/Sources/VaporApp/SessionSummaryViewport.swift
++++ b/Sources/VaporApp/SessionSummaryViewport.swift
+@@ -30,0 +31,7 @@
++    private var primaryButtonDown: Bool {
++#if DEBUG
++        if let synthetic = SessionGridMeasurement.active?.primaryButtonDown { return synthetic }
++#endif
++        return SessionGridBand.testMode.isEmpty && NSEvent.pressedMouseButtons & 1 != 0
++    }
++
+@@ -40 +47 @@
+-        grid.set(document, keyboard: keyboardNavigation(), pressed: NSEvent.pressedMouseButtons & 1 != 0)
++        grid.set(document, keyboard: keyboardNavigation(), pressed: primaryButtonDown)
+@@ -50 +57 @@
+-        band.update(clip: historyClip, keyboard: keyboardNavigation(), pressed: NSEvent.pressedMouseButtons & 1 != 0)
++        band.update(clip: historyClip, keyboard: keyboardNavigation(), pressed: primaryButtonDown)
+@@ -87 +94 @@
+-        let pressed = NSEvent.pressedMouseButtons & 1 != 0
++        let pressed = primaryButtonDown
+@@ -305,0 +313,3 @@
++    weak var band: SessionGridBand?
++    var primaryButtonDown: Bool?
++    var lastEditedHeadline: String?
+@@ -329 +339 @@
+-    func recordBody(_ key: String) {
++    func recordBody(_ key: String, headline: String? = nil) {
+@@ -331 +341,4 @@
+-        if let lastEdited, lastEdited.utf8.elementsEqual(key.utf8) { lastEditedBodies += 1 }
++        if let lastEdited, lastEdited.utf8.elementsEqual(key.utf8) {
++            lastEditedBodies += 1
++            lastEditedHeadline = headline
++        }
+@@ -339,0 +353,4 @@
++    static var testMode = ""
++    static weak var sampled: SessionGridBand?
++    var trialClip: CGRect { lastClip }
++    var trialDocument: Document? { document }
+@@ -382,0 +400,19 @@
++        @ObservationIgnored private var near = true
++
++        /// A newly assigned or edited card outside the prefetch distance can
++        /// wait. An unchanged one stays mounted for a quick reversal. Only
++        /// an empty slot observes its return to the edge of the viewport.
++        var needsContent: Bool {
++            if !near { access(keyPath: \.needsContent) }
++            return near
++        }
++
++        fileprivate func approach(_ required: Bool) {
++            guard near != required else { return }
++            if required {
++                withMutation(keyPath: \.needsContent) { near = true }
++            } else {
++                near = false
++            }
++        }
++
+@@ -405,0 +442,30 @@
++    @ObservationIgnored private var contentRange: Range<Int>?
++
++    /// The geometry buffer and its endpoint rules still decide which slots
++    /// exist. Prepare content for every row within half a card of the clip.
++    private func prepare(_ d: Document, _ clip: CGRect, all: Bool, changed: Bool) {
++        guard Self.testMode == "prior" else { return }
++        let range: Range<Int>?
++        if all || clip.isEmpty {
++            range = nil
++        } else {
++            // Give every column the full half row of lead time. Approach
++            // earlier columns in smaller steps so that an entire row
++            // doesn't suddenly need new text on a single wheel event.
++            let per = CGFloat(d.columns)
++            let lead = d.columns - 1
++            let start = Int(floor((clip.minY / d.step - 0.5) * per)) - lead
++            let end = Int(ceil((clip.maxY / d.step + 0.5) * per)) + lead
++            range = (start..<end).clamped(to: d.ids.indices)
++        }
++        guard changed || contentRange != range else { return }
++        contentRange = range
++        let needed = range.map { Set(d.ids[$0]).union(d.keep) }
++        var transaction = Transaction(animation: nil)
++        transaction.disablesAnimations = true
++        withTransaction(transaction) {
++            for position in positions {
++                position.approach(needed?.contains(position.key) ?? true)
++            }
++        }
++    }
+@@ -407,0 +474,4 @@
++#if DEBUG
++        SessionGridMeasurement.active?.band = self
++#endif
++        if !Self.testMode.isEmpty, document.ids.count >= (Self.sampled?.document?.ids.count ?? 0) || Self.sampled === self { Self.sampled = self }
+@@ -444,0 +515,5 @@
++        let oldRange = previous
++        // A step can enter the prefetch band without recycling any slots.
++        defer {
++            prepare(d, clip, all: keyboard || pressed, changed: refresh || previous != oldRange)
++        }
+@@ -619,0 +695,27 @@
++
++@MainActor enum CardCost {
++    static var bodies = 0, invoked = 0, deferred = 0
++    static var delivered = [String: String]()
++    static var selected = [String: Bool]()
++    static var live = Set<String>()
++    static var reads = [String: Int]()
++    static func reset() {
++        bodies = 0
++        invoked = 0
++        deferred = 0
++        reads.removeAll(keepingCapacity:true)
++    }
++    static func body(_ id:String, _ headline:String?, _ active:Bool) {
++        guard !SessionGridBand.testMode.isEmpty else { return }
++        bodies += 1
++        reads[id,default:0] += 1
++        delivered[id] = headline
++        selected[id] = active
++    }
++    static func asked(_ id:String, _ ready:Bool) {
++        guard !SessionGridBand.testMode.isEmpty else { return }
++        invoked += 1
++        if ready { live.insert(id) }
++        else { live.remove(id); deferred += 1 }
++    }
++}
+--- a/Tests/VaporAppTests/Scroll/ReaderDisplayPassTests.swift
++++ b/Tests/VaporAppTests/Scroll/ReaderDisplayPassTests.swift
+@@ -6 +6,3 @@
+-import VaporUI
++import VaporMacCore
++import SwiftUI
++@testable import VaporUI
+@@ -56,0 +59,428 @@
++
++@MainActor
++private final class HiddenGridViewport: NSWindow {
++    // Match SessionMeasurementWindow. Only the viewport occlusion signal is
++    // synthetic. The test never orders this window or activates the app.
++    override var occlusionState: NSWindow.OcclusionState { [.visible] }
++}
++
++@MainActor
++final class GridReserve: XCTestCase {
++    func footprint() -> Double {
++        var info = task_vm_info_data_t()
++        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.stride / MemoryLayout<integer_t>.stride)
++        let status = withUnsafeMutablePointer(to: &info) { pointer in
++            pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
++                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
++            }
++        }
++        XCTAssertEqual(status, KERN_SUCCESS)
++        return Double(info.phys_footprint) / 1_048_576
++    }
++    func gridScroll(_ item: NSView) -> NSScrollView? {
++        if let pane = item as? NSScrollView, pane.bounds.width > 120, pane.bounds.height > 120,
++           !pane.isHiddenOrHasHiddenAncestor { return pane }
++        for child in item.subviews { if let scroll = gridScroll(child) { return scroll } }
++        return nil
++    }
++    func link(_ item: NSView, _ n: Int) -> MarkdownLinkView? {
++        if let text = item as? MarkdownLinkView, text.string.contains("Passed step \(n)."), !text.chips.isEmpty {
++            return text
++        }
++        for child in item.subviews { if let text = link(child,n) { return text } }
++        return nil
++    }
++    func panels(_ item: NSView) -> [NSScrollView] {
++        if let pane = item as? NSScrollView, pane.bounds.width > 120, pane.bounds.height > 120,
++           !pane.isHiddenOrHasHiddenAncestor { return [pane] }
++        return item.subviews.flatMap(panels)
++    }
++    func cells(_ view: NSView, expected: (id: String, reply: Int)? = nil, order: [String]? = nil) -> [String:CGRect] {
++        var seen = Set<ObjectIdentifier>()
++        var ids = [String:CGRect]()
++        var arrived = [String]()
++        let selectors = [#selector(NSView.accessibilityChildrenInNavigationOrder), #selector(NSView.accessibilityChildren)]
++        func visit(_ node: NSObject, depth: Int) {
++            guard depth < 32, seen.insert(ObjectIdentifier(node)).inserted else { return }
++            let prefix = "vapor.grid.cell."
++            if let id = (node as AnyObject).accessibilityIdentifier?(), id.hasPrefix(prefix),
++               let frame = (node as AnyObject).accessibilityFrame?(), !frame.isEmpty {
++                if let expected, id == prefix + expected.id {
++                    let label = (node as AnyObject).accessibilityLabel?() ?? ""
++                    XCTAssertTrue(label.contains("Passed step \(expected.reply)."), label)
++                    XCTAssertFalse(label.contains("Passed step \(expected.reply - 1)."), label)
++                }
++                arrived.append(String(id.dropFirst(prefix.count)))
++                let key = String(id.dropFirst(prefix.count))
++                XCTAssertNil(ids.updateValue(frame,forKey:key), "Duplicate cell " + key)
++                return
++            }
++            for sel in selectors where node.responds(to:sel) {
++                guard let list = node.perform(sel)?.takeUnretainedValue() as? NSArray, list.count>0 else { continue }
++                for case let child as NSObject in list { visit(child,depth:depth+1) }
++                return
++            }
++        }
++        visit(view,depth:0)
++        if let order {
++            XCTAssertEqual(arrived.count,order.count)
++            if let bad = zip(arrived,order).first(where: { $0.0 != $0.1 }) {
++                XCTFail("Accessibility traversal order changed at \(bad.0), expected \(bad.1)")
++            }
++        }
++        return ids
++    }
++    func now() -> UInt64 { clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) }
++    // Keep these paint and pointer checks out of all CPU comparisons.
++    func validatePaint(_ host: NSView, _ grid: NSScrollView, _ document: SessionGridBand.Document,
++                       _ full: Set<String>, _ clip: CGRect, _ phase: String) throws -> Double {
++        let rect = host.bounds
++        let bitmap = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in:rect))
++        host.cacheDisplay(in:rect,to:bitmap)
++        let image = try XCTUnwrap(bitmap.cgImage)
++        let sx = CGFloat(image.width) / rect.width, sy = CGFloat(image.height) / rect.height
++        let view = grid.contentView
++        let doc = try XCTUnwrap(grid.documentView)
++        var count = 0, minimum = 1.0
++        for index in document.ids.indices where full.contains(document.ids[index]) {
++            let key = document.ids[index]
++            let cell = document.rect(index,origin:.zero)
++            let mid = CGPoint(x:cell.midX,y:cell.midY)
++            XCTAssertEqual(document.key(at:mid,direction:.leftToRight),key,phase)
++            let local = cell.offsetBy(dx:view.bounds.minX-clip.minX,dy:view.bounds.minY-clip.minY)
++            XCTAssertTrue(view.bounds.contains(local.insetBy(dx:1,dy:1)),key)
++            let pt = grid.convert(CGPoint(x:local.midX,y:local.midY),from:view)
++            let hit = try XCTUnwrap(view.hitTest(pt),key)
++            XCTAssertTrue(hit === doc || hit.isDescendant(of:doc),key)
++            let inside = host.convert(local.insetBy(dx:9,dy:9),from:view)
++            XCTAssertTrue(rect.contains(inside),key)
++            let top = host.isFlipped ? inside.minY-rect.minY : rect.maxY-inside.maxY
++            let crop = CGRect(x:(inside.minX-rect.minX)*sx,y:top*sy,width:inside.width*sx,height:inside.height*sy)
++            let pixels = NSBitmapImageRep(cgImage:try XCTUnwrap(image.cropping(to:crop),key))
++            var hi = 0.0, lo = 1.0
++            for y in stride(from:1,to:pixels.pixelsHigh,by:max(2,Int(sy*3))) {
++                for x in stride(from:1,to:pixels.pixelsWide,by:max(2,Int(sx*3))) {
++                    if let c=pixels.colorAt(x:x,y:y)?.usingColorSpace(.sRGB) {
++                        let value = Double(c.brightnessComponent)
++                        lo = min(lo,value)
++                        hi = max(hi,value)
++                    }
++                }
++            }
++            XCTAssertGreaterThan(hi-lo,0.35,"\(phase) blank \(key) at \(inside)")
++            minimum = min(minimum,hi-lo)
++            count += 1
++        }
++        XCTAssertEqual(count,full.count,phase)
++        XCTAssertGreaterThan(count,0,phase)
++        return minimum
++    }
++    func ms(_ t: UInt64) -> Double { Double(now() - t) / 1_000_000 }
++struct Pulse: Codable {
++        let phase: String
++        let cpu, wall, memory, y, clipY, contrast: Double
++        let selected: Bool
++        let positions, visible, columns, bodies, rebound, active, prepared, invoked, deferred, edited, late, painted, ax: Int
++    }
++    struct Receipt: Codable {
++        let name, mode: String
++        let width, updates: Int
++        let steps: [Pulse]
++    }
++
++    func testWhileOpen() async throws {
++        let app = NSApplication.shared
++        let old = app.activationPolicy()
++        _ = app.setActivationPolicy(.prohibited)
++        defer { _ = app.setActivationPolicy(old) }
++        guard app.activationPolicy() == .prohibited else { return XCTFail("An offscreen host is required") }
++        let input = try XCTUnwrap(ProcessInfo.processInfo.environment["VAPOR_GRID_WORK"])
++        let parts = input.components(separatedBy: "-")
++        guard parts.count == 3 else { return XCTFail("Expected one mode, scenario and width") }
++        let mode = parts[0], name = parts[1]
++        let width = try XCTUnwrap(Int(parts[2]))
++        guard ["original","prior"].contains(mode),
++              ["distance","reversal","edit","summary","paint","voice"].contains(name),
++              [960,1280,1920].contains(width) else {
++            return XCTFail("Unknown scenario")
++        }
++        XCTAssertTrue(SessionGridBand.testMode.isEmpty)
++        SessionGridBand.testMode = mode
++        defer { SessionGridBand.testMode = "" }
++        let editing = name == "edit"
++        let voice = name == "voice"
++        let paint = name == "paint"
++        let inspect = voice || paint
++        VaporFonts.register()
++        VaporAppearanceModel.shared.prepareReadingFont()
++        let window = HiddenGridViewport(contentRect: NSRect(origin:.zero,size:ReaderDisplayPass.size),
++                                        styleMask:.borderless,backing:.buffered,defer:false)
++        window.isReleasedWhenClosed = false
++        defer { window.close() }
++        let pass = try ReaderDisplayPass(window:window,cadence:XCTUnwrap(ScrollCadence(maximum:60)))
++        let model = pass.model, host = pass.host, scene = pass.fixture
++        let store = scene.store
++        let selected = scene.tasks[0].hostIdentity
++        let frame = CGRect(x:0,y:0,width:width,height:540)
++        if voice { host.rootView = AnyView(host.rootView.environment(\.accessibilityEnabled,true)) }
++        if width == 1920 { model.chosenGridWidth = 376 }
++        window.setContentSize(frame.size)
++        host.frame = frame
++        let end = ContinuousClock.now + .seconds(100)
++        var trace = [Pulse]()
++        var turn = -1
++        var previous = Set<String>()
++        var ready = Set<String>()
++        var all = Dictionary(uniqueKeysWithValues:scene.tasks.map { ($0.hostIdentity,$0.headline) })
++        func tick() async throws {
++            if ContinuousClock.now >= end { throw CancellationError() }
++            try await Task.sleep(for:.milliseconds(16))
++            host.layoutSubtreeIfNeeded()
++            XCTAssertFalse(window.isVisible || window.isKeyWindow || store.allowConnections)
++            XCTAssertEqual(app.activationPolicy(),.prohibited)
++        }
++        for _ in 0..<24 { try await tick() }
++        XCTAssertEqual(store.state.tasks.count,100)
++        XCTAssertFalse(model.compactLayout)
++        let grid = try XCTUnwrap(gridScroll(host))
++        let doc = try XCTUnwrap(grid.documentView)
++        let first = try XCTUnwrap(SessionGridBand.sampled)
++        XCTAssertEqual(first.trialDocument?.ids.count,100)
++        let before = first.positions.count
++        var origin: Double?
++        func record(_ phase: String, ticks: Int = 1, y: Int? = nil, watching id: String? = nil,
++                    _ action: () throws -> Void) async throws {
++            CardCost.reset()
++            let oldY = grid.contentView.bounds.minY
++            let start = CACurrentMediaTime(), cpu = now()
++            try action()
++            host.layoutSubtreeIfNeeded()
++            for _ in 0..<ticks { try await tick() }
++            let elapsed = ms(cpu), wall = (CACurrentMediaTime()-start)*1000
++            let on = model.panelSelection == selected
++            let offset = grid.contentView.bounds.minY
++            if let y { XCTAssertEqual(offset,CGFloat(y),accuracy:1,phase) }
++            let band = try XCTUnwrap(SessionGridBand.sampled,phase)
++            let d = try XCTUnwrap(band.trialDocument,phase)
++            XCTAssertEqual(d.ids.count,all.count,phase)
++            XCTAssertTrue(band === first && grid.isDescendant(of:host) && grid.documentView === doc,phase)
++            XCTAssertEqual(model.gridColumns,d.columns,phase)
++            let clip = band.trialClip
++            XCTAssertFalse(clip.isEmpty,phase)
++            let covered = Set(d.ids.indices.filter { d.rect($0,origin:.zero).intersects(clip) }.map { d.ids[$0] })
++            XCTAssertFalse(covered.isEmpty,phase)
++            let keys = Set(band.positions.map(\.key))
++            XCTAssertTrue(covered.isSubset(of:keys),phase)
++            XCTAssertEqual(keys.count,band.positions.count,phase)
++            XCTAssertTrue(keys.isSubset(of:Set(d.ids)),phase)
++            XCTAssertTrue(d.keep.isSubset(of:keys),phase)
++            XCTAssertTrue(Set(band.groups.flatMap(\.positions).map(\.id)) == Set(band.positions.map(\.id)),phase)
++            let active = Set(band.positions.filter(\.needsContent).map(\.key))
++            XCTAssertTrue(covered.union(d.keep).isSubset(of:active),phase)
++            XCTAssertTrue(active.isSubset(of:CardCost.live),phase)
++            for key in active {
++                XCTAssertEqual(CardCost.delivered[key],all[key],phase)
++            }
++            if on {
++                if origin == nil { origin = Double(clip.minY-offset) }
++                XCTAssertEqual(Double(clip.minY-offset),try XCTUnwrap(origin),accuracy:1,phase)
++                XCTAssertTrue(keys.contains(selected),phase)
++                XCTAssertEqual(CardCost.selected[selected],true,phase)
++            }
++            let late = covered.subtracting(ready).count
++            if y != nil && abs(offset-oldY) <= 48 {
++                XCTAssertEqual(late,0,phase)
++            }
++            // These checks are separate synthetic runs, excluded from all CPU comparisons.
++            var contrast = 0.0, painted = 0, ax = 0
++            if inspect {
++                let full = Set(d.ids.indices.filter { clip.insetBy(dx:-1,dy:-1).contains(d.rect($0, origin:.zero)) }.map { d.ids[$0] })
++                XCTAssertFalse(full.isEmpty)
++                if paint {
++                    contrast = try autoreleasepool { try validatePaint(host,grid,d,full,clip,phase) }
++                    painted = full.count
++                }
++                if voice {
++                    let expected = turn < 0 ? nil : (id:selected, reply:100+turn)
++                    let frames = cells(grid,expected:expected,order:d.ids)
++                    XCTAssertEqual(Set(d.ids),Set(frames.keys),phase)
++                    ax = frames.count
++                }
++            }
++            let reads = id.map { CardCost.reads[$0] ?? 0 } ?? 0
++            trace.append(.init(phase:phase,cpu:elapsed,wall:wall,memory:footprint(),y:offset,
++                clipY:clip.minY,contrast:contrast,selected:on,positions:keys.count,visible:covered.count,
++                columns:d.columns,bodies:CardCost.bodies,rebound:keys.subtracting(previous).count,
++                active:active.count,prepared:active.subtracting(ready).count,invoked:CardCost.invoked,deferred:CardCost.deferred,
++                edited:reads,late:late,painted:painted,ax:ax))
++            previous = keys
++            ready = keys.intersection(CardCost.live)
++        }
++        try await record("grid") {}
++        if name == "summary" {
++            let d = try XCTUnwrap(first.trialDocument)
++            XCTAssertEqual(d.ids.first,selected)
++            XCTAssertFalse(d.keep.contains(selected))
++            let away = Int((1.75*d.step-first.trialClip.minY).rounded())
++            var current = 0
++            func slide(_ y:Int, _ n:Int) async throws {
++                let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:2,
++                                            wheel1:Int32(current-y),wheel2:0,wheel3:0))
++                let event = try XCTUnwrap(NSEvent(cgEvent:wheel))
++                try await record("slide\(n)",ticks:3,y:y) { grid.contentView.scrollWheel(with:event) }
++                XCTAssertTrue(previous.contains(selected))
++                current = y
++            }
++            func summary(_ n:Int, visible:Bool = false) async throws {
++                try await record("summary\(n)",ticks:3,watching:selected) {
++                    store.summaries.installFixture(n < 7 ? [scene.replies[n]] : [],store:store)
++                }
++                if visible || mode == "original" {
++                    XCTAssertGreaterThan(try XCTUnwrap(trace.last?.edited),0)
++                } else {
++                    XCTAssertEqual(trace.last?.edited,0)
++                    XCTAssertFalse(ready.contains(selected))
++                }
++            }
++            try await summary(0,visible:true)
++            XCTAssertNotNil(link(grid,100))
++            try await slide(away,0)
++            for n in 1...6 { try await summary(n) }
++            try await slide(0,1)
++            XCTAssertNil(link(grid,100))
++            XCTAssertNotNil(link(grid,106))
++            try await slide(away,2)
++            try await summary(7)
++            try await slide(0,3)
++            XCTAssertNil(link(grid,106))
++            XCTAssertTrue(ready.contains(selected))
++        }
++        try await record("open",ticks:6) {
++            model.select(selected,store:store)
++            model.openPanelNow()
++        }
++        XCTAssertEqual(model.panelSelection,selected)
++        XCTAssertTrue(model.showsPanel(compact:false,store:store))
++        try await record("reply",ticks:5) {
++            turn = 0
++            store.summaries.installFixture([scene.replies[0]],store:store)
++        }
++        let pane = try XCTUnwrap(panels(host).first { $0 !== grid })
++        let text = try XCTUnwrap(link(pane,100))
++        XCTAssertTrue(window.makeFirstResponder(text))
++        text.setSelectedRange(NSRange(location:0,length:6))
++        XCTAssertEqual(text.selectedRange().length,6)
++        var current = 0, move = 0
++        func wheel(_ y:Int, reply:Bool = false) async throws {
++            let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source:nil,units:.pixel,wheelCount:2,
++                                        wheel1:Int32(current-y),wheel2:0,wheel3:0))
++            let event = try XCTUnwrap(NSEvent(cgEvent:wheel))
++            try await record("wheel\(move)",ticks:inspect ? 3 : 1,y:y) {
++                if reply {
++                    turn += 1
++                    store.summaries.installFixture([scene.replies[turn]],store:store)
++                }
++                grid.contentView.scrollWheel(with:event)
++            }
++            if turn == 0 {
++                XCTAssertTrue(window.firstResponder === text)
++                XCTAssertEqual(text.selectedRange(),NSRange(location:0,length:6))
++            }
++            XCTAssertEqual(model.panelSelection,selected)
++            current = y
++            move += 1
++        }
++        if editing {
++            let base = try XCTUnwrap(first.trialDocument)
++            let index = try XCTUnwrap(base.ids.indices.first { i in
++                let frame = base.rect(i,origin:.zero)
++                return frame.minY > first.trialClip.maxY + base.step && previous.contains(base.ids[i])
++            })
++            let other = base.ids[index]
++            let target = try XCTUnwrap(scene.tasks.firstIndex { $0.hostIdentity == other })
++            let card = base.rect(index,origin:.zero)
++            let approach = Int((card.minY-first.trialClip.maxY-base.step*0.25).rounded())
++            let within = Int((card.minY-first.trialClip.minY-base.step*0.25).rounded())
++            var editNumber = 0
++            func edit(_ task:Int, far:Bool) async throws {
++                let updated = ReaderScrollFixture.row(task,"Completed check \(editNumber)")
++                let key = updated.hostIdentity
++                all[key] = updated.headline
++                try await record("edit\(editNumber)",ticks:2,watching:key) {
++                    store.state.tasks[task] = updated
++                }
++                XCTAssertEqual(model.gridDocument(store)[key]?.headline,updated.headline)
++                XCTAssertEqual(model.panelSelection,selected)
++                if far && mode == "prior" {
++                    XCTAssertEqual(trace.last?.edited,0)
++                    XCTAssertFalse(CardCost.live.contains(key))
++                } else {
++                    XCTAssertEqual(CardCost.delivered[key],updated.headline)
++                    XCTAssertGreaterThan(try XCTUnwrap(trace.last?.edited),0)
++                }
++                editNumber += 1
++            }
++            for _ in 0..<8 { try await edit(target,far:true) }
++            try await wheel(approach)
++            XCTAssertLessThan(first.trialClip.maxY,card.minY)
++            XCTAssertTrue(ready.contains(other))
++            XCTAssertEqual(CardCost.delivered[other],all[other])
++            try await wheel(within)
++            XCTAssertTrue(first.trialClip.intersects(card))
++            try await edit(target,far:false)
++            try await wheel(0)
++            try await edit(target,far:true)
++            try await wheel(approach)
++            XCTAssertEqual(CardCost.delivered[other],all[other])
++            try await wheel(within,reply:true)
++            let saved = store.state.tasks[target]
++            let open = try XCTUnwrap(GridMenu.assistiveItems(task:saved,store:store,model:model,
++                section:.sessions,edges:nil).first { $0.title == "Open" })
++            try await wheel(3_072)
++            try await edit(0,far:false)
++            try await wheel(0,reply:true)
++            try await edit(target,far:true)
++            try await record("returning",ticks:6,watching:other) {
++                model.move(store.state.tasks[target],to:.sessions,index:1,store:store)
++            }
++            let reordered = try XCTUnwrap(first.trialDocument)
++            XCTAssertEqual(reordered.ids[1],other)
++            XCTAssertTrue(first.trialClip.intersects(reordered.rect(1,origin:.zero)))
++            XCTAssertTrue(ready.contains(other))
++            XCTAssertEqual(CardCost.delivered[other],all[other])
++            all[other] = nil
++            try await record("withdraw",ticks:5) {
++                store.state.tasks.remove(at:target)
++            }
++            XCTAssertFalse(previous.contains(other))
++            XCTAssertFalse(GridMenu.isCurrent(saved,store:store,model:model))
++            open.action()
++            XCTAssertEqual(model.selection,selected)
++            XCTAssertNil(model.gridDocument(store)[other])
++            try await wheel(3_072)
++            try await wheel(0,reply:true)
++            XCTAssertFalse(previous.contains(other))
++            XCTAssertEqual(editNumber,12)
++        } else {
++            let rapid = [6,12,48,24,12,36,0,48,66,48,72,15,0,6,12,0,66,0,72,0,240,720,672,768,864,768,144,0]
++            let path = name == "distance" ? Array(1...96).map { $0*48 } + Array((0...95).reversed()).map { $0*48 } : rapid
++            for (step,y) in path.enumerated() { try await wheel(y,reply:step%12 == 5) }
++            XCTAssertEqual(turn,name == "distance" ? 16 : 2)
++        }
++        XCTAssertEqual(grid.contentView.bounds.minY,0,accuracy:1)
++        try await record("settled",ticks:4) {}
++        let latest = try XCTUnwrap(link(pane,100+turn))
++        XCTAssertTrue(latest.isSelectable)
++        XCTAssertEqual(model.panelSelection,selected)
++        XCTAssertTrue(window.makeFirstResponder(latest))
++        latest.setSelectedRange(NSRange(location:0,length:6))
++        try await record("close",ticks:6) { model.request(.list(clearSelection:true),store:store) }
++        XCTAssertNil(model.panelSelection)
++        XCTAssertFalse(latest.isDescendant(of:host))
++        XCTAssertFalse(window.firstResponder === latest)
++        XCTAssertEqual(panels(host).count,1)
++        XCTAssertEqual(first.positions.count,before)
++        let result = Receipt(name:name,mode:mode,width:width,updates:turn,steps:trace)
++        print("GridSweepReceipt "+(try JSONEncoder().encode(result)).base64EncodedString())
++    }
++}
