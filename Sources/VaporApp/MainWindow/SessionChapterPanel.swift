@@ -193,9 +193,10 @@ struct SessionChapterList: View {
                     chapterRow(current, current: true, showsSummary: !repeatsTurn)
                 }
                 if let reply {
-                    reply
+                    reply.vaporListRow(reply.rowID)
                 } else if let latest {
                     turnRow(latest, label: result.source == .summaries ? "Latest turn" : "Latest activity")
+                        .vaporListRow("latest.\(latest.turn).\(latest.exchangeID)")
                         .environment(\.latestSharedTurn, result.source == .summaries ? result : nil)
                 }
             }
@@ -281,8 +282,9 @@ struct SessionChapterList: View {
                                 Text("Turn \(turn.turn)").font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
                                 earlierText(turn.summary, source: earlier)
                             }
+                            .vaporListRow("\(id).turn.\(turn.turn)")
                         } else {
-                            turnRow(turn)
+                            turnRow(turn).vaporListRow("\(id).turn.\(turn.turn)")
                         }
                     }
                     .padding(.leading, 17)
@@ -291,6 +293,7 @@ struct SessionChapterList: View {
                 }
             }
         }
+        .vaporListRow(id)
     }
 
     /// A summary from an earlier source has no actions on the current
@@ -339,9 +342,10 @@ struct CurrentChapterText: View {
                 if reply == nil {
                     TurnText(turn: latest, label: "Latest turn", original: request?.original(latest),
                              marked: repeated && SessionChapters.isGenerated(latest.summary))
+                        .vaporListRow("latest.\(latest.turn).\(latest.exchangeID)")
                 }
             }
-            if let reply { reply }
+            if let reply { reply.vaporListRow(reply.rowID) }
             if let pending = display.preview { OriginalTurn(turn: pending) }
         }
         .privacySensitive()
@@ -351,11 +355,13 @@ struct CurrentChapterText: View {
 // spec[impl summary.final.fallback]
 struct LastReply: View {
     fileprivate let text: String
+    fileprivate let rowID: String
     private let original: OriginalTurnRequest?
 
     init?(_ summary: SessionSummary?, request: SessionChapterRequest?) {
-        guard let summary, let text = summary.replyExcerpt else { return nil }
-        self.text = text
+        guard let summary, let reply = summary.replyTurn else { return nil }
+        text = reply.summary
+        rowID = "latest.\(reply.turn).\(reply.exchangeID)"
         original = request?.originalReply(summary)
     }
 
@@ -385,6 +391,7 @@ private struct OriginalTurn: View {
             if !turn.response.isEmpty { excerpt(turn.response, label: "Response") }
         }
         .accessibilityElement(children: .contain)
+        .vaporListRow("pending.\(turn.turn).\(turn.exchangeID)")
     }
 
     private func excerpt(_ text: String, label: String) -> some View {

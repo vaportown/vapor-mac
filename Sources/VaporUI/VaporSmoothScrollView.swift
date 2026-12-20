@@ -96,7 +96,7 @@ final class VaporListPosition {
 }
 
 extension View {
-    func vaporListRow(_ id: String) -> some View {
+    package func vaporListRow(_ id: String) -> some View {
         background {
             GeometryReader { geometry in
                 Color.clear.preference(key: VaporListRowFrames.self,
@@ -110,6 +110,91 @@ extension View {
             .onPreferenceChange(VaporListRowFrames.self) { rows in position?.measure(rows) }
     }
 }
+
+#if os(macOS)
+/// Keep the first visible turn in place as rows above it change. The row
+/// frames are relative to the document, so scrolling publishes no geometry.
+@MainActor
+package final class VaporReadingPosition {
+    package let controller = VaporScrollController()
+    private weak var view: NSScrollView?
+    private var scope: AnyHashable?
+    private var width: CGFloat = 0
+    private var frames: [Data: CGRect] = [:]
+
+    package init() {}
+
+    // Two conversations can have identical geometry. Revoke a pending
+    // offset even when that replacement publishes no preference change.
+    func changeScope(_ next: AnyHashable?) {
+        guard next != scope else { return }
+        (controller.scrollView as? VaporDocumentLayout)?.readingTarget = nil
+        scope = next
+        frames.removeAll()
+    }
+
+    func measure(_ next: [Data: CGRect], scope: AnyHashable?) {
+        guard let scroll = controller.scrollView, let document = scroll as? VaporDocumentLayout else { return }
+        let visible = scroll.contentView.bounds
+        defer {
+            view = scroll
+            self.scope = scope
+            width = visible.width
+            frames = next
+        }
+        guard let scope, view === scroll, self.scope == scope, width == visible.width, !visible.isEmpty,
+              visible.minY > 0, visible.maxY <= (scroll.documentView?.frame.height ?? 0) + 0.5,
+              document.pendingReveal == nil else {
+            document.readingTarget = nil
+            return
+        }
+
+        // If several changes land before the next layout, keep the original
+        // offset and read the most recent position of that row.
+        guard document.readingTarget == nil, let row = anchor(in: visible, after: next),
+              let current = next[row.key], abs(current.minY - row.value.minY) >= 0.5 else { return }
+        let movement = controller.movement
+        let top = row.value.minY - visible.minY
+        document.readingTarget = { [weak self, weak scroll] in
+            guard let self, let scroll, scroll === controller.scrollView, self.scope == scope,
+                  controller.movement == movement, scroll.contentView.bounds == visible,
+                  let frame = frames[row.key], !frame.isEmpty,
+                  abs(frame.minY - row.value.minY) >= 0.5 else { return nil }
+            return frame.minY - top
+        }
+    }
+
+    /// Prefer a turn that crosses the top edge to its enclosing chapter.
+    /// With a gap at the top, follow the first surviving row below the gap.
+    private func anchor(in visible: CGRect, after: [Data: CGRect]) -> (key: Data, value: CGRect)? {
+        var best: (key: Data, value: CGRect)?
+        for (key, row) in frames {
+            guard !row.isEmpty, row.intersects(visible), let new = after[key], !new.isEmpty else { continue }
+            if let current = best?.value {
+                if row.minY == current.minY {
+                    guard row.height < current.height else { continue }
+                } else if current.minY <= visible.minY {
+                    guard row.minY <= visible.minY, row.minY > current.minY else { continue }
+                } else if row.minY > current.minY {
+                    continue
+                }
+            }
+            best = (key, row)
+        }
+        return best
+    }
+}
+
+package extension View {
+    @MainActor func vaporReadingDocument<Scope: Hashable & Sendable>(_ position: VaporReadingPosition, scope: Scope?) -> some View {
+        coordinateSpace(name: "vaporListDocument")
+            .onChange(of: scope) { _, next in position.changeScope(next) }
+            .onPreferenceChange(VaporListRowFrames.self) { rows in
+                position.measure(rows, scope: scope)
+            }
+    }
+}
+#endif
 
 // MARK: - Shared Scroll Height Relay & Document Wrapper
 
@@ -238,6 +323,7 @@ private struct TopAlignedDocument: Layout {
 @MainActor
 private protocol VaporDocumentLayout: AnyObject {
     var pendingReveal: (bottom: CGFloat, origin: CGPoint)? { get set }
+    var readingTarget: (() -> CGFloat?)? { get set }
 }
 
 /// Keep AppKit's scroll view, clip and document eligible for responsive
@@ -265,6 +351,11 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
     private var revealScheduled = false
     fileprivate var pendingReveal: (bottom: CGFloat, origin: CGPoint)? {
         didSet { if pendingReveal != nil { invalidateDocumentSize() } }
+    }
+    // The total height can stay the same when a section grows above the
+    // reader and another shrinks below. Schedule layout in either case.
+    fileprivate var readingTarget: (() -> CGFloat?)? {
+        didSet { if readingTarget != nil { invalidateDocumentSize() } }
     }
     private var lastScrollResetToken: Int = 0
     private let heightRelay = VaporScrollHeightRelay()
@@ -309,6 +400,7 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
         if scrollToTopTrigger != lastScrollResetToken {
             lastScrollResetToken = scrollToTopTrigger
             pendingReveal = nil
+            readingTarget = nil
             contentView.scroll(to: .zero)
             reflectScrolledClipView(contentView)
         }
@@ -367,6 +459,15 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
         )
         let targetHeight = max(ceil(fitted.height), 1)
         let newSize = NSSize(width: viewportWidth, height: targetHeight)
+
+        // Resolve the target before AppKit clamps a shrinking page to the
+        // new bottom. Place the page and clip together in this layout pass.
+        let target = readingTarget?()
+        readingTarget = nil
+        let wasRevealing = motion?.revealing ?? false
+        if target != nil { motion?.revealing = true }
+        defer { if target != nil { motion?.revealing = wasRevealing } }
+
         if abs(hostingView.frame.origin.x) > 0.5
             || abs(hostingView.frame.origin.y) > 0.5
             || abs(hostingView.frame.width - newSize.width) > 0.5
@@ -375,6 +476,11 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
             let frame = NSRect(origin: .zero, size: newSize)
             documentView?.frame = frame
             hostingView.frame = frame
+        }
+        if let target {
+            let end = max(0, targetHeight - contentView.bounds.height)
+            contentView.scroll(to: NSPoint(x: 0, y: min(max(0, target), end)))
+            reflectScrolledClipView(contentView)
         }
         hostingView.layoutSubtreeIfNeeded()
     }
@@ -627,6 +733,7 @@ public final class VaporScrollController {
         guard let scrollView else { return }
         let document = scrollView as? VaporDocumentLayout
         document?.pendingReveal = nil
+        document?.readingTarget = nil
         let visible = scrollView.contentView.bounds
         if top < visible.minY {
             scrollTo(y: top, animated: false)
@@ -656,7 +763,9 @@ public final class VaporScrollController {
         defer { revealing = false }
         #if os(macOS)
         guard let scrollView else { return }
-        (scrollView as? VaporDocumentLayout)?.pendingReveal = nil
+        let document = scrollView as? VaporDocumentLayout
+        document?.pendingReveal = nil
+        document?.readingTarget = nil
         // Drain pending changes before using the height, without forcing
         // a new measurement on every arrow key or selection.
         scrollView.layoutSubtreeIfNeeded()

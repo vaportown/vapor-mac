@@ -505,8 +505,9 @@ final class SessionSummaryCacheTests: XCTestCase {
     #endif
 
     private func task(_ id: String, session: String? = nil, updated: UInt64 = 2,
-                      headline: String = "Reading files", state: TaskState = .working) -> TaskRecord {
-        TaskRecord(id: id, prompt: "Check the build", title: "", provider: .codex, cwd: "/example",
+                      headline: String = "Reading files", state: TaskState = .working,
+                      prompt: String = "Check the build") -> TaskRecord {
+        TaskRecord(id: id, prompt: prompt, title: "", provider: .codex, cwd: "/example",
                    project: "demo", rexSession: "shell", sessionId: session, state: state, headline: headline,
                    createdAtSecs: 1, updatedAtSecs: updated, facets: ["vapor.native_session": .object([
                        "provider": .string("codex"), "id": .string("11111111-1111-1111-1111-111111111111")
@@ -1179,6 +1180,89 @@ final class SessionSummaryCacheTests: XCTestCase {
                 _ = try SnapshotRenderer.element(in: host, id: "vapor.session.original", enabled: true)
             }
         }
+    }
+
+    // spec[ref session.timeline.chapter-reader]
+    func testKeepReadingTheSubmittedPromptWhenASummaryArrivesAndDisappears() async throws {
+        let app = NSApplication.shared
+        _ = app.setActivationPolicy(.prohibited)
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected an offscreen reader") }
+        VaporFonts.register()
+        let prompt = """
+        Compare the package on the test phone with yesterday’s build. Start with the release notes.
+        Start from the first launch and compare both screens after signing in. Check the text at two sizes.
+        Open the links in the notes and check each destination. Then try the same links with the phone offline.
+        Reconnect, open the last link again and confirm that the saved article is still available.
+        Keep the screenshots of both runs and list any differences in the review.
+        """
+        let work = task("work", session: "pane", prompt: prompt)
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [work], features: features, local: true))
+        let summaries = try request.read(data(request))
+        let store = SnapshotRenderer.makeStore(nowSecs: 60, tasks: [work])
+        let model = MainWindowModel(defaults: nil)
+        model.select(work.hostIdentity)
+        let root = SessionDetailView(task: work, store: store, model: model)
+            .environment(VaporOverlayCoordinator())
+            .background(VaporTheme.fieldBg)
+            .preferredColorScheme(.dark)
+        let bounds = NSRect(x: 0, y: 0, width: 370, height: 190)
+        let host = NSHostingView(rootView: root)
+        host.sizingOptions = []
+        host.frame = bounds
+        let window = NSWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        window.contentView = host
+        func settle() async throws {
+            for _ in 0..<12 {
+                host.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(6))
+            }
+            XCTAssertFalse(window.isVisible)
+        }
+        func snapshot(_ name: String) throws {
+            guard let path = ProcessInfo.processInfo.environment["VLINT_WALK_DIR"] else { return }
+            host.displayIfNeeded()
+            let url = URL(fileURLWithPath: path).appendingPathComponent("reading-\(name).png")
+            try SnapshotRenderer.writePNG(host, to: url, size: bounds.size)
+        }
+        func viewport(_ view: NSView) -> VaporOverlayScrollView? {
+            if let scroll = view as? VaporOverlayScrollView { return scroll }
+            for child in view.subviews {
+                if let scroll = viewport(child) { return scroll }
+            }
+            return nil
+        }
+        try await settle()
+        let scroll = try XCTUnwrap(viewport(host))
+        let page = try XCTUnwrap(scroll.documentView)
+        let clip = scroll.contentView
+        let height = page.frame.height
+        let y = height - clip.bounds.height - 26
+        XCTAssertGreaterThan(y, 0)
+        clip.scroll(to: CGPoint(x: 0, y: y))
+        scroll.reflectScrolledClipView(clip)
+        try await settle()
+        XCTAssertEqual(clip.bounds.minY, y, accuracy: 0.5)
+        try snapshot("prompt")
+        store.summaries.installFixture(summaries, store: store)
+        try await settle()
+        let growth = page.frame.height - height
+        XCTAssertGreaterThan(growth, 40)
+        XCTAssertEqual(clip.bounds.minY, y + growth, accuracy: 0.5)
+        try snapshot("arrived")
+        store.summaries.installFixture([], store: store)
+        try await settle()
+        XCTAssertEqual(page.frame.height, height, accuracy: 0.5)
+        XCTAssertEqual(clip.bounds.minY, y, accuracy: 0.5)
+        try snapshot("removed")
+        clip.scroll(to: .zero)
+        scroll.reflectScrolledClipView(clip)
+        store.summaries.installFixture(summaries, store: store)
+        try await settle()
+        XCTAssertEqual(clip.bounds.minY, 0)
+        XCTAssertEqual(page.frame.height, height + growth, accuracy: 0.5)
+        try snapshot("latest")
     }
 
     // spec[verify summary.final.fallback] spec[verify session.grid.activity]

@@ -156,8 +156,9 @@ extension SessionWindowReplayTests {
             let currentEditor = try editor(task)
             XCTAssertTrue(task.acceptsSessionInput)
             let detail = SessionDetailView(task: task, store: store, model: model)
+            let reading = VaporReadingPosition()
             let conversation = SessionConversation {
-                detail.document
+                detail.document(reading)
             } footer: {
                 VaporHairline(subtle: true)
                 SessionInputControl(editor: currentEditor, boundedFeedback: true, accepting: task.acceptsSessionInput,
