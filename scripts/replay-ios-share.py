@@ -371,6 +371,60 @@ def run_xctest(arguments, device, deadline, **options):
         return result
 
 
+def xctest_timing(log):
+    """Summarize existing XCTest clock lines. Never include target or attachment names."""
+    stamp = re.compile(r"^\s*t =\s+([0-9]{1,6})\.([0-9]{2})s +(.*)$")
+    window = re.compile(r"(?:Find the Window \(First Match\)|Checking existence of `Window \(First Match\)`)$")
+    queries = ("Find the ", "Checking existence of ", "Checking `Expect predicate")
+    launches = first = retried = completed = 0
+    misses = [0, 0]  # Before and after the first synthesized input in a launch.
+    launch_to_query = window_span = attachment_gap = 0
+    launching = pending = previous = None
+    acted = 0
+    for line in log.splitlines():
+        row = stamp.match(line)
+        if not row:
+            continue
+        current = int(row[1]) * 100 + int(row[2])  # Hundredths of a second on the test clock.
+        step = row[3]
+        if step.startswith(("Start Test ", "Tear Down")) or previous is None or current < previous:
+            launching = pending = previous = None
+            acted = 0
+        if step == "Launch town.vapor.ios":
+            launches += 1
+            launching, pending, acted = current, None, 0
+        if launching is not None and step.startswith(queries):
+            first += 1
+            launch_to_query = max(launch_to_query, current - launching)
+            launching = None
+        if step == "Synthesize event":
+            acted = 1
+        if step.startswith("App event loop idle notification not received"):
+            misses[acted] += 1
+        if pending:
+            start, description, count = pending
+            if count < 2 and step == f"{description} (retry {count + 1})":
+                pending = (start, description, count + 1)
+                if count == 1:
+                    retried += 1
+            else:
+                if count == 2:
+                    completed += 1
+                    window_span = max(window_span, current - start)
+                pending = None
+        if window.fullmatch(step):
+            pending = (current, step, 0)
+        if previous is not None and step.startswith("Added attachment named "):
+            attachment_gap = max(attachment_gap, current - previous)
+        previous = current
+    if not launches:
+        return ""
+    return (f"XCTest timing: first queries {first}/{launches}, longest from launch {launch_to_query / 100:.2f}s. "
+            f"Missing idle signals before/after input {misses[0]}/{misses[1]}. "
+            f"Window lookups retried twice {retried}, next events {completed}, longest span {window_span / 100:.2f}s. "
+            f"Longest gap before attachment {attachment_gap / 100:.2f}s.")
+
+
 def run_prebuilt(cmd, result, device, *, confirmed_layout=False):
     # The outer job also pays for first boot and migration. Give the
     # selected tests one deadline, including destination discovery.
@@ -384,6 +438,8 @@ def run_prebuilt(cmd, result, device, *, confirmed_layout=False):
                                        capture_output=True, text=True, errors="replace")
                 if completed.stdout:
                     sys.stdout.write(completed.stdout)
+                    if timing := xctest_timing(completed.stdout):
+                        print(timing, flush=True)
                 if completed.stderr:
                     sys.stderr.write(completed.stderr)
                 return completed

@@ -2501,6 +2501,49 @@ class CIScopeTests(unittest.TestCase):
                             self.assertEqual(actions, [])
                         self.assertNotIn("firstLaunchSeconds", json.loads(runner.read_text()))
 
+    def test_xctest_timing_uses_the_existing_clock_and_never_retries_an_action(self):
+        import io
+        from contextlib import redirect_stdout
+        from unittest.mock import Mock, patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        scope = {"__file__": str(script)}
+        with tempfile.TemporaryDirectory() as folder, patch("sys.argv", [str(script), "phone", folder, "share"]):
+            exec(compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec"), scope)
+        log = """    t =     1.32s     Launch town.vapor.ios
+    t =    72.35s App event loop idle notification not received, will attempt to continue.
+    t =    73.37s Find the Window (First Match)
+    t =   104.40s Find the Window (First Match) (retry 1)
+    t =   135.43s Find the Window (First Match) (retry 2)
+    t =   153.35s Find the "private title" Button
+    t =   154.95s Added attachment named 'private draft'
+    t =     1.00s Launch town.vapor.ios
+    t =     4.00s Find the Window (First Match)
+    t =    19.73s Synthesize event
+    t =    80.09s App event loop idle notification not received, will attempt to continue.
+    t =    80.12s Checking existence of `Window (First Match)`
+    t =   111.24s Checking existence of `Window (First Match)` (retry 1)
+    t =   144.79s Checking existence of `Window (First Match)` (retry 2)
+    t =   151.23s Find the Window (First Match)
+"""
+        timing = scope["xctest_timing"]
+        self.assertEqual(timing(log), (
+            "XCTest timing: first queries 2/2, longest from launch 72.05s. Missing idle signals before/after input 1/1. "
+            "Window lookups retried twice 2, next events 2, longest span 79.98s. Longest gap before attachment 1.60s."))
+        self.assertEqual(timing("t = nans\nt = 99999999999.00s Launch town.vapor.ios"), "")
+        self.assertIn("retried twice 0", timing(log.replace("(retry 1)", "(retry 3)")))
+        self.assertIn("next events 0", timing(log.split("153.35s")[0]))
+        self.assertIn("retried twice 0", timing(log.replace("Window (First Match)", "Keyboard (First Match)")))
+        for code in (0, 65):
+            result = subprocess.CompletedProcess([], code, stdout=log, stderr="")
+            printed = io.StringIO()
+            run = Mock(return_value=result)
+            with patch.dict(scope, run_xctest=run), redirect_stdout(printed):
+                actual = scope["run_prebuilt"]([], Path(folder, "result"), "phone")
+            run.assert_called_once()
+            self.assertIs(actual, result)
+            self.assertEqual(printed.getvalue(), log + timing(log) + "\n")
+
     def test_prebuilt_destination_retries_only_a_missing_booted_phone_once(self):
         from unittest.mock import patch
         import json
