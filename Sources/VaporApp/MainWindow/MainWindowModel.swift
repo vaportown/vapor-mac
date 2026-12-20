@@ -919,7 +919,7 @@ final class MainWindowModel {
     /// The session the panel shows, if it is still in the list.
     func panelTask(_ store: PoolStore) -> TaskRecord? {
         guard let panelSelection else { return nil }
-        return store.state.filteredTasks.first { $0.hostIdentity == panelSelection }
+        return store.panelTask(panelSelection)
     }
 
     /// The detail can trail the keyboard cursor. Name the detail that owns
