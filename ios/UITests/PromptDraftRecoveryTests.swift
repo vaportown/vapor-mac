@@ -95,7 +95,10 @@ final class PromptDraftRecoveryTests: XCTestCase {
         tapSend(in: app)
         let send = app.buttons["ios.prompt.send"]
         let failure = app.staticTexts[error]
-        guard failure.waitForExistence(timeout: 8) else {
+        // A cold simulator showed the exact refusal in the failure
+        // screenshot just after the 8-second wait. Wait for that label
+        // on the original attempt, without repeating the action.
+        guard failure.waitForExistence(timeout: 20) else {
             // Never repeat a send to diagnose a missing acknowledgement.
             capture("ios-send-missing", in: app)
             XCTFail("Missing send result: \(error)")
@@ -386,7 +389,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertFalse(failure.exists)
         // Preflight failed before any launch. Sending again needs no duplicate warning.
         tapSend(in: app)
-        XCTAssertTrue(failure.waitForExistence(timeout: 5))
+        XCTAssertTrue(failure.waitForExistence(timeout: 20))
         XCTAssertFalse(app.alerts.firstMatch.exists)
         app.terminate()
         app.launch()

@@ -48,8 +48,44 @@ final class CompanionRecoveryTests: XCTestCase {
     }
 
     #if DEBUG && targetEnvironment(simulator)
+    // The first key can arrive before the keyboard accepts the rest of a
+    // synthetic burst. Wait for that exact edit before sending the suffix.
+    private func typeOnce(_ text: String, send: (String, String) -> Bool) -> Bool {
+        let first = String(text.prefix(1))
+        guard !first.isEmpty else { return false }
+        guard send(first, first) else { return false }
+        let rest = String(text.dropFirst())
+        return rest.isEmpty || send(rest, text)
+    }
+
+    func testOnlyAConfirmedFirstEditAllowsTheRestOfTheMessage() {
+        var parts: [String] = []
+        var values: [String] = []
+        func record(_ piece: String, _ expected: String) -> Bool {
+            parts.append(piece)
+            values.append(expected)
+            return true
+        }
+        XCTAssertFalse(typeOnce("", send: record))
+        XCTAssertTrue(typeOnce("C", send: record))
+        XCTAssertFalse(typeOnce("Check") { part, value in
+            _ = record(part, value)
+            return false
+        })
+        XCTAssertEqual(parts, ["C", "C"])
+        XCTAssertTrue(typeOnce("🧑‍💻 ok", send: record))
+        XCTAssertEqual(parts, ["C", "C", "🧑‍💻", " ok"])
+        XCTAssertEqual(values, ["C", "C", "🧑‍💻", "🧑‍💻 ok"])
+        XCTAssertFalse(typeOnce("Check") { part, value in
+            _ = record(part, value)
+            return part == "C"
+        })
+        XCTAssertEqual(parts.suffix(2), ["C", "heck"])
+        XCTAssertEqual(values.suffix(2), ["C", "Check"])
+    }
+
     /// Changing either receipt can move the message field.
-    /// Resolve the new layout before the one tap. Never type a second time.
+    /// Resolve the new layout before the one tap. Never replay a typed piece.
     private func typeMessage(_ text: String, stage: String, file: StaticString = #filePath, line: UInt = #line) {
         let prompt = app.textFields["ios.input.text"]
         let keyboard = app.keyboards.firstMatch
@@ -65,10 +101,15 @@ final class CompanionRecoveryTests: XCTestCase {
             capture("ios-input-\(stage)-focus")
             return XCTFail("The session input did not open the keyboard.", file: file, line: line)
         }
-        prompt.typeText(text)
-        let value = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", text), object: prompt)
-        _ = XCTWaiter.wait(for: [value], timeout: 6)
-        guard prompt.value as? String == text else {
+        let entered = typeOnce(text) { piece, expected in
+            guard app.state == .runningForeground, keyboard.exists,
+                  prompt.exists, prompt.isHittable, prompt.isEnabled else { return false }
+            prompt.typeText(piece)
+            let value = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: prompt)
+            _ = XCTWaiter.wait(for: [value], timeout: 6)
+            return prompt.value as? String == expected
+        }
+        guard entered, prompt.value as? String == text else {
             capture("ios-input-\(stage)-incomplete")
             return XCTFail("The message did not match the typed draft.", file: file, line: line)
         }
@@ -503,18 +544,95 @@ final class CompanionRecoveryTests: XCTestCase {
         check([nil], stable: false)
     }
 
+    func testDelayedCheckpointWakeRequiresTheExactHostReceipt() throws {
+        enum Reply { case ready, pending, otherNonce, noReceipt, replacedReceipt, badPNG, failed }
+        let png = Data([137, 80, 78, 71, 13, 10, 26, 10, 42])
+        func run(_ reply: Reply, at wakes: [Int], name: String = "ios-settings-retry", line: UInt = #line) throws -> Data {
+            let fm = FileManager.default
+            let device = UUID().uuidString
+            let folder = fm.temporaryDirectory.appendingPathComponent(device)
+            try fm.createDirectory(at: folder, withIntermediateDirectories: false)
+            defer { try? fm.removeItem(at: folder) }
+            let start = ContinuousClock.now
+            var clock = start
+            var nonce: String?
+            var reads = 0
+            defer { XCTAssertEqual(reads, wakes.count, line: line) }
+            return try QuestionFrame.capture(name, device: device, in: folder, now: { clock }) {
+                guard reads < wakes.count else {
+                    XCTFail("Wait continued past the last scheduled wake.", line: line)
+                    throw QuestionFrame.Failure("Unexpected wait.")
+                }
+                clock = start + .seconds(wakes[reads])
+                reads += 1
+                let request = folder.appendingPathComponent("request")
+                if nonce == nil {
+                    let item = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: request))
+                    XCTAssertEqual(item["name"], name, line: line)
+                    XCTAssertEqual(item["device"], device, line: line)
+                    nonce = reply == .otherNonce ? UUID().uuidString : item["nonce"]
+                    let id = try XCTUnwrap(nonce)
+                    if reply != .noReceipt { try fm.moveItem(at: request, to: folder.appendingPathComponent(id + ".accepted")) }
+                }
+                guard reads == wakes.count, reply != .pending else { return }
+                let id = try XCTUnwrap(nonce)
+                if reply == .failed { try Data().write(to: folder.appendingPathComponent("failed")) }
+                if reply == .replacedReceipt { try Data().write(to: folder.appendingPathComponent(id + ".accepted")) }
+                try (reply == .badPNG ? Data() : png).write(to: folder.appendingPathComponent(id + ".png"))
+            }
+        }
+        // The host may have finished before XCTest gets another timeslice.
+        XCTAssertEqual(try run(.ready, at: [64]), png)
+        XCTAssertEqual(try run(.ready, at: [16, 51, 59]), png)
+        XCTAssertEqual(try run(.ready, at: [20, 96, 104], name: "ios-access-retry"), png)
+        // Reading the same receipt again cannot restart either timer.
+        XCTAssertThrowsError(try run(.pending, at: [16, 65, 66]))
+        XCTAssertThrowsError(try run(.pending, at: [39, 79, 80]))
+        XCTAssertThrowsError(try run(.otherNonce, at: [49, 50]))
+        XCTAssertThrowsError(try run(.noReceipt, at: [1]))
+        XCTAssertThrowsError(try run(.replacedReceipt, at: [1, 6]))
+        XCTAssertThrowsError(try run(.badPNG, at: [1]))
+        XCTAssertThrowsError(try run(.failed, at: [64]))
+    }
+
     // spec[verify ui.empty.next-action]
     func testAccessRetryThenSwitchMacAndChooseADifferentDestinationForTheDraft() {
         launch("access-retry")
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "Access recovery did not reach the foreground.")
-        button("ios.access.refresh").tap()
-        XCTAssertTrue(app.descendants(matching: .any)["ios.access.unavailable"].waitForExistence(timeout: 5))
+        let sessions = button("vapor.compact.tab.sessions")
+        let blocked = app.descendants(matching: .any)["ios.accessBanner"]
+        let unavailable = app.descendants(matching: .any)["ios.access.unavailable"]
+        // On a cold phone XCTest spent 50 seconds checking interruptions
+        // between finding the first control and sending the touch. Reselect
+        // the current tab first. It cannot consume a fixture access reply.
+        guard sessions.isSelected, sessions.isEnabled, blocked.exists || blocked.waitForExistence(timeout: 8),
+              !unavailable.exists else {
+            return XCTFail("Expected Sessions with Cloud Relay blocked before the first touch.")
+        }
+        tapSheetTarget(sessions, in: app, "Sessions")
+        let refresh = button("ios.access.refresh")
+        guard app.state == .runningForeground, sessions.isSelected, blocked.exists,
+              !unavailable.exists, refresh.isEnabled else {
+            return XCTFail("Sessions did not keep the initial access check ready.")
+        }
+        tapSheetTarget(refresh, in: app, "Refresh Cloud Relay access")
+        guard unavailable.waitForExistence(timeout: 5) else {
+            capture("ios-access-refresh-failed")
+            return XCTFail("The first Cloud Relay refresh did not show the unavailable plan.")
+        }
         XCTAssertFalse(app.buttons["vapor.sessions.row.studio:studio-review"].exists)
-        capture("ios-access-retry") { self.app.descendants(matching: .any)["ios.access.unavailable"].exists }
+        capture("ios-access-retry") { unavailable.exists }
 
-        button("ios.access.settings").tap()
+        let settings = button("ios.access.settings")
+        guard app.state == .runningForeground, sessions.isSelected, unavailable.exists, settings.isEnabled else {
+            return XCTFail("Expected Open settings on the unavailable Cloud Relay card.")
+        }
+        tapSheetTarget(settings, in: app, "Open settings")
         let plan = app.descendants(matching: .any)["ios.settings.planStatus"]
-        XCTAssertTrue(plan.waitForExistence(timeout: 5))
+        guard plan.waitForExistence(timeout: 5) else {
+            capture("ios-access-settings-failed")
+            return XCTFail("Open settings did not show the Cloud Relay plan.")
+        }
         XCTAssertEqual(plan.value as? String, "Unavailable")
         XCTAssertTrue(app.staticTexts["Vapor couldn't check Cloud Relay access. Check your connection and try again."].exists)
         capture("ios-settings-retry") { plan.value as? String == "Unavailable" }
