@@ -67,6 +67,28 @@ final class SessionSummaryCache {
         let requiresFullList: Bool
         let revisions: [String: Revision]
 
+        private var bindings: [String: SessionSummaryRequest.Selection] {
+            Dictionary(uniqueKeysWithValues: requests.flatMap(\.tasks).map { ($0.taskID, $0) })
+        }
+
+        // Visibility changes can replace a plan before its first batch starts.
+        // Keep an unread binding eligible across that replacement. A regular
+        // refresh or a reordered grid gives no extra retry to an existing row.
+        func firstReplies(_ ids: Set<String>, since previous: Plan?, unread: Set<String>) -> Set<String> {
+            guard !ids.isEmpty, let previous,
+                  SessionIdentity.same(previous.requests.first?.hostID, requests.first?.hostID) else { return ids }
+            guard previous.requests != requests else { return unread.intersection(ids) }
+            let seen = Set(previous.requests.flatMap(\.replyIDs)).subtracting(unread)
+            let prior = previous.bindings
+            var pending = ids
+            for request in requests {
+                for row in request.tasks where seen.contains(row.taskID) && prior[row.taskID] == row {
+                    pending.remove(row.taskID)
+                }
+            }
+            return pending
+        }
+
         static func == (lhs: Self, rhs: Self) -> Bool {
             guard lhs.visible == rhs.visible, lhs.requiresFullList == rhs.requiresFullList, lhs.revisions == rhs.revisions else { return false }
             if lhs.requests == rhs.requests { return true }
@@ -74,7 +96,7 @@ final class SessionSummaryCache {
             // menu across batch boundaries without changing any reader binding.
             guard lhs.requests.first?.hostID == rhs.requests.first?.hostID,
                   Set(lhs.requests.flatMap(\.replyIDs)) == Set(rhs.requests.flatMap(\.replyIDs)) else { return false }
-            let bindings = Dictionary(uniqueKeysWithValues: lhs.requests.flatMap(\.tasks).map { ($0.taskID, $0) })
+            let bindings = lhs.bindings
             return rhs.requests.allSatisfy { $0.tasks.allSatisfy { bindings[$0.taskID] == $0 } }
         }
 
@@ -103,6 +125,7 @@ final class SessionSummaryCache {
     @ObservationIgnored private var plan: Plan?
     @ObservationIgnored private var recheck: (at: Instant, early: Bool, partial: PartialRead?)?
     @ObservationIgnored private var debouncing: PartialRead?
+    @ObservationIgnored private var unreadReplies: Set<String> = []
     @ObservationIgnored private var readerCheckAt: Instant?
     private var readerRevision: UInt64 = 0
     @ObservationIgnored private(set) var refresh: Task<Void, Never>?
@@ -373,7 +396,9 @@ final class SessionSummaryCache {
             return Plan(requests: requests, visible: onScreen, requiresFullList: requiresFullList, revisions: revisions)
         }()
         guard force || next != plan else { return }
-        let interrupted = debouncing
+        // A state change can replace the first-miss check before it fires.
+        // Preserve the full deadline and the IDs still owed a read.
+        let interrupted = debouncing ?? recheck?.partial
         debouncing = nil
         let due = interrupted?.due ?? recheck.flatMap { $0.early ? nil : $0.at }
         refresh?.cancel()
@@ -385,6 +410,7 @@ final class SessionSummaryCache {
         let previous = plan
         plan = next
         guard let next else {
+            unreadReplies.removeAll()
             if !rows.isEmpty { rows = [:] }
             if !titles.isEmpty { titles = [:] }
             return
@@ -399,6 +425,8 @@ final class SessionSummaryCache {
         }
         if retained != titles { titles = retained }
         let replies = Set(next.requests.flatMap(\.replyIDs))
+        let arriving = next.firstReplies(replies, since: previous, unread: unreadReplies)
+        unreadReplies = arriving
         let shown = rows.filter { id, row in
             next.visible.contains(id) && retained[id] != nil && (row.replyExcerpt == nil || replies.contains(id))
         }
@@ -428,10 +456,7 @@ final class SessionSummaryCache {
                 partial = PartialRead(needed: next.visible.subtracting(settled), due: due)
             }
         }
-        // Consecutive scrolls can replace a read during its initial delay.
-        // Carry its unverified IDs forward, never an old row's new revision.
-        if completed.isEmpty { debouncing = partial }
-        load(next, completed: completed, partial: partial)
+        load(next, completed: completed, arriving: arriving, partial: partial)
     }
 
     private struct PartialRead {
@@ -439,10 +464,13 @@ final class SessionSummaryCache {
         let due: Instant
     }
 
-    private func load(_ next: Plan, completed: Set<String> = [], partial: PartialRead? = nil,
-                      allowEarlyCheck: Bool = true,
+    private func load(_ next: Plan, completed: Set<String> = [], arriving: Set<String> = [],
+                      partial: PartialRead? = nil, allowEarlyCheck: Bool = true,
                       while allowed: @escaping () -> Bool = { true }) {
         recheck = nil
+        // Consecutive scrolls can replace a read during its initial delay.
+        // Carry its unverified IDs forward, never an old row's new revision.
+        if completed.isEmpty { debouncing = partial }
         refresh = Task { [weak self, read, wait, now] in
             // spec[impl session.grid.activity] spec[impl summary.reader.recovery]
             // Poll only the rows with a preview or a publication outstanding.
@@ -455,8 +483,15 @@ final class SessionSummaryCache {
                     self?.debouncing = nil
                     let due = ordinary ?? now().advanced(by: Self.interval)
                     let at = early.isEmpty ? due : min(due, now().advanced(by: .seconds(2)))
-                    let retry = early.isEmpty ? nil : partial.map {
-                        PartialRead(needed: $0.needed.union(early), due: $0.due)
+                    let retry: PartialRead?
+                    if early.isEmpty {
+                        retry = nil
+                    } else if completed.isEmpty && early.isSubset(of: arriving) {
+                        // The first read can beat the local index. Check the
+                        // missing rows once and keep the original full deadline.
+                        retry = PartialRead(needed: early, due: due)
+                    } else {
+                        retry = partial.map { PartialRead(needed: $0.needed.union(early), due: $0.due) }
                     }
                     self?.recheck = (at, !early.isEmpty, retry)
                 }
@@ -494,7 +529,8 @@ final class SessionSummaryCache {
                                 let id = selection.taskID
                                 let finished = attempt == 0 && completed.contains(id)
                                 let shown = self?.rows[id]
-                                guard finished || shown?.hasDigest == true else { continue }
+                                let firstRead = attempt == 0 && arriving.contains(id)
+                                guard finished || firstRead || shown?.hasDigest == true else { continue }
                                 // The final reply can reach the index before
                                 // the first summary. Keep it visible and check
                                 // once, as for a missing or unchanged result.
@@ -523,6 +559,7 @@ final class SessionSummaryCache {
                         request = original
                     }
                     guard let self, !Task.isCancelled, self.plan == next else { return }
+                    self.unreadReplies.subtract(request.replyIDs)
                     var updated = self.rows
                     var admitted = self.titles
                     for selection in request.tasks {
