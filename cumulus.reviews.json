@@ -146,7 +146,7 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "I compared the share extension staging and dismissal paths with the iPhone 16 captures from job 156270899023. The link appeared once beside the original writing after restart. Save becomes disabled while staging. Only the saved state also disables Cancel. Timer tests retained the 15, 40, 90 and 100 second boundaries and one Save. In job 156284533803 a cold Window tap missed New session before Share opened. The updated check presses its settled center once and captures the missing editor after the same 10 seconds. Both new input checks failed before the change. All 76 scope checks and Swift 6 simulator type checking passed.",
+    "evidence": "I compared the share extension staging and dismissal paths with the iPhone 16 captures from job 156270899023. The link appeared once beside the original writing after restart. With that excerpt present, Save becomes disabled only after staging succeeds. The test also requires one visible Cancel and no alert. Timer tests retained the 15, 40, 90 and 100 second boundaries and one Save. In job 156284533803 a cold Window tap missed New session before Share opened. The updated check presses its settled center once and captures the missing editor after the same 10 seconds. Both new input checks failed before the change. All 76 scope checks and Swift 6 simulator type checking passed.",
     "fingerprint": "b7e8a4104ecb618a46e6b066caa5c93ab44b9b53e4499fccd62fce9dd4b66281"
   },
   "shortcut.notation": {
