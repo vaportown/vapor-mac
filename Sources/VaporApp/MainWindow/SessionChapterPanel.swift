@@ -182,12 +182,16 @@ struct SessionChapterList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let result, result.source == .activity || result.earlier?.isEmpty == false {
+            let activity = result.flatMap { page in
+                page.latestTurn.flatMap { RecordedSessionActivity($0, source: page.source) }
+            }
+            let needsLabel = result?.source == .activity && (activity == nil || reply != nil)
+            if let result, needsLabel || result.earlier?.isEmpty == false {
                 HStack(spacing: 5) {
                     if result.earlier?.isEmpty == false, let provider = result.currentProvider {
                         Text(verbatim: provider.displayName)
                     }
-                    if result.source == .activity { Text("Recorded activity") }
+                    if needsLabel { Text("Recorded activity") }
                 }
                 .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
             }
@@ -200,11 +204,13 @@ struct SessionChapterList: View {
                     SessionIdentity.same(current.summary, reply?.text ?? latest?.summary)
                 // A full page keeps its expansion control even if the text repeats.
                 if !repeatsCounts && (!repeatsTurn || (result != nil && current.first < current.last)) {
-                    chapterRow(current, current: true, showsSummary: !repeatsTurn)
+                    let emptyTotals = result?.source == .activity && current.first == 1 && current.last > 1 &&
+                        current.summary == "\(current.last) finished turns with 0 usage records and 0 tool actions recorded."
+                    chapterRow(current, current: true, showsSummary: !repeatsTurn && !emptyTotals)
                 }
             }
             if let result {
-                history(result)
+                history(result, activity: activity)
             } else if let fallback {
                 fallback.turns
             }
@@ -212,13 +218,13 @@ struct SessionChapterList: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    @ViewBuilder private func history(_ result: SessionChapters) -> some View {
+    @ViewBuilder private func history(_ result: SessionChapters, activity: RecordedSessionActivity?) -> some View {
         if result.current != nil {
             let latest = result.latestTurn
             if let reply {
                 reply.vaporListRow(reply.rowID)
             } else if let latest {
-                turnRow(latest, label: result.source == .summaries ? "Latest turn" : "Latest activity")
+                turnRow(latest, label: result.source == .summaries ? "Latest turn" : "Latest activity", activity: activity)
                     .vaporListRow("latest.\(latest.turn).\(latest.exchangeID)")
                     .environment(\.latestSharedTurn, result.source == .summaries ? result : nil)
             }
@@ -296,7 +302,7 @@ struct SessionChapterList: View {
                 }
                 .buttonStyle(.plain)
                 .markdownRowActions()
-                .help(open ? "Hide turn summaries" : "Show turn summaries")
+                .help(turnHelp(open: open, source: earlier?.source ?? result?.source))
                 .accessibilityIdentifier(id)
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
             } else {
@@ -328,7 +334,8 @@ struct SessionChapterList: View {
                             }
                             .vaporListRow("\(id).turn.\(turn.turn)")
                         } else {
-                            turnRow(turn).vaporListRow("\(id).turn.\(turn.turn)")
+                            turnRow(turn, activity: RecordedSessionActivity(turn, source: result.source))
+                                .vaporListRow("\(id).turn.\(turn.turn)")
                         }
                     }
                     .padding(.leading, 17)
@@ -350,18 +357,37 @@ struct SessionChapterList: View {
         }
     }
 
-    private func turnRow(_ turn: SessionChapters.Turn, label: String = "Turn") -> some View {
-        TurnText(turn: turn, label: label, original: result?.source == .summaries
-                 ? request?.original(turn, trail: result?.trailSessionID) : nil,
-                 marked: result?.source == .summaries && SessionChapters.isGenerated(turn.summary))
+    @ViewBuilder private func turnRow(_ turn: SessionChapters.Turn, label: String = "Turn",
+                                      activity: RecordedSessionActivity?) -> some View {
+        if let activity {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(verbatim: activity.title)
+                    .font(VaporFont.regular(12)).foregroundStyle(VaporTheme.ink)
+                if let counts = activity.counts {
+                    Text(verbatim: counts)
+                        .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        } else {
+            TurnText(turn: turn, label: label, original: result?.source == .summaries
+                     ? request?.original(turn, trail: result?.trailSessionID) : nil,
+                     marked: result?.source == .summaries && SessionChapters.isGenerated(turn.summary))
+        }
     }
 
     private func generated(_ chapter: SessionChapters.Chapter) -> Bool {
         result?.source == .summaries && SessionChapters.isGenerated(chapter.summary)
     }
 
+    private func turnHelp(open: Bool, source: SessionChapters.Source?) -> String {
+        if source == .activity { return open ? "Hide activity" : "Show activity" }
+        return open ? "Hide turn summaries" : "Show turn summaries"
+    }
+
     private func chapterLabel(_ chapter: SessionChapters.Chapter, current: Bool) -> String {
         let range = chapter.first == chapter.last ? "Turn \(chapter.first)" : "Turns \(chapter.first)–\(chapter.last)"
+        if current && result?.source == .activity { return range }
         let title = current ? currentTitle ?? "Current chapter" : chapter.title
         return [title, range].compactMap { $0 }.joined(separator: " · ")
     }

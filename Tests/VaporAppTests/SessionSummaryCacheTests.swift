@@ -354,6 +354,62 @@ final class SessionSummaryCacheTests: XCTestCase {
         }
     }
 
+    func testOnlyRecordedTurnSentencesBecomeActivityCounts() throws {
+        func parsed(_ text: String, source: SessionChapters.Source = .activity) throws -> RecordedSessionActivity? {
+            let row: [String: Any] = ["turn": 2, "exchange_id": "last", "summary": text]
+            let data = try JSONSerialization.data(withJSONObject: row)
+            let turn = try JSONDecoder().decode(SessionChapters.Turn.self, from: data)
+            return RecordedSessionActivity(turn, source: source)
+        }
+        let empty = "Completed. Recorded 0 usage records and 0 tool actions."
+        let completed = try XCTUnwrap(parsed(empty))
+        XCTAssertEqual(completed.title, "Turn 2 completed")
+        XCTAssertNil(completed.counts)
+        let failed = try XCTUnwrap(parsed("Failed. Recorded 0 usage records and 1 tool action."))
+        XCTAssertEqual(failed.title, "Turn 2 failed")
+        XCTAssertEqual(failed.counts, "1 tool action")
+        let stopped = try XCTUnwrap(parsed("Interrupted. Recorded 2 usage records and 0 tool actions."))
+        XCTAssertEqual(stopped.title, "Turn 2 interrupted")
+        XCTAssertEqual(stopped.counts, "2 usage records")
+        XCTAssertNil(try parsed(empty, source: .summaries))
+        for other in [empty + " Keep this sentence.", "Completed.", "Interrupted.", "No output.",
+                      "Failed. Recorded 1 usage record and 1 tool actions.",
+                      "Started. Recorded 1 usage record and 2 tool actions.",
+                      "Failed. Recorded -1 usage record and 0 tool actions."] {
+            XCTAssertNil(try parsed(other))
+        }
+    }
+
+    func testRecordedTurnsExpandWithoutEmptyCountsOrDuplicateLabels() throws {
+        let features = DaemonFeatures(version: nil, features: ["history-chapters-v1"], host: "studio")
+        let request = try XCTUnwrap(SessionChapterRequest(task: task("book"), features: features, local: true))
+        let panel = SessionChapterPanel(request: request, updatedAt: 1, summary: nil, fallbackTitle: nil) { query in
+            let counts = "0 usage records and 0 tool actions."
+            let first: [String: Any] = ["turn": 1, "exchange_id": "first", "summary": "Failed. Recorded " + counts]
+            let last: [String: Any] = ["turn": 2, "exchange_id": "last", "summary": "Interrupted. Recorded " + counts]
+            var chapter: [String: Any] = ["first_turn": 1, "last_turn": 2,
+                "summary": "2 finished turns with 0 usage records and 0 tool actions recorded."]
+            var page: [String: Any] = ["state": "ready", "host_id": "studio", "task_id": "book",
+                "trail_session_id": "codex:22635b11502532f4bbc60355", "source": "indexed_activity"]
+            if query.expand == 1 {
+                chapter["turns"] = [first, last]
+            } else {
+                page["latest_turn"] = last
+            }
+            page["chapters"] = [chapter]
+            return try query.read(JSONSerialization.data(withJSONObject: page))
+        }
+        try inspect(panel) { host in
+            _ = try SnapshotRenderer.element(in: host, text: "Turn 2 interrupted")
+            let button = try SnapshotRenderer.element(in: host, text: "Turns 1–2", enabled: true)
+            XCTAssertEqual(button.accessibilityPerformPress?(), true)
+            _ = try SnapshotRenderer.element(in: host, text: "Turn 1 failed")
+            _ = try SnapshotRenderer.element(in: host, text: "Turn 2 interrupted")
+            try SnapshotRenderer.rejectChapterText(["0 usage", "0 tool", "Latest activity", "Recorded activity",
+                                                    "Current chapter"], in: host)
+        }
+    }
+
     // spec[verify session.timeline.chapter-reader] spec[verify session.summary.generated+2]
     func testOneGeneratedTurnKeepsItsChapterAndLongerActivityExpands() throws {
         let host = DaemonFeatures(version: nil, features: ["history-chapters-v1"], host: "studio")
@@ -379,7 +435,7 @@ final class SessionSummaryCacheTests: XCTestCase {
                 _ = try SnapshotRenderer.element(in: host, text: title)
                 _ = try SnapshotRenderer.element(in: host, text: latest)
                 if activity {
-                    let button = try SnapshotRenderer.element(in: host, text: "Current chapter · Turns 1–2", enabled: true)
+                    let button = try SnapshotRenderer.element(in: host, text: "Turns 1–2", enabled: true)
                     XCTAssertEqual(button.accessibilityPerformPress?(), true)
                     _ = try SnapshotRenderer.element(in: host, text: "Completed.")
                     _ = try SnapshotRenderer.element(in: host, text: latest)

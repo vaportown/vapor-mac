@@ -144,8 +144,8 @@ extension SnapshotRenderer {
             guard store.summaries.summary(task)?.pendingTurn != nil, store.summaries.summary(other) == nil else {
                 throw CocoaError(.fileReadCorruptFile)
             }
-            try checkOrder(["Recorded activity", "Latest activity 1", outcome])
-            try rejectChapterText(prior + [activity, "Current chapter"], in: host)
+            try checkOrder(["Turn 1 completed", "1 usage record · 2 tool actions"])
+            try rejectChapterText(prior + [activity, outcome, "Current chapter", "Recorded activity", "Latest activity"], in: host)
         }
         // spec[verify session.menu-bar.summaries] spec[verify session.activity.no-arguments]
         let menuPaths = try [320, 410].map { width in
