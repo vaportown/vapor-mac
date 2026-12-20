@@ -1,1 +1,0 @@
-- Show a reply that arrives just after you open a session without waiting for the next full refresh.

@@ -1,1 +1,0 @@
-- Keep an open session responsive when other sessions report progress.
