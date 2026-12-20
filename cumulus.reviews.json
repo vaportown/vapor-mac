@@ -139,9 +139,9 @@
   },
   "share.draft": {
     "assessment": "supported",
-    "date": "2026-12-19",
-    "evidence": "At 8f12aadf the iPhone test waits for loaded share options. ShareViewController stages the URL. IOSSessionsView puts the review above the unchanged prompt and Add to draft calls PromptShareTransfer.append. The three link checkpoints match the runner and map. I inspected the prior CI link captures from 50505933673 at a95b3944. They show the URL with Cancel and Save, the original text under Add to draft, then one copy of the same URL after the text on relaunch. All 41 focused Mac cases passed, including interrupted writes, retry, later edits and another pairing. The dedicated simulator checks the updated wait.",
-    "fingerprint": "be2cd5c04cc8e33bd46f8a7bd5ed638b42d4180236b7c362a66de0d6d40456dd"
+    "date": "2026-12-20",
+    "evidence": "At 8f12aadf the iPhone test waits for loaded share options. ShareViewController stages the URL. IOSSessionsView puts the review above the unchanged prompt and Add to draft calls PromptShareTransfer.append. The three link checkpoints match the runner and map. I inspected the prior CI link captures from 50505933673 at a95b3944. They show the URL with Cancel and Save, the original text under Add to draft, then one copy of the same URL after the text on relaunch. All 41 focused Mac cases passed, including interrupted writes, retry, later edits and another pairing. The dedicated simulator checks the updated wait. Rechecked the four share entry points at 20781c0f. CI 50590594287 on the previous entry path captured Sessions after a cold New session tap. Both empty-inbox checks now precede one settled toolbar touch. After adding the note the test still checks the inbox without opening the composer. The 63 runner tests and all the simulator sources passed their local checks.",
+    "fingerprint": "0f4fb189beb7f02b60f1aa9f9c6c5183b3f85f250590a5e03bbc4627dcdd4fa7"
   },
   "shortcut.notation": {
     "assessment": "supported",
