@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "The first seven conversation journeys passed 94 checkpoints, including current browser work, switching harnesses and preserving the reply field with details open. Replayed nine pinned offscreen journeys after merging the summary backup review. All 94 combined checkpoints passed. Inspected the 320 point queue and steer editor, the pending request and response, the latest reading position, the folded panel and the ordered backup review. Checked both matching and distinct chapter text and withdrawal. The following installer version and iPhone test edits do not change those readers.",
-    "fingerprint": "c447c3ce8c2902dc252a5bb9795464db90991f3c3e99d16cac0eba41438becb2"
+    "evidence": "Eight pinned Mac journeys passed 87 checkpoints on the conversation reader, continuous reading, reply editor, panels and changing window widths. Inspected narrow requests, pending and completed answers, an attached original, the distinct previous chapter and the held scroll position. The six accessibility combinations retain a single spoken summary cue through history and compact projections. SessionWindowReplayTests exercised all four cases under the designated journey, including the narrow and 2,000-session views. The separate OpenCode setup change adds project handoff checks and leaves these reader projections unchanged.",
+    "fingerprint": "4a8a3f732beb5a66995b5af6143ea802e65f9876e84d834c41b58eccdd15db1d"
   },
   "mac.minimum": {
     "assessment": "supported",
