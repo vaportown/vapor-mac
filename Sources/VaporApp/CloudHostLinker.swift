@@ -139,10 +139,40 @@ enum CloudHostLinker {
     }
 }
 
+/// Only local chapter and summary lookups run on this queue. A launch can
+/// wait on the file system, and stopping a read must serialize with its start.
+actor HistoryReadProcess {
+    private nonisolated let queue: DispatchSerialQueue
+    nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
+    private let process: Process
+    private var cancelled = false
+
+    init?(_ process: Process, endpoint: DaemonEndpoint, host: String?, modelDispatch: Bool) {
+        guard !modelDispatch, host == nil, endpoint == .defaultLocal,
+              process.arguments == ["history", "chapters", "--query-stdin"] ||
+              process.arguments == ["history", "session-summaries", "--query-stdin"] else { return nil }
+        self.process = process
+        queue = DispatchSerialQueue(label: "town.vapor.mac.history-read", qos: .userInitiated)
+    }
+
+    func start() throws -> Int32 {
+        guard !cancelled else { throw CancellationError() }
+        try process.run()
+        return process.processIdentifier
+    }
+
+    func stop() {
+        cancelled = true
+        if process.isRunning { process.terminate() }
+    }
+}
+
 /// Owns one child until termination; no subsequent service step starts after cancellation.
 @MainActor
 private final class CloudHostCommand {
+    private static let standardLimit = 4 * 1024 * 1024
     private let process = Process()
+    private let history: HistoryReadProcess?
     private let stdin = Pipe()
     private let stdout = Pipe()
     private let input: Data
@@ -163,6 +193,7 @@ private final class CloudHostCommand {
         process.standardInput = stdin
         process.standardOutput = stdout
         process.standardError = FileHandle.nullDevice
+        history = HistoryReadProcess(process, endpoint: endpoint, host: host, modelDispatch: modelDispatch)
         self.modelDispatch = modelDispatch
         self.input = input
         self.onLaunch = onLaunch
@@ -176,6 +207,21 @@ private final class CloudHostCommand {
                 let status = process.terminationStatus
                 Task { @MainActor [weak self] in self?.terminated(status: status) }
             }
+            if let history {
+                // The timeout includes the launch. An exit can arrive before
+                // start returns. We still need both its status and the pipe EOF.
+                scheduleTimeout(timeout)
+                Task {
+                    if let stopped { finish(.failure(stopped)); return }
+                    do {
+                        let pid = try await history.start()
+                        if stopped == nil { attach(pid, limit: Self.standardLimit) }
+                    } catch {
+                        finish(.failure(stopped ?? error))
+                    }
+                }
+                return
+            }
             do {
                 try process.run()
                 // Only files cat may return a full Music take including its effects tail.
@@ -187,24 +233,32 @@ private final class CloudHostCommand {
                 let limit = if file { MusicTake.audioLimit }
                     else if note { MeetingNote.envelopeLimit }
                     else if args == ["mission", "edit", "--json-stdin"] { MissionEdit.responseLimit + 1 }
-                    else { (attachment ? 17 : 4) * 1024 * 1024 }
-                let drain = CLIOutputDrain(handle: stdout.fileHandleForReading, limit: limit)
-                self.drain = drain
-                drain.start { [weak self] result in
-                    Task { @MainActor in self?.received(result) }
-                }
-                onLaunch?(process.processIdentifier)
-                writer = Self.writeInput(input, to: stdin.fileHandleForWriting)
-                guard let timeout else { return }
-                timer = Task { [weak self] in
-                    do { try await Task.sleep(for: timeout) } catch { return }
-                    guard let self else { return }
-                    if modelDispatch { stop(VaporClientError.requestTimedOut(.localDaemon)) }
-                    else { stop(URLError(.timedOut)) }
-                }
+                    else { attachment ? 17 * 1024 * 1024 : Self.standardLimit }
+                attach(process.processIdentifier, limit: limit)
+                scheduleTimeout(timeout)
             } catch {
                 stop(modelDispatch ? CloudHostLinker.ModelCLIUnavailable() : error)
             }
+        }
+    }
+
+    private func attach(_ pid: Int32, limit: Int) {
+        let drain = CLIOutputDrain(handle: stdout.fileHandleForReading, limit: limit)
+        self.drain = drain
+        drain.start { [weak self] result in
+            Task { @MainActor in self?.received(result) }
+        }
+        onLaunch?(pid)
+        writer = Self.writeInput(input, to: stdin.fileHandleForWriting)
+    }
+
+    private func scheduleTimeout(_ timeout: Duration?) {
+        guard let timeout else { return }
+        timer = Task { [weak self] in
+            do { try await Task.sleep(for: timeout) } catch { return }
+            guard let self else { return }
+            if modelDispatch { stop(VaporClientError.requestTimedOut(.localDaemon)) }
+            else { stop(URLError(.timedOut)) }
         }
     }
 
@@ -228,6 +282,11 @@ private final class CloudHostCommand {
         stopped = error
         writer?.close(flags: .stop)
         drain?.cancel()
+        if let history {
+            if exitStatus != nil { finish(.failure(error)) }
+            else { Task { await history.stop() } }
+            return
+        }
         if process.isRunning { process.terminate() }
         else if continuation != nil { finish(.failure(error)) }
     }

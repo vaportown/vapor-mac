@@ -46,11 +46,13 @@ final class RetainedNeedsYouTests: XCTestCase {
     }()
     private var sequence = 0
 
-    private func task(_ host: String, waiting: Bool = true, updated: UInt64? = nil) -> TaskRecord {
+    private func task(_ host: String, waiting: Bool = true, updated: UInt64? = nil,
+                      session: String? = nil, pane: String? = nil, since: UInt64 = 2, message: String = "Continue?") -> TaskRecord {
         var row = TaskRecord(id: "row", prompt: "", title: "", provider: .claude, cwd: "/fixture", project: "p", rexSession: "fixture",
+                             rexBlock: pane, sessionId: session,
                              state: waiting ? .waiting : .working, headline: "", createdAtSecs: 1,
                              updatedAtSecs: updated ?? (waiting ? 2 : 3),
-                             attention: waiting ? TaskAttention(kind: .question, message: "Continue?", sinceSecs: 2) : nil)
+                             attention: waiting ? TaskAttention(kind: .question, message: message, sinceSecs: since) : nil)
         row.hostId = host
         return row
     }
@@ -100,6 +102,97 @@ final class RetainedNeedsYouTests: XCTestCase {
         XCTAssertEqual(center.delivered, [b])
         XCTAssertEqual(store.state.needsYouTasks.map(\.hostId), ["b"])
         XCTAssertTrue(center.posts.isEmpty)
+    }
+
+    // spec[verify notification.needs-you.withdrawn]
+    func testDeliveredQuestionReturnsInAnotherPaneWithoutInterruptingTwice() throws {
+        let first = "needs_you:a:row", unrelated = "needs_you:b:row"
+        center.delivered = [first, unrelated]
+        try send("event", body: PoolEvent.snapshot(.init(generatedAtSecs: 1)))
+        let foreground = (0..<(PoolState.maxTrackedTasks - 1)).map { task("host-\($0)", waiting: false, updated: 10) }
+        let original = task("a", session: "owner", pane: "first")
+        let other = task("b", updated: 15, session: "other")
+        try send("http", body: foreground + [original, other], resource: "tasks")
+        center.finishRead()
+        XCTAssertFalse(store.state.tasks.contains { $0.hostId == "a" })
+
+        let continued = task("a", updated: 11, session: "owner", pane: "next")
+        try send("event", body: PoolEvent.taskUpdated(continued))
+        try send("event", body: PoolEvent.taskUpdated(original))
+        XCTAssertEqual(store.state.needsYouTasks.compactMap(\.rexBlock), ["next"])
+        XCTAssertEqual(center.delivered, [first, unrelated])
+        XCTAssertTrue(center.posts.isEmpty)
+
+        try send("stopped", body: [String: String]())
+        try send("connected", body: [String: String]())
+        try send("event", body: PoolEvent.snapshot(.init(generatedAtSecs: 2)))
+        try send("http", body: foreground + [continued, other], resource: "tasks")
+        center.finishRead()
+        XCTAssertEqual(store.state.needsYouTasks.compactMap(\.rexBlock), ["next"])
+        XCTAssertEqual(center.delivered, [first, unrelated])
+        XCTAssertTrue(center.posts.isEmpty)
+
+        let answered = task("a", waiting: false, updated: 12, session: "owner", pane: "next")
+        try send("event", body: PoolEvent.taskUpdated(answered))
+        try send("event", body: PoolEvent.taskUpdated(continued))
+        XCTAssertEqual(store.state.needsYouTasks.map(\.hostId), ["b"])
+        XCTAssertEqual(center.delivered, [unrelated])
+        XCTAssertTrue(center.posts.isEmpty)
+
+        // A replay must not consume the cooldown for the next real request.
+        let fresh = task("a", updated: 13, session: "owner", pane: "next", since: 13)
+        try send("event", body: PoolEvent.taskUpdated(fresh))
+        try send("event", body: PoolEvent.taskUpdated(fresh))
+        XCTAssertEqual(center.posts, [first])
+        XCTAssertEqual(center.delivered, [first, unrelated])
+    }
+
+    func testQuestionDeliveredDuringThisRunWithdrawsAfterLeavingTheGrid() throws {
+        let first = "needs_you:a:row", unrelated = "needs_you:b:row"
+        let other = task("b", updated: 15, session: "other")
+        center.delivered = [unrelated]
+        try send("event", body: PoolEvent.snapshot(.init(generatedAtSecs: 1)))
+        try send("http", body: [other], resource: "tasks")
+        center.finishRead()
+
+        let question = task("a", session: "owner", pane: "first")
+        try send("event", body: PoolEvent.taskUpdated(question))
+        XCTAssertEqual(center.posts, [first])
+        let foreground = (0..<(PoolState.maxTrackedTasks - 1)).map { task("host-\($0)", waiting: false, updated: 10) }
+        try send("http", body: foreground + [question, other], resource: "tasks")
+        XCTAssertFalse(store.state.tasks.contains { $0.hostId == "a" })
+        XCTAssertEqual(center.delivered, [first, unrelated])
+
+        let closed = task("a", waiting: false, updated: 3, session: "owner", pane: "next")
+        try send("event", body: PoolEvent.taskUpdated(closed))
+        XCTAssertEqual(store.state.needsYouTasks.map(\.hostId), ["b"])
+        XCTAssertEqual(center.delivered, [unrelated])
+        XCTAssertEqual(center.posts, [first])
+    }
+
+    func testAnotherQuestionOrAnUndeliveredOneCanInterruptAfterReturning() throws {
+        let hosts = ["changed-session", "changed-message", "changed-time", "no-wrapper", "changed-list", "undelivered"]
+        center.delivered = Set(hosts.dropLast().map { "needs_you:\($0):row" })
+        try send("event", body: PoolEvent.snapshot(.init(generatedAtSecs: 1)))
+        let foreground = (0..<PoolState.maxTrackedTasks).map { task("host-\($0)", waiting: false, updated: 10) }
+        let hidden = hosts.map { task($0, session: $0 == "no-wrapper" ? nil : "owner", pane: "first") }
+        try send("http", body: foreground + hidden, resource: "tasks")
+        center.finishRead()
+        // A list can replace the hidden question before its event arrives.
+        // Only the original request produced the delivered alert.
+        var refreshed = hidden
+        refreshed[4] = task(hosts[4], updated: 4, session: "owner", since: 4)
+        try send("http", body: foreground + refreshed, resource: "tasks")
+        let requests = [
+            task(hosts[0], updated: 11, session: "other", pane: "next"),
+            task(hosts[1], updated: 11, session: "owner", pane: "next", message: "Different?"),
+            task(hosts[2], updated: 11, session: "owner", pane: "next", since: 11),
+            task(hosts[3], updated: 11, pane: "next"),
+            task(hosts[4], updated: 11, session: "owner", pane: "next", since: 4),
+            task(hosts[5], updated: 11, session: "owner", pane: "next"),
+        ]
+        for request in requests { try send("event", body: PoolEvent.taskUpdated(request)) }
+        XCTAssertEqual(center.posts, hosts.map { "needs_you:\($0):row" })
     }
 
     func testAnUnrelatedUpdateCannotWithdrawAQuestionOutsideTheVisibleRowLimit() throws {

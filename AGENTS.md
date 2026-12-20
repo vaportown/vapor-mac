@@ -106,6 +106,8 @@ The security build uses the standard Intel Mac runner and cross-compiles both pr
 
 ## Architecture and Linux-first CI
 
+For a quick local check before pushing, run `bash scripts/verify-repo.sh --preflight`. It runs every installer test with representative older versions when the installer inputs are unchanged from `origin/main`. Changes to those inputs, missing Git history and CI use the complete version matrix. The default `bash scripts/verify-repo.sh` always runs the full matrix.
+
 `Required` is the one check `main` requires. It passes when the Linux tests pass and the Mac and iOS jobs pass or have nothing to build. Queue squash auto-merge when you open a pull request.
 
 `scripts/check-budgets.sh` runs the built `VaporMacCoreTests` classes three times, outside the build, package loading, and test discovery, and judges `core_test_ms` on the sum of each class's fastest time across the runs and `core_test_overhead_ms` (250 ms) on the smallest time a run spends outside test classes. A test failure, a run over 60 s, or a test count that differs from the listing fails the check in any run. The Linux budget binary uses SwiftPM’s generated XCTest list with `scripts/LinuxBudgetMain.swift`. Its 2 ms main queue timer wakes the run loop if it misses a setup or teardown completion. It leaves timeouts, assertions and timing measurements to XCTest and the budget script.
@@ -467,7 +469,7 @@ To check Reply through a disconnect, start from the repository root on a Mac wit
 (cd Tests && bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk reply-and-reconnect)
 ```
 
-On a Mac with full Xcode, run the pinned `vlint walk read-session-chapters` offscreen. An edited attachment must disappear even when its ID and revision stay the same. Verify that the draft remains and that only Try again reveals the corrected label. The fixture uses a synthetic local conversation and requires no signed-in services.
+On a Mac with full Xcode, run the pinned `vlint walk read-session-chapters review-session-input` offscreen. Inspect the focused reply at 320 and 560 points. Check that the draft wraps above the actions and survives a refused correction without a second send. An edited attachment must disappear even when its ID and revision stay the same. Verify that the draft remains and that only Try again reveals the corrected label. The fixture uses a synthetic local conversation and requires no signed-in services.
 
 Run the offscreen Mac journey at narrow and wide widths. It uses the shared Mac and iPhone history view with a synthetic host. The first read of older sessions fails. Check the retry control, the rows on both sides of the page boundary, and the restored position after leaving a result. The replay runs without a simulator, sign-in, or daemon.
 

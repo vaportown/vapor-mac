@@ -1,1 +1,0 @@
-- Copy a command for a local Ollama model or a separately billed OpenRouter session from Welcome or Settings → General. Run it in your project folder in Terminal. New installations include Vapor 0.7.79.

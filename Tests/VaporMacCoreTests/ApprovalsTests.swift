@@ -736,6 +736,49 @@ final class ApprovalsTests: XCTestCase {
         }
     }
 
+    // spec[verify notification.needs-you.withdrawn]
+    func testOnlyRetainedDeliveriesCanSilenceAQuestionAndRemovalAllowsReuse() {
+        let wait = TaskAttention(kind: .question, message: "Which release?", sinceSecs: 1_000)
+        let history = (0..<(PoolState.maxTrackedTasks * 2)).map { task("older-\($0)", attention: wait) }
+        var held = task("current", attention: wait)
+        held.hostId = "mac"
+        let id = NeedsYouReminders.identifier(for: held)
+        var snapshot = NeedsYouNotificationSnapshot(history + [held])
+        snapshot.retainOpen(among: [id])
+        XCTAssertEqual(snapshot.openIdentifiers, [id])
+        XCTAssertFalse(history.contains(where: snapshot.containsQuestion))
+        XCTAssertTrue(snapshot.containsQuestion(held))
+        var other = held
+        other.hostId = "other"
+        XCTAssertFalse(snapshot.containsQuestion(other))
+        XCTAssertNil(snapshot.apply(.taskRemoved(taskId: held.id), host: "other", onlyTracked: true))
+        XCTAssertTrue(snapshot.containsQuestion(held))
+
+        XCTAssertEqual(snapshot.apply(.taskRemoved(taskId: held.id), host: held.hostId, onlyTracked: true), id)
+        let reused = PoolEvent.taskUpdated(held)
+        XCTAssertNil(snapshot.apply(reused, host: held.hostId, onlyTracked: true))
+        XCTAssertTrue(snapshot.openIdentifiers.isEmpty)
+        XCTAssertFalse(snapshot.containsQuestion(held))
+        var state = connected()
+        let intents = PoolReducer.reduce(state: &state, event: reused, nowSecs: 1_100, delivered: snapshot)
+        XCTAssertEqual(intents.map(\.identifier), [id])
+    }
+
+    func testReplacementOnlyCountsAsDeliveredAfterPosting() {
+        let first = task(attention: TaskAttention(kind: .question, message: "Caf\u{e9}?", sinceSecs: 1_000))
+        let changed = task(attention: TaskAttention(kind: .question, message: "Cafe\u{301}?", sinceSecs: 1_000))
+        let id = NeedsYouReminders.identifier(for: first)
+        var delivered = NeedsYouNotificationSnapshot([first])
+        delivered.retainOpen(among: [id])
+        XCTAssertNil(delivered.apply(.taskUpdated(changed), host: nil, onlyTracked: true))
+        XCTAssertEqual(delivered.openIdentifiers, [id])
+        XCTAssertFalse(delivered.containsQuestion(changed))
+        XCTAssertFalse(delivered.containsQuestion(first))
+        delivered.postedQuestion(changed)
+        XCTAssertTrue(delivered.containsQuestion(changed))
+        XCTAssertFalse(delivered.containsQuestion(first))
+    }
+
     func testNotificationSnapshotRequiresAnExactHostAndUsesTheSameRemovalKey() {
         var waiting = task("task:old", attention: TaskAttention(kind: .permission, message: "Waiting", sinceSecs: 1_000))
         waiting.hostId = "caf\u{e9}"

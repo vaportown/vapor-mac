@@ -1,1 +1,0 @@
-- When you rename a tab on iPhone, the name guidelines stay in place as you type.

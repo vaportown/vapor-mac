@@ -38,8 +38,8 @@
   "dispatch.diagram": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "Compared both SVG label sets and README source and alt text with the menu and window shortcuts, setup checks, picker, Sparkle, Rex signature and Finder handoff. ModelPickerTests and RexDistributionTests passed. At adf2d761 dispatch.rs defaults to four panes in Rex. Terminal launches stay in that terminal. The new setup buttons only copy a command. Neither invokes the menu dispatcher.",
-    "fingerprint": "b172545222f57462645861b1c593632c940fffeacc353ffab1ad1dd1a8572036"
+    "evidence": "Above 73b35898 I compared both SVG label sets, the README and alt text with the menu and window shortcuts, setup checks, picker, Sparkle, Rex signature and Finder handoff. At v0.7.79 dispatch.rs still defaults to four Rex panes. Direct terminal commands stay there. All 26 picker, 22 setup and 7 Rex distribution tests passed. Six ComposerViewport tests and 13 keyboard tests cover the shared editor. The main field still accepts attachments and multiline drafts. Only focused replies can submit to their session. Window dispatch refuses reply and offline destinations and ambiguous editors.",
+    "fingerprint": "875635ca244c7466e011c9c68676dd0b81b6bf0243f1d3affba18f26f0753ece"
   },
   "dispatch.recovery": {
     "assessment": "supported",

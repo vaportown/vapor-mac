@@ -1077,6 +1077,17 @@ enum SnapshotRenderer {
         try writePNG(hostingView, to: url, size: size)
     }
 
+    static func visibleReply(in view: NSView, placeholder: String) -> VaporComposerTextView? {
+        if let field = view as? VaporComposerTextView, field.isSessionReply, field.placeholder == placeholder,
+           field.isEditable, !field.isHiddenOrHasHiddenAncestor, !field.visibleRect.isEmpty,
+           let scroll = field.enclosingScrollView, !scroll.bounds.isEmpty,
+           scroll.visibleRect.insetBy(dx: -1, dy: -1).contains(scroll.bounds) { return field }
+        for child in view.subviews {
+            if let field = visibleReply(in: child, placeholder: placeholder) { return field }
+        }
+        return nil
+    }
+
     // SwiftUI text fields may omit their identifier in the offscreen accessibility tree.
     static func visibleTextField(in view: NSView, placeholder: String) -> NSTextField? {
         if let field = view as? NSTextField, field.placeholderString == placeholder,

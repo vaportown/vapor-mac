@@ -449,8 +449,8 @@ final class SessionSummaryCacheTests: XCTestCase {
             .environment(\.accessibilityEnabled, true)
             .transaction { $0.disablesAnimations = true }
         let out = ProcessInfo.processInfo.environment["VLINT_WALK_DIR"].map { URL(fileURLWithPath: $0) } ?? dir
-        func field(in host: NSView) -> NSTextField? {
-            SnapshotRenderer.visibleTextField(in: host, placeholder: "Reply to this session")
+        func field(in host: NSView) -> VaporComposerTextView? {
+            SnapshotRenderer.visibleReply(in: host, placeholder: "Reply to this session")
         }
         @discardableResult
         func checkConnected(_ host: NSView) throws -> AnyObject {
@@ -462,7 +462,7 @@ final class SessionSummaryCacheTests: XCTestCase {
             let matches = SnapshotRenderer.chapterText(in: host).filter { $0.contains("The packages passed.") }
             XCTAssertEqual(matches.count, 1)
             let input = try XCTUnwrap(field(in: host))
-            XCTAssertEqual(input.stringValue, draft)
+            XCTAssertEqual(input.string, draft)
             let box = input.convert(input.bounds, to: host)
             XCTAssertTrue(host.bounds.contains(box))
             XCTAssertTrue(host.isFlipped ? box.midY > host.bounds.midY : box.midY < host.bounds.midY)

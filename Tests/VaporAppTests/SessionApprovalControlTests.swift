@@ -652,7 +652,7 @@ final class SessionApprovalControlTests: XCTestCase {
         host.frame = frame
         if failures == 2 {
             let retry = try await element("vapor.session.input.retry", in: host)
-            XCTAssertNil(SnapshotRenderer.visibleTextField(in: host, placeholder: "Reply to this session"))
+            XCTAssertNil(SnapshotRenderer.visibleReply(in: host, placeholder: "Reply to this session"))
             let open = try await element("vapor.session.input.openRex", in: host)
             XCTAssertTrue(open.accessibilityPerformPress?() == true)
             XCTAssertEqual(opens, 1)
@@ -665,7 +665,7 @@ final class SessionApprovalControlTests: XCTestCase {
         }
         _ = try await element("vapor.session.input.send", in: host)
         let prompt = idle ? "Reply to this session" : "Queue for the next turn"
-        XCTAssertNotNil(SnapshotRenderer.visibleTextField(in: host, placeholder: prompt))
+        XCTAssertNotNil(SnapshotRenderer.visibleReply(in: host, placeholder: prompt))
         XCTAssertEqual(editor.timing, idle ? .reply : .queue)
         XCTAssertEqual(calls, Array(repeating: "read", count: failures + 1))
         XCTAssertFalse(window.isVisible)
@@ -676,6 +676,53 @@ final class SessionApprovalControlTests: XCTestCase {
         let prompt_revision: UInt64
         let request_id, timing, text: String
         let steer_turn: String?
+    }
+
+    func testReplyIncludesTheLastInsertionBeforeTheNextDisplayUpdate() async throws {
+        let app = NSApplication.shared
+        let previous = app.activationPolicy()
+        _ = app.setActivationPolicy(.prohibited)
+        defer { _ = app.setActivationPolicy(previous) }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected an offscreen editor") }
+        var sends: [SentInput] = []
+        let editor = SessionInput(subject: subject) { args, data, _ in
+            if args[2] == "send" {
+                let sent = try JSONDecoder().decode(SentInput.self, from: data)
+                sends.append(sent)
+                return try JSONSerialization.data(withJSONObject: ["request_id": sent.request_id, "phase": "submitted"])
+            }
+            let token = String(repeating: "a", count: 32)
+            return try JSONSerialization.data(withJSONObject: [
+                "idle": true, "prompt_revision": 8,
+                "target": ["subject": try JSONSerialization.jsonObject(with: data), "instance": token, "generation": token]
+            ])
+        }
+        let control = SessionInputControl(editor: editor, accepting: true, visible: true, state: .idle, current: { true })
+        let host = NSHostingView(rootView: control.environment(\.accessibilityEnabled, true))
+        host.sizingOptions = []
+        let frame = NSRect(x: 0, y: 0, width: 320, height: 165)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.frame = frame
+        _ = try await element("vapor.session.input.send", in: host)
+        let field = try XCTUnwrap(SnapshotRenderer.visibleReply(in: host, placeholder: "Reply to this session"))
+        XCTAssertTrue(window.makeFirstResponder(field))
+        XCTAssertFalse(window.isVisible)
+        let enter = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\r",
+            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        // No run-loop turn between text input and Return.
+        field.insertText("Check", replacementRange: field.selectedRange())
+        field.insertText(" both builds", replacementRange: field.selectedRange())
+        XCTAssertEqual(editor.draft, "Check both builds")
+        field.keyDown(with: enter)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while sends.isEmpty && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(sends.map(\.text), ["Check both builds"])
+        XCTAssertEqual(sends.first?.timing, "reply")
+        XCTAssertEqual(sends.first?.prompt_revision, 8)
+        XCTAssertEqual(editor.items.first?.phase, .submitted)
     }
 
     // spec[verify session.live.reply]
@@ -724,10 +771,10 @@ final class SessionApprovalControlTests: XCTestCase {
         XCTAssertTrue(calls.isEmpty)
         XCTAssertTrue(expand.accessibilityPerformPress?() == true)
         _ = try await element("vapor.session.input.send", in: view)
-        let field = try XCTUnwrap(SnapshotRenderer.visibleTextField(in: view, placeholder: "Reply to this session"))
+        let field = try XCTUnwrap(SnapshotRenderer.visibleReply(in: view, placeholder: "Reply to this session"))
         XCTAssertEqual(attribute("accessibilityPlaceholderValue", of: field) as? String, "Reply to this session")
         XCTAssertTrue(window.makeFirstResponder(field))
-        let input = try XCTUnwrap(field.currentEditor() as? NSTextView)
+        let input = field
         let editor = inputs.editor(mount)
         input.insertText("Check ", replacementRange: input.selectedRange())
         XCTAssertNil(editor.intent)
@@ -751,7 +798,7 @@ final class SessionApprovalControlTests: XCTestCase {
         window.contentView = wide
         wide.frame = NSRect(x: 0, y: 0, width: 520, height: 180)
         let send = try await element("vapor.session.input.send", in: wide)
-        XCTAssertEqual(SnapshotRenderer.visibleTextField(in: wide, placeholder: "Reply to this session")?.stringValue, "Check this session")
+        XCTAssertEqual(SnapshotRenderer.visibleReply(in: wide, placeholder: "Reply to this session")?.string, "Check this session")
         XCTAssertTrue(send.accessibilityPerformPress?() == true)
         _ = try await element("vapor.session.input.status", in: wide, text: "Submitted")
         XCTAssertEqual(editor.items.first?.phase, .submitted)
@@ -887,6 +934,11 @@ final class SessionApprovalControlTests: XCTestCase {
     }
 
     func testMenuQueuesBehindLiveWorkAndCanCancelAtAQuestion() async throws {
+        let application = NSApplication.shared
+        let previous = application.activationPolicy()
+        _ = application.setActivationPolicy(.prohibited)
+        defer { _ = application.setActivationPolicy(previous) }
+        guard application.activationPolicy() == .prohibited else { return XCTFail("Expected an offscreen menu") }
         var sent: [String] = []
         var cancelled: [String] = []
         let inputs = SessionInputs { args, body, _ in
@@ -901,6 +953,7 @@ final class SessionApprovalControlTests: XCTestCase {
             switch args[2] {
             case "send":
                 XCTAssertEqual(data["timing"] as? String, "queue")
+                XCTAssertEqual(data["text"] as? String, "Try a smaller example")
                 sent.append(key)
             case "cancel": cancelled.append(key)
             case "status": break
@@ -928,10 +981,26 @@ final class SessionApprovalControlTests: XCTestCase {
         let expand = try await element("vapor.session.input.expand", in: view)
         XCTAssertTrue(expand.accessibilityPerformPress?() == true)
         let button = try await element("vapor.session.input.send", in: view)
-        let queueField = try XCTUnwrap(SnapshotRenderer.visibleTextField(in: view, placeholder: "Queue for the next turn"))
+        let queueField = try XCTUnwrap(SnapshotRenderer.visibleReply(in: view, placeholder: "Queue for the next turn"))
         XCTAssertEqual(attribute("accessibilityPlaceholderValue", of: queueField) as? String, "Queue for the next turn")
         XCTAssertEqual(button.accessibilityLabel?(), "Queue")
-        XCTAssertTrue(button.accessibilityPerformPress?() == true)
+        XCTAssertFalse(window.isVisible)
+        XCTAssertTrue(window.makeFirstResponder(queueField))
+        XCTAssertTrue(queueField.isTextOnly)
+        XCTAssertEqual(queueField.acceptableDragTypes, [.string])
+        VaporComposerTextView.submit(in: window)
+        VaporComposerTextView.submit(in: window, onDevice: true)
+        func enter(repeatKey: Bool) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\r",
+                charactersIgnoringModifiers: "\r", isARepeat: repeatKey, keyCode: 36))
+        }
+        queueField.keyDown(with: try enter(repeatKey: true))
+        await Task.yield()
+        XCTAssertTrue(sent.isEmpty)
+        XCTAssertEqual(queueField.string, editor.draft)
+        queueField.keyDown(with: try enter(repeatKey: false))
+        queueField.keyDown(with: try enter(repeatKey: true))
         _ = try await element("vapor.session.input.cancel", in: view)
         XCTAssertNil(findElement("vapor.session.input.check", in: view))
         XCTAssertEqual(sent.count, 1)
@@ -946,7 +1015,7 @@ final class SessionApprovalControlTests: XCTestCase {
         let description = try XCTUnwrap(waitingRow.accessibilityLabel?())
         XCTAssertTrue(description.contains("Which example?"))
         XCTAssertFalse(description.contains("Standard"), "Use the space for the question")
-        XCTAssertNil(SnapshotRenderer.visibleTextField(in: question, placeholder: "Queue for the next turn"))
+        XCTAssertNil(SnapshotRenderer.visibleReply(in: question, placeholder: "Queue for the next turn"))
         XCTAssertTrue(cancel.accessibilityPerformPress?() == true)
         _ = try await element("vapor.session.input.status", in: question, text: "Cancelled")
         XCTAssertEqual(editor.items.first?.phase, .cancelled)

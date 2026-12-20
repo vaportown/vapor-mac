@@ -227,6 +227,29 @@ final class SessionInputTests: XCTestCase {
         XCTAssertEqual(cli.calls, ["read", "read", "send", "send", "status"])
     }
 
+    func testReturnOnlyAdvancesEditsFromItsOwnFieldAtTheDisplayedPrompt() async throws {
+        let cli = CLI()
+        let editor = SessionInput(subject: subject, run: cli.run)
+        await editor.read { true }
+        let keyboard = SessionInput.Keyboard(editor)
+        keyboard.type("Check ")
+        XCTAssertNil(keyboard.intent)
+        keyboard.type("Check this")
+        XCTAssertEqual(try XCTUnwrap(keyboard.intent), editor.intent)
+
+        let other = SessionInput.Keyboard(editor)
+        other.type("Different")
+        other.type("Check this")
+        XCTAssertNil(keyboard.intent)
+        XCTAssertEqual(try XCTUnwrap(other.intent), editor.intent)
+        cli.revision = 8
+        await editor.read { true }
+        other.type("Finish here")
+        XCTAssertNil(other.intent)
+        XCTAssertEqual(editor.intent?.promptRevision, 8)
+        XCTAssertTrue(cli.outgoing.isEmpty)
+    }
+
     func testOldReplyCannotFollowAChangeOfPromptOnTheSameIdleWrapper() async throws {
         let cli = CLI()
         let editor = SessionInput(subject: subject, run: cli.run)
