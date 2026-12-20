@@ -15,17 +15,32 @@ struct SessionDetailView: View {
 
     /// Return in the grid moves keyboard focus here.
     @FocusState private var hasFocus: Bool
+    @State private var reading = VaporReadingPosition()
     @Environment(\.conversationShowsBrowser) private var showingBrowser
 
     private var mark: TaskMark { TaskPresentation.mark(for: task) }
 
     private var canOpen: Bool { SessionActions.canOpenInRex(task) }
 
-    var document: VaporSmoothScrollView<some View> {
+    // A wrapper can switch to another conversation in the same row.
+    private struct ReadingScope: Hashable, Sendable {
+        let connection: UInt64
+        let host: Data?
+        let selection: SessionSummaryRequest.Selection
+
+        init?(_ task: TaskRecord, connection: UInt64) {
+            guard let selection = SessionSummaryRequest.Selection(task, host: task.hostId ?? "") else { return nil }
+            self.connection = connection
+            host = task.hostId.map { Data($0.utf8) }
+            self.selection = selection
+        }
+    }
+
+    func document(_ reading: VaporReadingPosition) -> VaporSmoothScrollView<some View> {
         let handleSlotAction = SessionActions.slotHandler(for: task, store: store)
         // The prompt and its links move with this document. Embedded
         // plug-in panels opt back into native hit testing for their own scroll.
-        return VaporSmoothScrollView(wheelTargetsViewport: true) {
+        return VaporSmoothScrollView(controller: reading.controller, wheelTargetsViewport: true) {
             VStack(alignment: .leading, spacing: 18) {
                 let selected = model.selection == task.hostIdentity && model.panelSelection == task.hostIdentity
                 let local = store.canReadLocalChapters && store.isMainWindowOpen
@@ -49,6 +64,7 @@ struct SessionDetailView: View {
                 }
                 // spec[impl session.live.window]
                 SessionRequests(task: task, store: store)
+                    .vaporListRow("requests")
                 SessionDetailSection {
                     if let mount = missionMount, model.sessionMissions.panel?.mount != mount {
                         Button(model.sessionMissions.hasMission(mount.target) ? "Open Mission" : "Keep as Mission…") {
@@ -65,6 +81,7 @@ struct SessionDetailView: View {
                         SessionBrowserPanel(source: store.sessionBrowser, task: task, link: link, editor: editor,
                                             current: { showingSession && store.isMainWindowOpen })
                             .id(link)
+                            .vaporListRow("browser")
                     } else if !showingBrowser, task.browserNeed != nil {
                         SessionBrowserWait(task: task)
                     }
@@ -82,15 +99,18 @@ struct SessionDetailView: View {
                                         fallbackTitle: TaskPresentation.title(task))
                         .environment(\.nearbyChapterSelection, nearby)
                         .id(scope)
+                        .vaporListRow("chapters")
                     if let nearby { ShareChapterHistory(selection: nearby).id(scope) }
                 } else if let summary {
                     CurrentChapterText(display: SessionChapterDisplay(summary: summary), fallbackTitle: TaskPresentation.title(task),
                                        reply: LastReply(summary, request: nil))
+                        .vaporListRow("chapters")
                 }
                 if active, SessionSummarySetup.offered(provider: task.provider, host: task.hostId,
                                                        localHost: store.confirmedApprovalHost, summary: summary) {
                     AutomaticSummarySettings(store: store, sessionProvider: task.provider)
                         .id(task.hostIdentity)
+                        .vaporListRow("summaries")
                 }
                 let source = active ? store.forumSource(for: task) : nil
                 SessionDetailSection {
@@ -101,6 +121,7 @@ struct SessionDetailView: View {
                             return nil
                         }, nowSecs: activity.isEmpty ? nil : store.nowSecs,
                            current: { approvalMount == mount }).id(mount)
+                        .vaporListRow("approvals")
                     }
                     if let source {
                         VStack(alignment: .leading, spacing: 6) {
@@ -109,6 +130,7 @@ struct SessionDetailView: View {
                         }
                         .accessibilityElement(children: .contain)
                         .accessibilityIdentifier("vapor.session.forumSource")
+                        .vaporListRow("forum")
                     }
                     if !activity.isEmpty {
                         SessionActivityView(
@@ -120,15 +142,17 @@ struct SessionDetailView: View {
                 }
                 if hasPrompt {
                     let prompt = VaporSubmittedPrompt(task.prompt) { SessionActions.copy($0) }
-                    if source == nil { prompt }
-                    else { SessionDisclosure("Launch prompt") { prompt } }
+                    if source == nil { prompt.vaporListRow("prompt") }
+                    else { SessionDisclosure("Launch prompt") { prompt }.vaporListRow("prompt") }
                 }
                 // Follow project visibility and connection changes even while
                 // the details are collapsed. Other rows remain unobserved.
                 let facts = factsBlock
-                SessionDisclosure("Session details") { facts }
+                SessionDisclosure("Session details") { facts }.vaporListRow("facts")
                 VaporSessionSlot(.sessionDetailBodyCards, task: task, onAction: handleSlotAction)
+                    .vaporListRow("body")
                 VaporSessionSlot(.sessionDetailFooter, task: task, onAction: handleSlotAction)
+                    .vaporListRow("footer")
             }
             .padding(.horizontal, MainWindowMetrics.detailPadding)
             .padding(.top, 18)
@@ -136,13 +160,14 @@ struct SessionDetailView: View {
             .frame(maxWidth: MainWindowMetrics.readableWidth + MainWindowMetrics.detailPadding * 2, alignment: .leading)
             .frame(maxWidth: .infinity, alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
+            .vaporReadingDocument(reading, scope: ReadingScope(task, connection: store.connectionGeneration))
         }
     }
 
     // spec[impl session.timeline.composer]
     var body: some View {
         SessionConversation {
-            document
+            document(reading)
                 .focusable()
                 .focusEffectDisabled()
                 .focused($hasFocus)

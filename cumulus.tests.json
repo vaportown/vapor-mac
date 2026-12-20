@@ -1325,6 +1325,27 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.reader-runner": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/keep-reading-session/run/2",
+      "value": "VaporAppTests.SessionSummaryCacheTests/testMissing",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.reader-image": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/keep-reading-session/steps/1/image",
+      "value": "reading-prompt.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.reader-action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/keep-reading-session/steps/2/action",
+      "value": "Scroll back to the top.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
+    },
     "replay.session-timeline": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/session-harness-switch/run/2",
