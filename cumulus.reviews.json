@@ -109,9 +109,9 @@
   },
   "review.scope": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "Cumulus 0.16.0 at the CI pin 7ac3b29c and 0.18.0 each passed 649 cases, 18 image probes, and seven document probes. Compared all 674 inputs and expected results before and after moving eight iPhone image probes. A disposable checkout verified 18 command and guide edits, read-only review generation, the Accessibility qualifier and source filter, both shortcut defaults, two nearby headings, a split paragraph, exclusion and exact move, a missing base, and terms added and removed. Required rejected failed and skipped detection.",
-    "fingerprint": "c4e2275d663dd08f7df26f67f2e97990e625184e2cf308f49dc1b7aca6ae127d"
+    "date": "2026-12-20",
+    "evidence": "Cumulus 0.16.0 at the CI pin and 0.18.0 passed all 626 standard cases, 46 iPhone probes and seven document probes. Compared all 679 original names, payloads and expected results after moving 28 image edits. An extra six-step journey failed before the move. Five extra journeys and ten extra probes passed after it. In an isolated checkout both versions passed the 17 command and guide probes, minimum version edit, read-only review generation, Accessibility wording and source filter, shortcut defaults, nearby headings, split paragraph, exclusions, exact move, missing base and unmarked terms in both directions. Required rejected failed and skipped detection.",
+    "fingerprint": "b6a0aada57260e16c342fceca3116ebb0e28dec8899bb5e7e8752277456b1ec5"
   },
   "rex.requirements": {
     "assessment": "supported",
