@@ -149,6 +149,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
     // spec[verify app.notes.transcribe] spec[verify app.notes.save] spec[verify app.notes.open]
     // spec[verify writing.meeting.recovery]
     func testInterruptedMeetingSaveOpensTheReviewedTranscriptAndPreservesPrompt() {
+        addTeardownBlock { try QuestionFrame.endGroup(startingAt: "ios-notes-recovered") }
         let app = newSession(meeting: true)
         // Hold the same screen through the host's capture on the owned simulator.
         // Other draft tests and failure diagnostics still use the app screenshot.
