@@ -516,28 +516,33 @@ enum SnapshotRenderer {
         let limited = Data(#"{"host_id":"studio","availability":"limited","models":[]}"#.utf8)
         let status = Data(#"{"enabled":false,"source":"off","daily_microfuel":0,"per_turn_microfuel":0,"used_microfuel":0,"since":0,"host_id":"studio","revision":0,"model":"sonnet","effort":"low","reserved_microfuel":0,"last_generated_at_secs":0,"last_issue":"","fallbacks":[],"supported_fallbacks":["codex","agy","opencode"],"subscription_estimates":false,"over_turn_limit":false}"#.utf8)
         var wrote = false
-        let form = AutomaticSummaryForm(host: "studio", catalog: true) { args in
-            switch args {
-            case ["history", "auto-summaries", "status"]: return status
-            case ["history", "auto-summaries", "models"]: return limited
-            default: wrote = true; throw CocoaError(.userCancelled)
+        // Start every review with its own draft. Copying the same View
+        // between hosts would reuse its observable model and selections.
+        func form() -> some View {
+            AutomaticSummaryForm(host: "studio", catalog: true) { args in
+                switch args {
+                case ["history", "auto-summaries", "status"]: return status
+                case ["history", "auto-summaries", "models"]: return limited
+                default: wrote = true; throw CocoaError(.userCancelled)
+                }
             }
+            .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(VaporTheme.panelBg)
+            .transaction { $0.disablesAnimations = true }
+            .environment(\.accessibilityEnabled, true)
         }
-        .padding(16)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(VaporTheme.panelBg)
-        .transaction { $0.disablesAnimations = true }
-        .environment(\.accessibilityEnabled, true)
         let initial = folder.appendingPathComponent("summary-no-backups.png")
         let narrow = folder.appendingPathComponent("summary-local-backup.png")
         let wide = folder.appendingPathComponent("summary-backup-order.png")
-        try renderPNG(view: form, to: initial, size: CGSize(width: 380, height: 750)) { host in
+        try renderPNG(view: form(), to: initial, size: CGSize(width: 380, height: 750)) { host in
             _ = try element(in: host, text: "Backups are available for all three sources with Sonnet at low effort.")
             let send = try element(in: host, id: "vapor.summaries.send")
             guard send.isAccessibilityEnabled?() == false else { throw failure("Unexpected recipient") }
         }
         for (file, width, choices) in [(narrow, 320, ["opencode"]), (wide, 552, ["opencode", "agy", "codex"])] {
-            try renderPNG(view: form, to: file, size: CGSize(width: width, height: 860)) { host in
+            try renderPNG(view: form(), to: file, size: CGSize(width: width, height: 860)) { host in
+                _ = try element(in: host, text: "Backups are available for all three sources with Sonnet at low effort.")
                 for control in ["sources"] + choices.map({ "backup." + $0 }) {
                     let toggle = try element(in: host, id: "vapor.summaries." + control, enabled: true)
                     guard toggle.accessibilityPerformPress?() == true else { throw failure("Cannot select " + control) }
