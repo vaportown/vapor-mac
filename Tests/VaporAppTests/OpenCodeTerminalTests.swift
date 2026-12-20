@@ -1,0 +1,128 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import Foundation
+import XCTest
+@testable import VaporApp
+import VaporMacCore
+
+@MainActor
+final class OpenCodeTerminalTests: XCTestCase {
+    private let help = Data("  setup local --json   Request the Ollama terminal\n  setup auto --json    Request paid Auto\n".utf8)
+    private let local = Data("{\"version\":1,\"source\":\"ollama\",\"status\":\"requested\"}\n".utf8)
+
+    private func project() throws -> NearbyFolder.Root {
+        let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let url = base.appendingPathComponent("A project ' $(echo sample) 🛰", isDirectory: true)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(at: base) }
+        return try NearbyFolder.Root.selected(url)
+    }
+
+    // spec[verify ui.button.effect] spec[ref routing.filter.extra-billing]
+    func testOnlyAcknowledgedSourceAndKnownOutcomeHaveMeaning() {
+        typealias Status = OpenCodeTerminal.Status
+        for source in [OpenCodeSource.local, .paid] {
+            let service = source == .local ? "ollama" : "openrouter"
+            for (status, result) in [("requested", Status.requested), ("blocked", .blocked),
+                                     ("busy", .busy), ("review_required", .reviewRequired), ("unconfirmed", .unconfirmed)] {
+                let wire = Data("{\"version\":1,\"source\":\"\(service)\",\"status\":\"\(status)\"}\n".utf8)
+                let paidOnly = result == .busy || result == .reviewRequired
+                XCTAssertEqual(Status.read(wire, for: source), source == .local && paidOnly ? .unconfirmed : result)
+            }
+        }
+        XCTAssertEqual(Status.read(local, for: .paid), .unconfirmed)
+        let line = String(decoding: local, as: UTF8.self)
+        for invalid in ["", line + line, line + "private detail", String(line.dropLast()),
+                        line.replacingOccurrences(of: "1,", with: "1.0,"),
+                        line.replacingOccurrences(of: "1,", with: "2,"),
+                        line.replacingOccurrences(of: "1,", with: "1,\"extra\":true,"),
+                        line.replacingOccurrences(of: "1,", with: "1,\"version\":1,"),
+                        line.replacingOccurrences(of: "requested", with: "started")] {
+            XCTAssertEqual(Status.read(Data(invalid.utf8), for: .local), .unconfirmed)
+        }
+    }
+
+    func testBlockedPersonAndStaleConnectionNeverLaunchOrReadSettings() async throws {
+        let root = try project()
+        for authorized in [true, false] {
+            let result = await OpenCodeTerminal.open(.paid, in: root, current: { authorized }, authorize: {
+                throw CancellationError()
+            }, locate: { XCTFail("Looked for a CLI"); return "" }, run: { _, _ in
+                XCTFail("Unexpected command"); return Data()
+            })
+            XCTAssertEqual(result, authorized ? .outsideSession : .changed)
+        }
+    }
+
+    func testOlderPartialAndAmbiguousHelpOfferManualCommandsOnly() async throws {
+        let root = try project()
+        for old in ["setup local\nsetup auto", "setup local --json use local",
+                    "setup local --json use local\nsetup auto --jsonx paid",
+                    "a setup local --json line\nsetup auto --json use paid"] {
+            var calls = [[String]]()
+            let result = await OpenCodeTerminal.open(.local, in: root, current: { true }, authorize: {},
+                                                     locate: { "/fixture" }) { _, command in
+                calls.append(command.arguments)
+                return Data(old.utf8)
+            }
+            XCTAssertEqual(calls, [["opencode", "--help"]])
+            XCTAssertEqual(result, .manual)
+        }
+    }
+
+    func testSwitchedHostOrReplacedFolderAfterHelpCannotStartATerminal() async throws {
+        for replace in [true, false] {
+            var active = true
+            let root = try project()
+            let result = await OpenCodeTerminal.open(.local, in: root, current: { active }, authorize: {},
+                                                     locate: { "/fixture" }) { _, command in
+                XCTAssertEqual(command.arguments, ["opencode", "--help"])
+                if replace {
+                    let other = root.url.deletingLastPathComponent().appendingPathComponent("moved")
+                    try FileManager.default.moveItem(at: root.url, to: other)
+                    try FileManager.default.createDirectory(at: root.url, withIntermediateDirectories: false)
+                } else { active = false }
+                return self.help
+            }
+            XCTAssertEqual(result, .changed)
+        }
+    }
+
+    func testEveryUnknownReplyStopsAfterOneExplicitRequest() async throws {
+        let root = try project()
+        for source in [OpenCodeSource.local, .paid] {
+            for fails in [false, true] {
+                var calls = [[String]]()
+                let result = await OpenCodeTerminal.open(source, in: root, current: { true }, authorize: {},
+                                                         locate: { "/fixture" }) { path, command in
+                    XCTAssertEqual(path, "/fixture")
+                    calls.append(command.arguments)
+                    if calls.count == 1 { return self.help }
+                    if fails { throw URLError(.timedOut) }
+                    return Data()
+                }
+                XCTAssertEqual(calls, [["opencode", "--help"],
+                                       ["opencode", "setup", source == .local ? "local" : "auto", "--json"]])
+                XCTAssertEqual(result, .unconfirmed)
+            }
+        }
+    }
+
+    func testDisposableCLIReceivesOnlyReviewedDirectoryAndFixedFlags() async throws {
+        let root = try project()
+        let tool = root.url.deletingLastPathComponent().appendingPathComponent("fixture")
+        let script = """
+        #!/bin/sh
+        set -eu
+        if read -r body; then exit 81; fi
+        test "$#" = 4 && test "$1" = opencode && test "$2" = setup && test "$4" = --json || exit 82
+        test "$3" = local || exit 83
+        /bin/pwd -P
+        """
+        try Data(script.utf8).write(to: tool)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: tool.path)
+        let answer = try await CloudHostLinker.runOpenCode(executable: tool.path, command: .open(.local, root))
+        XCTAssertEqual(String(decoding: answer, as: UTF8.self), root.url.resolvingSymlinksInPath().path + "\n")
+    }
+}
