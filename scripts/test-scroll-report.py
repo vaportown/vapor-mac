@@ -25,6 +25,63 @@ def fixture(hz=60):
 
 
 class ReportTests(unittest.TestCase):
+    def with_targets(self, hz=120):
+        sample = fixture(hz)
+        sample["configuration"] = "release"
+        for scope in (sample, sample["menu"], sample["linkedMenu"]):
+            n = len(scope["mainThreadMs"])
+            scope.update(targetLeadMs=[6] * n, moveCostMs=[1] * n)
+        return sample
+
+    def test_a_late_start_is_distinct_from_a_slow_move_and_work_after_return(self):
+        sample = self.with_targets()
+        sample["freshProcess"] = copy.deepcopy(sample)
+        # A late callback can follow a move that returned before its target.
+        sample["measuredIntervalsMs"][0] = 23
+        sample["targetLeadMs"][1] = -1
+        sample["moveCostMs"][2] = 6
+        sample["moveCostMs"][3] = 6.5
+        sample["moveCostMs"][sample["updateSampleIndices"][0]] = 8
+        sample["linkedMenu"]["targetLeadMs"][-1] = 0
+        text = report([sample], require_pair=True)
+        self.assertIn("release", text)
+        self.assertIn("| Suite | First | 240 | 1 | 2 | 1 |", text)
+        self.assertIn("| Suite | On edit | 16 | 0 | 1 | 0 |", text)
+        self.assertIn("| Suite | Menu with links | 240 | 1 | 0 | 0 |", text)
+        self.assertIn("| Fresh | First | 240 | 0 | 0 | 0 |", text)
+        self.assertIn("presentation", text)
+
+    def test_no_partial_or_incompatible_target_reports(self):
+        for bad in (None, True, float("nan"), float("inf"), [], "2"):
+            sample = self.with_targets()
+            sample["menu"]["targetLeadMs"][1] = bad
+            with self.assertRaisesRegex(ValueError, "targetLeadMs"):
+                report([sample])
+        for bad in (-1, False, float("inf"), float("nan")):
+            sample = self.with_targets()
+            sample["moveCostMs"][0] = bad
+            with self.assertRaisesRegex(ValueError, "moveCostMs"):
+                report([sample])
+        sample = self.with_targets()
+        del sample["linkedMenu"]["targetLeadMs"]
+        with self.assertRaisesRegex(ValueError, "targetLeadMs"):
+            report([sample])
+        sample = self.with_targets()
+        sample["targetLeadMs"].pop()
+        with self.assertRaisesRegex(ValueError, "targetLeadMs"):
+            report([sample])
+        sample = self.with_targets()
+        with self.assertRaisesRegex(ValueError, "configuration"):
+            report([sample, dict(sample, configuration="debug")])
+        with self.assertRaisesRegex(ValueError, "configuration"):
+            report([dict(sample, freshProcess=fixture(120))])
+        with self.assertRaisesRegex(ValueError, "configuration"):
+            report([dict(sample, configuration="custom")])
+        del sample["configuration"]
+        with self.assertRaisesRegex(ValueError, "configuration"):
+            report([sample])
+        self.assertNotIn("No time at entry", report([fixture()]))
+
     def test_slow_suite_cannot_hide_a_clean_fresh_process_or_move_the_first_sample(self):
         sample = fixture()
         sample["freshProcess"] = copy.deepcopy(sample)
