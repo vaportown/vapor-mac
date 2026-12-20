@@ -1,1 +1,0 @@
-- Spend less time checking plain text when opening saved sessions, Mission edits and scores.

@@ -1,1 +1,0 @@
-- Reduce pauses while scrolling through a session with links and selectable text.
