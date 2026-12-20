@@ -639,9 +639,24 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(docs.waitForExistence(timeout: 5))
         tap("app.links")
         XCTAssertFalse(pages.exists)
-        XCTAssertTrue(app.staticTexts["vapor.panel.offer"].wait(for: \.label, toEqual: "Test flight", timeout: 6))
-        tap("open.links")
-        XCTAssertTrue(pages.wait(for: \.label, toEqual: "Page 1 of 2", timeout: 8))
+        let offer = app.staticTexts["vapor.panel.offer"]
+        XCTAssertTrue(offer.wait(for: \.label, toEqual: "Test flight", timeout: 6))
+        let read = app.buttons["vapor.panel.open.links"]
+        XCTAssertTrue(read.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        guard assertSheetTarget(read, "Read shared link") != nil else { return }
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertEqual(offer.label, "Test flight")
+        XCTAssertEqual(read.label, "Read shared link")
+        XCTAssertTrue(read.isEnabled)
+        // The expanded panel is a sheet. Resolve its button when the touch
+        // is delivered instead of replaying a point on the first window.
+        read.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        guard pages.waitForExistence(timeout: 8) else {
+            capture("ios-panel-missing-page")
+            return XCTFail("After one tap, the reader did not appear. Offer still visible: \(offer.exists).")
+        }
+        XCTAssertEqual(pages.label, "Page 1 of 2")
+        XCTAssertFalse(offer.exists)
         XCTAssertTrue(app.buttons["vapor.field.toggle"].wait(for: \.label, toEqual: "Expand Links", timeout: 5))
         capture("ios-panel-reading")
     }

@@ -803,6 +803,23 @@ class CIScopeTests(unittest.TestCase):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
 
+    def test_links_reads_the_settled_sheet_offer_once_then_checks_the_first_page(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        case = source.split("func testNewTabFindsAppsAndTheExactSharedItemAfterClosingEveryTab", 1)[1].split("\n    }", 1)[0]
+        open_link = case.split('tap("app.links")', 1)[1]
+        self.assertNotIn('tap("open.links")', open_link)
+        self.assertEqual(open_link.count(".tap()"), 1)
+        self.assertIn("read.coordinate(withNormalizedOffset:", open_link)
+        ready, result = open_link.split(".tap()", 1)
+        for condition in ("assertSheetTarget(read,", "read.isEnabled", "runningForeground",
+                          '"Test flight"', '"Read shared link"', "XCTAssertFalse(pages.exists)"):
+            self.assertIn(condition, ready)
+        self.assertIn("pages.waitForExistence(timeout: 8)", result)
+        self.assertIn('XCTAssertEqual(pages.label, "Page 1 of 2")', result)
+        self.assertIn('capture("ios-panel-missing-page")', result)
+        self.assertIn('capture("ios-panel-reading")', result)
+        self.assertNotRegex(open_link, r"\b(?:while|repeat)\b|sleep\(")
+
     def test_composer_after_launch_requires_a_single_settled_new_session_tap(self):
         source = (ROOT / "ios/UITests/ComposerHistoryTests.swift").read_text()
         self.assertIn("private func tapNewSession(", source)
