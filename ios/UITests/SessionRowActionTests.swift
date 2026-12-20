@@ -1708,8 +1708,16 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Published the build."].exists)
         // A finished turn can supply the identical result for the status,
         // chapter and latest turn. Keep the roles, but read its prose once.
-        next.tap()
-        XCTAssertTrue(status.wait(for: \.label, toEqual: "Idle", timeout: 6))
+        guard app.state == .runningForeground, next.isEnabled,
+              let frame = assertSheetTarget(next, "Next"),
+              app.windows.firstMatch.frame.contains(frame) else {
+            return XCTFail("Expected Next in the reconnected session header.")
+        }
+        // The last update retires Next. Keep one press and capture a missed transition.
+        next.press(forDuration: 0.15)
+        let idle = status.wait(for: \.label, toEqual: "Idle", timeout: 6)
+        if !idle { capture("ios-history-missed-next") }
+        XCTAssertTrue(idle, "The last preview update did not reach Idle.")
         XCTAssertTrue(latest.wait(for: \.label, toEqual: "Current chapter and latest turn 5 summary", timeout: 6))
         let result = app.staticTexts.matching(NSPredicate(format: "label == %@", "Uploaded the release."))
         XCTAssertEqual(result.count, 1)

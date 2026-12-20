@@ -2119,6 +2119,24 @@ class CIScopeTests(unittest.TestCase):
         self.assertLess(capture.index("app.state == .runningForeground"), capture.index("QuestionFrame.request(name)"))
         self.assertLess(capture.index("add(image)"), capture.rindex("app.state == .runningForeground"))
 
+    def test_reconnected_history_advances_once_before_checking_idle(self):
+        text = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        body = text.split("func testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect()", 1)[1].split("\n    }", 1)[0]
+        finish = body.split('capture("ios-history-reconnect")', 1)[1]
+        self.assertEqual(finish.count("next.press("), 1)
+        self.assertNotIn("next.tap()", finish)
+        press = finish.index("next.press(forDuration: 0.15)")
+        for check in ('tap("read")', 'XCTAssertTrue(app.staticTexts["Published the build."].exists)',
+                      "app.state == .runningForeground", "next.isEnabled", 'assertSheetTarget(next, "Next")',
+                      "app.windows.firstMatch.frame.contains(frame)"):
+            self.assertLess(finish.index(check), press)
+        after = finish[press:]
+        self.assertIn(r'let idle = status.wait(for: \.label, toEqual: "Idle", timeout: 6)', after)
+        self.assertLess(after.index('if !idle { capture("ios-history-missed-next") }'), after.index("XCTAssertTrue(idle"))
+        self.assertIn(r'latest.wait(for: \.label, toEqual: "Current chapter and latest turn 5 summary", timeout: 6)', after)
+        self.assertIn("XCTAssertEqual(result.count, 1)", after)
+        self.assertIn('capture("ios-history-restored")', after)
+
     def test_turn_image_stops_at_the_first_missing_screen_after_one_scoped_tap(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         body = source.split("func testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage()", 1)[1].split("\n    }", 1)[0]
