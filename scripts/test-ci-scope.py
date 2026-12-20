@@ -1242,6 +1242,27 @@ class CIScopeTests(unittest.TestCase):
             self.assertIn(check, after)
         self.assertNotIn("tap(", after)
 
+    def test_music_confirms_the_requested_take_started_before_tapping_stop(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        test = source.split("func testMusicRestoresTwoTakesAndLinksOnlyTheChosenScore()", 1)[1].split("\n    }", 1)[0]
+        steps = test.split('tap("ios.music.sample.wav")', 1)[1].split('tap("ios.music.export")', 1)[0]
+        self.assertNotIn('tap("ios.music.play")', steps)
+        self.assertEqual(steps.count(".tap()"), 1)
+        self.assertNotRegex(steps, r"\b(?:while|repeat)\b")
+        before, after = steps.split("playback.tap()", 1)
+        for check in ("waitForToolbarButton(playback,", "assertSheetTarget(playback,", "app.frame.contains(frame)",
+                      "app.state == .runningForeground", "playback.isHittable", "playback.isEnabled",
+                      "playback.label == title"):
+            self.assertIn(check, before)
+        self.assertEqual(after.count("tapPlayback("), 2)
+        actions = ["!playing.exists", 'tapPlayback("Play WAV")', 'playback.wait(for: \\.label, toEqual: "Stop"',
+                   'capture("play-not-requested")', 'playing.wait(for: \\.label, toEqual: "Playing audio", timeout: 10)',
+                   'capture("play-not-started")', 'capture("playing")', 'tapPlayback("Stop")',
+                   "playing.waitForNonExistence(", 'playback.wait(for: \\.label, toEqual: "Play WAV"',
+                   'capture("play-not-stopped")']
+        positions = [after.index(action) for action in actions]
+        self.assertEqual(positions, sorted(positions))
+
     def test_nearby_reviews_read_the_entire_edit_before_saving_or_sending(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         for test, edit, next_action in (

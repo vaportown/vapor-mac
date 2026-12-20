@@ -527,11 +527,40 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(first.isSelected)
         tap("ios.music.wav")
         tap("ios.music.sample.wav")
-        tap("ios.music.play")
-        XCTAssertTrue(app.staticTexts["ios.music.playing"].wait(for: \.label, toEqual: "Playing audio", timeout: 10))
+        // This control changes size and action in place. Aim at the named
+        // button once and check the request separately from AVPlayer's state.
+        let playback = app.buttons["ios.music.play"]
+        let playing = app.staticTexts["ios.music.playing"]
+        func tapPlayback(_ title: String) {
+            guard waitForToolbarButton(playback, in: app, timeout: 10),
+                  let frame = assertSheetTarget(playback, title),
+                  app.state == .runningForeground, app.frame.contains(frame),
+                  playback.isEnabled, playback.isHittable, playback.label == title else {
+                capture("play-control-unavailable")
+                return XCTFail("Expected the Music control to offer " + title)
+            }
+            playback.tap()
+        }
+        guard !playing.exists else {
+            capture("play-before-request")
+            return XCTFail("Attaching a WAV must leave playback stopped.")
+        }
+        tapPlayback("Play WAV")
+        guard playback.wait(for: \.label, toEqual: "Stop", timeout: 6) else {
+            capture("play-not-requested")
+            return XCTFail("Play WAV did not change to Stop after one tap.")
+        }
+        guard playing.wait(for: \.label, toEqual: "Playing audio", timeout: 10) else {
+            capture("play-not-started")
+            return XCTFail("The selected WAV did not start after the play request.")
+        }
         capture("playing")
-        tap("ios.music.play")
-        XCTAssertTrue(app.staticTexts["ios.music.playing"].waitForNonExistence(timeout: 6))
+        tapPlayback("Stop")
+        guard playing.waitForNonExistence(timeout: 6),
+              playback.wait(for: \.label, toEqual: "Play WAV", timeout: 6) else {
+            capture("play-not-stopped")
+            return XCTFail("Stop did not return the selected WAV to Play WAV.")
+        }
         tap("ios.music.export")
         XCTAssertTrue(notice.wait(for: \.label, toEqual: original, timeout: 6))
         choose("Edit")
