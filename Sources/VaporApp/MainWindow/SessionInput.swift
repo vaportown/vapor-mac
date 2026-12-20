@@ -199,10 +199,36 @@ final class SessionInput {
             items.filter { $0.phase != .submitted }.count < 8 && pendingDraftID == nil
     }
 
-    var intent: Intent? {
-        guard canSubmit, let offer, let timing, draftCorrection == nil else { return nil }
+    private var prompt: Intent? {
+        guard let offer, let timing else { return nil }
         return Intent(target: offer.target, promptRevision: offer.prompt_revision, timing: timing,
                       steerTurn: nil, edit: edit)
+    }
+
+    var intent: Intent? {
+        guard canSubmit, draftCorrection == nil else { return nil }
+        return prompt
+    }
+
+    /// Text input and Return can both arrive before the next SwiftUI update.
+    /// Advance just this field's draft revision on its own keystrokes. Changes
+    /// to the offer, timing, browser context or another field need a redraw.
+    @MainActor final class Keyboard {
+        private let editor: SessionInput
+        private var displayed: Intent?
+
+        init(_ editor: SessionInput) {
+            self.editor = editor
+            displayed = editor.prompt
+        }
+
+        func type(_ value: String) {
+            let current = displayed == editor.prompt
+            editor.draft = value
+            if current { displayed = editor.prompt }
+        }
+
+        var intent: Intent? { displayed == editor.prompt ? editor.intent : nil }
     }
 
     // spec[impl session.live.steer]

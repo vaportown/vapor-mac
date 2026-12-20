@@ -107,6 +107,7 @@ struct SessionInputControl: View {
 
     private var prompt: some View {
         let checking = !checked || editor.loading
+        let keyboard = SessionInput.Keyboard(editor)
         let request = editor.intent
         let showSteer = state == .working && editor.offersSteering
         let steer = showSteer ? editor.steerIntent : nil
@@ -126,8 +127,9 @@ struct SessionInputControl: View {
                             .foregroundStyle(writing || editor.canSubmit ? VaporTheme.accent : VaporTheme.inkSubtle)
                             .padding(.top, 2)
                         VaporComposerTextArea(
-                            text: $editor.draft, placeholder: prompt, isEnabled: true, focusRequest: focusRequest,
-                            onFocusChange: { writing = $0 }, onSubmit: { submit(request) },
+                            text: Binding(get: { editor.draft }, set: { keyboard.type($0) }),
+                            placeholder: prompt, isEnabled: true, focusRequest: focusRequest,
+                            onFocusChange: { writing = $0 }, onSubmit: { submit(keyboard.intent) },
                             onAttach: { _ in }, onNotice: { correction = $0 },
                             onWidthChange: { if textWidth != $0 { textWidth = $0 } },
                             onDropTargetChange: { _ in }, destination: .sessionReply

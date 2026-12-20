@@ -678,6 +678,53 @@ final class SessionApprovalControlTests: XCTestCase {
         let steer_turn: String?
     }
 
+    func testReplyIncludesTheLastInsertionBeforeTheNextDisplayUpdate() async throws {
+        let app = NSApplication.shared
+        let previous = app.activationPolicy()
+        _ = app.setActivationPolicy(.prohibited)
+        defer { _ = app.setActivationPolicy(previous) }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected an offscreen editor") }
+        var sends: [SentInput] = []
+        let editor = SessionInput(subject: subject) { args, data, _ in
+            if args[2] == "send" {
+                let sent = try JSONDecoder().decode(SentInput.self, from: data)
+                sends.append(sent)
+                return try JSONSerialization.data(withJSONObject: ["request_id": sent.request_id, "phase": "submitted"])
+            }
+            let token = String(repeating: "a", count: 32)
+            return try JSONSerialization.data(withJSONObject: [
+                "idle": true, "prompt_revision": 8,
+                "target": ["subject": try JSONSerialization.jsonObject(with: data), "instance": token, "generation": token]
+            ])
+        }
+        let control = SessionInputControl(editor: editor, accepting: true, visible: true, state: .idle, current: { true })
+        let host = NSHostingView(rootView: control.environment(\.accessibilityEnabled, true))
+        host.sizingOptions = []
+        let frame = NSRect(x: 0, y: 0, width: 320, height: 165)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        defer { window.contentView = nil }
+        host.frame = frame
+        _ = try await element("vapor.session.input.send", in: host)
+        let field = try XCTUnwrap(SnapshotRenderer.visibleReply(in: host, placeholder: "Reply to this session"))
+        XCTAssertTrue(window.makeFirstResponder(field))
+        XCTAssertFalse(window.isVisible)
+        let enter = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+            timestamp: 0, windowNumber: window.windowNumber, context: nil, characters: "\r",
+            charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36))
+        // No run-loop turn between text input and Return.
+        field.insertText("Check", replacementRange: field.selectedRange())
+        field.insertText(" both builds", replacementRange: field.selectedRange())
+        XCTAssertEqual(editor.draft, "Check both builds")
+        field.keyDown(with: enter)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while sends.isEmpty && ContinuousClock.now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(sends.map(\.text), ["Check both builds"])
+        XCTAssertEqual(sends.first?.timing, "reply")
+        XCTAssertEqual(sends.first?.prompt_revision, 8)
+        XCTAssertEqual(editor.items.first?.phase, .submitted)
+    }
+
     // spec[verify session.live.reply]
     func testMenuCanReachTheSelectedConversationWithoutOpeningTheWindow() async throws {
         var calls: [String] = []
