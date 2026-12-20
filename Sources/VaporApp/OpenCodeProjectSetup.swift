@@ -45,6 +45,7 @@ struct OpenCodeProjectSetup: View {
                     }
                     if let status {
                         Text(message(status))
+                            .textSelection(.enabled)
                             .foregroundStyle(status == .requested ? VaporTheme.ink : VaporTheme.warn)
                             .accessibilityIdentifier("vapor.opencode.result")
                     }
@@ -164,7 +165,7 @@ struct OpenCodeProjectSetup: View {
             : "Terminal reached the folder. Review OpenRouter sign-in, spending and access there before starting."
         case .unconfirmed: "A terminal may have opened. Check Terminal before trying again."
         case .busy: "OpenRouter is busy. Wait for sign-in, checkout or the current request to finish, or choose Ollama."
-        case .reviewRequired: "Review the pending charge with vapor opencode resolve before using OpenRouter. Ollama is available separately."
+        case .reviewRequired: "Run vapor opencode usage. If still paused, check OpenRouter activity before running vapor opencode resolve. Confirming a missing receipt counts the full reservation against your weekly limit."
         case .blocked: "Vapor couldn’t open Terminal. Check the folder or use a copy command above."
         }
     }

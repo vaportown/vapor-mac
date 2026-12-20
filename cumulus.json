@@ -1031,6 +1031,7 @@
         {"path": "Sources/VaporApp/OpenCodeProjectSetup.swift", "line": "await OpenCodeTerminal.open(source, in: project, current: current)"},
         {"path": "Sources/VaporApp/OpenCodeProjectSetup.swift", "line": "Button(\"Set up OpenRouter · paid\") { submit(.start(.paid, project)) }"},
         {"path": "Sources/VaporApp/OpenCodeTerminal.swift", "line": "case .open(let source, _): [\"opencode\", \"setup\", source == .local ? \"local\" : \"auto\", \"--json\"]"},
+        {"path": "Sources/VaporApp/OpenCodeProjectSetup.swift", "line": "case .reviewRequired: \"Run vapor opencode usage. If still paused, check OpenRouter activity before running vapor opencode resolve. Confirming a missing receipt counts the full reservation against your weekly limit.\""},
         {"path": "Sources/VaporApp/OpenCodeTerminal.swift", "line": "guard let help = try? await run(executable, .help), supported(help) else { return .manual }"},
         {"path": "Sources/VaporApp/OpenCodeTerminal.swift", "line": "let checked = try? await inspect(project.url), checked.identity == project.identity,"},
         {"path": "Sources/VaporApp/OpenCodeTerminal.swift", "line": "return Status.read(response, for: source)"},
@@ -1048,7 +1049,7 @@
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"Only the local button confirms the copy", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"Only the OpenRouter button confirms the copy", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"At 320 points the reviewed path", "context": "line"},
-        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The review points to the charge", "context": "line"},
+        {"path": "vlint.journeys.json", "quote": "\"expect\": \"The review puts usage and OpenRouter activity", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"The terminal reached the folder. The", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"The review advises checking Terminal first.", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"Upgrade guidance and both copy commands", "context": "line"}

@@ -96,7 +96,7 @@ extension SnapshotRenderer {
             guard calls.isEmpty else { throw failure("Choosing a folder launched a client") }
             try writePNG(host, to: files[0], size: compact)
             try press("open.paid", in: host)
-            _ = try element(in: host, text: "Review the pending charge with vapor opencode resolve before using OpenRouter. Ollama is available separately.")
+            _ = try element(in: host, text: "Run vapor opencode usage. If still paused, check OpenRouter activity before running vapor opencode resolve. Confirming a missing receipt counts the full reservation against your weekly limit.")
             guard calls == [.paid] else { throw failure("A refused charge must not select Ollama") }
             try writePNG(host, to: files[1], size: compact)
             try press("open.local", in: host)
