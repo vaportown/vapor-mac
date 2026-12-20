@@ -26,6 +26,7 @@ struct SessionInputControl: View {
     @State private var checked = false
     @State private var refresh = 0
     @State private var correction: String?
+    @State private var outgoingID: String?
 
     private struct Read: Equatable {
         let state: TaskState?
@@ -65,6 +66,16 @@ struct SessionInputControl: View {
         .buttonStyle(VaporActionButtonStyle(compact: true))
         .privacySensitive()
         .onChange(of: editor.browserAttachment?.reference) { _, _ in correction = nil }
+        // Only echo a confirmation that arrives during this visit. A saved
+        // receipt is a delivery record, not a second copy of the transcript.
+        .onChange(of: editor.submittedReplyID) { _, id in
+            outgoingID = visible && boundedFeedback ? id : nil
+        }
+        .onChange(of: state) { old, next in
+            if old == .working && next != .working { outgoingID = nil }
+        }
+        .onChange(of: visible) { _, open in if !open { outgoingID = nil } }
+        .onDisappear { outgoingID = nil }
         .task(id: Read(state: active ? state : nil, refresh: refresh,
                        request: active ? editor.readRequest : 0)) {
             guard active else { return }
@@ -238,11 +249,25 @@ struct SessionInputControl: View {
         let confirming = automatic && item.phase == .unknown
         let label = confirming ? "Checking delivery…" : item.steering && item.phase == .refused
             ? "Steer refused. Nothing queued." : item.phase.label
+        let outgoing = visible && item.phase == .submitted && outgoingID == item.id
         return VStack(alignment: .leading, spacing: 4) {
+            if outgoing {
+                VaporConversationRequest {
+                    VaporMarkdownPreview(item.text, size: 13)
+                        .lineLimit(2).textSelection(.enabled)
+                        .accessibilityIdentifier("vapor.session.input.submitted")
+                }
+            }
             HStack(spacing: 6) {
+                if outgoing { Spacer(minLength: 0) }
                 Text(sending ? "Sending…" : label)
                     .foregroundStyle(VaporTheme.ink)
                     .accessibilityIdentifier("vapor.session.input.status")
+                if item.hasBrowserContext && (outgoing || item.phase != .submitted) {
+                    VaporGlyphIcon(glyph: .paperclip, size: 12)
+                        .accessibilityLabel("Browser context")
+                        .help("Browser context")
+                }
                 if item.unsettled {
                     if !automatic && !sending {
                         Button("Check status") { Task { await editor.check(item, while: current) } }
@@ -257,6 +282,7 @@ struct SessionInputControl: View {
                 }
                 if item.phase != .queued {
                     Button("Dismiss") { editor.dismiss(item) }.disabled(operation != nil)
+                        .accessibilityIdentifier("vapor.session.input.dismiss")
                 }
             }
             if item.text.isEmpty && item.phase == .queued {

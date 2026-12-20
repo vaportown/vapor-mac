@@ -115,6 +115,9 @@ final class SessionInputTests: XCTestCase {
         await session.check(first) { true }
         await session.check(first, cancel: true) { true }
         XCTAssertEqual(session.items.first?.phase, .submitted)
+        XCTAssertNil(session.submittedReplyID, "A late check of an older reply must not move it below the newer one")
+        session.dismiss(try XCTUnwrap(session.items.last))
+        XCTAssertNil(session.submittedReplyID, "Dismissing a newer item is not another confirmation")
         XCTAssertEqual(cli.calls, ["read", "send", "read", "send", "cancel", "status"])
         XCTAssertEqual(Set(try XCTUnwrap(cli.outgoing.last).keys), ["subject", "request_id"])
         XCTAssertEqual(cli.outgoing.last?["request_id"] as? String, first.id)
@@ -844,8 +847,34 @@ final class SessionInputTests: XCTestCase {
         cli.phase = "submitted"
         await editor.send(fresh) { true }
         XCTAssertEqual(editor.items.last?.phase, .submitted)
+        let sent = try XCTUnwrap(editor.items.last)
+        XCTAssertEqual(editor.submittedReplyID, sent.id)
+        XCTAssertEqual(sent.text, "Check this prompt")
+        editor.draft = "Another question"
+        editor.dismiss(sent)
+        XCTAssertNil(editor.submittedReplyID)
+        XCTAssertEqual(editor.draft, "Another question")
         XCTAssertNil(editor.timing)
         XCTAssertEqual(cli.calls.last, "send")
+    }
+
+    func testACommandTypedByHandIsPartOfTheOutgoingMessage() async throws {
+        let cli = CLI()
+        let editor = SessionInput(subject: subject, run: cli.run)
+        let typed = "Explain Browser context: vapor-browser context example"
+        editor.draft = typed
+        await editor.read { true }
+        let request = try XCTUnwrap(editor.intent)
+        await editor.send(request) { true }
+        let pending = try XCTUnwrap(editor.items.first)
+        XCTAssertEqual(pending.text, typed)
+        XCTAssertFalse(pending.hasBrowserContext)
+        XCTAssertNil(editor.submittedReplyID)
+        cli.phase = "submitted"
+        await editor.check(pending) { true }
+        XCTAssertEqual(editor.submittedReplyID, pending.id)
+        XCTAssertEqual(editor.items.first?.text, typed)
+        XCTAssertEqual(cli.calls.filter { $0 == "send" }.count, 1)
     }
 
     func testSubmissionUsesUpAnIdleOfferButNotANewerOne() async throws {

@@ -193,7 +193,9 @@
         {"action": "Follow the 320-point menu row as the session reads files, runs commands and thinks.", "expect": "Two recent tool icons appear beside Thinking. The completed turn stays below. The row names both tools for VoiceOver.", "image": "session-menu-tools-320.png"},
         {"action": "Send an unrecognized label, then wait for the client.", "expect": "The menu clears the old icons and keeps the last turn. No command text appears.", "image": "session-menu-paused-320.png"},
         {"action": "Follow the same three changes at 410 points.", "expect": "Thinking and the recent tools appear above the last turn.", "image": "session-menu-tools-410.png"},
-        {"action": "Repeat the unknown label and wait at 410 points.", "expect": "The menu shows Waiting for client status and the previous turn without tool details.", "image": "session-menu-paused-410.png"}
+        {"action": "Repeat the unknown label and wait at 410 points.", "expect": "The menu shows Waiting for client status and the previous turn without tool details.", "image": "session-menu-paused-410.png"},
+        {"action": "Reply from a 320-point session and wait for confirmation.", "expect": "The submitted message appears on the right above the empty Queue field. Dismiss is available.", "image": "session-reply-submitted.png"},
+        {"action": "Type a follow-up and dismiss the previous receipt.", "expect": "The confirmation clears. The new draft is still editable and the session received only the first reply.", "image": "session-reply-next.png"}
       ],
       "run": [
         "scripts/replay-home.sh"

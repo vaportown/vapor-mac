@@ -314,6 +314,59 @@ extension SnapshotRenderer {
         }
         return [opened.path, closed.path, withdrawn.path, recovered.path] + (try renderSteering(in: folder, subject: subject))
             + (try renderSessionDecisions(in: folder))
+            + (try renderSubmittedReply(in: folder, subject: subject))
+    }
+
+    private static func renderSubmittedReply(in folder: URL, subject: SessionApprovalSubject) throws -> [String] {
+        let message = "Keep the Friday release date."
+        let followUp = "Check the time zone too."
+        var sends = 0
+        let editor = SessionInput(subject: subject) { args, input, _ in
+            let data = try JSONSerialization.jsonObject(with: input)
+            if args[2] == "read" {
+                let target: [String: Any] = ["subject": data, "instance": String(repeating: "a", count: 32),
+                                             "generation": String(repeating: "b", count: 32)]
+                return try JSONSerialization.data(withJSONObject: [
+                    "target": target, "idle": sends == 0, "prompt_revision": 7 + sends
+                ])
+            }
+            guard args[2] == "send", let body = data as? [String: Any],
+                  body["timing"] as? String == "reply", body["text"] as? String == message,
+                  let id = body["request_id"] as? String else { throw CocoaError(.fileReadCorruptFile) }
+            sends += 1
+            return try JSONSerialization.data(withJSONObject: ["request_id": id, "phase": "submitted"])
+        }
+        let sent = folder.appendingPathComponent("session-reply-submitted.png")
+        let next = folder.appendingPathComponent("session-reply-next.png")
+        let size = NSSize(width: 320, height: 240)
+        let view = SessionInputControl(editor: editor, boundedFeedback: true,
+                                       accepting: true, visible: true, state: .idle, current: { true })
+            .padding(12).frame(width: size.width, height: size.height, alignment: .bottomLeading)
+            .background(VaporTheme.panelBg).preferredColorScheme(.dark).environment(\.accessibilityEnabled, true)
+        try renderPNG(view: view, to: next, size: size) { host in
+            _ = try element(in: host, id: "vapor.session.input.send", text: "Reply")
+            guard let input = visibleReply(in: host, placeholder: "Reply to this session"),
+                  host.window?.makeFirstResponder(input) == true else { throw failure("Expected a reply field") }
+            input.insertText(message, replacementRange: input.selectedRange())
+            let send = try element(in: host, id: "vapor.session.input.send", text: "Reply", enabled: true)
+            guard send.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
+            _ = try element(in: host, id: "vapor.session.input.submitted", text: message)
+            _ = try element(in: host, id: "vapor.session.input.status", text: "Submitted")
+            _ = try element(in: host, id: "vapor.session.input.send", text: "Queue")
+            guard editor.draft.isEmpty, let queue = visibleReply(in: host, placeholder: "Queue for the next turn"),
+                  host.window?.makeFirstResponder(queue) == true else { throw failure("Expected a clean next draft") }
+            try writePNG(host, to: sent, size: size)
+            queue.insertText(followUp, replacementRange: queue.selectedRange())
+            let dismiss = try element(in: host, id: "vapor.session.input.dismiss", enabled: true)
+            guard dismiss.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
+            _ = try element(in: host, id: "vapor.session.input.send", text: "Queue", enabled: true,
+                            excluding: "vapor.session.input.submitted")
+            guard sends == 1, editor.items.isEmpty, editor.draft == followUp,
+                  visibleReply(in: host, placeholder: "Queue for the next turn")?.string == followUp else {
+                throw failure("Dismissing a receipt changed the next reply or sent again")
+            }
+        }
+        return [sent.path, next.path]
     }
 
     // spec[verify notification.answer.seen-version]
