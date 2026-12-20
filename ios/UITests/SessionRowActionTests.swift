@@ -56,12 +56,25 @@ final class SessionRowActionTests: XCTestCase {
             }
             tapSheetTarget(button, in: app, name, file: file, line: line)
         }
-        tap("ios.question.scan")
+        // The first scan requires an active scene. Keep the two frame
+        // observations but resolve the live button again when tapping.
+        let scan = app.buttons["ios.question.scan"]
+        guard waitForToolbarButton(scan, in: app, timeout: 12),
+              let frame = assertSheetTarget(scan, "Scan question"),
+              app.state == .runningForeground, app.frame.contains(frame),
+              scan.isEnabled, scan.isHittable else {
+            checkpoint("ios-question-scan-unavailable", in: app)
+            return XCTFail("The scan button did not settle in the active session.")
+        }
+        scan.tap()
         // The first cold layout can move the choices as the question settles.
         // Hittability alone doesn't tell us the choice landed or Review is enabled.
         let option = app.buttons["notification-form-option-0"]
         let choose = app.buttons["notification-form-choose"]
-        XCTAssertTrue(choose.waitForExistence(timeout: 12))
+        guard choose.waitForExistence(timeout: 12) else {
+            checkpoint("ios-question-missing-form", in: app)
+            return XCTFail("The question did not open after one scan.")
+        }
         XCTAssertTrue(choose.wait(for: \.isEnabled, toEqual: false, timeout: 6))
         tap("notification-form-option-0")
         guard option.wait(for: \.isSelected, toEqual: true, timeout: 6) else {
@@ -639,9 +652,24 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(docs.waitForExistence(timeout: 5))
         tap("app.links")
         XCTAssertFalse(pages.exists)
-        XCTAssertTrue(app.staticTexts["vapor.panel.offer"].wait(for: \.label, toEqual: "Test flight", timeout: 6))
-        tap("open.links")
-        XCTAssertTrue(pages.wait(for: \.label, toEqual: "Page 1 of 2", timeout: 8))
+        let offer = app.staticTexts["vapor.panel.offer"]
+        XCTAssertTrue(offer.wait(for: \.label, toEqual: "Test flight", timeout: 6))
+        let read = app.buttons["vapor.panel.open.links"]
+        XCTAssertTrue(read.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        guard assertSheetTarget(read, "Read shared link") != nil else { return }
+        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertEqual(offer.label, "Test flight")
+        XCTAssertEqual(read.label, "Read shared link")
+        XCTAssertTrue(read.isEnabled)
+        // The expanded panel is a sheet. Resolve its button when the touch
+        // is delivered instead of replaying a point on the first window.
+        read.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        guard pages.waitForExistence(timeout: 8) else {
+            capture("ios-panel-missing-page")
+            return XCTFail("After one tap, the reader did not appear. Offer still visible: \(offer.exists).")
+        }
+        XCTAssertEqual(pages.label, "Page 1 of 2")
+        XCTAssertFalse(offer.exists)
         XCTAssertTrue(app.buttons["vapor.field.toggle"].wait(for: \.label, toEqual: "Expand Links", timeout: 5))
         capture("ios-panel-reading")
     }
@@ -1870,7 +1898,9 @@ final class SessionRowActionTests: XCTestCase {
     // coordinates. XCTest can resolve a row again while synthesizing a tap.
     @discardableResult
     private func openBuildSession(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) -> XCUIElement {
-        let row = app.buttons["vapor.sessions.row.studio:studio-build"]
+        let rowID = "vapor.sessions.row.studio:studio-build"
+        let actionsID = "ios.sessions.actions.studio:studio-build"
+        let row = app.buttons[rowID]
         func failed(_ message: String) -> XCUIElement {
             if app.state == .runningForeground {
                 let attachment = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
@@ -1884,34 +1914,38 @@ final class SessionRowActionTests: XCTestCase {
         guard app.wait(for: .runningForeground, timeout: 10) else {
             return failed("The session list did not enter the foreground.")
         }
-        let deadline = ProcessInfo.processInfo.systemUptime + 15
-        repeat {
-            if row.exists && row.isHittable {
-                let frame = row.frame
-                if !frame.isEmpty, app.frame.contains(frame) {
-                    tapSheetTarget(row, in: app, "Mac Studio build", titleBand: true, file: file, line: line)
-                    let heading = app.staticTexts["ios.activity.heading"]
-                    guard heading.waitForExistence(timeout: 8) else {
-                        let actions = app.buttons["Open session"].exists && app.buttons["Close"].exists
-                        return failed("No activity after opening the build at \(frame). Actions open: \(actions).")
-                    }
-                    guard heading.wait(for: \.label, toEqual: "Current turn", timeout: 8) else {
-                        return failed("The build opened without its current turn.")
-                    }
-                    // Both review flows open the real session panel. Only scripted
-                    // activity previews have a Next button to advance the clock.
-                    let mode = app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""
-                    let destination = ["app-design", "kept-session"].contains(mode)
-                        ? app.buttons["vapor.panel.new"] : app.buttons["ios.preview.next"]
-                    guard destination.wait(for: \.isHittable, toEqual: true, timeout: 8) else {
-                        return failed("The current turn opened without its expected session control.")
-                    }
-                    return row
-                }
+        let window = app.windows.firstMatch
+        let actions = app.buttons[actionsID]
+        guard let target = SettledSessionRow.measure(
+            now: { ProcessInfo.processInfo.systemUptime },
+            pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: $0)) },
+            read: {
+                guard app.state == .runningForeground,
+                      let sample = SettledSessionRow.sample(in: window, rowID: rowID, actionsID: actionsID),
+                      app.frame.contains(sample.row), row.isHittable, actions.isHittable else { return nil }
+                return sample
             }
-            RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
-        } while ProcessInfo.processInfo.systemUptime < deadline
-        return failed("The full Mac Studio build row did not appear on screen.")
+        ) else {
+            return failed("The Mac Studio build row and its actions did not settle in the foreground window.")
+        }
+        tapSheetTarget(row, in: app, "Mac Studio build", titleBand: true, settledRow: target, file: file, line: line)
+        let heading = app.staticTexts["ios.activity.heading"]
+        guard heading.waitForExistence(timeout: 8) else {
+            let menuOpen = app.buttons["Open session"].exists && app.buttons["Close"].exists
+            return failed("No activity after opening the build at \(target.row). Actions open: \(menuOpen).")
+        }
+        guard heading.wait(for: \.label, toEqual: "Current turn", timeout: 8) else {
+            return failed("The build opened without its current turn.")
+        }
+        // Both review flows open the real session panel. Only scripted
+        // activity previews have a Next button to advance the clock.
+        let mode = app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""
+        let destination = ["app-design", "kept-session"].contains(mode)
+            ? app.buttons["vapor.panel.new"] : app.buttons["ios.preview.next"]
+        guard destination.wait(for: \.isHittable, toEqual: true, timeout: 8) else {
+            return failed("The current turn opened without its expected session control.")
+        }
+        return row
     }
 
     // spec[verify notification.browser.private] spec[verify view.browser.pin]
