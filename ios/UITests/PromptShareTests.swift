@@ -38,6 +38,18 @@ final class PromptShareTests: XCTestCase {
         return button
     }
 
+    // Launch can publish a hittable toolbar before the plus button stops
+    // moving. Use a single settled touch, as in the prompt history journey.
+    private func openComposer(in app: XCUIApplication, after phase: String, noReview: String? = nil,
+                              file: StaticString = #filePath, line: UInt = #line) {
+        let button = newSession(in: app, after: phase)
+        if let noReview {
+            XCTAssertFalse(app.buttons["Review shared item"].exists, noReview, file: file, line: line)
+        }
+        XCTAssertEqual(app.state, .runningForeground, file: file, line: line)
+        tapSheetTarget(button, in: app, "New session", file: file, line: line)
+    }
+
     private func compose() -> (XCUIApplication, String) {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -46,10 +58,8 @@ final class PromptShareTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = id
         app.launchEnvironment["VAPOR_IOS_SAMPLE_SHARE"] = "1"
         app.launch()
-        let compose = newSession(in: app, after: "first-launch")
-        XCTAssertFalse(app.buttons["Review shared item"].exists,
-                       "The simulator had a pending share before this test started.")
-        compose.tap()
+        openComposer(in: app, after: "first-launch",
+                     noReview: "The simulator had a pending share before this test started.")
         return (app, id)
     }
 
@@ -352,7 +362,7 @@ final class PromptShareTests: XCTestCase {
         app.terminate()
         app.launchEnvironment["VAPOR_IOS_SAMPLE_SHARE"] = "review"
         app.launch()
-        newSession(in: app, after: "save-link").tap()
+        openComposer(in: app, after: "save-link")
         let add = app.buttons["vapor.share.add"]
         XCTAssertTrue(add.waitForExistence(timeout: 10), app.debugDescription)
         let disclosure = app.staticTexts["Record keeps the mic on when you switch apps or lock the screen."]
@@ -378,7 +388,7 @@ final class PromptShareTests: XCTestCase {
         XCTAssertEqual(prompt.value as? String, combined)
         app.terminate()
         app.launch()
-        newSession(in: app, after: "add-link").tap()
+        openComposer(in: app, after: "add-link")
         XCTAssertTrue(prompt.waitForExistence(timeout: 8))
         XCTAssertEqual(prompt.value as? String, combined)
         XCTAssertFalse(add.exists)
@@ -399,9 +409,8 @@ final class PromptShareTests: XCTestCase {
         finishShare(.cancel, in: app, phase: "Cancel note")
         app.terminate()
         app.launch()
-        let compose = newSession(in: app, after: "cancel-note")
-        XCTAssertFalse(review.exists, "A cancelled share offered a review after relaunch.")
-        compose.tap()
+        openComposer(in: app, after: "cancel-note",
+                     noReview: "A cancelled share offered a review after relaunch.")
         XCTAssertTrue(prompt.waitForExistence(timeout: 8), "The composer did not reopen after cancellation.")
         XCTAssertEqual(prompt.value as? String ?? "", "", "Cancel changed the empty draft.")
         XCTAssertFalse(add.exists, "Cancel must leave the draft without a shared item to add.")

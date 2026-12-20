@@ -1040,12 +1040,27 @@ class CIScopeTests(unittest.TestCase):
         source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
         replay = source.split("func testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce()", 1)[1].split("\n    }", 1)[0]
         self.assertEqual(replay.count("app.launch()"), 2)
-        self.assertEqual(replay.count("app.launch()\n        newSession(in: app, after:"), 2)
+        self.assertEqual(replay.count("app.launch()\n        openComposer(in: app, after:"), 2)
         self.assertNotIn("compose.tap()", replay)
         helper = source.split("private func newSession(in app:", 1)[1].split("\n    }", 1)[0]
         self.assertIn('app.buttons["New session"]', helper)
         self.assertIn(r'button.wait(for: \.isHittable, toEqual: true, timeout: 12)', helper)
         self.assertNotIn(".tap()", helper)
+
+    def test_each_share_composer_taps_the_settled_new_session_button_exactly_once(self):
+        source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
+        self.assertNotIn("compose.tap()", source)
+        self.assertNotRegex(source, r'newSession\(in: app, after: .*\)\.tap\(')
+        entry = source.split("private func openComposer(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(entry.count("newSession(in: app, after: phase)"), 1)
+        self.assertIn('app.buttons["Review shared item"].exists', entry)
+        self.assertIn("app.state, .runningForeground", entry)
+        self.assertEqual(entry.count("tapSheetTarget(button,"), 1)
+        self.assertNotRegex(entry, r"\.tap\(|\b(?:while|repeat)\b")
+        self.assertEqual(source.count("openComposer(in: app, after:"), 4)
+        for phase in ("first-launch", "save-link", "add-link", "cancel-note"):
+            self.assertIn('openComposer(in: app, after: "' + phase + '"', source)
+        self.assertIn('_ = newSession(in: app, after: "add-note")', source)
 
     def test_share_link_supplies_one_url_and_separate_local_metadata(self):
         fixture = (ROOT / "Sources/VaporIOS/IOSSessionsView.swift").read_text()
