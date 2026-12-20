@@ -835,6 +835,11 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(checks.count("QuestionFrame.request(name)"), 1)
                     self.assertEqual(checks.count("app.state == .runningForeground, showing()"), 2)
                     self.assertIn('attachScreen("ios-mission-check-failed")', checks)
+                    preview = checks.split("func preview(_ code: String)", 1)[1].split("func closedPreview", 1)[0]
+                    self.assertEqual(preview.count('target("vapor.schedule.scan"'), 1)
+                    self.assertIn('"Scan Mac code", briefPress: true)', preview)
+                    self.assertIn('attachScreen("schedule-scanner-missing")', preview)
+                    self.assertEqual(preview.count("tapSheetTarget(simulated,"), 1)
                     self.assertIn('name == "ios-interval-draft"',
                                   (ROOT / "ios/UITests/QuestionFrame.swift").read_text())
                     frames = dict(selected(group))["PromptDraftRecoveryTests"]
