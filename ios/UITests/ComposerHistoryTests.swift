@@ -17,15 +17,24 @@ final class ComposerHistoryTests: XCTestCase {
     }
 
     // XCTest can find the toolbar before it has settled after launch or dismissal.
-    // Send one tap at the visible center, then let the caller check the editor.
+    // A window coordinate can be stale by the time XCTest delivers it.
+    // Tap the settled toolbar item once and require each caller's editor.
     private func tapNewSession(in app: XCUIApplication, timeout: TimeInterval = 10,
                                file: StaticString = #filePath, line: UInt = #line) {
         let button = app.buttons["New session"]
-        guard waitForToolbarButton(button, in: app, timeout: timeout), app.state == .runningForeground else {
+        guard waitForToolbarButton(button, in: app, timeout: timeout) else {
             capture("failed-new-session", in: app)
             return XCTFail("New session was unavailable on the Sessions screen.", file: file, line: line)
         }
-        tapSheetTarget(button, in: app, "New session", file: file, line: line)
+        let window = app.windows.firstMatch
+        let bounds = window.frame
+        guard let frame = assertSheetTarget(button, "New session", file: file, line: line),
+              app.state == .runningForeground, window.frame == bounds, bounds.contains(frame),
+              button.isEnabled, button.isHittable, button.frame == frame else {
+            capture("failed-new-session-target", in: app)
+            return XCTFail("New session moved or became unavailable before the tap.", file: file, line: line)
+        }
+        button.tap()
     }
 
     private func reveal(_ control: XCUIElement, in app: XCUIApplication) {
@@ -246,7 +255,10 @@ final class ComposerHistoryTests: XCTestCase {
         app.launch()
         tapNewSession(in: app, timeout: 8)
         let editor = app.textViews["vapor.compose.prompt"]
-        XCTAssertTrue(editor.waitForExistence(timeout: 5))
+        guard editor.wait(for: \.isHittable, toEqual: true, timeout: 8) else {
+            capture("failed-new-session-editor", in: app)
+            return XCTFail("One tap on New session did not open an editable draft.")
+        }
         editor.tap()
         enterText("Unsent rehearsal note", in: editor)
         let hideKeyboard = app.buttons["Hide keyboard"]

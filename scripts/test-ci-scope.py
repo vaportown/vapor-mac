@@ -839,11 +839,17 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("private func tapNewSession(", source)
         helper = source.split("private func tapNewSession(", 1)[1].split("\n    }", 1)[0]
         self.assertIn("waitForToolbarButton(button, in: app, timeout: timeout)", helper)
-        self.assertLess(helper.index("waitForToolbarButton(button, in: app, timeout: timeout)"),
-                        helper.index("tapSheetTarget(button,"))
-        self.assertNotIn("isHittable", helper)
-        self.assertEqual(helper.count("tapSheetTarget("), 1)
-        self.assertNotRegex(helper, r"\.tap\(|\b(?:while|repeat)\b")
+        steps = ["waitForToolbarButton(button,", "let bounds = window.frame", "assertSheetTarget(button,",
+                 "app.state == .runningForeground", "window.frame == bounds", "bounds.contains(frame)",
+                 "button.isEnabled", "button.isHittable", "button.frame == frame", "button.tap()"]
+        positions = [helper.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(helper.count(".tap()"), 1)
+        self.assertNotRegex(helper, r"coordinate\(|tapSheetTarget\(|\b(?:while|repeat)\b")
+        history = source.split("func testSearchingPastPrompts", 1)[1].split("\n    }", 1)[0]
+        self.assertLess(history.index("guard editor.wait("), history.index("editor.tap()"))
+        self.assertIn('capture("failed-new-session-editor"', history)
+        self.assertEqual(history.count("tapNewSession("), 1)
         for method in ("leavePrompt(", "testSearchingPastPrompts", "testHistoryRecoversBothDrafts", "testAttachmentHelp"):
             case = source.split("func " + method, 1)[1].split("\n    }", 1)[0]
             launches = case.split("app.launch()")[1:]
