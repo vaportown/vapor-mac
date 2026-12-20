@@ -86,8 +86,8 @@
   "opencode.setup": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "At 615e8308 on the 5070c690 integration, 55 focused tests passed. Checked 0.7.81 and 4882ca47 help, both new flags, and the Rust receipt fixtures against the Swift parser. The onboarding replay covered 8 OpenCode images, including the 320-point folder review, a pending charge, explicit local recovery, uncertainty, and the older CLI. No clipboard, paid call, picker, or personal terminal was used. Changing either service, directory, or identity in the registered probes broke only this claim.",
-    "fingerprint": "b46e8f9dc65923df045f96613b39322d6995275db14de0e652d826ac4b0f4af7"
+    "evidence": "At 0df87358 on the 67201d2d integration, 55 focused tests passed. Checked 0.7.81 and 4882ca47 help, both new flags, and the Rust receipt fixtures against the Swift parser. The onboarding replay covered 8 OpenCode images, including the 320-point folder review, usage and the full reservation before confirmation, explicit local recovery, uncertainty, and the older CLI. No clipboard, paid call, picker, or personal terminal was used. Changing either service, directory, or identity in the registered probes broke only this claim.",
+    "fingerprint": "f45a503974fe74feddbef8292d33fd4e309134b148f674978324c1ffe602a093"
   },
   "panel.controls": {
     "assessment": "supported",
@@ -116,8 +116,8 @@
   "review.scope": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "On 5070c690, Cumulus 0.16.0 matches CI. All 624 cases, 46 phone edits, and 26 document edits passed, including five new OpenCode actions. In a disposable worktree 17 guide edits isolated the commands, minimum version, and unrelated heading. The README qualifier reopened dispatch.diagram only in the full report and check. The default binding broke both expected claims. Missing base, split, exclusion, and exact move failed. Unmarked additions and removals were advisory. A temporary review left its input intact. Required rejected failed and skipped detection.",
-    "fingerprint": "5a8b4c453f4f1a547e31f64d45f5b34d05927bd9cf590dd2330c1959ad4a041f"
+    "evidence": "On 67201d2d, Cumulus 0.16.0 matches CI. All 625 cases, 46 phone edits, and 26 document edits passed, including five new OpenCode actions. In a disposable worktree 17 guide edits isolated the commands, minimum version, and unrelated heading. The README qualifier reopened dispatch.diagram only in the full report and check. The default binding broke both expected claims. Missing base, split, exclusion, and exact move failed. Unmarked additions and removals were advisory. A temporary review left its input intact. Required rejected failed and skipped detection.",
+    "fingerprint": "d4203fbbd77d662c1bd6cbb171f313c881e14dcfe5cf1341f0bd06e3ec9c318e"
   },
   "rex.requirements": {
     "assessment": "supported",
