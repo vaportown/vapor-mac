@@ -343,13 +343,33 @@ def container(kind, deadline):
     return path.resolve()
 
 def slow_preview(pid, original, deadline):
-    record = json.loads((dest.parent / "runner.json").read_text())
-    if (record.get("ownedSimulator") != device or record.get("previewBuild") != "Debug"
-            or bundle != "town.vapor.ios" or not original or identity(pid) != original):
+    def current():
+        record = json.loads((dest.parent / "runner.json").read_text())
+        return (record.get("ownedSimulator") == device and record.get("previewBuild") == "Debug"
+                and bundle == "town.vapor.ios" and original and identity(pid, deadline) == original)
+
+    if not current():
         sys.exit(f"Cannot confirm the original live {scenario} process after 60 seconds.")
 
-    if (source.resolve() != container("data", deadline) / "Documents/preview-checkpoint.json"
-            or original[1] != container("app", deadline) / "Vapor"):
+    # One read across both paths can stall. Keep the same launch and
+    # deadline, even if its checkpoint arrives during the lookup.
+    retried = False
+
+    def lookup(kind):
+        nonlocal retried
+        try:
+            return container(kind, deadline)
+        except subprocess.TimeoutExpired:
+            if retried:
+                raise
+            if not current():
+                sys.exit(f"Lost the original live {scenario} process during the {kind} lookup.")
+            retried = True
+            print(f"::warning::Rechecking the {scenario} {kind} container for process {pid}.", flush=True)
+            return container(kind, deadline)
+
+    if (source.resolve() != lookup("data") / "Documents/preview-checkpoint.json"
+            or original[1] != lookup("app") / "Vapor"):
         sys.exit(f"The {scenario} process or container changed.")
     print(f"::warning::No {scenario} checkpoint after 60s. Waiting for the same process {pid} (120s maximum).",
           flush=True)
@@ -362,8 +382,8 @@ def slow_preview(pid, original, deadline):
         sys.exit(f"Stale or late {scenario} checkpoint.")
     proof = source.read_bytes()
     checkpoint_pid = validate(proof).get("processIdentifier")
-    if (type(checkpoint_pid) is not int or checkpoint_pid != pid or identity(pid) != original
-            or source.read_bytes() != proof):
+    if (type(checkpoint_pid) is not int or checkpoint_pid != pid or not current()
+            or source.read_bytes() != proof or time.monotonic() > deadline):
         sys.exit(f"The {scenario} receipt did not come from the original live process.")
     return proof
 
