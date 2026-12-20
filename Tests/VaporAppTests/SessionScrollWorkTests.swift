@@ -8,11 +8,13 @@ import VaporUI
 import XCTest
 @testable import VaporApp
 
-/// Opt in to compare CPU work in the menu and grid. The window stays offscreen,
+/// Opt in to compare CPU work in the menu, grid and reader. The window stays offscreen,
 /// so these samples measure layout and submission, never display cadence.
 @MainActor
 final class SessionScrollWorkTests: XCTestCase {
     private final class Window: NSWindow {
+        var wheel: NSEvent?
+        override var currentEvent: NSEvent? { wheel ?? super.currentEvent }
         override var occlusionState: NSWindow.OcclusionState { [.visible] }
     }
 
@@ -234,4 +236,213 @@ final class SessionScrollWorkTests: XCTestCase {
         print(label, "bodies=\(measurement.cellBodies) composer=\(measurement.composerBodies) controls=\(measurement.mapControlsBodies) harness=\(measurement.harnessStatusBodies) placements=\(measurement.placements) rebinds=\(measurement.rebinds) frames=\(measurement.mappedFrames)")
         #endif
     }
+
+    #if DEBUG
+    /// Run with VAPOR_READER_WORK=1 and filter to SessionScrollWorkTests/testOffscreenReaderWork.
+    /// Compare the same 240 movements with no change, a headline in each location, and new replies.
+    /// High distant edit cost or unrelated cell bodies suggest a broad invalidation. Compare the
+    /// selected and neighboring rows to see the additional cost of changing the open session.
+    /// Set VAPOR_READER_ACCESSIBILITY=1 to keep every card available to assistive navigation.
+    /// Full Keyboard Access, VoiceOver and Switch Control can also keep distant cards mounted.
+    /// Probe the real hit target before moving the clip directly. No event is posted.
+    /// Flush time ends when Core Animation returns to the app. Only the display runner can measure
+    /// the next frame on screen. There is no frame-rate assertion in this hidden window.
+    // spec[ref session.timeline.chapter-reader] spec[ref session.grid.scale]
+    func testOffscreenReaderWork() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["VAPOR_READER_WORK"] == "1")
+        let app = NSApplication.shared
+        _ = app.setActivationPolicy(.prohibited)
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected an offscreen process") }
+        VaporFonts.register()
+        for change in ReaderChange.allCases { try await measureReader(change) }
+    }
+
+    private enum ReaderChange: CaseIterable { case none, selected, neighbor, distant, reply }
+
+    private func readerReplies(_ task: TaskRecord) throws -> [SessionSummary] {
+        let features = DaemonFeatures(version: "fixture",
+            features: ["history-session-summaries-v2", "history-reply-excerpt-v1"], host: "studio")
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task], features: features, local: true))
+        let trail = try XCTUnwrap(request.tasks.first?.trailID)
+        let session = try XCTUnwrap(task.sessionId)
+        let chapter = (1...8).map { step in
+            """
+            Checked build \(step) against the previous release on the test phone.
+            Opened https://example.invalid/build/\(step) and verified both controls.
+            Recorded each difference and checked the saved record after the device came back online.
+            """
+        }.joined(separator: "\n\n")
+        return try (100...131).map { turn in
+            let row: [String: Any] = [
+                "task_id": task.id, "session_id": session, "trail_session_id": trail, "source": "supplied_digests",
+                "chapter": ["first_turn": 1, "last_turn": 99, "summary": chapter],
+                "latest_turn": ["turn": 99, "exchange_id": "e99", "summary": "Completed."], "pending_from": 100,
+                "reply_excerpt": ["turn": turn, "exchange_id": "e\(turn)", "summary": "The package passed step \(turn)."]
+            ]
+            let data = try JSONSerialization.data(withJSONObject: ["host_id": request.hostID, "sessions": [row]])
+            return try XCTUnwrap(request.read(data).first)
+        }
+    }
+
+    private func measureReader(_ change: ReaderChange) async throws {
+        let now: UInt64 = 1_799_222_400
+        let prompt = "Compare the release with the previous build. Check the notes on the test phone and the desktop."
+        func row(_ index: Int, _ headline: String) -> TaskRecord {
+            TaskRecord(id: "work-\(index)", prompt: prompt,
+                       title: "Check package \(index)", provider: .codex, cwd: "/fixture", project: "studio",
+                       rexSession: "test-\(index)", sessionId: "pane-\(index)", state: .working, headline: headline,
+                       createdAtSecs: now - 600 - UInt64(index), updatedAtSecs: now - UInt64(index), hostId: "studio",
+                       facets: index == 0 ? ["vapor.native_session": .object([
+                           "provider": .string("codex"), "id": .string("11111111-1111-1111-1111-111111111111")
+                       ])] : [:])
+        }
+        let tasks = (0..<100).map { row($0, "Reading files") }
+        let replies = try readerReplies(tasks[0])
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
+        guard !store.allowConnections else { return XCTFail("Expected a synthetic reader") }
+        store.summaries.installFixture([replies[0]], store: store)
+        let initial = SessionGridMeasurement()
+        let previous = SessionGridMeasurement.active
+        SessionGridMeasurement.active = initial
+        defer { SessionGridMeasurement.active = previous }
+        let root = SnapshotRenderer.makeMainWindow(store: store) { model, _ in
+            model.density = .standard
+            model.select(tasks[0].hostIdentity, store: store)
+            model.openPanelNow()
+        }
+        let accessible = ProcessInfo.processInfo.environment["VAPOR_READER_ACCESSIBILITY"] == "1"
+        let host = NSHostingView(rootView: root.environment(\.accessibilityEnabled, accessible))
+        host.sizingOptions = []
+        host.frame = NSRect(x: 0, y: 0, width: 1_240, height: 612)
+        let window = Window(contentRect: host.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        func settle(_ count: Int) async {
+            for _ in 0..<count {
+                host.layoutSubtreeIfNeeded()
+                await Task.yield()
+            }
+            host.displayIfNeeded()
+        }
+        await settle(16)
+        try await Task.sleep(for: .milliseconds(300))
+        await settle(16)
+        func panels(_ view: NSView) -> [NSScrollView] {
+            if let scroll = view as? NSScrollView, let page = scroll.documentView,
+               page.frame.height - scroll.contentView.bounds.height > 160 { return [scroll] }
+            return view.subviews.flatMap(panels)
+        }
+        let views = panels(host).sorted { $0.convert($0.bounds, to: host).midX < $1.convert($1.bounds, to: host).midX }
+        guard views.count == 2 else { return XCTFail("Expected a grid and a reader") }
+        let grid = views[0].contentView.bounds
+        let scroll = views[1]
+        let clip = scroll.contentView
+        let page = try XCTUnwrap(scroll.documentView)
+        let frames = try tasks.map { try XCTUnwrap(initial.summaryFrames[$0.hostIdentity]) }
+        XCTAssertTrue(frames[0].intersects(grid))
+        let neighbor = try XCTUnwrap(frames.indices.dropFirst().first { grid.contains(frames[$0]) })
+        // The band keeps some cards at the far end for a return trip.
+        // Probe a row deep in the middle, away from both buffers.
+        let gridHeight = try XCTUnwrap(views[0].documentView).frame.height
+        let distant = try XCTUnwrap(frames.indices.first { frames[$0].minY > gridHeight / 2 })
+        XCTAssertGreaterThan(frames[distant].minY, grid.maxY + grid.height)
+        XCTAssertLessThan(frames[distant].maxY, gridHeight - grid.height)
+        let target = change == .neighbor ? neighbor : change == .distant ? distant : 0
+        XCTAssertEqual(MenuScrollFixture.linkCount(in: page), 8)
+        XCTAssertFalse(window.isVisible)
+        XCTAssertEqual(store.summaries.summary(tasks[0])?.replyExcerpt, replies[0].replyExcerpt)
+
+        let input = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: -20, wheel2: 0, wheel3: 0))
+        let wheel = try XCTUnwrap(NSEvent(cgEvent: input))
+        let point = clip.convert(NSPoint(x: clip.bounds.midX, y: clip.bounds.midY), to: host.superview)
+        var hitCPU: Double = 0
+        var direct = 0
+        let notices = NotificationCenter.default
+        notices.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        let measurement = SessionGridMeasurement()
+        measurement.lastEdited = tasks[target].hostIdentity
+        let clock = { clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) }
+        var cpu: [Double] = [], edit: [Double] = [], toFlush: [Double] = [], flush: [Double] = []
+        var edits = 0
+        var height = page.frame.height
+        var lastY = clip.bounds.minY
+        for step in -12..<240 {
+            if step < 0 { height = page.frame.height }
+            if step == 0 {
+                lastY = clip.bounds.minY
+                XCTAssertGreaterThan(height - clip.bounds.height, 260)
+                SessionGridMeasurement.active = measurement
+            }
+            let changing = change != .none && step.isMultiple(of: 8)
+            let y = max(0, height - clip.bounds.height - 260) + CGFloat(20 * abs((step + 12) % 24 - 12))
+            let next = ContinuousClock.now + .nanoseconds(8_333_333)
+            let start = CACurrentMediaTime()
+            window.wheel = wheel
+            let tick = clock()
+            let receiver = host.hitTest(point)
+            let hit = clock() - tick
+            window.wheel = nil
+            clip.scroll(to: CGPoint(x: 0, y: y))
+            scroll.reflectScrolledClipView(clip)
+            if changing {
+                if step >= 0 { edits += 1 }
+                if change == .reply {
+                    store.summaries.installFixture([replies[edits + 1]], store: store)
+                } else {
+                    store.state.tasks[target] = row(target, edits.isMultiple(of: 2) ? "Editing files" : "Reading files")
+                }
+            }
+            await settle(4)
+            let commit = CACurrentMediaTime()
+            CATransaction.flush()
+            let end = CACurrentMediaTime()
+            let elapsed = Double(clock() - tick) / 1_000_000
+            if step >= 0 {
+                XCTAssertTrue(receiver === clip || receiver?.isDescendant(of: clip) == true)
+                if receiver === clip { direct += 1 }
+                hitCPU += Double(hit) / 1_000_000
+                cpu.append(elapsed)
+                toFlush.append((end - start) * 1_000)
+                flush.append((end - commit) * 1_000)
+                if changing { edit.append(elapsed) }
+                XCTAssertEqual(clip.bounds.minY, y, accuracy: 0.5)
+                XCTAssertEqual(page.frame.height, height, accuracy: 0.5)
+                XCTAssertEqual(abs(clip.bounds.minY - lastY), 20, accuracy: 0.5)
+                lastY = y
+                if changing && change == .reply {
+                    XCTAssertEqual(store.summaries.summary(tasks[0])?.replyExcerpt, replies[edits + 1].replyExcerpt)
+                } else if changing {
+                    XCTAssertEqual(store.state.tasks[target].headline, edits.isMultiple(of: 2) ? "Editing files" : "Reading files")
+                }
+            }
+            try await Task.sleep(until: next, clock: .continuous)
+        }
+        let released = clock()
+        notices.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        await settle(8)
+        CATransaction.flush()
+        let releaseCPU = Double(clock() - released) / 1_000_000
+        XCTAssertFalse(window.isVisible)
+        XCTAssertEqual(views[0].contentView.bounds, grid)
+        XCTAssertEqual(clip.bounds.minY, lastY, accuracy: 0.5)
+        XCTAssertEqual(page.frame.height, height, accuracy: 0.5)
+        XCTAssertEqual(MenuScrollFixture.linkCount(in: page), 8)
+        XCTAssertEqual(edits, change == .none ? 0 : 30)
+        XCTAssertEqual(measurement.cellBodies, measurement.lastEditedBodies)
+        XCTAssertEqual(measurement.composerBodies, 0)
+        XCTAssertEqual(measurement.rebinds, 0)
+        XCTAssertEqual(measurement.mappedFrames, 0)
+        func p95(_ values: [Double]) -> Double {
+            values.isEmpty ? 0 : values.sorted()[Int(ceil(0.95 * Double(values.count))) - 1]
+        }
+        print("ReaderWork change=\(change) index=\(target) edits=\(edits) moves=\(cpu.count)",
+              String(format: "mainThreadMs=%.2f p95Ms=%.2f edit95Ms=%.2f releaseMs=%.2f toFlush95Ms=%.2f flush95Ms=%.3f",
+                     cpu.reduce(0, +), p95(cpu), p95(edit), releaseCPU, p95(toFlush), p95(flush)),
+              String(format: "hitMs=%.2f", hitCPU), "direct=\(direct)",
+              "accessible=\(accessible) keyboard=\(NSApplication.shared.isFullKeyboardAccessEnabled)",
+              "bodies=\(measurement.cellBodies) edited=\(measurement.lastEditedBodies) composer=\(measurement.composerBodies)",
+              "rebinds=\(measurement.rebinds) frames=\(measurement.mappedFrames)")
+    }
+    #endif
 }
