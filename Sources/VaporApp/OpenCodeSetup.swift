@@ -5,6 +5,26 @@ import AppKit
 import SwiftUI
 import VaporUI
 
+// spec[ref routing.filter.extra-billing]
+// Use an explicit source even for the local path. Older clients
+// supported only OpenRouter when invoked without an argument.
+enum OpenCodeSource: String, Sendable {
+    case local, paid
+
+    var command: String {
+        switch self {
+        case .local: "vapor opencode --local"
+        case .paid: "vapor opencode --auto"
+        }
+    }
+    var label: String {
+        switch self {
+        case .local: "Ollama on this Mac"
+        case .paid: "OpenRouter · billed separately"
+        }
+    }
+}
+
 /// The person runs the command in a project they choose. Opening setup
 /// never probes a client, signs in, or sends the current draft.
 struct OpenCodeSetup: View {
@@ -15,25 +35,7 @@ struct OpenCodeSetup: View {
         return board.setString(command, forType: .string)
     }
 
-    // spec[ref routing.filter.extra-billing]
-    // Use an explicit source even for the local path. Older clients
-    // supported only OpenRouter when invoked without an argument.
-    private enum Source: String {
-        case local, paid
-
-        var command: String {
-            switch self {
-            case .local: "vapor opencode --local"
-            case .paid: "vapor opencode --auto"
-            }
-        }
-        var label: String {
-            switch self {
-            case .local: "Ollama on this Mac"
-            case .paid: "OpenRouter · billed separately"
-            }
-        }
-    }
+    private typealias Source = OpenCodeSource
 
     @State private var result: (source: Source, copied: Bool)?
 

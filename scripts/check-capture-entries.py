@@ -418,6 +418,8 @@ ENVIRONMENT_NAMES = {
     "VAPOR_SESSION_CREDENTIAL", "VAPOR_SESSION_LINK_CREDENTIAL",
     # After the person chooses Keep or Prompt, bind the CLI and receipt to this Mac.
     "VAPOR_HOST_ID",
+    # The project review passes only the selected folder's device and inode to the host.
+    "VAPOR_OPENCODE_PROJECT_ID",
     "VAPOR_BLOBS_DIR", "VAPOR_BROWSER_URL", "VAPOR_DAEMON_URL", "VAPOR_DRIVE_DIR", "VAPOR_REVIEWED_FILES", "VAPOR_IOS_DRAFT_TEST_ID", "VAPOR_IOS_PREVIEW_SCENARIO",
     # The disposable iPhone journey enables a synthetic link in its own composer.
     "VAPOR_IOS_SAMPLE_SHARE",

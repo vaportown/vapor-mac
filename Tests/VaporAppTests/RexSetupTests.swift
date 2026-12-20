@@ -253,6 +253,13 @@ final class RexSetupTests: XCTestCase {
                 root.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(50))
                 XCTAssertFalse(window.isVisible)
+                let review = element(root, "vapor.opencode.project")
+                if endpoint == .defaultLocal && window === windows[1] {
+                    XCTAssertNotNil(review)
+                    XCTAssertNil(element(root, "vapor.opencode.choose"))
+                } else {
+                    XCTAssertNil(review)
+                }
                 let footer = element(root, "vapor.onboarding.continue")?.accessibilityFrame?()
                 var occupied: [CGRect] = []
                 for id in ids {
