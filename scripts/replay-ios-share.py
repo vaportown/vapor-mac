@@ -279,7 +279,11 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
             # receive it must not consume the runner's whole capture window.
             request.rename(accepted)
             print(f"Capturing {name} on the owned simulator (up to {limit:.1f}s)", flush=True)
-            subprocess.run(["xcrun", "simctl", "io", device, "screenshot", str(temp)], check=True, timeout=limit)
+            # A delayed acknowledgment or log flush also spends this frame's budget.
+            remaining = limit - (time.monotonic() - start)
+            if remaining <= 0 or stop.is_set():
+                raise TimeoutError("Checkpoint expired before capture")
+            subprocess.run(["xcrun", "simctl", "io", device, "screenshot", str(temp)], check=True, timeout=remaining)
             # The held screen and exact request must still be current.
             if (request.exists() or request.is_symlink() or accepted.is_symlink()
                     or accepted.read_bytes() != data or temp.is_symlink()):

@@ -1891,7 +1891,7 @@ class CIScopeTests(unittest.TestCase):
                     actions.append(args[0])
                     if args[0] == "xcrun":
                         self.assertEqual(args[:-1], ["xcrun", "simctl", "io", phone, "screenshot"])
-                        self.assertEqual(timeout, 90)
+                        self.assertTrue(0 < timeout <= 90)
                         if failure == "timeout":
                             raise subprocess.TimeoutExpired(args, timeout)
                         Path(args[-1]).write_bytes(b"" if failure == "empty" else b"\x89PNG\r\n\x1a\nframe")
@@ -1970,6 +1970,7 @@ class CIScopeTests(unittest.TestCase):
                  ((47.8, 9.4, 0.8, 64), 150, 4, ""), ((47.8, 9.4, 0.8, 91), 150, 3, "")]
         for fault in ("new", "replaced", "missing", "stale-image", "stop"):
             cases.append(((47.8, 9.4, 0.8, 64), 150, 3, fault))
+        cases.extend([((3,), 6, 1, "logging"), ((1,), 2, 0, "logging"), ((1,), 6, 0, "cancel")])
         for times, remaining, count, fault in cases:
             with self.subTest(times=times, fault=fault, remaining=remaining), tempfile.TemporaryDirectory() as folder:
                 frames = Path(folder)
@@ -1991,6 +1992,16 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(len(saved), len(limits))
                     request(len(saved))
                     return False
+
+                def announce(message, **options):
+                    nonlocal now
+                    if message.startswith("Capturing "):
+                        if fault == "logging":
+                            now += 2
+                        elif fault == "cancel":
+                            stop.set()
+
+                scope["print"] = announce
 
                 def capture(args, *, check, timeout):
                     nonlocal now
@@ -2023,7 +2034,8 @@ class CIScopeTests(unittest.TestCase):
                 with patch("time.monotonic", lambda: now), patch("subprocess.run", capture), patch.object(
                         stop, "wait", next_request):
                     scope["capture_checkpoints"](frames, phone, (names,), stop, remaining, saved)
-                self.assertEqual(len(limits), min(count + 1, len(times)))
+                skipped = fault == "cancel" or (fault == "logging" and remaining <= 2)
+                self.assertEqual(len(limits), 0 if skipped else min(count + 1, len(times)))
                 self.assertEqual(saved, list(names[:count]))
                 self.assertEqual((frames / "failed").exists(), count < len(names))
                 for index in range(len(names)):
