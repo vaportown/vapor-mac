@@ -78,19 +78,19 @@ final class MissionScheduleTests: XCTestCase {
             guard waitForToolbarButton(start, in: app, timeout: 12),
                   let frame = assertSheetTarget(start, "Edit schedule"),
                   app.state == .runningForeground, app.frame.contains(frame),
-                  start.isEnabled, start.isHittable else {
+                  start.isEnabled, start.isHittable, start.frame == frame else {
                 attachScreen("schedule-edit-unavailable")
                 XCTFail("Edit schedule did not settle in the active Mission.")
                 return false
             }
-            start.tap()
+            start.press(forDuration: 0.15)
             return true
         }
         guard openSchedule() else { return }
         let draft = app.descendants(matching: .any)["vapor.schedule.draft"]
         guard draft.waitForExistence(timeout: 8) else {
             attachScreen("schedule-draft-missing")
-            return XCTFail("A single tap on Edit schedule did not open the draft.")
+            return XCTFail("One press on Edit schedule did not open the draft.")
         }
         XCTAssertEqual(draft.value as? String, "Check every two hours.")
         let current = app.staticTexts["vapor.schedule.current"]

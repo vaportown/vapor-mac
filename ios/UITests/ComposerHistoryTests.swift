@@ -165,20 +165,28 @@ final class ComposerHistoryTests: XCTestCase {
         tapNewSession(in: app)
         let prompt = app.textViews["vapor.compose.prompt"]
         XCTAssertTrue(prompt.wait(for: \.isHittable, toEqual: true, timeout: 8), "Prompt did not open.")
-        prompt.tap()
+        prompt.press(forDuration: 0.15)
         let intro = app.otherElements["UIContinuousPathIntroductionView"]
         if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
         let text = compact ? "Plan\nNext" : "Review the meeting\nKeep the draft"
-        enterText(text, in: prompt)
         let hide = app.buttons["Hide keyboard"]
-        XCTAssertTrue(hide.wait(for: \.isHittable, toEqual: true, timeout: 5), "No touch equivalent for Escape.")
+        let keyboard = app.keyboards.firstMatch
+        // Text can arrive before the software keyboard finishes presenting its
+        // accessory. Escape needs that accessory both before and after typing.
+        guard keyboard.waitForExistence(timeout: 5), waitForToolbarButton(hide, in: app, timeout: 5) else {
+            capture("failed-escape-before-entry", in: app)
+            return XCTFail("The prompt did not show the keyboard and Escape control before typing.")
+        }
+        enterText(text, in: prompt)
+        guard waitForToolbarButton(hide, in: app, timeout: 5), keyboard.exists else {
+            capture("failed-escape-after-entry", in: app)
+            return XCTFail("The keyboard or Escape control disappeared after typing.")
+        }
         assertTapTarget(hide)
         if compact {
             let cancel = app.buttons["Cancel"]
             let send = app.buttons["ios.prompt.send"]
             let title = app.staticTexts["New session"]
-            let keyboard = app.keyboards.firstMatch
-            XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
             XCTAssertTrue(send.wait(for: \.isEnabled, toEqual: true, timeout: 5))
             XCTAssertEqual(send.label, "Send prompt")
             XCTAssertEqual(prompt.label, "Prompt")
@@ -203,7 +211,7 @@ final class ComposerHistoryTests: XCTestCase {
         XCTAssertTrue(hide.exists, "The arrow left the prompt.")
         hide.tap()
         XCTAssertTrue(hide.waitForNonExistence(timeout: 5), "Escape left the prompt accessory visible.")
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 5), "Escape left the keyboard visible.")
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5), "Escape left the keyboard visible.")
         XCTAssertTrue(prompt.exists, "Escape closed the whole composer.")
         XCTAssertEqual(prompt.value as? String, text)
         XCTAssertTrue(app.buttons["ios.prompt.send"].wait(for: \.isEnabled, toEqual: true, timeout: 5),
