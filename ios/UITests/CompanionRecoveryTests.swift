@@ -190,6 +190,24 @@ final class CompanionRecoveryTests: XCTestCase {
         capture("ios-input-restored")
     }
 
+    // Notification Center can publish a matching button offscreen, before
+    // it has an activation point. Even a live hit query can then fail XCTest.
+    private func notificationFrame(_ item: XCUIElement, on screen: CGRect, previous: inout CGRect?) -> CGRect? {
+        let sample = try? item.snapshot()
+        let frame = sample.flatMap { $0.isEnabled ? $0.frame : nil }
+        return settledNotification(frame, on: screen, previous: &previous) { item.isHittable }
+    }
+
+    private func settledNotification(_ frame: CGRect?, on screen: CGRect, previous: inout CGRect?,
+                                     hit: () -> Bool) -> CGRect? {
+        guard let frame, !frame.isEmpty, !frame.isInfinite, screen.contains(frame) else {
+            previous = nil
+            return nil
+        }
+        defer { previous = frame }
+        return previous == frame && hit() ? frame : nil
+    }
+
     private func sessionNotification(in home: XCUIApplication) -> XCUIElement? {
         let title = "Session needs you"
         let label = NSPredicate(format: "label CONTAINS %@", title)
@@ -198,10 +216,16 @@ final class CompanionRecoveryTests: XCTestCase {
             _ = button.waitForExistence(timeout: 4)
             // An offscreen title can exist before history is visible. A card
             // can also expose a separate title instead of a button.
+            let screen = home.frame
             for item in [button, home.staticTexts.matching(label).firstMatch,
                          home.cells.matching(label).firstMatch, home.otherElements.matching(label).firstMatch]
-                where item.exists && item.wait(for: \.isHittable, toEqual: true, timeout: 1.5) {
-                return item
+                where item.exists {
+                let end = ProcessInfo.processInfo.systemUptime + 1.5
+                var previous: CGRect?
+                repeat {
+                    if notificationFrame(item, on: screen, previous: &previous) != nil { return item }
+                    RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1))
+                } while ProcessInfo.processInfo.systemUptime < end
             }
             return nil
         }
@@ -350,6 +374,21 @@ final class CompanionRecoveryTests: XCTestCase {
         return CGPoint(x: point.x - screen.minX, y: point.y - screen.minY)
     }
 
+    func testNotificationHitRequiresTwoVisibleFrames() {
+        let screen = CGRect(x: 0, y: 0, width: 393, height: 852)
+        let row = CGRect(x: 16, y: 696, width: 361, height: 90)
+        var previous: CGRect?
+        for sample in [nil, row, .zero, row, .infinite, row, row.offsetBy(dx: 0, dy: 80),
+                       row.offsetBy(dx: 0, dy: 1), row] as [CGRect?] {
+            XCTAssertNil(settledNotification(sample, on: screen, previous: &previous) {
+                XCTFail("Live hit query before the card settled")
+                return true
+            })
+        }
+        XCTAssertNil(settledNotification(row, on: screen, previous: &previous) { false })
+        XCTAssertEqual(settledNotification(row, on: screen, previous: &previous) { true }, row)
+    }
+
     func testNotificationOpenTargetsOnlyTheVisibleSessionRow() {
         let screen = CGRect(x: 12, y: 20, width: 393, height: 852)
         let card = CGRect(x: 28, y: 551, width: 361, height: 172)
@@ -409,11 +448,11 @@ final class CompanionRecoveryTests: XCTestCase {
         let screen = home.frame
         let settleBy = ProcessInfo.processInfo.systemUptime + 10
         var observations = 0
+        var previous: CGRect?
         var lastTitle: CGPoint?
         var settled: (card: CGRect, offset: CGVector)?
         repeat {
-            if alert.exists && alert.isHittable {
-                let frame = alert.frame
+            if let frame = notificationFrame(alert, on: screen, previous: &previous) {
                 let title = notificationTitle(frame)
                 if !frame.isEmpty, screen.contains(title) {
                     observations += 1
