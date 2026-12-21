@@ -7,6 +7,50 @@ import XCTest
 @testable import VaporApp
 
 final class SceneMetalTests: XCTestCase {
+    func testSettledRevisionSurvivesAnOlderDroppedOrExpiredDrawable() throws {
+        var frames = SceneMetalDisplay.Flights()
+        let first = try XCTUnwrap(frames.begin(requested: 0, drawn: 1, target: 2, revision: 4))
+        let next = try XCTUnwrap(frames.begin(requested: 1, drawn: 2, target: 3, revision: 4))
+        let latest = try XCTUnwrap(frames.begin(requested: 2, drawn: 3, target: 4, revision: 4))
+        XCTAssertNil(frames.begin(requested: 3, drawn: 4, target: 5, revision: 4))
+        let shown = try XCTUnwrap(frames.finish(latest, at: 4.01))
+        XCTAssertEqual(shown.receipt.outcome, .displayed)
+        XCTAssertEqual(shown.receipt.displayed, 4.01)
+        XCTAssertEqual(shown.receipt.target, 4)
+        XCTAssertFalse(shown.recover)
+        let skipped = try XCTUnwrap(frames.finish(next, at: 0))
+        XCTAssertEqual(skipped.receipt.outcome, .dropped)
+        XCTAssertFalse(skipped.recover)
+        let limit = try XCTUnwrap(frames.deadline)
+        XCTAssertNil(frames.expire(at: limit.nextDown))
+        let late = try XCTUnwrap(frames.expire(at: limit))
+        XCTAssertEqual(late.receipt.outcome, .expired)
+        XCTAssertFalse(late.recover)
+        XCTAssertNil(frames.finish(first, at: 2.05))
+        XCTAssertNil(frames.deadline)
+    }
+
+    func testLastFrameFallsBackEvenAtIdleAndWithdrawnCallbacksCannotHideNewText() throws {
+        var frames = SceneMetalDisplay.Flights()
+        let abandoned = try XCTUnwrap(frames.begin(requested: 0, drawn: 1, target: 2, revision: 5))
+        frames.withdraw()
+        for time: Double in [0, .nan, .infinity, -1] {
+            let next = try XCTUnwrap(frames.begin(requested: 2, drawn: 3, target: 4, revision: 5))
+            XCTAssertNil(frames.finish(abandoned, at: 0))
+            let skipped = try XCTUnwrap(frames.finish(next, at: time))
+            XCTAssertEqual(skipped.receipt.outcome, .dropped)
+            XCTAssertEqual(skipped.receipt.displayed, 0)
+            XCTAssertTrue(skipped.recover)
+            XCTAssertNil(frames.finish(next, at: 4.01))
+        }
+        let stuck = try XCTUnwrap(frames.begin(requested: 2, drawn: 3, target: 4, revision: 6))
+        let expired = try XCTUnwrap(frames.expire(at: 3.09))
+        XCTAssertTrue(expired.recover)
+        XCTAssertEqual(expired.receipt.outcome, .expired)
+        XCTAssertEqual(expired.receipt.revision, 6)
+        XCTAssertNil(frames.finish(stuck, at: 4.01))
+    }
+
     @MainActor
     private func label(_ text: String, width: CGFloat = 154) -> CATextLayer {
         let layer = CATextLayer()

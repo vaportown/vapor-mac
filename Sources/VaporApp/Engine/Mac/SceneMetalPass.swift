@@ -136,19 +136,23 @@ final class SceneMetalPass {
                 self.onFailure?()
             }
         }
+        // A transaction-backed drawable must be presented on this thread,
+        // after scheduling. A busy queue cannot hold up the event loop.
+        let ready = drawable == nil ? nil : DispatchSemaphore(value: 0)
+        if let ready { commands.addScheduledHandler { _ in ready.signal() } }
         if let drawable, let presented {
-            drawable.addPresentedHandler { frame in
-                if frame.presentedTime > 0 { presented(frame.presentedTime) }
-            }
+            drawable.addPresentedHandler { frame in presented(frame.presentedTime) }
         }
         let start = CACurrentMediaTime()
         submitted = true
         commands.commit()
-        if let drawable {
-            // The native selection and input client move in this transaction.
-            // Wait for enqueue only. Completion always runs asynchronously.
-            commands.waitUntilScheduled()
-            guard commands.status != .error else { discard(); return nil }
+        if let drawable, let ready {
+            guard ready.wait(timeout: .now() + .microseconds(500)) == .success, commands.status != .error else {
+                // A late command can still write the atlas. Retire the page
+                // and leave this frame's text in the native layer tree.
+                discard()
+                return nil
+            }
             drawable.present()
         }
         latest = Cost(lines: tiles.count, uploads: plan.uploads.count, uploadBytes: bytes,

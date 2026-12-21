@@ -3,8 +3,8 @@
 
 import Foundation
 
-/// A visible line has an immutable key for its shaped text, color, size and
-/// scale. Moving it or changing its clip is free. Keep only active slots and
+/// A visible line keeps its key through a resize. Moving it or changing
+/// its clip is free. Keep only active slots and
 /// recycle vacant runs before considering a larger sheet.
 struct SceneAtlas<Key: Hashable> {
     struct Extent: Equatable {
@@ -87,15 +87,14 @@ struct SceneAtlas<Key: Hashable> {
     /// existing pixels addressable only through the preceding frame.
     mutating func plan(_ items: [Item], repaint: Set<Key> = []) -> Plan? {
         guard items.count <= 4096 else { return nil }
-        var wanted = Set<Key>()
+        var wanted: [Key: Extent] = [:]
         wanted.reserveCapacity(items.count)
         for item in items {
             guard (1...4096).contains(item.extent.width), (1...2048).contains(item.extent.height),
-                  wanted.insert(item.key).inserted else { return nil }
-            if let old = cells[item.key], old.extent != item.extent { return nil }
+                  wanted.updateValue(item.extent, forKey: item.key) == nil else { return nil }
         }
         var next = self
-        for (key, cell) in cells where !wanted.contains(key) {
+        for (key, cell) in cells where wanted[key] != cell.extent {
             if let i = next.rows.firstIndex(where: { $0.y == cell.y }) {
                 next.rows[i].release(cell)
             }

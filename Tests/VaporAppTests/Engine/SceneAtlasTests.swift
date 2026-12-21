@@ -74,9 +74,14 @@ final class SceneAtlasTests: XCTestCase {
         XCTAssertNil(page.plan([line(6, width: .max)]))
         XCTAssertNil(page.plan([line(7, height: -1)]))
         XCTAssertNil(page.plan([line(1), line(1)]))
-        XCTAssertNil(page.plan([line(3, width: 32)]))
+        XCTAssertNil(page.plan([line(3, width: 32), line(3)]))
         XCTAssertEqual(page.cells, large.cells)
         XCTAssertEqual(page.sheet, large.sheet)
+        let resized = try XCTUnwrap(page.plan([line(3, width: 32), line(4, width: 3091, height: 44)]))
+        XCTAssertEqual(resized.uploads, [3])
+        XCTAssertEqual(resized.cells[3]?.extent.width, 32)
+        XCTAssertEqual(resized.cells[4], large.cells[4])
+        XCTAssertEqual(large.cells[3]?.extent.width, 246)
     }
 
     func testFragmentationNeverMakesLabelsOverlap() throws {

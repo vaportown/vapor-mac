@@ -52,7 +52,7 @@ struct SceneMetalLine {
     func sameInk(as old: Self) -> Bool {
         opacity == old.opacity && scale == old.scale && frame.size == old.frame.size
             && alignment == old.alignment && truncation == old.truncation
-            && (text === old.text || text.isEqual(to: old.text))
+            && (text === old.text || (text.string.utf8.elementsEqual(old.text.string.utf8) && text.isEqual(to: old.text)))
     }
 
     /// Core Text owns shaping, font substitution and color emoji. Rasterize a

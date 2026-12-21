@@ -21,6 +21,9 @@ final class SceneMetalDisplay: NSObject, @preconcurrency CAMetalDisplayLinkDeleg
     private var inTick: CFTimeInterval?
     private var rescue: DispatchSourceTimer?
     private var cooldown: CFTimeInterval = 0
+    private var flights = Flights()
+
+    enum Outcome: String, Sendable { case displayed, dropped, expired, native }
 
     struct Receipt: Sendable {
         let requested: CFTimeInterval
@@ -28,10 +31,60 @@ final class SceneMetalDisplay: NSObject, @preconcurrency CAMetalDisplayLinkDeleg
         let displayed: CFTimeInterval
         let target: CFTimeInterval
         let revision: UInt64
+        let outcome: Outcome
     }
-    var presented: (@Sendable (Receipt) -> Void)?
+
+    /// A resize may submit the same revision twice. Only the last submitted
+    /// drawable can invalidate the ink the person is currently reading.
+    struct Flights {
+        struct Frame {
+            let ticket: UInt64
+            let requested, drawn, target: CFTimeInterval
+            let revision: UInt64
+        }
+
+        static let timeout: CFTimeInterval = 0.080
+        private var counter: UInt64 = 0
+        private var last: UInt64?
+        private var pending: [Frame] = []
+        var deadline: CFTimeInterval? { pending.first.map { $0.drawn + Self.timeout } }
+
+        mutating func begin(requested: CFTimeInterval, drawn: CFTimeInterval,
+                            target: CFTimeInterval, revision: UInt64) -> UInt64? {
+            guard pending.count < 3 else { return nil }
+            counter &+= 1
+            last = counter
+            pending.append(Frame(ticket: counter, requested: requested, drawn: drawn,
+                                 target: target, revision: revision))
+            return counter
+        }
+
+        mutating func finish(_ ticket: UInt64, at time: CFTimeInterval?) -> (receipt: Receipt, recover: Bool)? {
+            guard let index = pending.firstIndex(where: { $0.ticket == ticket }) else { return nil }
+            let frame = pending.remove(at: index)
+            let displayed = time.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+            let outcome: Outcome = time == nil ? .expired : displayed == nil ? .dropped : .displayed
+            let receipt = Receipt(requested: frame.requested, drawn: frame.drawn, displayed: displayed ?? 0,
+                                  target: frame.target, revision: frame.revision, outcome: outcome)
+            return (receipt, ticket == last && displayed == nil)
+        }
+
+        mutating func expire(at time: CFTimeInterval) -> (receipt: Receipt, recover: Bool)? {
+            guard let deadline, time >= deadline, let oldest = pending.first else { return nil }
+            return finish(oldest.ticket, at: nil)
+        }
+
+        mutating func withdraw() {
+            last = nil
+            pending.removeAll(keepingCapacity: true)
+        }
+    }
+
     private var target: CFTimeInterval = 0
     var cost: SceneMetalPass.Cost? { pass.latest }
+    var needsReplay: Bool {
+        drawable != nil && (visible.isEmpty || plane.frame != owner?.bounds)
+    }
 
     init(owner: VaporSceneView, program: SceneMetalProgram) {
         self.owner = owner
@@ -50,14 +103,14 @@ final class SceneMetalDisplay: NSObject, @preconcurrency CAMetalDisplayLinkDeleg
 
     /// Called on demand only. A window can leave a display without receiving
     /// another callback. A one-shot timer keeps the first input from stalling.
-    func request(on window: NSWindow) -> Bool {
+    func request(on window: NSWindow, size points: CGSize) -> Bool {
         guard let owner, let root = owner.layer,
               window.isVisible, window.occlusionState.contains(.visible),
-              !owner.isHiddenOrHasHiddenAncestor, !owner.visibleRect.isEmpty,
+              !owner.isHiddenOrHasHiddenAncestor,
               CACurrentMediaTime() >= cooldown else { return false }
         let scale = window.backingScaleFactor
-        let size = CGSize(width: (owner.bounds.width * scale).rounded(),
-                          height: (owner.bounds.height * scale).rounded())
+        let size = CGSize(width: (points.width * scale).rounded(),
+                          height: (points.height * scale).rounded())
         guard size.width >= 1, size.height >= 1, size.width <= 8192, size.height <= 8192,
               size.width * size.height <= 12_000_000 else { return false }
         CATransaction.begin()
@@ -67,11 +120,8 @@ final class SceneMetalDisplay: NSObject, @preconcurrency CAMetalDisplayLinkDeleg
             plane.opacity = 0
             root.addSublayer(plane)
         }
-        if plane.frame != owner.bounds || plane.contentsScale != scale {
-            restore()
-            plane.frame = owner.bounds
-            plane.contentsScale = scale
-        }
+        if plane.contentsScale != scale { plane.contentsScale = scale }
+        if plane.frame.isEmpty { plane.frame = CGRect(origin: .zero, size: points) }
         if plane.drawableSize != size { plane.drawableSize = size }
         if clock == nil {
             let link = CAMetalDisplayLink(metalLayer: plane)
@@ -81,11 +131,7 @@ final class SceneMetalDisplay: NSObject, @preconcurrency CAMetalDisplayLinkDeleg
             clock = link
             let timer = DispatchSource.makeTimerSource(queue: .main)
             timer.setEventHandler { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self, let requested = self.requested,
-                          CACurrentMediaTime() - requested >= 0.060 else { return }
-                    self.recover()
-                }
+                MainActor.assumeIsolated { self?.rescueIfLate() }
             }
             timer.schedule(deadline: .distantFuture)
             timer.resume()
@@ -95,33 +141,65 @@ final class SceneMetalDisplay: NSObject, @preconcurrency CAMetalDisplayLinkDeleg
         if clock?.preferredFrameRateRange.maximum != fps {
             clock?.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, fps), maximum: fps, preferred: fps)
         }
-        requested = CACurrentMediaTime()
-        rescue?.schedule(deadline: .now() + .milliseconds(80))
+        if requested == nil { requested = CACurrentMediaTime() }
+        setDeadline()
         clock?.isPaused = false
         return true
     }
 
     func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
+        guard link === clock, !link.isPaused else { return }
         link.isPaused = true
-        guard link === clock, let owner, owner.frameRequested, let requested else { return }
+        let start = requested
         self.requested = nil
-        rescue?.schedule(deadline: .distantFuture)
+        defer { setDeadline() }
+        guard let owner, owner.frameRequested, let start else { return }
         drawable = update.drawable
         target = update.targetPresentationTimestamp
-        inTick = requested
+        inTick = start
         owner.flushFrame()
         inTick = nil
         drawable = nil
     }
 
+    private func setDeadline() {
+        let waiting = requested.map { $0 + Flights.timeout }
+        let limit = min(waiting ?? .infinity, flights.deadline ?? .infinity)
+        rescue?.schedule(deadline: limit.isFinite ? .now() + max(0, limit - CACurrentMediaTime()) : .distantFuture)
+    }
+
+    private func rescueIfLate() {
+        let now = CACurrentMediaTime()
+        while let result = flights.expire(at: now) {
+            owner?.didPresent?(result.receipt)
+            if result.recover { recover(); return }
+        }
+        if let requested, now >= requested + Flights.timeout { recover() }
+        else { setDeadline() }
+    }
+
+    private func completed(_ ticket: UInt64, at time: CFTimeInterval) {
+        guard let result = flights.finish(ticket, at: time) else { return }
+        owner?.didPresent?(result.receipt)
+        if result.recover { recover() }
+        else { setDeadline() }
+    }
+
     /// The control and accessibility graph remains in native order. Only
     /// unobscured text can move to the upper ink plane. A title behind a
     /// floating control must stay under that control, even during a resize.
-    func paint(order: [VaporScene.ID], revision: UInt64) {
+    func paint(order: [VaporScene.ID], revision: UInt64, requestedAt: CFTimeInterval?) {
+        func useNative() {
+            restore()
+            if let callback = owner?.didPresent, let start = inTick ?? requestedAt {
+                callback(.init(requested: start, drawn: CACurrentMediaTime(), displayed: 0,
+                               target: 0, revision: revision, outcome: .native))
+            }
+        }
         guard let owner, let drawable, let inTick, let window = owner.window,
               CGFloat(drawable.texture.width) == (owner.bounds.width * window.backingScaleFactor).rounded(),
               CGFloat(drawable.texture.height) == (owner.bounds.height * window.backingScaleFactor).rounded()
-        else { restore(); return }
+        else { useNative(); return }
         var lines: [SceneMetalLine] = []
         lines.reserveCapacity(order.count)
         var covered = SceneCoverage()
@@ -133,7 +211,7 @@ final class SceneMetalDisplay: NSObject, @preconcurrency CAMetalDisplayLinkDeleg
                 for line in slot.lines.values {
                     guard let run = SceneMetalLine(line: line, origin: slot.node.rect.origin, clip: area,
                                                   scale: scale, opacity: slot.node.enabled ? 1 : 0.52) else {
-                        restore()
+                        useNative()
                         return
                     }
                     lines.append(run)
@@ -141,17 +219,21 @@ final class SceneMetalDisplay: NSObject, @preconcurrency CAMetalDisplayLinkDeleg
             }
             covered.cover(area)
         }
-        let drawn = CACurrentMediaTime()
-        let target = self.target
-        let callback = presented
-        let record: @Sendable (CFTimeInterval) -> Void = { time in
-            callback?(.init(requested: inTick, drawn: drawn, displayed: time, target: target, revision: revision))
-        }
-        guard pass.submit(lines, to: drawable.texture, drawable: drawable,
-                          presented: callback == nil ? nil : record) != nil else {
-            restore()
+        guard let ticket = flights.begin(requested: inTick, drawn: CACurrentMediaTime(),
+                                         target: target, revision: revision) else {
+            useNative()
             return
         }
+        // Watch the final drawable even with no benchmark installed. An idle
+        // scene cannot rely on a later input to reveal its missing text.
+        let record: @Sendable (CFTimeInterval) -> Void = { [weak self] time in
+            Task { @MainActor [weak self] in self?.completed(ticket, at: time) }
+        }
+        guard pass.submit(lines, to: drawable.texture, drawable: drawable, presented: record) != nil else {
+            useNative()
+            return
+        }
+        if plane.frame != owner.bounds { plane.frame = owner.bounds }
         var incoming: [ObjectIdentifier: CATextLayer] = [:]
         incoming.reserveCapacity(lines.count)
         for run in lines {
@@ -163,7 +245,8 @@ final class SceneMetalDisplay: NSObject, @preconcurrency CAMetalDisplayLinkDeleg
         plane.opacity = 1
     }
 
-    func restore() {
+    private func restore() {
+        flights.withdraw()
         guard !visible.isEmpty || plane.opacity != 0 else { return }
         CATransaction.begin()
         CATransaction.setDisableActions(true)

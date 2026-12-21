@@ -148,11 +148,17 @@ final class SessionSceneClip: NSView {
         viewport.requestFrame()
     }
 
+    /// Size the next drawable for the visible part of the document, even
+    /// when the clip has moved ahead of the current display callback.
+    var nextFrame: CGRect {
+        let clip = visibleRect.intersection(bounds)
+        return clip.isEmpty ? .zero : CGRect(x: 0, y: clip.minY, width: bounds.width, height: clip.height)
+    }
+
     /// Clip changes can race with a mouse-up. Only a view whose paint
     /// still occupies its original physical location can accept the drop.
     func align() -> CGRect {
-        let clip = visibleRect.intersection(bounds)
-        let next: CGRect = clip.isEmpty ? .zero : CGRect(x: 0, y: clip.minY, width: bounds.width, height: clip.height)
+        let next = nextFrame
         if viewport.frame != next {
             viewport.clearHover()
             viewport.frame = next

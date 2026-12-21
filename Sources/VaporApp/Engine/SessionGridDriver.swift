@@ -37,6 +37,7 @@ final class SessionGridDriver: SessionSurfaceDriver {
         self.host = host
         host.driver = self
         let view = host.viewport
+        view.pendingSize = { [weak host] in host?.nextFrame.size }
         attach(view)
         view.passesWheelToViewport = true
         view.onHover = { [weak self] target in
@@ -86,6 +87,7 @@ final class SessionGridDriver: SessionSurfaceDriver {
         host?.driver = nil
         host?.stop()
         host = nil
+        view?.pendingSize = nil
         view?.onHover = nil
         view?.onDrag = nil
         view?.onHoverDrop = nil

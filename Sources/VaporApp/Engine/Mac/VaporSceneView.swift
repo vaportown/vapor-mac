@@ -43,12 +43,13 @@ final class VaporSceneView: NSView {
     private var rejected: VaporScene.Target?
     private var reading: VaporSceneReading?
     var drawsOnDisplay = false
+    var pendingSize: (() -> CGSize?)?
+    private var requestedAt: CFTimeInterval?
+    private var drawingAt: CFTimeInterval?
     private var preparing: Task<Void, Never>?
     private var attemptedMetal = false
     private(set) var display: SceneMetalDisplay?
-    var didPresent: (@Sendable (SceneMetalDisplay.Receipt) -> Void)? {
-        didSet { display?.presented = didPresent }
-    }
+    var didPresent: (@MainActor (SceneMetalDisplay.Receipt) -> Void)?
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -76,13 +77,15 @@ final class VaporSceneView: NSView {
     func requestFrame() {
         guard !frameRequested else { return }
         frameRequested = true
+        if didPresent != nil { requestedAt = CACurrentMediaTime() }
         arm()
     }
 
     private final class Tick: NSObject {
         weak var owner: VaporSceneView?
         @MainActor @objc func fire(_ sender: CADisplayLink) {
-            guard let owner else { sender.invalidate(); return }
+            guard let owner, owner.clock === sender else { sender.invalidate(); return }
+            guard !sender.isPaused else { return }
             owner.flushFrame()
         }
     }
@@ -90,7 +93,7 @@ final class VaporSceneView: NSView {
     private func arm() {
         guard frameRequested, window != nil else { return }
         if drawsOnDisplay, let host = window, host.isVisible, host.occlusionState.contains(.visible) {
-            if let display, display.request(on: host) {
+            if let display, display.request(on: host, size: pendingSize?() ?? bounds.size) {
                 clock?.isPaused = true
                 return
             }
@@ -99,10 +102,10 @@ final class VaporSceneView: NSView {
                 preparing = Task { [weak self, weak host] in
                     let program = await SceneMetalProgram.shared.value
                     guard !Task.isCancelled, let self, let host, host === self.window, let program else { return }
-                    let driver = SceneMetalDisplay(owner: self, program: program)
-                    driver.presented = self.didPresent
-                    self.display = driver
+                    self.display = SceneMetalDisplay(owner: self, program: program)
                     self.preparing = nil
+                    // The native first frame may already be idle.
+                    self.requestFrame()
                 }
             }
         }
@@ -124,6 +127,9 @@ final class VaporSceneView: NSView {
         clock?.isPaused = true
         guard frameRequested else { return }
         frameRequested = false
+        drawingAt = requestedAt
+        requestedAt = nil
+        defer { drawingAt = nil }
         onFrame?()
     }
 
@@ -186,6 +192,8 @@ final class VaporSceneView: NSView {
     }
 
     func reset() {
+        requestedAt = nil
+        drawingAt = nil
         preparing?.cancel()
         preparing = nil
         attemptedMetal = false
@@ -229,7 +237,17 @@ final class VaporSceneView: NSView {
             present(scene, rebuild: false)
             return
         }
-        guard latest.map({ frame.revision > $0 }) ?? true else { return }
+        guard latest.map({ frame.revision > $0 }) ?? true else {
+            // A resized drawable can catch up after the content has settled.
+            // Reuse the accepted layers without rebuilding the scene.
+            if let display, display.needsReplay, let scene, scene.revision == frame.revision {
+                CATransaction.begin()
+                CATransaction.setDisableActions(true)
+                display.paint(order: order, revision: scene.revision, requestedAt: drawingAt)
+                CATransaction.commit()
+            }
+            return
+        }
         rejected = nil
         let consecutive = latest.map { frame.revision - $0 == 1 } ?? false
         guard frame.size.width.isFinite, frame.size.height.isFinite,
@@ -297,7 +315,12 @@ final class VaporSceneView: NSView {
             surface.sublayers = order.compactMap { slots[$0]?.clip }
             changedChildren = true
         }
-        display?.paint(order: order, revision: frame.revision)
+        if let display {
+            display.paint(order: order, revision: frame.revision, requestedAt: drawingAt)
+        } else if let didPresent, let drawingAt {
+            didPresent(.init(requested: drawingAt, drawn: CACurrentMediaTime(), displayed: 0,
+                             target: 0, revision: frame.revision, outcome: .native))
+        }
         if let held = dragging ?? pressed, !isLive(held) { cancelCapture() }
         if let hoverTarget, !isLive(hoverTarget) || slots[hoverTarget.id]?.clip.frame != hoverRect { clearHover() }
         if editor?.target != input?.target {
