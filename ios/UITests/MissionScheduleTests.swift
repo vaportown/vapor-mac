@@ -125,11 +125,11 @@ final class MissionScheduleTests: XCTestCase {
         let match = app.staticTexts["vapor.schedule.match"]
         let request = app.buttons["vapor.schedule.confirm"]
         func preview(_ code: String) {
-            // Capture can take tens of seconds. Confirm the draft again and
-            // keep the named button through the single press.
+            // After a slow capture the simulator completed a 150 ms press
+            // with the draft unchanged. Use one quarter-second press.
             let simulated = app.buttons["vapor.schedule.fixture"]
             XCTAssertTrue(scan.wait(for: \.isHittable, toEqual: true, timeout: 10))
-            guard pressConfirmedButton(scan, in: app, "Scan Mac code", current: {
+            guard pressConfirmedButton(scan, in: app, "Scan Mac code", duration: 0.25, current: {
                 draft.exists && draft.value as? String == "Check every two hours."
                     && !request.exists && !simulated.exists
             }) else { return }

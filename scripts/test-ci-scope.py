@@ -1052,7 +1052,7 @@ class CIScopeTests(unittest.TestCase):
         position = 0
         for step in ('let simulated = app.buttons["vapor.schedule.fixture"]',
                      r"scan.wait(for: \.isHittable, toEqual: true, timeout: 10)",
-                     'guard pressConfirmedButton(scan, in: app, "Scan Mac code", current:',
+                     'guard pressConfirmedButton(scan, in: app, "Scan Mac code", duration: 0.25, current:',
                      'draft.value as? String == "Check every two hours."', "!request.exists", "!simulated.exists",
                      r"simulated.wait(for: \.isHittable, toEqual: true, timeout: 10)", "simulated.isEnabled",
                      'attachScreen("schedule-scanner-missing")', "return XCTFail(", "tapSheetTarget(simulated,",
@@ -1156,10 +1156,14 @@ class CIScopeTests(unittest.TestCase):
 
     def test_live_control_center_fails_closed_before_the_single_press(self):
         helpers = (ROOT / "ios/UITests/TapTarget.swift").read_text()
+        button = helpers.split("func pressConfirmedButton(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("duration: TimeInterval = 0.15", button)
+        self.assertEqual(button.count("pressSheetCenter("), 1)
+        self.assertIn("duration: duration, current: current", button)
         control = helpers.split("func pressSheetCenter(", 1)[1].split("\n}", 1)[0]
         self.assertNotRegex(control, r"\.tap\(|\.isHittable|window\.coordinate\(")
         self.assertEqual(control.count(".press("), 1)
-        self.assertIn("duration: TimeInterval = 0.15", control)
+        self.assertIn("duration: TimeInterval,", control)
         step = 0
         for guard in ("app.state == .runningForeground", "measureSheetTarget(", "read: readyFrame",
                       "result.stable", "current()", "sheetControlCenter(frame, in: window.frame, confirming: readyFrame())",
@@ -1793,13 +1797,14 @@ class CIScopeTests(unittest.TestCase):
         helper = source.split("private func enterReviewText(", 1)[1].split("\n    }", 1)[0]
         self.assertEqual(helper.count(".typeText("), 1)
         self.assertNotIn("while ", helper)
-        self.assertEqual(helper.count("typeLetter("), 1)
-        self.assertEqual(helper.count("tapLetter("), 1)
+        self.assertNotIn("typeLetter(", helper)
+        self.assertNotIn(".typeKey(", helper)
+        self.assertEqual(helper.count("tapLetter("), 2)
         self.assertEqual(helper.count("enterPromptKeys("), 1)
         self.assertEqual(helper.count("received("), 4)
         actions = ["UIContinuousPathIntroductionView", "keyboard.waitForExistence",
                    'NSPredicate(format: "value == %@", expected)', "XCTWaiter.wait(",
-                   "field.value as? String == expected", "toEqual: false", "typeLetter(first, in: field)",
+                   "field.value as? String == expected", "toEqual: false", "tapLetter(first, on: keyboard)",
                    "guard received(first)", "toEqual: true", "keyboard.exists", "hide.isHittable",
                    "field.value as? String == first", "enterPromptKeys(String(text.dropFirst())",
                    "tapLetter($0, on: keyboard)",

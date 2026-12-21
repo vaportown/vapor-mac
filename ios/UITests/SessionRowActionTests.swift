@@ -2075,7 +2075,7 @@ final class SessionRowActionTests: XCTestCase {
                 return XCTFail("Expected name guidance and disabled Save after Clear.", file: file, line: line)
             }
             let height = guidance.frame.height
-            typeLetter(first, in: field)
+            tapLetter(first, on: keyboard)
             guard received(first) else {
                 checkpoint("ios-layout-name-start", in: app)
                 return XCTFail("Expected only the first letter of the tab name.", file: file, line: line)
