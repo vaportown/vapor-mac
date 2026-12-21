@@ -43,7 +43,7 @@ extension SnapshotRenderer {
     }
 
     private static func renderProjectReview(to folder: URL, store: PoolStore) throws -> [String] {
-        let files = ["folder", "charge", "requested", "uncertain", "upgrade"].map {
+        let files = ["folder", "charge", "requested", "uncertain", "check", "upgrade"].map {
             folder.appendingPathComponent("opencode-\($0).png")
         }
         let compact = CGSize(width: 320, height: 482)
@@ -51,6 +51,8 @@ extension SnapshotRenderer {
         var calls: [OpenCodeSource] = []
         var picked = 0
         var clipboard = false
+        let navigation = MainWindowModel(defaults: nil)
+        navigation.showSettings(.general)
 
         func view() -> some View {
             VStack(alignment: .leading, spacing: 6) {
@@ -72,6 +74,7 @@ extension SnapshotRenderer {
             .padding(16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(VaporTheme.panelBg)
+            .environment(navigation)
             .transaction { $0.disablesAnimations = true }
             .environment(\.accessibilityEnabled, true)
         }
@@ -93,6 +96,15 @@ extension SnapshotRenderer {
         try renderPNG(view: view(), to: files[2], size: compact) { host in
             try press("project", in: host)
             try pick(in: host)
+            let stale = try element(in: host, id: "vapor.opencode.open.paid", enabled: true)
+            navigation.settingsSection = .accounts
+            navigation.settingsSection = .general
+            _ = stale.accessibilityPerformPress?()
+            _ = try element(in: host, id: "vapor.opencode.project", enabled: true, excluding: "vapor.opencode.folder")
+            if (try? element(in: host, id: "vapor.opencode.choose", enabled: true, timeout: .zero)) == nil {
+                try press("project", in: host)
+            }
+            try pick(in: host)
             guard calls.isEmpty else { throw failure("Choosing a folder launched a client") }
             try writePNG(host, to: files[0], size: compact)
             try press("open.paid", in: host)
@@ -103,20 +115,42 @@ extension SnapshotRenderer {
             _ = try element(in: host, id: "vapor.opencode.done", enabled: true)
             _ = try element(in: host, text: "Terminal reached the folder. Continue there to choose an Ollama model and review the project.")
         }
-        try renderPNG(view: view(), to: files[4], size: wide) { host in
+        try renderPNG(view: view(), to: files[3], size: wide) { host in
             try press("project", in: host)
             try pick(in: host)
             try press("open.paid", in: host)
             _ = try element(in: host, text: "A terminal may have opened. Check Terminal before trying again.")
-            try writePNG(host, to: files[3], size: wide)
+            _ = try element(in: host, id: "vapor.opencode.checked", enabled: true)
+        }
+        func requireReview(in host: NSView) throws {
+            _ = try element(in: host, text: "If OpenCode is waiting, continue in that window.")
+            for action in ["local", "paid", "project", "choose", "open.local", "open.paid"] {
+                _ = try element(in: host, id: "vapor.opencode.checked", enabled: true,
+                                excluding: "vapor.opencode." + action)
+            }
+            guard calls == [.paid, .local, .paid], picked == 3, !clipboard else {
+                throw failure("Leaving General repeated setup")
+            }
+        }
+        let welcome = OpenCodeSetup(store: store) { _ in clipboard = true; return false }
+            .padding(16)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(VaporTheme.panelBg)
+            .environment(\.accessibilityEnabled, true)
+        try renderPNG(view: welcome, to: files[4], size: CGSize(width: 320, height: 176)) { host in
+            try requireReview(in: host)
+        }
+        try renderPNG(view: view(), to: files[5], size: wide) { host in
+            try requireReview(in: host)
             try press("checked", in: host)
+            try press("project", in: host)
             try pick(in: host)
             guard calls == [.paid, .local, .paid] else { throw failure("A late reply repeated setup") }
             try press("open.local", in: host)
             _ = try element(in: host, text: "This CLI couldn’t confirm support for opening Terminal. Use a copy command above or update the Vapor CLI.")
             _ = try element(in: host, id: "vapor.opencode.local", enabled: true)
         }
-        guard !clipboard, picked == 3, calls == [.paid, .local, .paid, .local],
+        guard !clipboard, picked == 4, calls == [.paid, .local, .paid, .local],
               store.dispatchPrompt == "Keep this draft", store.state.accounts.isEmpty, !store.allowConnections
         else { throw failure("Terminal review changed the draft, clipboard or logins") }
         return files.map(\.path)

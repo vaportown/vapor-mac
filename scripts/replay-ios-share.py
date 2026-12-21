@@ -118,22 +118,28 @@ def confirm_first_launch(device, output, app, journey):
     print("Starting XCTest with a clean install.", flush=True)
 
 
-def prepare_schedule_switch(device, output, journey):
-    # The schedule replay can switch to Settings if Home gets ignored.
-    # On a cold simulator, launching it can outlast XCTest's 40 seconds.
-    # Start it once on this disposable device without changing any setting.
-    if journey != "draft-recovery":
-        return
+def switch_schedule_preview(device, output, journey, deadline, current):
+    # XCTest can time out activating even a prewarmed Settings process.
+    # Only the verified schedule runner can request a switch, once.
+    def remaining():
+        if not current():
+            raise ValueError("The schedule switch is no longer current")
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            raise TimeoutError("The schedule switch deadline expired")
+        return seconds
+
     record = json.loads((output / "runner.json").read_text())
-    if (record.get("ownedSimulator") != device or record.get("previewBuild") != "Debug"
+    if (journey != "draft-recovery" or record.get("ownedSimulator") != device
+            or record.get("previewBuild") != "Debug"
             or not re.fullmatch(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}", device)
-            or not booted(device)):
-        sys.exit("The schedule replay needs its own booted Debug simulator.")
-    print("Preparing the schedule replay’s app switch.", flush=True)
+            or not booted(device, timeout=min(45, remaining()))):
+        raise ValueError("The schedule switch needs its own booted Debug simulator")
     result = subprocess.run(["xcrun", "simctl", "launch", device, "com.apple.Preferences"],
-                            capture_output=True, text=True, timeout=90, check=True)
+                            capture_output=True, text=True, timeout=remaining(), check=True)
     if not re.fullmatch(r"com\.apple\.Preferences: [1-9][0-9]*", result.stdout.strip()):
-        sys.exit("The schedule replay could not confirm Settings launched.")
+        raise ValueError("The schedule replay could not confirm Settings launched")
+    remaining()
 
 
 def prelaunch_cases(log, cmd, *, recovery=False, confirmed_layout=False):
@@ -249,6 +255,7 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
     first = ""
     finished = frames / "finished"
     name = "checkpoint"
+    switched = False
     try:
         while current or pending:
             while not request.exists():
@@ -271,7 +278,15 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
                     raise ValueError("Wrong initial checkpoint")
                 pending.remove(current)
                 first = current[0]
-            name, current = current[0], current[1:]
+            switch = item.get("name") == "ios-interval-background"
+            if switch:
+                if (switched or first != "ios-interval-draft" or current[0] != "ios-interval-resume"
+                        or saved[-1:] != ["ios-interval-return"] or set(item) != {"device", "name", "nonce"}):
+                    raise ValueError("Unexpected schedule switch")
+                name = "ios-interval-background"
+                switched = True
+            else:
+                name, current = current[0], current[1:]
             nonce = item.get("nonce")
             if (item.get("device") != device or item.get("name") != name or not isinstance(nonce, str)
                     or not re.fullmatch(r"[A-F0-9]{8}(?:-[A-F0-9]{4}){3}-[A-F0-9]{12}", nonce)):
@@ -279,7 +294,8 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
             image = frames / (nonce + ".png")
             accepted = frames / (nonce + ".accepted")
             temp = frames / (nonce + ".pending.png")
-            if any(path.exists() or path.is_symlink() for path in (accepted, image, temp)):
+            activated = frames / (nonce + ".activated")
+            if any(path.exists() or path.is_symlink() for path in (accepted, image, temp, activated)):
                 raise ValueError("Stale checkpoint request or image")
             start = time.monotonic()
             limit = min(FRAME_SECONDS, deadline - start)
@@ -288,6 +304,25 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
             # Acknowledge the exact request once. Waiting for the host to
             # receive it must not consume the runner's whole capture window.
             request.rename(accepted)
+            if switch:
+                permit = frames / "schedule-switch"
+
+                def held():
+                    return (not stop.is_set() and not permit.is_symlink() and permit.is_file()
+                            and not request.exists() and not request.is_symlink()
+                            and not accepted.is_symlink() and accepted.is_file()
+                            and accepted.stat().st_size == len(data) and accepted.read_bytes() == data
+                            and not activated.exists() and not activated.is_symlink()
+                            and not finished.is_symlink()
+                            and (not finished.exists() or (finished.is_file() and finished.stat().st_size <= 512
+                                                            and finished.read_bytes() != first.encode())))
+
+                print("Home left the interval preview in front. Switching apps on this simulator.", flush=True)
+                switch_schedule_preview(device, output, journey, start + limit, held)
+                # The command receipt never counts as a screenshot or proof
+                # of backgrounding. XCTest checks Vapor's actual state next.
+                os.link(accepted, activated)
+                continue
             print(f"Capturing {name} on the owned simulator (up to {limit:.1f}s)", flush=True)
             # A delayed acknowledgment or log flush also spends this frame's budget.
             remaining = limit - (time.monotonic() - start)
@@ -359,6 +394,8 @@ def run_xctest(arguments, device, deadline, **options):
         worker.start()
         try:
             env = dict(os.environ, TEST_RUNNER_VAPOR_QUESTION_FRAMES=str(frames))
+            if journey == "draft-recovery" and any(g[0] == "ios-interval-draft" for g in groups):
+                (frames / "schedule-switch").touch(exist_ok=False)
             result = subprocess.run(arguments, **options, env=env)
         finally:
             stop.set()
@@ -743,7 +780,6 @@ with tempfile.TemporaryDirectory() as temp:
         if len(xctestruns) != 1:
             sys.exit(f"Expected one prebuilt .xctestrun in dist/ios-Debug/Build/Products, found {len(xctestruns)}")
         confirm_first_launch(phone, output, xctestruns[0].parent / "Debug-iphonesimulator/Vapor.app", journey)
-        prepare_schedule_switch(phone, output, journey)
         # XCTest prints the failing source location only in the regular log.
         cmd = ["xcodebuild", "-xctestrun", str(xctestruns[0]),
                "-destination", "platform=iOS Simulator,id=" + phone, "-resultBundlePath", str(result),

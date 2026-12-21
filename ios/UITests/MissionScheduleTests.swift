@@ -5,12 +5,7 @@ import XCTest
 
 @MainActor
 final class MissionScheduleTests: XCTestCase {
-    func testSwitchAppsOnlyWhenHomeLeavesThePreviewInFront() {
-        XCTAssertEqual(scheduleRetry(settings: .runningBackground), .openSimulatorSettings)
-        XCTAssertEqual(scheduleRetry(settings: .runningBackgroundSuspended), .openSimulatorSettings)
-        XCTAssertEqual(scheduleRetry(settings: .notRunning), .home)
-        XCTAssertEqual(scheduleRetry(settings: .unknown), .home)
-        XCTAssertNil(scheduleRetry(settings: .runningForeground))
+    func testSwitchAppsOnlyWhenHomeLeavesThePreviewInFront() throws {
         func verify(_ results: [XCUIApplication.State], recheck: XCUIApplication.State = .runningForeground,
                     actions expected: [BackgroundAction], entered: Bool) {
             var actions: [BackgroundAction] = []
@@ -28,7 +23,32 @@ final class MissionScheduleTests: XCTestCase {
         verify([.unknown], actions: [.home], entered: false)
         verify([.runningForeground, .runningBackground], actions: [.home, .openSimulatorSettings], entered: true)
         verify([.runningForeground, .runningForeground], actions: [.home, .openSimulatorSettings], entered: false)
+        verify([.runningForeground, .unknown], actions: [.home, .openSimulatorSettings], entered: false)
         verify([.runningForeground, .notRunning], actions: [.home, .openSimulatorSettings], entered: false)
+
+        enum Reply { case confirmed, stale, timeout }
+        func receipt(_ reply: Reply) throws -> Data {
+            let fm = FileManager.default
+            let device = UUID().uuidString
+            let root = fm.temporaryDirectory.appendingPathComponent(device)
+            try fm.createDirectory(at: root, withIntermediateDirectories: false)
+            defer { try? fm.removeItem(at: root) }
+            var clock = ContinuousClock.now
+            return try QuestionFrame.capture("ios-interval-background", device: device, in: root, now: { clock }) {
+                clock += .seconds(reply == .timeout ? 100 : 1)
+                let request = root.appendingPathComponent("request")
+                let data = try Data(contentsOf: request)
+                let item = try JSONDecoder().decode([String: String].self, from: data)
+                let nonce = try XCTUnwrap(item["nonce"])
+                try fm.moveItem(at: request, to: root.appendingPathComponent(nonce + ".accepted"))
+                guard reply != .timeout else { return }
+                let response = reply == .confirmed ? data : Data("old".utf8)
+                try response.write(to: root.appendingPathComponent(nonce + ".activated"))
+            }
+        }
+        XCTAssertFalse(try receipt(.confirmed).isEmpty)
+        XCTAssertThrowsError(try receipt(.stale))
+        XCTAssertThrowsError(try receipt(.timeout))
     }
 
     // spec[verify mission.edit.chat] spec[verify mission.edit.proposal] spec[verify mission.edit.metered+2]
@@ -140,7 +160,9 @@ final class MissionScheduleTests: XCTestCase {
             return XCTFail("Vapor did not enter the background. State \(app.state).")
         }
         app.activate()
-        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 8))
+        guard app.wait(for: .runningForeground, timeout: 8) else {
+            return XCTFail("Vapor did not return to the foreground after the schedule preview.")
+        }
         closedPreview()
         capture("ios-interval-resume") { scan.isHittable && draft.exists && !match.exists }
 

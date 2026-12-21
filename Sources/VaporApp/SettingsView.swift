@@ -10,6 +10,7 @@ import VaporUI
 /// The General settings, a section of the main window's Settings.
 struct SettingsView: View {
     let store: PoolStore
+    let model: MainWindowModel
     let canCheckForUpdates: Bool
     let onShowHarnesses: () -> Void
     let onCheckForUpdates: () -> Void
@@ -31,12 +32,14 @@ struct SettingsView: View {
 
     init(
         store: PoolStore,
+        model: MainWindowModel,
         canCheckForUpdates: Bool,
         onShowHarnesses: @escaping () -> Void,
         onCheckForUpdates: @escaping () -> Void,
         onQuit: @escaping () -> Void
     ) {
         self.store = store
+        self.model = model
         self.canCheckForUpdates = canCheckForUpdates
         self.onShowHarnesses = onShowHarnesses
         self.onCheckForUpdates = onCheckForUpdates
@@ -51,6 +54,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     if store.connectionMode.isLocalLoopback {
                         SetupSection(store: store, location: .settings(openHarnesses: onShowHarnesses))
+                            .environment(model)
                         VaporHairline()
                     }
 

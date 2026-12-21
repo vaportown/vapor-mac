@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import Foundation
+import Observation
 import VaporMacCore
 
 /// Only a person in local Settings can open a terminal. The CLI presents
@@ -88,5 +89,42 @@ enum OpenCodeTerminal {
         guard let response = try? await run(executable, .open(source, checked)),
               current(), !Task.isCancelled else { return .unconfirmed }
         return Status.read(response, for: source)
+    }
+}
+
+/// Terminal belongs to this Mac, even when the initiating window or
+/// connection goes away. Keep no folder, command, account or host here.
+@MainActor
+@Observable
+final class OpenCodeHandoff {
+    enum State: Equatable {
+        case ready, waiting, check(UUID)
+    }
+
+    private(set) var state: State = .ready
+
+    var needsCheck: Bool {
+        if case .check = state { return true }
+        return false
+    }
+
+    // Settle before discarding a stale view's reply. The launcher distinguishes
+    // a cancelled preflight from losing contact after an actual setup request.
+    func request(current: () -> Bool, launch: () async -> OpenCodeTerminal.Status) async -> OpenCodeTerminal.Status? {
+        guard state == .ready, current(), !Task.isCancelled else { return nil }
+        state = .waiting
+        let result = await launch()
+        let visible = current() && !Task.isCancelled
+        if result == .unconfirmed || (result == .requested && !visible) {
+            state = .check(UUID())
+            return nil
+        }
+        state = .ready
+        return visible ? result : nil
+    }
+
+    func acknowledge(_ request: UUID) {
+        guard state == .check(request) else { return }
+        state = .ready
     }
 }
