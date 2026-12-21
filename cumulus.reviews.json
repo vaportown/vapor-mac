@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "Mapped 94 journeys with 420 sources. Replayed 19 focused tests with synthetic state and inspected 16 native frames for the summary timing change. Checked the first turn cutoff, the paused allowance, the identity of the local backup and the three choices in order. A missing action failed the map. An extra step with a new image or a removed action invalidated review. Adding a note did not.",
-    "fingerprint": "868106642973e2fbb1af956e411a70c03eb53ee546362d2ca99f06d279a93cf3"
+    "evidence": "Verified 95 journeys, 429 source paths, 45 replay commands and 681 image steps after integrating summary preferences. Confirmed the six new scene filenames against five explicit writes and the final offscreen render. A missing action broke the map. Adding or removing a checkpoint reopened journeys.replay and an unrelated note left it unchanged. Ran all 635 mutation cases.",
+    "fingerprint": "c8848f364487cac3c91aed7e024a522a43b9f710c53cb46e3b0cb169c4fe2a4f"
   },
   "mac.minimum": {
     "assessment": "supported",
