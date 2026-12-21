@@ -1,6 +1,7 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import Observation
 import SwiftUI
 import VaporCoreBindings
 import VaporMacCore
@@ -148,9 +149,21 @@ public struct MarkdownAddress: View {
 
 // spec[impl markdown.link.target-shown] spec[impl markdown.link.person-opens]
 struct MarkdownLinkActions: View {
+    enum Choice: Equatable {
+        case open, copy(String), dismiss
+    }
+
+    @MainActor @Observable final class Keyboard {
+        var presented = false
+        var focus: Choice?
+        var copied: String?
+    }
+
     let link: MarkdownWebLink
     let dismiss: () -> Void
     var addressHeight: CGFloat? = nil
+    var isCurrent: (() -> Bool)? = nil
+    var keyboard: Keyboard?
     var copy: (String) -> Void = { value in
         #if os(macOS)
         NSPasteboard.general.clearContents()
@@ -171,10 +184,17 @@ struct MarkdownLinkActions: View {
         }
     }
 
-    private var address: some View {
-        Text(verbatim: link.url.absoluteString)
-            .font(VaporFont.code(12)).textSelection(.enabled)
+    @ViewBuilder private var address: some View {
+        let value = Text(verbatim: link.url.absoluteString)
+            .font(VaporFont.code(12))
             .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+        if isCurrent == nil {
+            value.textSelection(.enabled)
+        } else {
+            // Native Copy would bypass the live check before the next frame.
+            // A guarded review always copies through the buttons below.
+            value.textSelection(.disabled)
+        }
     }
 
     var body: some View {
@@ -190,22 +210,23 @@ struct MarkdownLinkActions: View {
                 address
             }
             #if os(macOS)
-            SavedLinkAction(url: link.url, dismiss: dismiss)
-                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+            // A live scene can lose permission while a lookup is pending.
+            // Keep its review entirely local, even when the library is connected.
+            if isCurrent == nil {
+                SavedLinkAction(url: link.url, dismiss: dismiss)
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+            }
             #endif
             VaporActionRow {
-                Button(link.reference?.open ?? "Open link") {
-                    openURL(link.url)
-                    dismiss()
-                }
-                .accessibilityIdentifier("vapor.markdown.open")
-                copyButton("Copy link", value: link.url.absoluteString)
+                button(link.reference?.open ?? "Open link", .open)
+                    .accessibilityIdentifier("vapor.markdown.open")
+                button("Copy link", .copy(link.url.absoluteString))
                     .accessibilityIdentifier("vapor.markdown.copyLink")
                 if let reference = link.reference {
-                    copyButton(reference.copy, value: reference.value)
+                    button(reference.copy, .copy(reference.value))
                         .accessibilityIdentifier("vapor.markdown.copyReference")
                 }
-                Button("Dismiss", action: dismiss)
+                button("Dismiss", .dismiss)
                     .accessibilityIdentifier("vapor.markdown.dismiss")
             }
             .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
@@ -215,10 +236,57 @@ struct MarkdownLinkActions: View {
         .background(VaporTheme.hoverFill, in: RoundedRectangle(cornerRadius: 6))
     }
 
-    private func copyButton(_ label: String, value: String) -> some View {
-        Button(copied == value ? "Copied" : label) {
-            copy(value)
-            copied = value
+    private func button(_ label: String, _ choice: Choice) -> some View {
+        let confirmed = (keyboard?.copied ?? copied).map { Choice.copy($0) == choice } == true
+        return Button(confirmed ? "Copied" : label) {
+            if let keyboard { keyboard.focus = choice }
+            perform(choice, open: openURL)
+        }
+        .overlay {
+            if keyboard?.focus == choice {
+                RoundedRectangle(cornerRadius: 6).strokeBorder(VaporTheme.accent, lineWidth: 1.5)
+                    .allowsHitTesting(false)
+            }
         }
     }
+
+    private func perform(_ choice: Choice, open: OpenURLAction) {
+        guard isCurrent?() != false else { dismiss(); return }
+        switch choice {
+        case .open:
+            open(link.url)
+            dismiss()
+        case .copy(let value):
+            copy(value)
+            if let keyboard { keyboard.copied = value } else { copied = value }
+        case .dismiss: dismiss()
+        }
+    }
+
+    #if os(macOS)
+    /// No default action. Holding the key that exposed the destination
+    /// cannot confirm it, and the editor underneath keeps its composition.
+    func handleKeyDown(_ event: NSEvent, open: OpenURLAction) -> Bool {
+        guard let keyboard else { return false }
+        let modifiers = event.modifierFlags.intersection([.shift, .control, .option, .command])
+        switch event.keyCode {
+        case 48:
+            guard modifiers.isEmpty || modifiers == .shift else { return false }
+            guard keyboard.presented, !event.isARepeat else { return true }
+            guard isCurrent?() == true else { dismiss(); return true }
+            var choices: [Choice] = [.open, .copy(link.url.absoluteString)]
+            if let reference = link.reference { choices.append(.copy(reference.value)) }
+            choices.append(.dismiss)
+            if modifiers == .shift { choices.reverse() }
+            let next = keyboard.focus.flatMap { choices.firstIndex(of: $0) }.map { ($0 + 1) % choices.count } ?? 0
+            keyboard.focus = choices[next]
+            return true
+        case 36, 76, 49:
+            guard keyboard.presented, modifiers.isEmpty, !event.isARepeat, let choice = keyboard.focus else { return true }
+            perform(choice, open: open)
+            return true
+        default: return false
+        }
+    }
+    #endif
 }

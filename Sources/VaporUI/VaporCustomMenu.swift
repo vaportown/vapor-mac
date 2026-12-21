@@ -65,7 +65,7 @@ public struct VaporMenuItem: Identifiable {
 }
 
 public struct VaporMenuPresentation {
-    fileprivate let instance = UUID()
+    package let instance = UUID()
     public let id: String
     public let anchorRect: CGRect
     public let minWidth: CGFloat
@@ -118,6 +118,9 @@ public struct VaporHoverCardPresentation {
     public let prefersAbove: Bool
     public let interactive: Bool
     public let content: AnyView
+    #if os(macOS)
+    fileprivate var keyDown: (@MainActor (NSEvent) -> Bool)?
+    #endif
 }
 
 /// Root-level coordinator for custom floating selectors, action menus and hover cards on
@@ -132,6 +135,9 @@ public final class VaporOverlayCoordinator {
     public private(set) var hoverCard: VaporHoverCardPresentation?
     /// The overlay host's own view, so hover anchors can be measured against it directly.
     @ObservationIgnored public let hostHandle = VaporViewHandle()
+    /// Commands run after dismissal. A retained row must not treat Escape or
+    /// a newer presentation of the same menu as an invocation.
+    @ObservationIgnored package private(set) var invokingMenu: UUID?
     public var keyboardContextMenuID: String?
     public var highlightedIndex: Int?
     public var query: String = "" {
@@ -267,13 +273,29 @@ public final class VaporOverlayCoordinator {
               visibleItems.indices.contains(idx) else {
             return activeMenu?.search != nil
         }
-        let item = visibleItems[idx]
-        dismiss()
-        item.action()
+        invoke(visibleItems[idx])
         return true
     }
 
+    fileprivate func invoke(_ item: VaporMenuItem) {
+        guard let instance = activeMenu?.instance else { return }
+        dismiss()
+        let previous = invokingMenu
+        invokingMenu = instance
+        defer { invokingMenu = previous }
+        item.action()
+    }
+
     #if os(macOS)
+    /// The keyboard handler belongs to this presentation and retires with
+    /// it. A pinned card need not move the window's native text responder.
+    package func showInteractiveCard(id: String, anchorRect: CGRect, content: AnyView,
+                                     keyDown: @escaping @MainActor (NSEvent) -> Bool) {
+        guard !isMenuOpen else { return }
+        hoverCard = VaporHoverCardPresentation(id: id, anchorRect: anchorRect, prefersAbove: false,
+                                               interactive: true, content: content, keyDown: keyDown)
+    }
+
     /// Called by window monitors after menu handling and before any background shortcut.
     public func routesToControl(_ event: NSEvent) -> Bool {
         if isMenuOpen { return true }
@@ -284,6 +306,7 @@ public final class VaporOverlayCoordinator {
 
     public func handleKeyDown(_ event: NSEvent) -> Bool {
         guard isMenuOpen, (event.window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+        if hoverCard?.keyDown?(event) == true { return true }
         let flags = event.modifierFlags
         var modifiers: EventModifiers = []
         if flags.contains(.command) { modifiers.insert(.command) }
@@ -1097,8 +1120,7 @@ private struct VaporFloatingMenuSurface: View {
                     guard coordinator.activeMenu?.instance == menu.instance,
                           coordinator.visibleItems.indices.contains(index),
                           coordinator.visibleItems[index].id == item.id else { return }
-                    coordinator.dismiss()
-                    item.action()
+                    coordinator.invoke(item)
                     if item.isOption, !item.isSelected, !item.isDestructive {
                         VaporHaptics.selectionChanged(from: menu.items.first(where: \.isSelected)?.id, to: item.id)
                     }

@@ -363,6 +363,7 @@ private struct MenuHome: View {
     let store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
     let homeScroll: SessionScrollActivity
+    @State private var sceneFrames = MenuSceneFrames()
 
     var body: some View {
         let sessions = MenuSessionsView.sections(in: store)
@@ -374,7 +375,8 @@ private struct MenuHome: View {
                 // A new Mac's first steps: the service, Rex, then a harness.
                 SetupSection(store: store)
                 // Sessions come first: what needs the person, then what is running.
-                MenuSessionsView(store: store, overlayCoordinator: overlayCoordinator, rows: sessions.active)
+                MenuSessionsView(store: store, overlayCoordinator: overlayCoordinator, rows: sessions.active,
+                                 sceneFrames: sceneFrames)
 
                 if !sessions.active.isEmpty {
                     VaporHairline()
@@ -402,7 +404,8 @@ private struct MenuHome: View {
                     VaporHairline()
                         .padding(.horizontal, VaporTheme.horizontalMargin)
                         .padding(.top, 8)
-                    MenuSessionsView(store: store, overlayCoordinator: overlayCoordinator, rows: sessions.closed)
+                    MenuSessionsView(store: store, overlayCoordinator: overlayCoordinator, rows: sessions.closed,
+                                     sceneFrames: sceneFrames)
                 }
             }
             .padding(.top, 2)
@@ -413,7 +416,17 @@ private struct MenuHome: View {
             .loginViewport(homeScroll.controller)
             .environment(\.sessionScroll, homeScroll)
         }
-        .background { SessionScrollObserver(store: store, activity: homeScroll, isOpen: store.isPopoverOpen, menu: true) }
+        .background {
+            SessionScrollObserver(store: store, activity: homeScroll, isOpen: store.isPopoverOpen, menu: true)
+            // Both lists share the viewport clock even when one leaves the
+            // clip. The hidden panel keeps pending work without a display link.
+            if !store.allowConnections || store.isPopoverOpen {
+                MenuSceneClock(frames: sceneFrames)
+                    .frame(width: 1, height: 1)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
+        }
         .sessionRequestUpdates(store, visible: store.isPopoverOpen)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .task {

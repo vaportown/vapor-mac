@@ -1,0 +1,351 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import XCTest
+@testable import VaporApp
+
+@MainActor
+final class SessionEngineTests: XCTestCase {
+    private typealias Scene = VaporScene
+    private let wide = CGSize(width: 1190, height: 670)
+    private var conversation: Scene.Reader {
+        .init(id: "local.book", epoch: 1, title: "The typesetter", status: "Ready",
+              launchPrompt: "Review the new lettering.", chapter: "Proofs for the second edition",
+              latest: "Checked the proof.", latestLabel: "Latest reply",
+              composer: .init(epoch: 9, draft: "Café", canSubmit: true, edit: 1))
+    }
+
+    private func card(_ id: String) -> Scene.Card {
+        .init(id: id, epoch: 23, title: id, project: "Press", status: "Ready", detail: "Four pages")
+    }
+
+    private func measure(_ text: String, _ style: Scene.Style, _ width: CGFloat) -> CGFloat { 20 }
+
+    private func draw(_ engine: Scene.Engine) throws -> Scene.Frame {
+        try XCTUnwrap(engine.draw(card: card, measure: measure))
+    }
+
+    private func target(_ id: String, _ frame: Scene.Frame) throws -> Scene.Target {
+        try XCTUnwrap(frame.nodes.first { $0.id == id }?.target)
+    }
+
+    func testOrderChangesKeepTheSameRowAtTheSamePixelAndDoNotInheritHits() throws {
+        let engine = Scene.Engine()
+        engine.resize(wide, columns: 2)
+        var ids = (0..<2000).map(String.init)
+        XCTAssertTrue(engine.replaceOrder(ids))
+        let initial = try draw(engine)
+        let pressed = try XCTUnwrap(initial.hit(.init(x: 48, y: 32)))
+        XCTAssertEqual(engine.input(.activate(pressed)), .select(card("0")))
+        XCTAssertNil(engine.input(.scroll(.init(x: 45, y: 150), 411)))
+        let scrolled = try draw(engine)
+        XCTAssertTrue(scrolled.removed.contains("card.0"))
+        XCTAssertNil(engine.input(.activate(pressed)))
+        ids.insert(contentsOf: ["new.1", "new.2"], at: 0)
+        engine.replaceOrder(ids)
+        XCTAssertNil(engine.input(.activate(pressed)))
+        XCTAssertNil(engine.draw(card: card, measure: measure))
+        XCTAssertEqual(engine.last, scrolled)
+        XCTAssertFalse(engine.replaceOrder(["row", "row"]))
+        XCTAssertTrue(engine.visible.isEmpty)
+        XCTAssertNil(try draw(engine).hit(.init(x: 48, y: 32)))
+        XCTAssertFalse(engine.replaceOrder([""]))
+        XCTAssertTrue(engine.order.isEmpty)
+    }
+
+    func testKeyboardRevealDoesNotRetargetTheReaderOrChangeItsOwner() throws {
+        let engine = Scene.Engine()
+        engine.resize(wide)
+        engine.show(conversation)
+        engine.replaceOrder((0..<2001).map(String.init))
+        _ = try draw(engine)
+        XCTAssertNil(engine.input(.key(.end)))
+        let end = try draw(engine)
+        XCTAssertEqual(end.focus, "card.2000")
+        XCTAssertEqual(engine.input(.key(.enter)), .select(card("2000")))
+        XCTAssertEqual(engine.reader, conversation)
+        XCTAssertEqual(engine.input(.key(.escape)), .close(conversation))
+        XCTAssertGreaterThan(engine.offset, 0)
+        _ = engine.input(.key(.home))
+        let first = try draw(engine)
+        XCTAssertEqual(first.focus, "card.0")
+        XCTAssertEqual(engine.offset, 0)
+        XCTAssertEqual(engine.input(.key(.backTab)), .moveOutside(backwards: true))
+        XCTAssertNil(try draw(engine).focus)
+        XCTAssertNil(engine.input(.key(.backTab)))
+        XCTAssertEqual(try draw(engine).focus, "composer.send")
+        XCTAssertEqual(engine.input(.key(.tab)), .moveOutside(backwards: false))
+        XCTAssertNil(try draw(engine).focus)
+        XCTAssertNil(engine.input(.key(.backTab)))
+        XCTAssertEqual(try draw(engine).focus, "composer.send")
+        _ = engine.input(.key(.backTab))
+        XCTAssertEqual(try draw(engine).focus, "composer.editor")
+        XCTAssertNil(engine.input(.key(.down)))
+        XCTAssertEqual(engine.selected, "0")
+        engine.resize(.init(width: 340, height: 580))
+        let compact = try draw(engine)
+        XCTAssertTrue(engine.visible.isEmpty)
+        XCTAssertTrue(compact.removed.contains("card.0"))
+        XCTAssertEqual(engine.reader?.id, conversation.id)
+        engine.show(nil)
+        XCTAssertEqual(try draw(engine).hit(CGPoint(x: 20, y: 50))?.intent, .select("0"))
+    }
+
+    func testTypingReusesGridAndOnlyMeasuresTheEditor() throws {
+        let engine = Scene.Engine()
+        engine.resize(wide)
+        engine.replaceOrder((0..<100_000).map(String.init))
+        var reader = conversation
+        engine.show(reader)
+        var reads = 0
+        let frame = try XCTUnwrap(engine.draw { id in
+            reads += 1
+            return id == "3" ? nil : self.card(id)
+        } measure: { _, _, _ in 20 })
+        XCTAssertLessThan(reads, 24)
+        let item = try target("composer.editor", frame)
+        for i in 2...1001 {
+            let update = "Proof \(i)"
+            let selection = NSRange(location: update.utf16.count, length: 0)
+            XCTAssertEqual(engine.input(.draft(item, update, selection)), .edit(reader, update))
+            reader.composer?.draft = update
+            reader.composer?.edit = UInt64(i)
+            engine.show(reader)
+            var measured: [Scene.Style] = []
+            let next = try XCTUnwrap(engine.draw { _ in
+                XCTFail("Typing must not request a grid record")
+                return nil
+            } measure: { _, style, _ in measured.append(style); return 20 })
+            XCTAssertEqual(measured, [.editor])
+            XCTAssertEqual(next.changed, ["composer.editor", "composer.send"])
+            XCTAssertEqual(next.selection, selection)
+            XCTAssertNil(engine.draw(card: card, measure: measure))
+        }
+        engine.invalidateCards(["1003"])
+        XCTAssertFalse(engine.needsFrame)
+        engine.invalidateCards(["3"])
+        XCTAssertTrue(try draw(engine).changed.contains("card.3"))
+    }
+
+    // spec[verify session.summary.generated+2]
+    func testWindowShowsContextAboveOneAttributedResultWithASeparateHistoryAction() throws {
+        let engine = Scene.Engine()
+        engine.resize(wide)
+        var message = conversation
+        message.speaker = "Codex"
+        message.sourceLabel = "Summary"
+        message.hasWindowHeader = true
+        message.status = ""
+        engine.show(message)
+        let frame = try draw(engine)
+        let items = Dictionary(uniqueKeysWithValues: frame.nodes.map { ($0.id, $0) })
+        let context = try XCTUnwrap(items["chapter"])
+        XCTAssertEqual(context.text, message.chapter)
+        XCTAssertEqual(context.style, .context)
+        XCTAssertLessThan(context.rect.maxY, try XCTUnwrap(items["speaker"]).rect.minY)
+        XCTAssertLessThan(try XCTUnwrap(items["speaker"]).rect.maxY, try XCTUnwrap(items["response"]).rect.minY)
+        XCTAssertNil(items["turn"])
+        XCTAssertNil(items["reader.status"])
+        XCTAssertEqual(items["speaker"]?.text, "Codex  ·  Summary")
+        XCTAssertEqual(items["response"]?.text, message.latest)
+        XCTAssertGreaterThan(try XCTUnwrap(items["prompt"]).rect.minX,
+                             try XCTUnwrap(items["response"]).rect.minX)
+        let inspect = try target("reader.inspect", frame)
+        XCTAssertEqual(engine.input(.activate(inspect)), .inspect(message))
+        message.hasWindowHeader = false
+        engine.show(message)
+        let full = try draw(engine)
+        XCTAssertEqual(full.nodes.first { $0.id == "chapter" }?.text, message.chapter)
+        XCTAssertEqual(full.nodes.first { $0.id == "response" }?.text, message.latest)
+        message.hasWindowHeader = true
+        message.latest = ""
+        engine.show(message)
+        let fallback = try draw(engine)
+        XCTAssertEqual(fallback.nodes.first { $0.id == "chapter" }?.text, message.chapter)
+        XCTAssertFalse(fallback.nodes.contains { $0.id == "response" })
+        message.latest = message.chapter
+        engine.show(message)
+        let same = try draw(engine)
+        XCTAssertEqual(same.nodes.filter { $0.text == message.latest }.map(\.id), ["response"])
+    }
+
+    func testComposerIncludesItsActionAndNeverObstructsTheInputOrCorrection() throws {
+        for width: CGFloat in [196, 220, 320, 400, 540, 816] {
+            for height: CGFloat in [224, 308, 602, 920] {
+                let area = CGRect(x: 63, y: 17, width: width, height: height)
+                var transcript = Scene.Conversation()
+                var message = conversation
+                message.hasWindowHeader = true
+                message.composer?.byteLimit = 83
+                message.composer?.draft = "Café\nline"
+                message.composer?.note = "Keep the reply on one line."
+                message.composer?.canSubmit = false
+                var nodes = [Scene.Node]()
+                transcript.place(message, in: area, submitted: false, measure: { _, style, _ in
+                    style == .editor ? 500 : 20
+                }, into: &nodes)
+                let items = Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, $0) })
+                let box = try XCTUnwrap(items["composer.editor"]).rect
+                let send = try XCTUnwrap(items["composer.send"])
+                XCTAssertTrue(area.contains(box))
+                XCTAssertTrue(box.contains(send.rect))
+                XCTAssertFalse(send.enabled)
+                XCTAssertEqual(items["composer.bytes"]?.text, "10/83")
+                let editor = Scene.ReplyLayout.textBox(box)
+                XCTAssertGreaterThanOrEqual(editor.height, 20)
+                XCTAssertLessThan(editor.maxY, send.rect.minY)
+                let correction = try XCTUnwrap(items["composer.note"]).rect
+                XCTAssertGreaterThan(correction.minY, box.maxY)
+                XCTAssertTrue(area.contains(correction))
+            }
+        }
+    }
+
+    func testDisabledQueueActionConsumesTheHitAndNeverTargetsTheEditorUnderneath() throws {
+        let engine = Scene.Engine()
+        engine.resize(wide)
+        var message = conversation
+        message.composer?.action = "Queue"
+        message.composer?.queues = true
+        message.composer?.canSubmit = false
+        engine.show(message)
+        let frame = try draw(engine)
+        let field = try XCTUnwrap(frame.nodes.first { $0.id == "composer.editor" })
+        let action = try XCTUnwrap(frame.nodes.first { $0.id == "composer.send" })
+        XCTAssertEqual(action.label, "Queue")
+        XCTAssertTrue(frame.nodes.contains { $0.id == "composer.wait" })
+        XCTAssertNil(frame.hit(CGPoint(x: action.rect.midX, y: action.rect.midY)))
+        XCTAssertEqual(frame.hit(CGPoint(x: field.rect.minX + 13, y: field.rect.minY + 16)), field.target)
+    }
+
+    func testReaderTargetsRejectPriorDraftPermissionAndSession() throws {
+        let engine = Scene.Engine()
+        engine.resize(wide, surface: .reader)
+        var reader = conversation
+        engine.show(reader)
+        let initial = try draw(engine)
+        let send = try target("composer.send", initial)
+        let edit = try target("composer.editor", initial)
+        let close = try target("reader.close", initial)
+        let inspect = try target("reader.inspect", initial)
+        let decomposed = "Cafe\u{301}"
+        XCTAssertNil(engine.input(.draft(edit, "bad", NSRange(location: .max, length: .max))))
+        XCTAssertEqual(engine.input(.draft(edit, decomposed, NSRange(location: 5, length: 0))), .edit(reader, decomposed))
+        reader.composer?.draft = decomposed
+        reader.composer?.edit = 2
+        engine.show(reader)
+        XCTAssertNil(engine.input(.activate(send)))
+        XCTAssertTrue(try draw(engine).changed.contains("composer.editor"))
+        reader.composer?.draft = "Café"
+        reader.composer?.edit = 3
+        engine.show(reader)
+        XCTAssertNil(engine.selection)
+        XCTAssertNil(engine.input(.activate(send)))
+        XCTAssertEqual(engine.input(.submit(edit)), .submit(reader))
+        XCTAssertNil(engine.input(.submit(edit)))
+        let disabled = try draw(engine)
+        let rect = try XCTUnwrap(disabled.nodes.first { $0.id == send.id }?.rect)
+        XCTAssertNil(disabled.hit(.init(x: rect.midX, y: rect.midY)))
+        engine.refused(reader)
+        XCTAssertEqual(try draw(engine).hit(.init(x: rect.midX, y: rect.midY))?.edit, 3)
+        var next = Scene.Reader(id: "other", epoch: reader.epoch, title: "Other", composer: reader.composer)
+        engine.show(next)
+        XCTAssertNil(engine.input(.draft(edit, "bad", .init(location: 3, length: 0))))
+        XCTAssertNil(engine.input(.submit(edit)))
+        XCTAssertNil(engine.input(.activate(close)))
+        XCTAssertNil(engine.input(.activate(inspect)))
+        let session = try draw(engine)
+        let secondSend = try target("composer.send", session)
+        let secondEdit = try target("composer.editor", session)
+        next.composer = nil
+        engine.show(next)
+        XCTAssertNil(engine.input(.activate(secondSend)))
+        XCTAssertNil(engine.input(.submit(secondEdit)))
+        engine.appearanceChanged()
+        let invalidated = try draw(engine)
+        XCTAssertTrue(invalidated.removed.isSuperset(of: ["composer.send", "composer.editor"]))
+        XCTAssertEqual(invalidated.changed, Set(invalidated.nodes.map(\.id)))
+    }
+
+    func testReaderScrollIsClippedIndependentAndAnchoredWhenANewResultArrives() throws {
+        let engine = Scene.Engine()
+        engine.resize(wide)
+        engine.replaceOrder((0..<100).map(String.init))
+        var reader = conversation
+        engine.show(reader)
+        let point = CGPoint(x: wide.width - 100, y: 104)
+        var height: CGFloat = 1800
+        func render() throws -> Scene.Frame {
+            try XCTUnwrap(engine.draw(card: self.card, measure: { _, style, _ in
+                style == .body ? height : 20
+            }))
+        }
+        let latest = try render()
+        XCTAssertTrue(latest.nodes.contains { $0.id == "reader.inspect" })
+        _ = engine.input(.scroll(point, -400))
+        let back = try render()
+        XCTAssertFalse(back.nodes.contains { $0.id == "reader.inspect" })
+        XCTAssertEqual(engine.offset, 0)
+        let anchor = try XCTUnwrap(back.nodes.first { $0.id == "response" }?.rect.minY)
+        reader.latest += " End of pass"
+        height += 500
+        engine.show(reader)
+        let revised = try render()
+        XCTAssertEqual(revised.nodes.first { $0.id == "response" }?.rect.minY, anchor)
+        _ = engine.input(.scroll(point, -5000))
+        let beginning = try render()
+        XCTAssertTrue(beginning.nodes.contains { $0.id == "prompt" })
+        let entry = try XCTUnwrap(beginning.nodes.first { $0.id == "composer.editor" })
+        XCTAssertEqual(beginning.hit(.init(x: entry.rect.midX, y: entry.rect.midY))?.intent, .edit)
+        _ = engine.input(.scroll(point, .infinity))
+        XCTAssertFalse(engine.needsFrame)
+    }
+
+    func testMenuAnchorStaysInsideTheVisiblePartOfTheButton() throws {
+        let engine = Scene.Engine()
+        engine.resize(.init(width: 726, height: 395))
+        engine.replaceOrder((0..<20).map(String.init))
+        _ = try draw(engine)
+        engine.hover("0")
+        let initial = try draw(engine)
+        let button = try XCTUnwrap(initial.nodes.first { $0.target?.intent == .action("menu") })
+        let distance = button.rect.midY - engine.layout.grid.minY
+        _ = engine.input(.scroll(.init(x: 100, y: 100), distance))
+        engine.hover("0")
+        let frame = try draw(engine)
+        let clipped = try XCTUnwrap(frame.nodes.first { $0.id == button.id })
+        XCTAssertLessThan(clipped.visibleRect.height, button.rect.height)
+        let target = try XCTUnwrap(clipped.target)
+        guard case let .menu(row, point) = engine.input(.activate(target)) else {
+            return XCTFail("A visible menu must open from the keyboard")
+        }
+        XCTAssertEqual(row.id, "0")
+        XCTAssertTrue(clipped.visibleRect.contains(point))
+        XCTAssertEqual(frame.hit(point), target)
+        engine.hover(nil)
+        XCTAssertNil(engine.input(.activate(target)))
+    }
+
+    func testClippedRowsAndHugeWheelDeltasDoNotProducePhantomTargets() throws {
+        let engine = Scene.Engine()
+        engine.resize(.init(width: 726, height: 395))
+        engine.replaceOrder((0..<1500).map(String.init))
+        _ = try draw(engine)
+        let point = CGPoint(x: 100, y: 100)
+        for delta: CGFloat in [12, 11, 42, 1, -3, 369, 3600, -300, .greatestFiniteMagnitude, -.greatestFiniteMagnitude] {
+            _ = engine.input(.scroll(point, delta))
+            let frame = try draw(engine)
+            XCTAssertLessThanOrEqual(engine.visible.count, 10)
+            for node in frame.nodes where node.role == .button {
+                let box = node.visibleRect
+                XCTAssertFalse(box.isEmpty)
+                XCTAssertEqual(frame.hit(.init(x: box.midX, y: box.midY)), node.target)
+                XCTAssertTrue(engine.layout.grid.contains(box))
+            }
+        }
+        XCTAssertEqual(engine.offset, 0)
+        engine.resize(.init(width: CGFloat.nan, height: CGFloat.infinity))
+        XCTAssertEqual(try draw(engine).size, .zero)
+        XCTAssertTrue(engine.visible.isEmpty)
+    }
+}

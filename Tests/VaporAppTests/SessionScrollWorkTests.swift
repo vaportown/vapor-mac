@@ -142,6 +142,7 @@ final class SessionScrollWorkTests: XCTestCase {
         let menus = VaporOverlayCoordinator()
         let root: AnyView
         if wholeWindow {
+            model.useCompatibilityFixture(store)
             model.syncSelection(store)
             store.isMainWindowOpen = true
             root = AnyView(MainWindowView(store: store, model: model, overlayCoordinator: menus,
@@ -228,7 +229,7 @@ final class SessionScrollWorkTests: XCTestCase {
         mutation.sort()
         cpu.sort()
         times.sort()
-        let label = "GridWork rows=\(rows) live=\(live) events=\(events) window=\(wholeWindow) retained=\(retained) \(density.rawValue) columns=\(model.gridColumns)"
+        let label = "GridWork renderer=compatibility rows=\(rows) live=\(live) events=\(events) window=\(wholeWindow) retained=\(retained) \(density.rawValue) columns=\(model.gridColumns)"
         print(label, "index=\(index)", String(format: "edit50=%.2f edit95=%.2f cpu50=%.2f cpu95=%.2f openCPU=%.2f",
                                               mutation[31], mutation[60], cpu[31], cpu[60], openingCPU))
         print(label, String(format: "p50=%.2f p95=%.2f max=%.2f ms", times[31], times[60], times[63]))
@@ -268,7 +269,7 @@ final class SessionScrollWorkTests: XCTestCase {
         let previous = SessionGridMeasurement.active
         SessionGridMeasurement.active = initial
         defer { SessionGridMeasurement.active = previous }
-        let root = SnapshotRenderer.makeMainWindow(store: store) { model, _ in
+        let root = SnapshotRenderer.makeMainWindow(store: store, compatibility: true) { model, _ in
             model.density = .standard
             model.select(tasks[0].hostIdentity, store: store)
             model.openPanelNow()
@@ -399,7 +400,7 @@ final class SessionScrollWorkTests: XCTestCase {
         func p95(_ values: [Double]) -> Double {
             values.isEmpty ? 0 : values.sorted()[Int(ceil(0.95 * Double(values.count))) - 1]
         }
-        print("ReaderWork change=\(change) index=\(target) edits=\(edits) moves=\(cpu.count)",
+        print("ReaderWork renderer=compatibility change=\(change) index=\(target) edits=\(edits) moves=\(cpu.count)",
               String(format: "mainThreadMs=%.2f p95Ms=%.2f edit95Ms=%.2f releaseMs=%.2f toFlush95Ms=%.2f flush95Ms=%.3f",
                      cpu.reduce(0, +), p95(cpu), p95(edit), releaseCPU, p95(toFlush), p95(flush)),
               String(format: "hitMs=%.2f", hitCPU), "direct=\(direct)",

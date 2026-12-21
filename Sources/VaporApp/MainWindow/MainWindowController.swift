@@ -338,6 +338,9 @@ final class MainWindowController: NSObject, NSWindowDelegate {
         if overlayCoordinator.routesToControl(event) { return event }
         // The Mission workspace owns its menus and text editing while it covers Sessions.
         if model.showsMissions { return event }
+        if let scene = window.firstResponder as? VaporSceneView, scene.handlesActivation(event) {
+            return event
+        }
         if event.modifierFlags.intersection([.command, .shift, .control, .option]) == .command, event.charactersIgnoringModifiers == "/" {
             store.openModelPicker(in: overlayCoordinator)
             return nil

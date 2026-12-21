@@ -409,6 +409,8 @@ enum SnapshotRenderer {
         writtenPaths.append(contentsOf: try renderSystemSettings(in: dirURL))
         writtenPaths.append(contentsOf: try renderOpenCode(to: dirURL, baseNow: baseNow))
         writtenPaths.append(contentsOf: try renderChapterChanges(to: dirURL))
+        writtenPaths.append(contentsOf: try renderSessionScenes(to: dirURL))
+        writtenPaths.append(contentsOf: try renderMenuScenes(to: dirURL))
         writtenPaths.append(contentsOf: try renderMissionSummary(in: dirURL))
         writtenPaths.append(contentsOf: try renderMeetingNotes(in: dirURL))
         writtenPaths.append(contentsOf: try renderForumSketch(in: dirURL))
@@ -728,9 +730,11 @@ enum SnapshotRenderer {
 
     static func makeMainWindow(
         store: PoolStore,
+        compatibility: Bool = false,
         configure: (MainWindowModel, VaporOverlayCoordinator) -> Void = { _, _ in }
     ) -> AnyView {
         let model = MainWindowModel(defaults: nil)
+        if compatibility { model.useCompatibilityFixture(store) }
         let coordinator = VaporOverlayCoordinator()
         model.syncSelection(store)
         configure(model, coordinator)
@@ -1149,7 +1153,25 @@ enum SnapshotRenderer {
         return nil
     }
 
+    /// A non-ordered window has no reliable display cadence. Drive only the
+    /// requested frames. An idle view never redraws to satisfy a checkpoint.
+    @discardableResult
+    static func flushScenes(in host: NSView) -> [VaporSceneView] {
+        var scenes = [VaporSceneView]()
+        func visit(_ view: NSView) {
+            if let scene = view as? VaporSceneView {
+                scenes.append(scene)
+                return
+            }
+            for child in view.subviews { visit(child) }
+        }
+        visit(host)
+        for scene in scenes { scene.flushFrame() }
+        return scenes
+    }
+
     static func writePNG(_ hostingView: NSView, to url: URL, size: CGSize) throws {
+        if hostingView.window?.isVisible == false { flushScenes(in: hostingView) }
         let width = size.width
         let height = size.height
         let scale = 2
@@ -1184,6 +1206,9 @@ enum SnapshotRenderer {
             )
         }
         try pngData.write(to: url, options: .atomic)
+        #if DEBUG
+        try verifyScenePaint(rep, in: hostingView, checkpoint: url.lastPathComponent)
+        #endif
     }
 
     // MARK: - Realistic Synthetic State

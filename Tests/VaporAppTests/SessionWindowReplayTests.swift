@@ -68,7 +68,15 @@ final class SessionWindowReplayTests: XCTestCase {
         XCTAssertFalse(window.isVisible)
         let bounds = window.convertToScreen(host.convert(host.bounds, to: nil))
         var clips = [CGRect]()
-        func inspect(_ view: NSView) {
+        var complete = [ObjectIdentifier: CGRect]()
+        @MainActor func inspect(_ view: NSView) {
+            if let scene = view as? VaporSceneView, !scene.isHiddenOrHasHiddenAncestor {
+                for slot in scene.slots.values {
+                    guard let control = slot.element, case .select? = slot.node.target?.intent,
+                          slot.clip.frame == slot.node.rect, scene.visibleRect.contains(slot.node.rect) else { continue }
+                    complete[ObjectIdentifier(control)] = window.convertToScreen(scene.convert(slot.node.rect, to: nil))
+                }
+            }
             if let clip = (view as? NSScrollView)?.contentView {
                 clips.append(window.convertToScreen(clip.convert(clip.visibleRect, to: nil)))
             }
@@ -77,12 +85,16 @@ final class SessionWindowReplayTests: XCTestCase {
         inspect(host)
         var visible: [String: CGRect] = [:]
         var visited = Set<ObjectIdentifier>()
-        func visit(_ node: NSObject) {
+        @MainActor func visit(_ node: NSObject) {
             guard visited.insert(ObjectIdentifier(node)).inserted else { return }
             let prefix = "vapor.grid.cell."
             if let id = (node as AnyObject).accessibilityIdentifier?(), id.hasPrefix(prefix),
                let frame = (node as AnyObject).accessibilityFrame?(), !frame.isEmpty {
-                if clips.contains(where: { $0.insetBy(dx: -1, dy: -1).contains(frame) }) {
+                // A scene clips the accessibility frame itself. Count only a
+                // complete card, even when an unrelated editor has a scroll view.
+                let full = node is VaporSceneElement ? complete[ObjectIdentifier(node)] == frame
+                    : clips.contains { $0.insetBy(dx: -1, dy: -1).contains(frame) }
+                if full {
                     visible[String(id.dropFirst(prefix.count))] = CGRect(
                         x: frame.minX - bounds.minX, y: bounds.maxY - frame.maxY,
                         width: frame.width, height: frame.height)
@@ -93,6 +105,31 @@ final class SessionWindowReplayTests: XCTestCase {
         }
         visit(host)
         return visible
+    }
+
+    func testNativeReplayCountsOnlyCompleteVisibleCardsAtTheirPaintedCoordinates() throws {
+        let app = NSApplication.shared
+        let original = app.activationPolicy()
+        if original != .prohibited { _ = app.setActivationPolicy(.prohibited) }
+        defer { if original != .prohibited { _ = app.setActivationPolicy(original) } }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("The replay must stay hidden") }
+        let frame = NSRect(x: 0, y: 0, width: 340, height: 200)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let view = VaporSceneView(frame: frame)
+        window.contentView = view
+        let first = NSRect(x: 20, y: 26, width: 186, height: 90)
+        let last = NSRect(x: 20, y: 143, width: 186, height: 90)
+        let nodes = [("first", first), ("last", last)].map { id, rect in
+            VaporScene.Node(id: id, rect: rect, clip: frame, style: .card, role: .button, label: id,
+                            identifier: "vapor.grid.cell." + id, target: .init(id: id, epoch: 1, intent: .select(id)))
+        }
+        view.apply(.init(revision: 1, size: frame.size, nodes: nodes, changed: [], removed: [],
+                         focus: nil, selection: nil, caret: nil))
+        XCTAssertEqual(view.slots.count, 2)
+        XCTAssertEqual(try Self.visibleCells(view), ["first": first])
+        XCTAssertFalse(window.isVisible)
     }
 
     private func measure(_ host: NSView, store: PoolStore, model: MainWindowModel) throws -> Measurement {

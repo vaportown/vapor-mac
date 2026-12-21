@@ -141,6 +141,8 @@ FAMILIES = {
          # Only after picking a folder and choosing Share folder. Preserve the local actor.
          "Sources/VaporApp/FolderVisitCommand.swift",
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporApp/SnapshotRenderer.swift",
+         # Pick a text renderer for a visible window. No capture or persistence.
+         "Sources/VaporApp/Engine/Mac/SceneMetalDisplay.swift",
          "Sources/VaporIOS/IOSMissionAutomations.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/VaporIOSApp.swift", "ios/UITests/VaporDriver.swift", "Sources/VaporML/LocalLLMRouter.swift",
          "ios/UITests/ReviewedSessionsTests.swift",  # Explicitly staged Files journey on the disposable simulator.
          "ios/UITests/QuestionFrame.swift",  # UI tests only, with the simulator identity checked on both sides.
@@ -156,6 +158,8 @@ FAMILIES = {
         {DELEGATE, "Sources/VaporApp/ScopedSessionsWindow.swift", "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/MainWindow/WindowDragArea.swift",
          "Sources/VaporApp/NotificationLaunch.swift", "Sources/VaporApp/OnboardingWindow.swift",
          "Sources/VaporApp/IntelligenceSettings.swift",
+         # The hidden scene fixture uses a fresh UUID suite for identity and alerts only.
+         "Sources/VaporApp/SnapshotRenderer+SceneFixture.swift",
          "Sources/VaporApp/PanelShortcutController.swift", PERMISSIONS, "Sources/VaporApp/PoolStore+Identity.swift",
          "Sources/VaporApp/PoolStore.swift", "Sources/VaporMacCore/KeychainTokenStore.swift", "Sources/VaporUI/LocalModelSettings.swift",
          "Sources/VaporUI/PanelSizes.swift",
@@ -406,6 +410,8 @@ DEFAULTS_KEYS = {
 
 # Every environment name the readers above name.
 ENVIRONMENT_NAMES = {
+    # Opt into the Metal text pass on the Sessions grid and reader.
+    "VAPOR_METAL_SCENE",
     # The question replay accepts a temporary folder only for the test runner's own simulator.
     "VAPOR_QUESTION_FRAMES", "SIMULATOR_UDID",
     # Remote terminals cannot request a long recording on this Mac.

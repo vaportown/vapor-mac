@@ -8,6 +8,7 @@ import VaporMacCore
 import XCTest
 @testable import VaporApp
 
+/// Compatibility control with the original linked document and scroll views.
 /// Keep one display clock through selection, the first reply, layout and
 /// the wheel sweep. The final callback closes the last wheel interval.
 @MainActor
@@ -50,7 +51,7 @@ final class ReaderDisplayPass: NSObject {
         self.cadence = cadence
         targets = ScrollTargets(count: cadence.framesPerPass + 12)
         var selection: MainWindowModel?
-        let root = SnapshotRenderer.makeMainWindow(store: scene.store) { model, _ in
+        let root = SnapshotRenderer.makeMainWindow(store: scene.store, compatibility: true) { model, _ in
             model.density = .standard
             selection = model
         }
@@ -209,7 +210,7 @@ final class ReaderDisplayPass: NSObject {
             "idleHz": idleHz, "deadlineStatus": canEstimate ? "estimate" : "unscored",
             "visibleThroughout": visible, "presentationMeasured": false,
             "requestedHz": cadence.hz, "targetHz": 120, "idleIntervalsMs": idle.intervals,
-            "rows": fixture.tasks.count, "links": links, "firstWheelIndex": firstWheel,
+            "renderer": "compatibility", "rows": fixture.tasks.count, "links": links, "firstWheelIndex": firstWheel,
             "measuredIntervalsMs": timings.intervals, "mainThreadMs": timings.mainThreadMs,
             "selectionCostMs": selectionCost, "replyCostMs": replyCosts,
             "wheelCostMs": wheelCosts, "wheelReplyIndices": edits,

@@ -269,6 +269,16 @@ extension SnapshotRenderer {
                         enabled: Bool = false, excluding: String? = nil, timeout: Duration = .seconds(2)) throws -> AnyObject {
         guard let window = host.window, !window.isVisible else { throw failure("Expected an offscreen window") }
         @MainActor func insideScroll(_ frame: NSRect, in view: NSView) -> Bool {
+            if let surface = view as? VaporSceneView, let scene = surface.scene, !surface.isHiddenOrHasHiddenAncestor {
+                let clip = window.convertToScreen(surface.convert(surface.visibleRect, to: nil))
+                if clip.insetBy(dx: -1, dy: -1).contains(frame),
+                   scene.nodes.contains(where: { node in
+                       guard node.role != nil, !node.visibleRect.isEmpty else { return false }
+                       let uncut = window.convertToScreen(surface.convert(node.rect, to: nil))
+                       return node.clip.insetBy(dx: -1, dy: -1).contains(node.rect)
+                           && uncut.insetBy(dx: -1, dy: -1).contains(frame)
+                   }) { return true }
+            }
             if let scroll = view as? NSScrollView {
                 let clip = scroll.contentView
                 let rect = window.convertToScreen(clip.convert(clip.visibleRect, to: nil))
@@ -281,6 +291,7 @@ extension SnapshotRenderer {
         var yieldedToAppKit = false
         while true {
             host.layoutSubtreeIfNeeded()
+            flushScenes(in: host)
             var seen = Set<ObjectIdentifier>()
             @MainActor func find(_ item: NSObject, id: String?, text: String?, enabled: Bool, inScroll: Bool) -> AnyObject? {
                 guard seen.count < 512, seen.insert(ObjectIdentifier(item)).inserted else { return nil }

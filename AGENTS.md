@@ -270,9 +270,18 @@ bunx --package "$vlint_package" vlint walk read-session-chapters session-harness
 bunx --package "$vlint_package" vlint walk mac-turn-image
 bunx --package "$vlint_package" vlint walk mac-turn-reply
 bunx --package "$vlint_package" vlint walk session-grid session-work-windows panel-layout
+bunx --package "$vlint_package" vlint walk edit-live-conversation
 bunx --package "$vlint_package" vlint walk review-mission-answer compose-above-sessions meeting-notes panel-library panel-files read-sketch
 bunx --package "$vlint_package" vlint walk share-session-question
 bunx --package "$vlint_package" vlint walk review-session-input
+
+# For edit-live-conversation, use macOS 14 or later with full Xcode and Metal.
+# Check the chapter above one labeled result, History, Reply inside the field, and the
+# correction below the prompt. The text and selection must survive a new answer.
+# Keep activation prohibited. Review the full address for the printer’s proof,
+# withdraw the link, and confirm it closes. Check the two-line draft, loss of
+# access, and one fresh reply. Compare the review card at 1,210 and 390 points.
+# Display timing needs the dedicated Mac display runner. This walk only checks frames.
 
 # For mac-turn-image, use full Xcode on macOS. Check the offscreen review, cancellation and lost access at 320 and 480 points. Verify the first-page and first-frame disclosures at 320 points. Check the smaller preview requires fresh approval after exceeding 256 KiB. This replay runs without a phone or sign-in.
 # For mac-turn-reply, use full Xcode on macOS. Check the offscreen literal link destination, time limit and cancellation at both widths. The fixture simulates lost access before approval.
@@ -309,6 +318,8 @@ SCENARIO=active-workspace bash scripts/smoke-main-window.sh
 ```
 
 Give it `SCRIPT=steps.json` and the app drives its own window (`Sources/VaporApp/MainWindow/MainWindowDriver.swift`): it posts key and mouse events to itself, so the key monitor, the app menu's key equivalents, text fields, and buttons run as they do for you, with no Accessibility grant. Steps are `{"key": "down"}` (`up`, `return`, `escape`, `delete`, `tab`, or one character, with `"cmd"`, `"shift"`, and `"option"`), `{"type": "text"}`, `{"click": [x, y]}` (`"count": 2`, `"right": true`), `{"hover": [x, y]}`, `{"wait": 0.4}`, and `{"shot": "name"}`; points are from the top-left of the window's content, a shot's pixels divided by two. After every step it appends the window's state to `steps.json` (pane, selection, filter, first responder, open menu, notice, and whether the app is active and in front), and `focus-log.json` lists the sessions the app asked the mock daemon to bring forward in Rex. The event driver uses coordinates. For offscreen control checks, enable accessibility on the test view and follow the native controls in `CompactJourneyTests`. Use this to reproduce a keyboard or focus bug before fixing it and to verify the fix; the mock daemon also answers `GET /v1/plugins` and `POST /v1/plugins/reload`.
+
+The last three Home checkpoints keep one hidden menu open. Check the title and live activity, keyboard row actions, and dismissal when a different session takes the same place. The prompt’s selected word must survive. Use `VaporAppTests.MenuSceneTests` to verify that only changed labels lay out again. The display run also records how many menu titles survive a scroll reversal. It must run on a dedicated display.
 
 Use macOS for Home replays. Check the Needs you, Working, and Ready sections, prompt controls, footer, attachment chips, history, menu bar badge, and daemon recovery. Keep live typing, keyboard dispatch, tab closing, Add login, and Settings navigation on the CI scenario runner. Never run a check that brings a window or Simulator.app in front of the owner's active screen.
 

@@ -597,6 +597,39 @@
       "after": "## Terminology and required behaviour",
       "expect": []
     },
+    "replay.menu-replacement-image": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/home-harnesses-and-sessions/steps/9/image",
+      "value": "old-menu.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.menu-selection-action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/home-harnesses-and-sessions/steps/7/action",
+      "value": "Type a different prompt.",
+      "expect": ["journeys.replay"]
+    },
+    "replay.scene-image": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/edit-live-conversation/steps/4/image",
+      "value": "old-offer.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.scene-review": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/edit-live-conversation/steps/2/image",
+      "value": "missing-address.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.scene-action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/edit-live-conversation/steps/3/action",
+      "value": "Open the original request.",
+      "expect": ["journeys.replay"]
+    },
     "replay.map-version": {
       "path": "vlint.journeys.json",
       "pointer": "/version",

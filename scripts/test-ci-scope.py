@@ -955,8 +955,7 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(checks.count("app.state == .runningForeground, showing()"), 2)
                     self.assertIn('attachScreen("ios-mission-check-failed")', checks)
                     preview = checks.split("func preview(_ code: String)", 1)[1].split("func closedPreview", 1)[0]
-                    self.assertEqual(preview.count('target("vapor.schedule.scan"'), 1)
-                    self.assertIn('"Scan Mac code", briefPress: true)', preview)
+                    self.assertEqual(preview.count("pressConfirmedButton(scan,"), 1)
                     self.assertIn('attachScreen("schedule-scanner-missing")', preview)
                     self.assertEqual(preview.count("tapSheetTarget(simulated,"), 1)
                     self.assertIn('name == "ios-interval-draft"',
@@ -1044,6 +1043,37 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('attachScreen("schedule-draft-missing")', source)
         self.assertIn('XCTAssertEqual(draft.value as? String, "Check every two hours.")', source)
 
+    def test_schedule_scans_the_current_draft_once_after_capture(self):
+        source = (ROOT / "ios/UITests/MissionScheduleTests.swift").read_text()
+        preview = source.split("func preview(_ code: String)", 1)[1].split("func closedPreview", 1)[0]
+        self.assertNotRegex(preview, r"\.(?:tap|press)\(|\b(?:while|repeat)\b|sleep\(")
+        self.assertEqual(preview.count("pressConfirmedButton("), 1)
+        self.assertEqual(preview.count("tapSheetTarget("), 1)
+        position = 0
+        for step in ('let simulated = app.buttons["vapor.schedule.fixture"]',
+                     r"scan.wait(for: \.isHittable, toEqual: true, timeout: 10)",
+                     'guard pressConfirmedButton(scan, in: app, "Scan Mac code", current:',
+                     'draft.value as? String == "Check every two hours."', "!request.exists", "!simulated.exists",
+                     r"simulated.wait(for: \.isHittable, toEqual: true, timeout: 10)", "simulated.isEnabled",
+                     'attachScreen("schedule-scanner-missing")', "return XCTFail(", "tapSheetTarget(simulated,",
+                     'XCTAssertEqual(match.label, "Match " + code)'):
+            position = preview.index(step, position) + len(step)
+
+    def test_tab_name_survives_one_press_on_the_live_keyboard_control(self):
+        source = (ROOT / "ios/UITests/PhonePanelTests.swift").read_text()
+        edit = source.split('let name = "Scores"', 1)[1].split('tap(button("earlier")', 1)[0]
+        self.assertNotRegex(edit, r"\btap\(|\.press\(|tapSheetTarget\(|\b(?:while|repeat)\b|sleep\(")
+        self.assertEqual(edit.count("pressConfirmedButton("), 1)
+        position = 0
+        for step in ("field.typeText(name)", 'button("save").wait(',
+                     'let hide = app.buttons["vapor.form.hide-keyboard"]',
+                     r"hide.wait(for: \.isHittable, toEqual: true, timeout: 10)",
+                     'guard pressConfirmedButton(hide, in: app, "Hide keyboard", current:',
+                     "keyboard.exists", "field.value as? String == name",
+                     "keyboard.waitForNonExistence(timeout: 8)", 'capture("ios-panel-keyboard-open")',
+                     "return XCTFail(", "XCTAssertFalse(hide.exists)", "XCTAssertEqual(field.value as? String, name)"):
+            position = edit.index(step, position) + len(step)
+
     def test_compact_editor_keeps_native_burst_and_single_key_receipts_separate(self):
         flow = (ROOT / "ios/UITests/ComposerHistoryTests.swift").read_text()
         self.assertIn("leavePrompt(compact: true, nativeBurst: true)", flow)
@@ -1119,6 +1149,7 @@ class CIScopeTests(unittest.TestCase):
         control = helpers.split("func pressSheetSwitchOn(", 1)[1].split("\n}", 1)[0]
         self.assertNotRegex(control, r"\.(?:tap|press)\(|\.isHittable")
         self.assertEqual(control.count("pressSheetCenter("), 1)
+        self.assertIn("duration: 0.25", control)
         for guard in ("try? control.snapshot()", "row.elementType == .switch",
                       "row.isEnabled", 'row.value as? String == "0"'):
             self.assertIn(guard, control)
@@ -1128,10 +1159,11 @@ class CIScopeTests(unittest.TestCase):
         control = helpers.split("func pressSheetCenter(", 1)[1].split("\n}", 1)[0]
         self.assertNotRegex(control, r"\.tap\(|\.isHittable|window\.coordinate\(")
         self.assertEqual(control.count(".press("), 1)
+        self.assertIn("duration: TimeInterval = 0.15", control)
         step = 0
         for guard in ("app.state == .runningForeground", "measureSheetTarget(", "read: readyFrame",
                       "result.stable", "current()", "sheetControlCenter(frame, in: window.frame, confirming: readyFrame())",
-                      "return false", "control.coordinate(withNormalizedOffset: point).press(forDuration: 0.15)",
+                      "return false", "control.coordinate(withNormalizedOffset: point).press(forDuration: duration)",
                       "return true"):
             step = control.index(guard, step) + len(guard)
         point = helpers.split("func sheetControlCenter(", 1)[1].split("\n}", 1)[0]
@@ -1235,16 +1267,28 @@ class CIScopeTests(unittest.TestCase):
         self.assertNotRegex(start, r"(?m)^\s*(while\s|repeat\s*\{|for\s+\w+\s+in\b)")
         steps = ("prompt.tap()", "keyboardIntroduction.waitForExistence", "if meeting {",
                  "keyboard.waitForExistence(timeout: 5)", "waitForToolbarButton(hide, in: app, timeout: 5)",
-                 "enterPromptKeys(writing", "prompt.typeText($0)", "waitForPromptValue(prefix, in: prompt)",
-                 "prefix == writing || (keyboard.exists && hide.exists)", "guard complete else",
+                 "enterPromptKeys(writing", "if key == key.lowercased()", "tapLetter(key, on: keyboard)",
+                 "} else {", "typeLetter(key, in: prompt)",
+                 "waitForPromptValue(prefix, in: prompt)", "app.state == .runningForeground",
+                 "prefix == writing || (keyboard.exists && hide.exists && hide.isHittable)", "guard complete else",
                  'capture("ios-meeting-key", in: app)', "XCTFail(", "return app",
                  "} else {", "prompt.typeText(writing)", "checkTyping(writing, in: prompt")
         cursor = 0
         for step in steps:
             cursor = start.index(step, cursor) + len(step)
-        self.assertEqual(start.count("prompt.typeText("), 2)
-        self.assertIn("let app = newSession(meeting: true)", draft)
+        self.assertEqual(start.count("typeLetter("), 1)
+        self.assertEqual(start.count("tapLetter("), 1)
+        self.assertNotIn(".typeKey(", start)
+        self.assertEqual(start.count(".typeText("), 1)
+        self.assertNotRegex(start, r"\.insertText\(|\.paste\(|\.press\(")
+        self.assertIn('let draft = "Sample"', draft)
+        self.assertIn("let app = newSession(meeting: true, writing: draft)", draft)
         helper = (ROOT / "ios/UITests/TapTarget.swift").read_text()
+        letter = helper.split("func typeLetter(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("let key = letter.lowercased()", letter)
+        self.assertIn("field.typeKey(XCUIKeyboardKey(rawValue: key), modifierFlags: key == letter ? [] : .shift)", letter)
+        self.assertEqual(letter.count(".typeKey("), 1)
+        self.assertNotRegex(letter, r"\.(tap|typeText|insertText|paste|press)\(")
         value = helper.split("func waitForPromptValue(", 1)[1].split("\n}", 1)[0]
         self.assertIn("waitForSheetValue(expected, timeout: 5", value)
         self.assertIn("prompt.value as? String", value)
@@ -1254,23 +1298,26 @@ class CIScopeTests(unittest.TestCase):
         source = (ROOT / "ios/UITests/PromptDraftRecoveryTests.swift").read_text()
         self.assertNotIn('app.buttons["Hide keyboard"].tap()', source)
         helper = source.split("private func dismissDraftKeyboard(", 1)[1].split("\n    }", 1)[0]
-        self.assertEqual(helper.count(".tap()"), 1)
-        self.assertNotIn("typeText", helper)
-        self.assertNotIn("prompt.tap()", helper)
+        self.assertEqual(helper.count("pressConfirmedButton("), 1)
+        self.assertNotRegex(helper, r"\btap\(|\.press\(|tapSheetTarget\(|\b(?:while|repeat)\b|sleep\(|typeText")
         steps = ['app.buttons["Hide keyboard"]', "app.keyboards.firstMatch", "hide.exists || keyboard.exists",
-                 "waitForToolbarButton(hide,", "hide.tap()", "keyboard.waitForNonExistence(",
-                 "hide.waitForNonExistence(", "app.state == .runningForeground", "prompt.exists",
-                 'prompt.value as? String == "sample"', 'capture("ios-draft-keyboard', "XCTFail("]
+                 "waitForToolbarButton(hide,", 'guard pressConfirmedButton(hide, in: app, "Hide keyboard", current:',
+                 "prompt.exists", "prompt.value as? String == draft",
+                 "keyboard.waitForNonExistence(timeout: 8)", "hide.waitForNonExistence(timeout: 5)",
+                 "app.state == .runningForeground", "prompt.exists", "prompt.value as? String == draft",
+                 "!keyboard.exists, !hide.exists", 'capture("ios-draft-keyboard', "XCTFail("]
         pos = -1
         for step in steps:
             pos = helper.index(step, pos + 1)
-        self.assertEqual(source.count("dismissDraftKeyboard(in: app)"), 4)
+        self.assertIn('retaining draft: String = "sample"', helper)
+        self.assertEqual(source.count("dismissDraftKeyboard(in: app)"), 1)
         meeting = source.split("func testInterruptedMeetingSave", 1)[1].split("\n    }", 1)[0]
-        self.assertEqual(meeting.count("dismissDraftKeyboard(in: app)"), 3)
+        self.assertEqual(meeting.count("dismissDraftKeyboard(in: app, retaining: draft)"), 3)
+        self.assertEqual(meeting.count("XCTAssertEqual(prompt.value as? String, draft)"), 5)
         for part, action in zip(meeting.split("openDraftAfterLaunch(in: app)"),
                                 ('tap("vapor.meeting.review")', 'tap("Review unsaved meeting")',
                                  'let library = app.buttons["vapor.notes.library"]'), strict=True):
-            self.assertLess(part.index("dismissDraftKeyboard(in: app)"), part.index(action))
+            self.assertLess(part.index("dismissDraftKeyboard(in: app, retaining: draft)"), part.index(action))
 
     def test_draft_recovery_sends_once_to_a_settled_enabled_button(self):
         source = (ROOT / "ios/UITests/PromptDraftRecoveryTests.swift").read_text()
@@ -1624,10 +1671,10 @@ class CIScopeTests(unittest.TestCase):
     def test_build_row_opens_once_by_name_after_settling_and_checks_the_destination(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         helper = source.split("private func openBuildSession(", 1)[1].split("\n    }", 1)[0]
-        self.assertEqual(helper.count(".press("), 1)
-        self.assertNotIn(".tap()", helper)
-        press = "row.press(forDuration: 0.15)"
-        before, after = helper.split(press, 1)
+        self.assertEqual(helper.count(".tap()"), 1)
+        self.assertNotIn(".press(", helper)
+        tap = "row.coordinate(withNormalizedOffset: target.titleOffset).tap()"
+        before, after = helper.split(tap, 1)
         self.assertIn('let rowID = "vapor.sessions.row.studio:studio-build"', before)
         self.assertIn('let actionsID = "ios.sessions.actions.studio:studio-build"', before)
         self.assertIn("let row = app.buttons[rowID]", before)
@@ -1640,7 +1687,7 @@ class CIScopeTests(unittest.TestCase):
         self.assertNotRegex(ready.split(") else {", 1)[0], r"(?:window|row|actions)\.(?:exists|isEnabled|frame)\b")
         self.assertIn("window.frame == target.window", ready)
         self.assertNotIn("tapSheetTarget(", helper)
-        self.assertNotIn(".coordinate(", helper)
+        self.assertEqual(helper.count(".coordinate("), 1)
         self.assertNotRegex(helper, r"(?m)^\s*(?:repeat\s*\{|while\b|for\s+\w+\s+in\b)")
         targets = (ROOT / "ios/UITests/TapTarget.swift").read_text()
         settle = targets.split("struct SettledSessionRow:", 1)[1].split("\n}", 1)[0]
@@ -1658,12 +1705,12 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(settle.count("read().flatMap(Self.init)"), 2)
         self.assertIn("current == previous", settle)
         self.assertNotIn(".tap()", settle)
-        tap = targets.split("func tapSheetTarget(", 1)[1].split("\n}", 1)[0]
-        self.assertIn("bounds.contains(frame)", tap)
-        self.assertIn("frame.divided(atDistance: 44, from: .minYEdge).slice", tap)
-        self.assertEqual(tap.count(".tap()"), 1)
-        self.assertLess(helper.index("app.frame.contains(sample.row)"), helper.index(press))
-        self.assertLess(helper.index(press), helper.index("heading.waitForExistence("))
+        sheet = targets.split("func tapSheetTarget(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("bounds.contains(frame)", sheet)
+        self.assertIn("frame.divided(atDistance: 44, from: .minYEdge).slice", sheet)
+        self.assertEqual(sheet.count(".tap()"), 1)
+        self.assertIn("app.frame.contains(sample.row)", before)
+        self.assertIn("heading.waitForExistence(timeout: 8)", after)
         self.assertLess(helper.index("heading.waitForExistence("), helper.index("heading.wait(for:"))
         self.assertIn('toEqual: "Current turn"', helper)
         self.assertIn('app.buttons["ios.preview.next"]', helper)
@@ -1746,12 +1793,18 @@ class CIScopeTests(unittest.TestCase):
         helper = source.split("private func enterReviewText(", 1)[1].split("\n    }", 1)[0]
         self.assertEqual(helper.count(".typeText("), 1)
         self.assertNotIn("while ", helper)
-        self.assertEqual(helper.count("typeOnce("), 3)  # Declaration and two disjoint parts.
-        actions = ["UIContinuousPathIntroductionView", "keyboard.waitForExistence", "field.typeText(input)",
+        self.assertEqual(helper.count("typeLetter("), 1)
+        self.assertEqual(helper.count("tapLetter("), 1)
+        self.assertEqual(helper.count("enterPromptKeys("), 1)
+        self.assertEqual(helper.count("received("), 4)
+        actions = ["UIContinuousPathIntroductionView", "keyboard.waitForExistence",
                    'NSPredicate(format: "value == %@", expected)', "XCTWaiter.wait(",
-                   "field.value as? String == expected", "toEqual: false", "typeOnce(first, expected: first)",
-                   "toEqual: true", "keyboard.exists", "hide.isHittable", "field.value as? String == first",
-                   "String(text.dropFirst())", "typeOnce(remaining, expected: text)",
+                   "field.value as? String == expected", "toEqual: false", "typeLetter(first, in: field)",
+                   "guard received(first)", "toEqual: true", "keyboard.exists", "hide.isHittable",
+                   "field.value as? String == first", "enterPromptKeys(String(text.dropFirst())",
+                   "tapLetter($0, on: keyboard)",
+                   "received(first + tail) && keyboard.exists && hide.exists && hide.isHittable && field.isHittable",
+                   "field.typeText(text)", "complete = received(text)", "guard complete else",
                    "XCTAssertEqual(field.value as? String, text"]
         positions = [helper.index(action) for action in actions]
         self.assertEqual(positions, sorted(positions))
@@ -1759,7 +1812,7 @@ class CIScopeTests(unittest.TestCase):
     def test_the_first_tab_letter_keeps_the_keyboard_and_guidance_in_place(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         edit = source.split("private func enterReviewText(", 1)[1].split("\n    }", 1)[0]
-        first, remaining = edit.split("typeOnce(first, expected: first)")
+        first, remaining = edit.split("guard received(first)")
         self.assertIn('app.staticTexts["vapor.panel.name-guidance"]', first)
         self.assertIn('app.buttons["vapor.form.hide-keyboard"]', first)
         self.assertIn("let height = guidance.frame.height", first)
@@ -1769,6 +1822,17 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("guidance.frame.height - height", checks)
         self.assertIn('checkpoint("ios-layout-name-focus"', checks)
         self.assertNotIn(".tap()", first.split("let keyboard =")[1] + remaining)
+
+    def test_tab_name_taps_only_the_named_software_key_once(self):
+        source = (ROOT / "ios/UITests/TapTarget.swift").read_text()
+        self.assertIn("func tapLetter(", source)
+        tap = source.split("func tapLetter(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("let key = keyboard.keys[letter]", tap)
+        self.assertIn(r"guard key.wait(for: \.isHittable, toEqual: true, timeout: 5) else", tap)
+        self.assertEqual(tap.count(".tap()"), 1)
+        self.assertLess(tap.index("guard key.wait("), tap.index("key.tap()"))
+        for fallback in (".typeKey(", ".typeText(", "coordinate(", "while ", "for "):
+            self.assertNotIn(fallback, tap)
 
     def test_debug_device_preview_does_not_use_simulator_only_helpers(self):
         # The simulator job compiles both the fixture and its caller. On a
@@ -2370,10 +2434,13 @@ class CIScopeTests(unittest.TestCase):
         tap = body.split("func tap(", 1)[1].split("\n        }", 1)[0]
         self.assertNotIn("app.swipe", body)
         self.assertNotIn(".tap()", tap)
-        self.assertIn('tapSheetTarget(button, in: app, identifier, briefPress: id == "confirm")', tap)
-        self.assertEqual(tap.count("tapSheetTarget("), 1)
-        for step in ("app.scrollViews.containing(.button", "revealTurnContent(", "button.isEnabled"):
-            self.assertLess(tap.index(step), tap.index("tapSheetTarget("))
+        self.assertNotIn("tapSheetTarget(", tap)
+        self.assertNotIn(".coordinate(", tap)
+        self.assertEqual(tap.count(".press("), 1)
+        for step in ("let button = app.buttons[identifier]", "app.scrollViews.containing(.button",
+                     "revealTurnContent(", "button.isEnabled", "assertSheetTarget(button, identifier)",
+                     "window.frame.contains(frame)", "app.state == .runningForeground"):
+            self.assertLess(tap.index(step), tap.index("button.press(forDuration: 0.15)"))
         self.assertIn('checkpoint("ios-turn-image-failed-', body)
         self.assertEqual(body.count('try tap("scan")'), 1)
         after = body.split('try tap("scan")', 1)[1].split('try review("sample")', 1)[0]
@@ -2826,6 +2893,55 @@ class CIScopeTests(unittest.TestCase):
                     else:
                         launch.assert_not_called()
 
+    def test_schedule_switch_repeats_only_the_timed_out_inventory_within_one_deadline(self):
+        import json
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        source = script.read_text()
+        plan = compile(source[:source.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        phone = "12345678-90AB-4CDE-8123-0123456789AB"
+        for case in ("ready", "again", "expired", "cancelled", "changed-owner", "not-booted", "error"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                output = Path(folder)
+                record = output / "runner.json"
+                record.write_text(json.dumps({"ownedSimulator": phone, "previewBuild": "Debug"}))
+                scope = {"__file__": str(script)}
+                with patch("sys.argv", [str(script), phone, folder, "draft-recovery"]):
+                    exec(plan, scope)
+                now = 0
+                probes = []
+
+                def inventory(device, timeout):
+                    nonlocal now
+                    self.assertEqual(device, phone)
+                    probes.append(timeout)
+                    if case == "error":
+                        raise subprocess.CalledProcessError(1, "simctl")
+                    if len(probes) == 1:
+                        now = 90 if case == "expired" else 49
+                        if case == "changed-owner":
+                            record.write_text("{}")
+                        raise subprocess.TimeoutExpired("simctl", timeout)
+                    if case == "again":
+                        raise subprocess.TimeoutExpired("simctl", timeout)
+                    now += 5
+                    return case != "not-booted"
+
+                scope.update(booted=inventory, print=lambda *a, **kw: None)
+                with patch("time.monotonic", lambda: now), patch("subprocess.run") as launch:
+                    launch.return_value.stdout = "com.apple.Preferences: 239"
+                    args = (phone, output, "draft-recovery", 90, lambda: not probes or case != "cancelled")
+                    if case == "ready":
+                        scope["switch_schedule_preview"](*args)
+                        launch.assert_called_once_with(
+                            ["xcrun", "simctl", "launch", phone, "com.apple.Preferences"],
+                            capture_output=True, text=True, timeout=36, check=True)
+                    else:
+                        with self.assertRaises((subprocess.SubprocessError, ValueError, TimeoutError)):
+                            scope["switch_schedule_preview"](*args)
+                        launch.assert_not_called()
+                    self.assertEqual(probes, [45, 41] if case in ("ready", "again", "not-booted") else [45])
+
     def test_first_launch_proves_offline_readiness_before_xctest_without_retrying(self):
         import json
         from unittest.mock import patch
@@ -3145,12 +3261,24 @@ class CIScopeTests(unittest.TestCase):
         timed_out = ("Failed to get background assertion for target app with pid 12609: "
                      "Timed out while acquiring background assertion.")
         cold = excerpt.replace(error, timed_out)
+        progress = excerpt.replace(error, (
+            "Failed to get launch progress for <XCUIApplicationImpl: 0x106bb64c0 town.vapor.ios at "
+            "/tmp/Debug-iphonesimulator/Vapor.app>: Timed out while requesting launch progress."
+        ))
+        self.assertEqual(parse(progress, cmd), ["PromptShareTests/" + link])
+        self.assertEqual(parse(progress, cmd, recovery=True), [])
         self.assertEqual(parse(excerpt, cmd), ["PromptShareTests/" + link])
         self.assertEqual(parse(cold, cmd), ["PromptShareTests/" + link])
         self.assertEqual(parse(cold, cmd, recovery=True), [])
         self.assertEqual(parse(cold, ["-only-testing:VaporIOSUITests/PromptShareTests"]), [])
         self.assertEqual(parse(excerpt, cmd, recovery=True), [])
         for changed in (excerpt.replace("Set Up", "Set Up\n t = 1.10s Open town.vapor.ios", 1),
+                        progress.replace("Vapor.app>", "Other.app>"),
+                        progress.replace("town.vapor.ios at", "other.app at"),
+                        progress.replace("Timed out while requesting launch progress.", "No failure details provided"),
+                        progress.replace("Launch town.vapor.ios", "Launch town.vapor.ios\n t = 1.20s Tap Share"),
+                        progress.replace("Launch town.vapor.ios", "Launch town.vapor.ios\n t = 2.20s Launch town.vapor.ios"),
+                        progress.replace("Set Up", "Set Up\n t = 1.10s Open town.vapor.ios", 1),
                         cold.replace("Tear Down", "Launch town.vapor.ios\n t = 1.17s Tear Down", 1),
                         cold.replace("Launch town.vapor.ios", "Launch town.vapor.ios\n t = 0.8s Tap Save"),
                         cold.replace("Timed out while acquiring background assertion.", "No failure details provided"),

@@ -118,7 +118,9 @@ func pressConfirmedButton(_ control: XCUIElement, in app: XCUIApplication, _ nam
 @MainActor
 func pressSheetSwitchOn(_ control: XCUIElement, in app: XCUIApplication, _ name: String,
                         file: StaticString = #filePath, line: UInt = #line) -> Bool {
-    pressSheetCenter(control, in: app, name, current: { true }, file: file, line: line) {
+    // A cold simulator reported a completed 150 ms press but left the
+    // switch off. Hold the same center for a quarter second, once.
+    pressSheetCenter(control, in: app, name, duration: 0.25, current: { true }, file: file, line: line) {
         guard let row = try? control.snapshot(), row.elementType == .switch,
               row.isEnabled, row.value as? String == "0" else { return nil }
         return row.frame
@@ -127,7 +129,8 @@ func pressSheetSwitchOn(_ control: XCUIElement, in app: XCUIApplication, _ name:
 
 @MainActor
 private func pressSheetCenter(_ control: XCUIElement, in app: XCUIApplication, _ name: String,
-                              current: () -> Bool, file: StaticString, line: UInt, read: () -> CGRect?) -> Bool {
+                              duration: TimeInterval = 0.15, current: () -> Bool, file: StaticString,
+                              line: UInt, read: () -> CGRect?) -> Bool {
     let window = app.windows.firstMatch
     func readyFrame() -> CGRect? {
         guard app.state == .runningForeground else { return nil }
@@ -144,7 +147,7 @@ private func pressSheetCenter(_ control: XCUIElement, in app: XCUIApplication, _
                 file: file, line: line)
         return false
     }
-    control.coordinate(withNormalizedOffset: point).press(forDuration: 0.15)
+    control.coordinate(withNormalizedOffset: point).press(forDuration: duration)
     return true
 }
 
@@ -175,6 +178,9 @@ struct SettledSessionRow: Equatable {
     let window: CGRect
     let row: CGRect
     private let actions: CGRect
+
+    // Use the middle of the 44-point title band even on a tall activity card.
+    var titleOffset: CGVector { CGVector(dx: 0.5, dy: 22 / row.height) }
 
     typealias Sample = (window: CGRect, row: CGRect, actions: CGRect)
 
@@ -247,6 +253,25 @@ func waitForSheetValue(_ expected: String, timeout: TimeInterval = 12,
         pause(delay)
     } while now() < poll.deadline
     return false
+}
+
+// Use the physical key and an explicit Shift for the initial capital.
+// This keeps the fixture's spelling independent of sentence capitalization.
+@MainActor
+func typeLetter(_ letter: String, in field: XCUIElement) {
+    let key = letter.lowercased()
+    field.typeKey(XCUIKeyboardKey(rawValue: key), modifierFlags: key == letter ? [] : .shift)
+}
+
+// A synthesized hardware event can finish without editing a focused field.
+// After the initial capital use the visible lowercase keys, one tap each.
+@MainActor
+func tapLetter(_ letter: String, on keyboard: XCUIElement) {
+    let key = keyboard.keys[letter]
+    guard key.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+        return XCTFail("Expected the \(letter) key on the visible keyboard.")
+    }
+    key.tap()
 }
 
 // Never retry a key, append a missing suffix or refocus after an interruption.

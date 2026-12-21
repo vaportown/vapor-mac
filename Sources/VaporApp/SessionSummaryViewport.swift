@@ -156,17 +156,15 @@ extension View {
         }
     }
 
-    func summaryDocument(_ store: PoolStore, grid: SessionSummaryCache.Grid? = nil) -> some View {
-        summaryDocument(store, grid: grid, renderWindow: nil)
-    }
-
-    func summaryDocument(_ store: PoolStore, grid: SessionSummaryCache.Grid? = nil, renderWindow: SessionRenderWindow?) -> some View {
+    func summaryDocument(_ store: PoolStore, grid: SessionSummaryCache.Grid? = nil,
+                         renderWindow: SessionRenderWindow? = nil, reading: Bool = false) -> some View {
         coordinateSpace(name: "summaryDocument")
             .backgroundPreferenceValue(SessionFrames.self) { frames in
                 // Offline displays and the synthetic scroll runner use the same
                 // rendering window. Only live stores can request summaries.
                 if store.allowConnections || renderWindow != nil {
-                    SessionSummaryViewport(store: store, frames: frames, grid: grid, renderWindow: renderWindow)
+                    SessionSummaryViewport(store: store, frames: frames, grid: grid, renderWindow: renderWindow,
+                                           reading: reading && grid == nil && renderWindow == nil)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
@@ -178,13 +176,15 @@ private struct SessionSummaryViewport: NSViewRepresentable {
     let frames: [String: CGRect]
     let grid: SessionSummaryCache.Grid?
     let renderWindow: SessionRenderWindow?
+    let reading: Bool
 
     func makeNSView(context: Context) -> Probe { Probe() }
     func updateNSView(_ view: Probe, context: Context) {
         view.store = store
-        if view.frames != frames || view.grid != grid || view.renderWindow !== renderWindow {
+        if view.frames != frames || view.grid != grid || view.renderWindow !== renderWindow || view.reading != reading {
             let updateMonitor = view.renderWindow !== renderWindow || (view.grid == nil) != (grid == nil)
             view.renderWindow = renderWindow
+            view.reading = reading
             view.changedGeometry = true
             view.grid = grid
             if updateMonitor { view.observeDrags() }
@@ -202,6 +202,8 @@ private struct SessionSummaryViewport: NSViewRepresentable {
         var frames: [String: CGRect] = [:]
         var grid: SessionSummaryCache.Grid?
         weak var renderWindow: SessionRenderWindow?
+        var reading = false
+        private var lastReading = false
         var changedGeometry = true
         private var lastGrid: SessionSummaryCache.Grid?
         private let surface = UUID()
@@ -256,10 +258,11 @@ private struct SessionSummaryViewport: NSViewRepresentable {
                 rect.intersection(clip).isEmpty ? nil : id
             })
             let active = clip.isEmpty ? nil : grid
-            guard last != ids || lastGrid != active || force else { return }
+            guard last != ids || lastGrid != active || lastReading != reading || force else { return }
             last = ids
             lastGrid = active
-            store.summaries.setVisible(ids, in: surface, grid: active)
+            lastReading = reading
+            store.summaries.setVisible(ids, in: surface, grid: active, reading: reading)
             store.summaries.update(store: store, force: force)
             force = false
         }
@@ -299,10 +302,53 @@ private struct SessionSummaryViewport: NSViewRepresentable {
 }
 
 #if DEBUG
+/// Only installed between a synthetic card press and the callback in which
+/// the editor first accepts input. Charge each CPU interval to the innermost
+/// scope. A display callback nested in AppKit splits the active scope too.
+@MainActor
+final class SessionOpenWork {
+    enum Stage: String {
+        case configure, viewport, card, gridBuild, gridApply, readerBuild, readerApply
+    }
+
+    struct Sample {
+        var calls: [String: Int] = [:]
+        var nanos: [String: UInt64] = [:]
+    }
+
+    private var totals = Sample()
+    private var active: Stage?
+    private var last: UInt64 = 0
+
+    private func accrue(to cpu: UInt64) {
+        if let active, cpu >= last { totals.nanos[active.rawValue, default: 0] += cpu - last }
+        last = cpu
+    }
+
+    func begin(_ stage: Stage, at cpu: UInt64 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) -> Stage? {
+        accrue(to: cpu)
+        let previous = active
+        active = stage
+        totals.calls[stage.rawValue, default: 0] += 1
+        return previous
+    }
+
+    func end(_ previous: Stage?, at cpu: UInt64 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) {
+        accrue(to: cpu)
+        active = previous
+    }
+
+    func sample(at cpu: UInt64) -> Sample {
+        accrue(to: cpu)
+        return totals
+    }
+}
+
 /// Active only during a synthetic session-list measurement.
 @MainActor
 final class SessionGridMeasurement {
     static var active: SessionGridMeasurement?
+    var opening: SessionOpenWork?
     var avatarMounts = 0
     var rebinds = 0
     var membershipScans = 0

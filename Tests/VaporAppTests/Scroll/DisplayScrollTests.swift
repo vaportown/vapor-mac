@@ -816,7 +816,9 @@ final class DisplayScrollTests: XCTestCase {
         XCTAssertEqual(SessionDisplay(task(0, headline: updated)).progress, updated)
         let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         var windowModel: MainWindowModel?
-        let host = NSHostingView(rootView: SnapshotRenderer.makeMainWindow(store: store) { model, _ in windowModel = model })
+        let host = NSHostingView(rootView: SnapshotRenderer.makeMainWindow(store: store, compatibility: true) { model, _ in
+            windowModel = model
+        })
         let model = try XCTUnwrap(windowModel)
         // The paired cadence measurement moves the same one-column rows in every run.
         model.chooseDensity(.list)
@@ -891,6 +893,8 @@ final class DisplayScrollTests: XCTestCase {
         receipt["maximumDisplayHz"] = display.maximumFramesPerSecond
         receipt["requestedHz"] = cadence.hz
         receipt["readerVersion"] = 1
+        receipt["sceneVersion"] = 2
+        receipt["gridRenderer"] = "compatibility"
         receipt["measuredIntervalsMs"] = samples
         receipt["mainThreadMs"] = probe.mainThreadMs
 #if DEBUG
@@ -1044,7 +1048,8 @@ final class DisplayScrollTests: XCTestCase {
             panel.orderFrontRegardless()
             let deadline = ContinuousClock.now + .seconds(3)
             let expectedLinks = linked ? 10 + TaskPresentation.recentLimit : 0
-            while (!panel.isPresented(on: display) || MenuScrollFixture.linkCount(in: menu) != expectedLinks),
+            while (!panel.isPresented(on: display) || MenuScrollFixture.linkCount(in: menu) != expectedLinks
+                || MenuScrollFixture.paintedRows(in: menu).isEmpty),
                   ContinuousClock.now < deadline {
                 deliverAppEvents()
                 try await Task.sleep(for: .milliseconds(25))
@@ -1055,6 +1060,10 @@ final class DisplayScrollTests: XCTestCase {
                 ($0.documentView?.frame.height ?? 0) > $0.bounds.height + 200
             })
             XCTAssertEqual(MenuScrollFixture.linkCount(in: menu), expectedLinks)
+            let rows = MenuScrollFixture.paintedRows(in: menu)
+            let names = rows.compactMap { $0.slots["menu.title"] }
+            XCTAssertFalse(names.isEmpty, "The normal menu must actually paint its session surfaces.")
+            if !linked { XCTAssertTrue(rows.contains { $0.slots["menu.provider"]?.artwork != nil }) }
             let pass = try MenuWheelPass(scroll: list, hz: cadence.hz)
             let driver = menu.displayLink(target: pass, selector: #selector(MenuWheelPass.tick))
             driver.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
@@ -1078,6 +1087,12 @@ final class DisplayScrollTests: XCTestCase {
             XCTAssertEqual(pass.timings.mainThreadMs.count, pass.intervals.count)
             result["visibleThroughout"] = pass.visible
             result["links"] = expectedLinks
+            let returned = MenuScrollFixture.paintedRows(in: menu)
+            let retained = returned.compactMap { $0.slots["menu.title"] }.filter { title in
+                names.contains { $0 === title }
+            }.count
+            result["menuScene"] = ["before": names.count, "after": returned.count, "retainedTitles": retained]
+            XCTAssertGreaterThan(retained, 0, "The menu discarded every title during a round trip")
             receipt[key] = result
             try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys]).write(to: output, options: .atomic)
             XCTAssertEqual(pass.intervals.count, 2 * cadence.hz)
@@ -1115,6 +1130,8 @@ final class DisplayScrollTests: XCTestCase {
         window.setContentSize(ReaderDisplayPass.size)
         window.setFrameOrigin(NSPoint(x: display.visibleFrame.midX - window.frame.width / 2,
                                       y: display.visibleFrame.midY - window.frame.height / 2))
+        // Keep the existing native scroll views and nine interactive URLs
+        // as a separate control. The retained surface follows in this window.
         let reader = try ReaderDisplayPass(window: window, cadence: cadence)
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
@@ -1142,6 +1159,18 @@ final class DisplayScrollTests: XCTestCase {
         let result = try await reader.receipt()
         XCTAssertEqual(result["visibleThroughout"] as? Bool, true)
         receipt["reader"] = result
+        window.contentView = nil
+        deliverAppEvents()
+        receipt["sceneReader"] = try await VaporSceneDisplayPass.measure(
+            window: window, display: display, cadence: cadence, deliver: deliverAppEvents
+        )
+        try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys])
+            .write(to: output, options: .atomic)
+        window.contentView = nil
+        deliverAppEvents()
+        receipt["sceneWindow"] = try await VaporSceneWindowPass.measure(
+            window: window, display: display, cadence: cadence, deliver: deliverAppEvents
+        )
         try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys])
             .write(to: output, options: .atomic)
     }

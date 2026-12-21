@@ -12,6 +12,7 @@ struct SessionDetailView: View {
     let task: TaskRecord
     @Bindable var store: PoolStore
     @Bindable var model: MainWindowModel
+    var showDetails = false
 
     /// Return in the grid moves keyboard focus here.
     @FocusState private var hasFocus: Bool
@@ -109,7 +110,7 @@ struct SessionDetailView: View {
                 }
                 // Keep the actions that grant access or start work out of
                 // the reply path. Existing tabs and requests stay above.
-                SessionDisclosure("Session details", identifier: "vapor.session.details") {
+                SessionDisclosure("Session details", identifier: "vapor.session.details", open: showDetails) {
                     SessionDetailSection {
                         if let mount = inputMount, store.isMainWindowOpen,
                            let service = SessionPhoneAccess.local(store, task, mount, visible: {
@@ -634,9 +635,10 @@ private struct SessionDisclosure<Content: View>: View {
     @ViewBuilder let content: () -> Content
     @State private var expanded = false
 
-    init(_ title: String, identifier: String, @ViewBuilder content: @escaping () -> Content) {
+    init(_ title: String, identifier: String, open: Bool = false, @ViewBuilder content: @escaping () -> Content) {
         self.title = title
         self.identifier = identifier
+        _expanded = State(initialValue: open)
         self.content = content
     }
 
@@ -688,7 +690,7 @@ struct SessionHeaderView: View {
                 .privacySensitive()
                 .accessibilityIdentifier("vapor.main.detail.title")
                 .summaryRow(task)
-                .summaryDocument(store)
+                .summaryDocument(store, reading: true)
 
             OpenInRexButton(task: task, store: store)
                 .accessibilityIdentifier("vapor.panel.rex")

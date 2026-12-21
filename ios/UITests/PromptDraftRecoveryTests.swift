@@ -51,8 +51,8 @@ final class PromptDraftRecoveryTests: XCTestCase {
             keyboardIntroduction.buttons["Continue"].tap()
         }
         if meeting {
-            // One cold run delivered only "s" and lost the keyboard. Confirm
-            // each edit before sending the next one to this same prompt.
+            // Use Shift for the capital, then the visible keyboard. During
+            // hardware-only entry the simulator hid the keyboard after “Samp”.
             let keyboard = app.keyboards.firstMatch
             let hide = app.buttons["Hide keyboard"]
             guard keyboard.waitForExistence(timeout: 5), waitForToolbarButton(hide, in: app, timeout: 5) else {
@@ -60,9 +60,15 @@ final class PromptDraftRecoveryTests: XCTestCase {
                 XCTFail("Expected the keyboard and Hide keyboard before entering the meeting draft.")
                 return app
             }
-            let complete = enterPromptKeys(writing, type: { prompt.typeText($0) }) { prefix in
-                guard waitForPromptValue(prefix, in: prompt) else { return false }
-                return prefix == writing || (keyboard.exists && hide.exists)
+            let complete = enterPromptKeys(writing, type: { key in
+                if key == key.lowercased() {
+                    tapLetter(key, on: keyboard)
+                } else {
+                    typeLetter(key, in: prompt)
+                }
+            }) { prefix in
+                guard waitForPromptValue(prefix, in: prompt), app.state == .runningForeground else { return false }
+                return prefix == writing || (keyboard.exists && hide.exists && hide.isHittable)
             }
             guard complete else {
                 capture("ios-meeting-key", in: app)
@@ -104,15 +110,22 @@ final class PromptDraftRecoveryTests: XCTestCase {
 
     // Typing has already confirmed focus and the sample. The keyboard can close
     // before XCTest returns from waiting for the edit. Never refocus or retype.
-    private func dismissDraftKeyboard(in app: XCUIApplication) {
+    private func dismissDraftKeyboard(in app: XCUIApplication, retaining draft: String = "sample") {
         let hide = app.buttons["Hide keyboard"]
         let keyboard = app.keyboards.firstMatch
         let prompt = app.textViews["vapor.compose.prompt"]
         if hide.exists || keyboard.exists, waitForToolbarButton(hide, in: app, timeout: 5), hide.exists {
-            hide.tap()
+            // A quick tap left the accessory open after the last keystroke.
+            // Confirm the draft at the settled button before one press.
+            guard pressConfirmedButton(hide, in: app, "Hide keyboard", current: {
+                prompt.exists && prompt.value as? String == draft
+            }) else {
+                capture("ios-draft-keyboard-target", in: app)
+                return
+            }
         }
         guard keyboard.waitForNonExistence(timeout: 8), hide.waitForNonExistence(timeout: 5),
-              app.state == .runningForeground, prompt.exists, prompt.value as? String == "sample",
+              app.state == .runningForeground, prompt.exists, prompt.value as? String == draft,
               !keyboard.exists, !hide.exists else {
             capture("ios-draft-keyboard", in: app)
             return XCTFail("Expected the original sample draft with the keyboard and its toolbar dismissed.")
@@ -171,7 +184,8 @@ final class PromptDraftRecoveryTests: XCTestCase {
     // spec[verify writing.meeting.recovery]
     func testInterruptedMeetingSaveOpensTheReviewedTranscriptAndPreservesPrompt() {
         addTeardownBlock { try QuestionFrame.endGroup(startingAt: "ios-notes-recovered") }
-        let app = newSession(meeting: true)
+        let draft = "Sample"
+        let app = newSession(meeting: true, writing: draft)
         // Hold the same screen through the host's capture on the owned simulator.
         // Other draft tests and failure diagnostics still use the app screenshot.
         func captureNote(_ name: String, onScreen: () -> Bool) {
@@ -196,7 +210,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         let first = "Pat opened the call. Ana reviewed the build."
         let full = first + " Jae closed the call."
         let prompt = app.textViews["vapor.compose.prompt"]
-        dismissDraftKeyboard(in: app)
+        dismissDraftKeyboard(in: app, retaining: draft)
         func tap(_ id: String) {
             let button = app.buttons[id]
             XCTAssertTrue(button.waitForExistence(timeout: 6), id)
@@ -227,8 +241,8 @@ final class PromptDraftRecoveryTests: XCTestCase {
         app.terminate()
         app.launch()
         openDraftAfterLaunch(in: app)
-        XCTAssertEqual(prompt.value as? String, "sample")
-        dismissDraftKeyboard(in: app)
+        XCTAssertEqual(prompt.value as? String, draft)
+        dismissDraftKeyboard(in: app, retaining: draft)
         XCTAssertFalse(status.exists)
         XCTAssertTrue(interrupted.waitForExistence(timeout: 6))
         XCTAssertEqual(interrupted.label, "Recording was interrupted. Review the transcript for gaps before saving.")
@@ -247,7 +261,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         tap("vapor.notes.save")
         let retry = app.buttons["vapor.notes.save"]
         XCTAssertTrue(retry.wait(for: \.label, toEqual: "Retry save and open", timeout: 6))
-        XCTAssertEqual(prompt.value as? String, "sample")
+        XCTAssertEqual(prompt.value as? String, draft)
         captureNote("ios-notes-interrupted") { retry.label == "Retry save and open" }
         tap("vapor.notes.save")
         // The list of notes stays behind the opened note, disabled. Read the note itself.
@@ -291,7 +305,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertTrue(compose.waitForExistence(timeout: 6))
         tapSheetTarget(compose, in: app, "New session")
         XCTAssertTrue(prompt.waitForExistence(timeout: 6))
-        XCTAssertEqual(prompt.value as? String, "sample")
+        XCTAssertEqual(prompt.value as? String, draft)
         XCTAssertFalse(app.buttons["vapor.meeting.save"].exists)
 
         app.terminate()
@@ -300,7 +314,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertTrue(app.buttons["vapor.sessions.row.studio:studio-review"].waitForExistence(timeout: 10))
         XCTAssertFalse(build.exists)
         openDraftAfterLaunch(in: app)
-        dismissDraftKeyboard(in: app)
+        dismissDraftKeyboard(in: app, retaining: draft)
         let library = app.buttons["vapor.notes.library"]
         let guidance = app.staticTexts["To read saved notes, choose an online device in the prompt’s Computer menu."]
         func recover() {
@@ -316,7 +330,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
             XCTAssertEqual(duration.value as? String, "1:02:30")
             XCTAssertEqual(shown("Recorded in").value as? String, "iPhone")
             XCTAssertFalse(app.staticTexts["A different meeting."].exists)
-            XCTAssertEqual(prompt.value as? String, "sample")
+            XCTAssertEqual(prompt.value as? String, draft)
         }
         recover()
         captureNote("ios-notes-removed") { app.staticTexts[full].exists && !app.staticTexts["A different meeting."].exists }
@@ -343,7 +357,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
             XCTAssertTrue(app.buttons["vapor.notes.dismiss"].waitForNonExistence(timeout: 5))
             XCTAssertFalse(app.staticTexts[full].exists)
             XCTAssertFalse(notes.firstMatch.exists)
-            XCTAssertEqual(prompt.value as? String, "sample")
+            XCTAssertEqual(prompt.value as? String, draft)
         }
         choose("ios.target.auto", "Auto")
         XCTAssertFalse(library.exists)

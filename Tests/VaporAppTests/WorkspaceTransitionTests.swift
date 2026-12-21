@@ -10,7 +10,7 @@ import XCTest
 @MainActor
 final class WorkspaceTransitionTests: XCTestCase {
     // spec[ref session.panel.open] spec[ref session.grid.layout]
-    func testOpeningAndClosingAReaderChangesTheGridDocumentWidthOnce() async throws {
+    func testOpeningAndClosingTheCompatibilityReaderChangesTheGridDocumentWidthOnce() async throws {
         let app = NSApplication.shared
         let prior = app.activationPolicy()
         _ = app.setActivationPolicy(.prohibited)

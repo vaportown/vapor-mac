@@ -53,7 +53,7 @@ final class SessionGridWheelTests: XCTestCase {
     }
 
     // spec[verify session.grid.layout]
-    func testFirstFlickAndMomentumReachTheViewportWithoutProbingCards() async throws {
+    func testCompatibilityGridFlickAndMomentumReachTheViewportWithoutProbingCards() async throws {
         _ = NSApplication.shared
         for size in [MainWindowMetrics.compactPreviewSize, CGSize(width: 1_378, height: 934)] {
             let now: UInt64 = 1_799_222_400
@@ -70,7 +70,7 @@ final class SessionGridWheelTests: XCTestCase {
             SessionGridMeasurement.active = measurement
             defer { SessionGridMeasurement.active = previous }
             #endif
-            let host = NSHostingView(rootView: SnapshotRenderer.makeMainWindow(store: store))
+            let host = NSHostingView(rootView: SnapshotRenderer.makeMainWindow(store: store, compatibility: true))
             host.sizingOptions = []
             let window = FixtureWindow(contentRect: NSRect(origin: .zero, size: size),
                                        styleMask: .borderless, backing: .buffered, defer: false)
@@ -119,7 +119,7 @@ final class SessionGridWheelTests: XCTestCase {
     }
 
     // spec[ref session.timeline.chapter-reader]
-    func testSessionReaderRoutesTheWheelPastLinkedTextAndKeepsSelection() async throws {
+    func testCompatibilityReaderRoutesTheWheelPastLinkedTextAndKeepsSelection() async throws {
         _ = NSApplication.shared.setActivationPolicy(.prohibited)
         guard NSApp.activationPolicy() == .prohibited else { return XCTFail("Expected an offscreen reader") }
         let text = "Review https://example.invalid/build/123 on the test phone."

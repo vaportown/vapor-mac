@@ -32,6 +32,17 @@ enum MenuScrollFixture {
         return view.subviews.reduce(0) { $0 + linkCount(in: $1) }
     }
 
+    /// Observe the presented surfaces without forcing a frame during the display test.
+    static func paintedRows(in view: NSView) -> [VaporSceneView] {
+        if let surface = view as? VaporSceneView {
+            guard !surface.isHiddenOrHasHiddenAncestor, let title = surface.slots["menu.title"],
+                  title.layout != nil, surface.slots["menu.mark"]?.artwork != nil,
+                  !title.clip.frame.intersection(surface.visibleRect).intersection(surface.bounds).isEmpty else { return [] }
+            return [surface]
+        }
+        return view.subviews.flatMap { paintedRows(in: $0) }
+    }
+
     static func host(linked: Bool = false, closed: Int = 20) -> NSView {
         let host = NSHostingView(rootView: SnapshotRenderer.makeRoot(store: store(linked: linked, closed: closed)))
         host.sizingOptions = []
@@ -47,9 +58,9 @@ struct ReaderScrollFixture {
     let replies: [SessionSummary]
     let store: PoolStore
 
-    init(linkedReply: Bool = false) throws {
+    init(linkedReply: Bool = false, firstCaption: String? = nil) throws {
         tasks = (0..<100).map { Self.row($0, "Reading files") }
-        replies = try Self.readerReplies(tasks[0], linked: linkedReply)
+        replies = try Self.readerReplies(tasks[0], linked: linkedReply, firstCaption: firstCaption)
         store = SnapshotRenderer.makeStore(nowSecs: Self.now, tasks: tasks)
     }
 
@@ -65,16 +76,18 @@ struct ReaderScrollFixture {
                           ])] : [:])
     }
 
-    private static func readerReplies(_ task: TaskRecord, linked: Bool) throws -> [SessionSummary] {
+    private static func readerReplies(_ task: TaskRecord, linked: Bool, firstCaption: String?) throws -> [SessionSummary] {
         let features = DaemonFeatures(version: "fixture",
             features: ["history-session-summaries-v2", "history-reply-excerpt-v1"], host: "studio")
         let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task], features: features, local: true))
         let trail = try XCTUnwrap(request.tasks.first?.trailID)
         let session = try XCTUnwrap(task.sessionId)
         let chapter = (1...8).map { step in
-            """
+            let address = "https://example.invalid/build/\(step)"
+            let link = step == 1 ? firstCaption.map { "[\($0)](\(address))" } ?? address : address
+            return """
             Checked build \(step) against the previous release on the test phone.
-            Opened https://example.invalid/build/\(step) and verified both controls.
+            Opened \(link) and verified both controls.
             Recorded each difference and checked the saved record after the device came back online.
             """
         }.joined(separator: "\n\n")

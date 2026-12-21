@@ -51,60 +51,163 @@ def list_passes(pairs, n, edits):
             "On edit": [pairs[i] for i in edits]}
 
 
-def reader_rows(view, pairs):
-    start = view["firstWheelIndex"]
-    wheel = pairs[start:]
-    return {"Reader from selection": pairs, "Reader wheel": wheel,
-            "Reader wheel and reply": [wheel[i] for i in view["wheelReplyIndices"]]}
+def reader_rows(view, pairs, name="Reader"):
+    wheel = pairs[view["firstWheelIndex"]:]
+    return {f"{name} from selection": pairs, f"{name} wheel": wheel,
+            f"{name} wheel and reply": [wheel[i] for i in view["wheelReplyIndices"]]}
 
 
-def reader_passes(sample, hz, n):
-    view = sample.get("reader")
-    require(type(sample.get("readerVersion")) is int and sample["readerVersion"] == 1 and
-            isinstance(view, dict) and view.get("visibleThroughout") is True and
-            view.get("presentationMeasured") is False and view.get("targetHz") == 120 and
-            view.get("requestedHz") == hz and view.get("rows") == 100 and view.get("links") == 9,
-            "visible reader")
+def series(view, key, count):
+    values = view.get(key)
+    require(isinstance(values, list) and len(values) == count and
+            all(type(x) in (int, float) and math.isfinite(x) and x >= 0 for x in values), key)
+    return values
+
+
+def check_display(view, hz, name):
+    require(isinstance(view, dict) and view.get("visibleThroughout") is True and
+            view.get("targetHz") == 120 and view.get("requestedHz") == hz and
+            view.get("rows") == 100, f"visible {name}")
+    idle = series(view, "idleIntervalsMs", 24)
+    rate = view.get("idleHz")
+    require(min(idle) > 0 and type(rate) in (int, float) and math.isfinite(rate) and
+            math.isclose(rate, 24_000 / sum(idle)), f"{name} idle rate")
+    estimate = hz == 120 and math.floor(rate + .5) == 120
+    require(view.get("deadlineStatus") == ("estimate" if estimate else "unscored"), f"{name} deadline status")
+
+
+def reader_passes(view, hz, n, retained=0):
+    check_display(view, hz, "reader")
+    require(view.get("presentationMeasured") is False and "presentations" not in view, "visible reader")
     start = view.get("firstWheelIndex")
     require(type(start) is int and start >= 2, "first wheel")
     pairs = timings(view, start + n)
     moves = targets(view)
-
-    def samples(key, count):
-        values = view.get(key)
-        require(isinstance(values, list) and len(values) == count and
-                all(type(x) in (int, float) and math.isfinite(x) and x >= 0 for x in values), key)
-        return values
-
-    idle = samples("idleIntervalsMs", 24)
-    rate = view.get("idleHz")
-    require(min(idle) > 0 and type(rate) in (int, float) and math.isfinite(rate) and
-            math.isclose(rate, 24_000 / sum(idle)), "reader idle rate")
-    estimate = hz == 120 and math.floor(rate + .5) == 120
-    require(view.get("deadlineStatus") == ("estimate" if estimate else "unscored"), "reader deadline status")
+    if retained:
+        require(view.get("renderer") == "retained" and view.get("origin") == "tail" and
+                view.get("chapterStartVerified") is True and view.get("latestReplyVerified") is True and
+                start == 2, "retained reader content")
+        counts = {"sourceLinks": 9, "links": 0}
+        if retained == 2:
+            counts.update(links=9, actionsVerified=9, chapterProjections=1, replyProjections=17)
+            require(view.get("staleActionRejected") is True, "retired link action")
+        require(all(type(view.get(key)) is int and view[key] == count for key, count in counts.items()),
+                "retained reader links and projections")
+        frames = series(view, "frameCostMs", n + start)
+        reflows = series(view, "layerReflows", n + start)
+        require(all(type(x) is int for x in reflows), "retained text layout counts")
+        heights = series(view, "chapterHeights", n + 1)
+        require(max(heights) == min(heights), "stable chapter height")
+        view = dict(view, documentHeights=heights)
+    else:
+        require(view.get("links") == 9, "visible reader")
+        frames = [0] * len(moves)
     edits = [(i * n + 15) // 16 - 1 for i in range(1, 17)]
     require(view.get("wheelReplyIndices") == edits and all(type(i) is int for i in view["wheelReplyIndices"]),
             "reader reply positions")
-    replies = samples("replyCostMs", 17)
-    wheels = samples("wheelCostMs", n).copy()
+    replies = series(view, "replyCostMs", 17)
+    wheels = series(view, "wheelCostMs", n).copy()
     selection = view.get("selectionCostMs")
-    require(type(selection) in (float, int) and 0 <= selection <= moves[0][1], "selection cost")
-    require(replies[0] <= moves[1][1], "first reply cost")
+    require(type(selection) in (float, int) and 0 <= selection <= moves[0][1] - frames[0], "selection cost")
+    require(replies[0] + frames[1] <= moves[1][1], "first reply cost")
     for i, cost in zip(edits, replies[1:]):
         wheels[i] += cost
-    require(all(cost <= moves[start + i][1] + .0001 for i, cost in enumerate(wheels)),
+    require(all(cost + frames[i] <= moves[i][1] + .0001 for i, cost in enumerate(wheels, start)),
             "reader operation cost")
-    grid = samples("gridPositions", n + 1)
+    grid = series(view, "gridPositions", n + 1)
     require(max(grid) == min(grid), "stationary grid")
     require("documentHeights" in view and "afterInput" in view, "reader geometry")
     check_sweep(view, n, "reader")
     pos, heights = view["positions"], view["documentHeights"]
     require(min(heights) > 360 and max(heights) - min(heights) <= 1 and pos[0] == 0 and
             all(abs(y - min(i, n - i) * 720 // n) <= 1 for i, y in enumerate(pos)) and
-            all(abs(a - b) <= 1 for a, b in zip(pos[1:], view["afterInput"])) and
+            all(abs(a - b) <= (0 if retained else 1) for a, b in zip(pos[1:], view["afterInput"])) and
             all((b > a if i < n // 2 else b < a) for i, (a, b) in enumerate(zip(pos, pos[1:]))),
             "reader continuity")
-    return reader_rows(view, pairs)
+    return reader_rows(view, pairs, "Retained" if retained else "Reader")
+
+
+def window_rows(view, pairs):
+    ready, draft, first = (view[k] for k in ("editorReadyIndex", "draftRenderedIndex", "firstWheelIndex"))
+    return {"Window to editor": pairs[:ready], "Window typing": pairs[ready:draft],
+            "Window live reply": pairs[draft:first], "Window grid burst": pairs[first:]}
+
+
+OUTCOMES = ("displayed", "dropped", "expired", "native")
+
+
+def check_presentations(view):
+    if "presentations" not in view:
+        require(view.get("presentationMeasured") is False, "missing presentation records")
+        return
+
+    def finite(t):
+        return type(t) in (int, float) and math.isfinite(t)
+
+    trace = view["presentations"]
+    end = sum(view["measuredIntervalsMs"])
+    require(isinstance(trace, dict) and type(trace.get("version")) is int and trace["version"] == 1 and
+            finite(trace.get("captureEndMs")) and trace["captureEndMs"] + .0001 >= end and
+            isinstance(trace.get("surfaces"), list), "presentation capture")
+    roles = set()
+    measured = False
+    for index, surface in enumerate(trace["surfaces"], 1):
+        require(isinstance(surface, dict) and type(surface.get("id")) is int and surface["id"] == index and
+                surface.get("role") in ("grid", "reader") and finite(surface.get("attachedAtMs")) and
+                surface["attachedAtMs"] <= end + .0001 and isinstance(surface.get("frames"), list),
+                "presentation surface")
+        roles.add(surface["role"])
+        seen = set()
+        for frame in surface["frames"]:
+            require(isinstance(frame, dict) and frame.get("outcome") in OUTCOMES and
+                    type(frame.get("revision")) is int and 0 <= frame["revision"] < 2**64, "presentation frame")
+            request, draw = frame.get("requestedAtMs"), frame.get("drawnAtMs")
+            require(finite(request) and finite(draw) and 0 <= request <= end + .0001 and
+                    request <= draw <= trace["captureEndMs"], "presentation interval")
+            key = (request, draw, frame["revision"])
+            require(key not in seen, "duplicate presentation outcome")
+            seen.add(key)
+            if frame["outcome"] != "native" or "targetAtMs" in frame:
+                require(finite(frame.get("targetAtMs")), "presentation target")
+            if frame["outcome"] == "displayed":
+                shown = frame.get("displayedAtMs")
+                require(finite(shown) and draw <= shown <= trace["captureEndMs"], "presentation time")
+                measured = True
+            else:
+                require("displayedAtMs" not in frame, "unexpected presentation time")
+    require(roles == {"reader", "grid"} and view.get("presentationMeasured") is measured, "presentation coverage")
+
+
+def window_passes(view, hz):
+    check_display(view, hz, "sessions window")
+    require(view.get("renderer") == "sessions-window" and type(view.get("hostReads")) is int and
+            view["hostReads"] == 1 and type(view.get("submissions")) is int and view["submissions"] == 0,
+            "sessions window input")
+    icons, states, pulses = view.get("icons"), view.get("states"), view.get("activePulses")
+    require(isinstance(icons, list) and "chip" in icons and "provider" in icons and
+            ("mark" in icons or "avatar" in icons) and isinstance(states, list) and
+            "launching" in states and "needsYou" in states and type(pulses) is int and
+            0 <= pulses <= view["rows"], "sessions window artwork")
+    ready, draft, first = (view.get(k) for k in ("editorReadyIndex", "draftRenderedIndex", "firstWheelIndex"))
+    actions = view.get("actions")
+    require(all(type(i) is int for i in (ready, draft, first)) and 0 < ready < draft < first and
+            isinstance(actions, list) and len(actions) == first + 24, "sessions window stages")
+    require(actions == ["select"] + ["mount"] * (ready - 1) + ["type"] + ["edit"] * (draft - ready - 1)
+            + ["reply"] + ["read"] * (first - draft - 1) + ["down"] * 12 + ["back"] * 12,
+            "sessions window actions")
+    pairs = timings(view, len(actions))
+    check_presentations(view)
+    moves = targets(view)
+    for key, index in (("selectionCostMs", 0), ("typingCostMs", ready), ("replyCostMs", draft)):
+        cost = view.get(key)
+        require(type(cost) in (float, int) and 0 <= cost <= moves[index][1], key)
+    positions = series(view, "positions", 25)
+    require(all(abs(y - positions[0] - 15 * min(i, 24 - i)) <= 1 for i, y in enumerate(positions)),
+            "sessions window reversal")
+    lag = view.get("clipLagIndices")
+    require(isinstance(lag, list) and all(type(i) is int and 1 <= i <= 24 for i in lag) and
+            lag == sorted(set(lag)), "sessions window clip lag")
+    return window_rows(view, pairs)
 
 
 def passes(sample, hz):
@@ -124,8 +227,17 @@ def passes(sample, hz):
     edits = [2 * n + (i * n + 15) // 16 - 1 for i in range(1, 17)]
     require(sample.get("updateSampleIndices") == edits, "update positions")
     result = list_passes(pairs, n, edits)
+    reader = sample.get("reader")
     if "readerVersion" in sample or "reader" in sample:
-        result.update(reader_passes(sample, hz, n))
+        require(type(sample.get("readerVersion")) is int and sample["readerVersion"] == 1, "reader version")
+        result.update(reader_passes(reader, hz, n))
+    if (any(key in sample for key in ("sceneVersion", "sceneReader", "sceneWindow", "gridRenderer")) or
+            isinstance(reader, dict) and "renderer" in reader):
+        require(type(sample.get("sceneVersion")) is int and sample["sceneVersion"] in (1, 2) and
+                sample.get("gridRenderer") == "compatibility" and isinstance(reader, dict) and
+                reader.get("renderer") == "compatibility", "scene version and compatibility workload")
+        result.update(reader_passes(sample.get("sceneReader"), hz, n, retained=sample["sceneVersion"]))
+        result.update(window_passes(sample.get("sceneWindow"), hz))
     for key, label in MENUS:
         view = sample.get(key)
         require(isinstance(view, dict) and view.get("visibleThroughout") is True and
@@ -177,6 +289,9 @@ def target_passes(sample, hz):
     rows = list_passes(targets(sample), max(2 * hz, 16), sample["updateSampleIndices"])
     if "reader" in sample:
         rows.update(reader_rows(sample["reader"], targets(sample["reader"])))
+    if "sceneVersion" in sample:
+        rows.update(reader_rows(sample["sceneReader"], targets(sample["sceneReader"]), "Retained"))
+        rows.update(window_rows(sample["sceneWindow"], targets(sample["sceneWindow"])))
     rows.update({label: targets(sample[key]) for key, label in MENUS})
     return rows
 
@@ -211,12 +326,20 @@ def target_summary(groups, hz):
     return lines
 
 
+def estimate(view):
+    if view["deadlineStatus"] != "estimate":
+        return "Unscored"
+    moves = targets(view)
+    return f"{sum(cost >= lead for lead, cost, _ in moves)}/{len(moves)}"
+
+
 def reader_summary(groups):
     runs = [run for _, samples in groups for run in samples]
     if not any("reader" in run for run in runs):
         return []
     require(all("reader" in run and "configuration" in run for run in runs), "mixed reader coverage")
-    lines = ["", "### Session reader", "",
+    name = "Compatibility grid and session reader" if "sceneVersion" in runs[0] else "Session reader"
+    lines = ["", f"### {name}", "",
              "A reply follows selection on the next callback. First wheel includes time waiting for nine links. "
              "Call costs cover synchronous work. The callback table includes the enclosing work.",
              "The 120 Hz estimate counts operations returning at or past the predicted display target. "
@@ -230,11 +353,83 @@ def reader_summary(groups):
             values = [view["idleHz"], view["selectionCostMs"], view["replyCostMs"][0],
                       sum(view["measuredIntervalsMs"][:start]), percentile(view["wheelCostMs"], .95),
                       percentile(view["replyCostMs"][1:], .95)]
-            score = "Unscored"
-            if view["deadlineStatus"] == "estimate":
-                moves = targets(view)
-                score = f"{sum(cost >= lead for lead, cost, _ in moves)}/{len(moves)}"
+            score = estimate(view)
             lines.append("| " + " | ".join([f"{group} {index}", *(f"{v:.2f}" for v in values), score]) + " |")
+    return lines
+
+
+def presentation_summary(groups):
+    lines = ["", "### Sessions window drawable outcomes", "",
+             "Observation starts when the test finds each surface and can miss its first frame. "
+             "Only displayed Metal drawables contribute to latency. Native draws have no presentation time. "
+             "These samples cannot establish the whole window’s frame rate or click-to-visible latency.",
+             "", "| Process | Surface | Observing from ms | Revision range | Displayed | Dropped | Expired | Native | "
+             "Request to display p50 ms | p95 ms | Worst ms | Draw to display p95 ms |",
+             "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    for group, samples in groups:
+        for index, sample in enumerate(samples, 1):
+            for surface in sample["sceneWindow"]["presentations"]["surfaces"]:
+                frames = surface["frames"]
+                revisions = [f["revision"] for f in frames]
+                span = f"{min(revisions)}–{max(revisions)}" if revisions else "n/a"
+                counts = [sum(f["outcome"] == outcome for f in frames) for outcome in OUTCOMES]
+                shown = [f for f in frames if f["outcome"] == "displayed"]
+                times = ["n/a"] * 4
+                if shown:
+                    request = [f["displayedAtMs"] - f["requestedAtMs"] for f in shown]
+                    draw = [f["displayedAtMs"] - f["drawnAtMs"] for f in shown]
+                    times = [f"{t:.2f}" for t in (percentile(request, .5), percentile(request, .95),
+                                                  max(request), percentile(draw, .95))]
+                fields = [f"{group} {index}", f"{surface['role']} {surface['id']}",
+                          f"{surface['attachedAtMs']:.2f}", span, *map(str, counts), *times]
+                lines.append("| " + " | ".join(fields) + " |")
+    return lines
+
+
+def scene_summary(groups):
+    runs = [run for _, samples in groups for run in samples]
+    if not any("sceneVersion" in run for run in runs):
+        return []
+    require(all("sceneVersion" in run for run in runs), "mixed scene coverage")
+    observed = "presentations" in runs[0]["sceneWindow"]
+    require(all(("presentations" in run["sceneWindow"]) == observed for run in runs), "mixed presentation coverage")
+    coverage = "Drawable outcomes follow." if observed else "Presentation was not measured."
+    require(all(run["sceneVersion"] == runs[0]["sceneVersion"] for run in runs), "mixed scene versions")
+    content = ("The reader retained one chapter through 17 replies. A separate pass after timing verified "
+               "nine interactive links and rejected an old action. " if runs[0]["sceneVersion"] == 2 else
+               "It renders nine URLs as plain text, while the compatibility reader waits for nine interactive links. ")
+    lines = ["", "### Retained reader", "",
+             "The isolated reader starts at the latest reply. " + content +
+             "Frame work includes applying the scene to layers. Reflows count text layouts during the wheel pass.",
+             "", "| Process | Idle Hz | Select frame ms | Reply frame ms | Wheel frame p95 ms | "
+             "Wheel reflows | Estimated misses at 120 Hz |", "|---|---:|---:|---:|---:|---:|---:|"]
+    for group, samples in groups:
+        for index, sample in enumerate(samples, 1):
+            view = sample["sceneReader"]
+            frames = view["frameCostMs"]
+            values = [view["idleHz"], frames[0], frames[1], percentile(frames[2:], .95)]
+            lines.append("| " + " | ".join([f"{group} {index}", *(f"{v:.2f}" for v in values),
+                                            str(sum(view["layerReflows"][2:])), estimate(view)]) + " |")
+    lines += ["", "### Sessions window", "",
+              "A real card click opens the editor. Three edits enable Send, then a synthetic reply arrives. "
+              "Times include callbacks until the mounted content changes. The grid moves down 12 times and back 12. "
+              "Clip lag counts moves where the next callback saw a section awaiting its viewport update. "
+              f"{coverage} Each pass requires its own 120 Hz idle cadence for an estimate.",
+              "", "| Process | Idle Hz | Select to editor ms | Type to Send ms | Reply to text ms | "
+              "First down ms | First reverse ms | Clip lag | Active pulses | Estimated misses at 120 Hz |",
+              "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    for group, samples in groups:
+        for index, sample in enumerate(samples, 1):
+            view = sample["sceneWindow"]
+            stages = window_rows(view, view["measuredIntervalsMs"])
+            burst = stages["Window grid burst"]
+            values = [view["idleHz"], sum(stages["Window to editor"]), sum(stages["Window typing"]),
+                      sum(stages["Window live reply"]), burst[0], burst[12]]
+            lines.append("| " + " | ".join([f"{group} {index}", *(f"{v:.2f}" for v in values),
+                                            f"{len(view['clipLagIndices'])}/24", str(view["activePulses"]),
+                                            estimate(view)]) + " |")
+    if observed:
+        lines += presentation_summary(groups)
     return lines
 
 
@@ -277,6 +472,7 @@ def report(samples, require_pair=False, isolated_release=False):
               "CPU covers the main thread over the same interval." + history,
               "", " ".join(coverage)]
     lines += reader_summary(groups)
+    lines += scene_summary(groups)
     lines += target_summary(groups, hz)
     return "\n".join(lines)
 
