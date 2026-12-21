@@ -18,6 +18,7 @@ struct MarkdownLinkText: NSViewRepresentable {
     let compact: Bool
     let selectable: Bool
     let ink: Color?
+    var revision: Int?
     @Environment(\.openURL) private var reveal
     @Environment(VaporOverlayCoordinator.self) private var menus: VaporOverlayCoordinator?
 
@@ -48,7 +49,7 @@ struct MarkdownLinkText: NSViewRepresentable {
         style.compact = compact
         style.lines = compact ? context.environment.lineLimit ?? 0 : 0
         if let ink { style.ink = NSColor(ink) }
-        view.install(spans, style: style, enabled: context.environment.isEnabled)
+        view.install(spans, style: style, enabled: context.environment.isEnabled, revision: revision)
     }
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: MarkdownLinkView, context: Context) -> CGSize? {
@@ -57,6 +58,8 @@ struct MarkdownLinkText: NSViewRepresentable {
 
     static func dismantleNSView(_ nsView: MarkdownLinkView, coordinator: ()) {
         nsView.stopTrackingLink()
+        nsView.openLink = nil
+        nsView.revealLink = nil
     }
 }
 

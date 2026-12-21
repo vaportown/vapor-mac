@@ -109,10 +109,21 @@ final class MarkdownReading: ObservableObject {
     }
 
     private static let inlineByteLimit = 2_048
+    // Keep the link and its byte ranges local to the current reply. Most
+    // readers never have this extra state.
+    private final class Reply {
+        let row: Data
+        var spans: [MarkdownParagraph.Span]?
+        var selected: MarkdownWebLink?
+        var visible = true
+        init(_ row: Data) { self.row = row }
+    }
+
     private let queue: MarkdownQueue
     private var job: MarkdownQueue.Job?
     private var source: MarkdownSource?
     private var entries: [Entry]?
+    private var reply: Reply?
     private(set) var preview = ""
     private(set) var projections = 0
     private(set) var page = 0
@@ -127,11 +138,12 @@ final class MarkdownReading: ObservableObject {
     }
 
     // spec[impl markdown.rich.shared]
-    func read(_ text: String) -> [Entry]? {
+    func read(_ text: String, row: Data? = nil) -> [Entry]? {
         let next = MarkdownSource(text: text)
-        if source == next { return entries }
+        if source == next && reply?.row == row { return entries }
         stop(projections)
         source = next
+        reply = row.map(Reply.init)
         projections &+= 1
         page = 0
         if Self.fitsInline(text) {
@@ -145,6 +157,46 @@ final class MarkdownReading: ObservableObject {
             if Self.containsMedia(preview) { preview = "Formatting…" }
         }
         return entries
+    }
+
+    // Only the latest short reply can keep a single native text container.
+    // All other documents retain their ordinary block and page identities.
+    func excerpt() -> [MarkdownParagraph.Span]? {
+        guard let reply, let entries, entries.count == 1, let row = entries.first,
+              row.block.kind == .paragraph else { return nil }
+        if let spans = reply.spans { return spans }
+        let spans = MarkdownParagraph.project(row.block.runs, block: row.block, captions: row.captions)
+        reply.spans = spans
+        return spans
+    }
+
+    private func visibleReply(_ revision: Int) -> Reply? {
+        guard projections == revision, let reply, reply.visible else { return nil }
+        return reply
+    }
+
+    // An accessibility action may arrive after the reader replaced the text.
+    func disclosure(for revision: Int) -> Binding<MarkdownWebLink?> {
+        Binding(get: { [weak self] in
+            self?.visibleReply(revision)?.selected
+        }, set: { [weak self] link in
+            guard let self, let reply = self.visibleReply(revision) else { return }
+            if let link, reply.spans?.contains(where: { $0.link == link }) != true { return }
+            self.objectWillChange.send()
+            reply.selected = link
+        })
+    }
+
+    // Pinned cards and click handlers can outlive the paragraph they came
+    // from. A repeated URL on a different turn needs its own activation.
+    func openLink(for revision: Int, using action: OpenURLAction) -> OpenURLAction {
+        OpenURLAction { [weak self] url in
+            guard self?.visibleReply(revision)?.spans?.contains(where: { $0.link?.url == url }) == true else {
+                return .discarded
+            }
+            action(url)
+            return .handled
+        }
     }
 
     // A few bytes per paragraph can still produce hundreds of blocks.
@@ -185,14 +237,24 @@ final class MarkdownReading: ObservableObject {
     }
 
     func start(_ projection: Int) {
-        guard projection == projections, entries == nil, job == nil else { return }
+        guard projection == projections else { return }
+        if let reply, !reply.visible {
+            // A new appearance of the same text needs fresh actions.
+            objectWillChange.send()
+            projections &+= 1
+            reply.visible = true
+        }
+        guard entries == nil, job == nil else { return }
         let request = MarkdownQueue.Job(self)
         job = request
         queue.submit(request)
     }
 
     func stop(_ projection: Int) {
-        guard projection == projections, let job else { return }
+        guard projection == projections else { return }
+        reply?.visible = false
+        reply?.selected = nil
+        guard let job else { return }
         self.job = nil
         queue.remove(job)
     }
@@ -309,6 +371,7 @@ public struct VaporMarkdown: View {
     private let ink: Color
     private var savedImage: ForumImagePreview?
     private var fillsWidth = true
+    private var excerptRow: Data?
     @StateObject private var reading = MarkdownReading()
 
     public init(_ source: String, size: CGFloat? = nil, isTitle: Bool = false, ink: Color = VaporTheme.ink) {
@@ -330,6 +393,14 @@ public struct VaporMarkdown: View {
         return view
     }
 
+    #if os(macOS)
+    package static func replyExcerpt(_ source: String, size: CGFloat, row: Data) -> Self {
+        var view = Self(source, size: size)
+        if MarkdownReading.fitsInline(source) { view.excerptRow = row }
+        return view
+    }
+    #endif
+
     static func savedPost(_ source: String, image: ForumImagePreview?) -> Self {
         var view = Self(source)
         view.savedImage = image ?? { reference in
@@ -343,14 +414,28 @@ public struct VaporMarkdown: View {
     }
 
     public var body: some View {
-        let entries = reading.read(source.text)
+        let entries = reading.read(source.text, row: excerptRow)
         let projection = reading.projections
         let ready = entries != nil
+        let excerpt = excerptRow != nil ? reading.excerpt() : nil
+        let linked = excerpt?.contains(where: { $0.link != nil }) == true
+        // Capture the disclosure with the observed document. A link press
+        // changes this input even when the source and block have not changed.
+        let disclosure = linked ? reading.disclosure(for: projection) : nil
         VStack(alignment: .leading, spacing: 9) {
             if let entries {
                 let visible = entries.prefix { $0.page <= reading.page }
                 ForEach(visible) { entry in
-                    MarkdownEntry(entry: entry, size: size, isTitle: isTitle, ink: ink, savedImage: savedImage)
+                    let block = MarkdownEntry(entry: entry, size: size, isTitle: isTitle, ink: ink, savedImage: savedImage,
+                                              excerpt: excerpt, revision: linked ? projection : nil,
+                                              reader: linked ? reading : nil, disclosure: disclosure)
+                    if linked {
+                        block
+                            .onAppear { reading.start(projection) }
+                            .onDisappear { reading.stop(projection) }
+                    } else {
+                        block
+                    }
                 }
                 if visible.count < entries.count {
                     let page = reading.page
@@ -369,7 +454,9 @@ public struct VaporMarkdown: View {
                     .onDisappear { reading.stop(projection) }
             }
         }
-        .id(projection)
+        // A new document still resets SwiftUI state. Only the one active
+        // link paragraph keeps its native view as the reply changes.
+        .id(linked ? 0 : projection)
         .transition(.identity)
         .preference(key: FormattedDocumentCount.self, value: ready ? 1 : 0)
         // Keep a live edit from shrinking the scroll range while its new
@@ -390,12 +477,21 @@ private struct MarkdownEntry: View {
     let isTitle: Bool
     let ink: Color
     let savedImage: ForumImagePreview?
+    let excerpt: [MarkdownParagraph.Span]?
+    let revision: Int?
+    let reader: MarkdownReading?
+    let disclosure: Binding<MarkdownWebLink?>?
     @Environment(\.openURL) private var openURL
     @State private var selected: MarkdownWebLink?
     private var block: MarkdownBlock { entry.block }
     private var codeFont: Font { VaporFont.code(size - 1) }
+    private var open: OpenURLAction {
+        guard let revision, let reader else { return openURL }
+        return reader.openLink(for: revision, using: openURL)
+    }
 
     var body: some View {
+        let selection = disclosure ?? $selected
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             if !block.marker.isEmpty {
                 Text(verbatim: block.marker).font(VaporFont.regular(size).monospacedDigit()).foregroundStyle(VaporTheme.secondaryInk)
@@ -404,9 +500,10 @@ private struct MarkdownEntry: View {
             VStack(alignment: .leading, spacing: 6) {
                 contents
                     .tint(VaporTheme.accent)
-                    .environment(\.openURL, MarkdownLinkActions.reveal($selected))
-                if let selected {
-                    MarkdownLinkActions(link: selected, dismiss: { self.selected = nil })
+                    .environment(\.openURL, MarkdownLinkActions.reveal(selection))
+                if let selected = selection.wrappedValue {
+                    MarkdownLinkActions(link: selected, dismiss: { selection.wrappedValue = nil })
+                        .environment(\.openURL, open)
                         .id(selected.url)
                 }
             }
@@ -425,8 +522,9 @@ private struct MarkdownEntry: View {
     }
 
     private func text(_ runs: [MarkdownRun], heading: CGFloat? = nil) -> some View {
-        let spans = MarkdownParagraph.project(runs, block: block, captions: entry.captions)
-        return MarkdownParagraph(spans: spans, size: heading ?? size, title: isTitle || heading != nil, open: openURL, ink: ink)
+        let spans = excerpt ?? MarkdownParagraph.project(runs, block: block, captions: entry.captions)
+        return MarkdownParagraph(spans: spans, size: heading ?? size, title: isTitle || heading != nil,
+                                 open: open, ink: ink, revision: revision)
     }
 
     @ViewBuilder private var contents: some View {

@@ -149,6 +149,289 @@ final class MarkdownLinkTests: XCTestCase {
         XCTAssertEqual((button as AnyObject).accessibilityPerformPress?(), true, name)
     }
 
+    @MainActor private func paragraph(_ root: NSView) -> MarkdownLinkView? {
+        if let text = root as? MarkdownLinkView { return text }
+        for child in root.subviews {
+            if let text = paragraph(child) { return text }
+        }
+        return nil
+    }
+
+    // spec[ref summary.final.fallback] spec[ref summary.reader.disclosure] spec[ref session.live.revocation]
+    @MainActor func testLiveReplyOnlyKeepsItsParagraphWithinOneVisibleFallbackConversation() throws {
+        let app = NSApplication.shared
+        let policy = app.activationPolicy()
+        _ = app.setActivationPolicy(.prohibited)
+        defer { _ = app.setActivationPolicy(policy) }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("A hidden reply is required") }
+        VaporFonts.register()
+        let fixture = try ReaderScrollFixture(linkedReply: true)
+        let flags = ["history-session-summaries-v2", "history-reply-excerpt-v1", "history-chapters-v1",
+                     "history-turn-original-v1"]
+        let features = DaemonFeatures(version: nil, features: flags, host: "studio")
+        let full = try XCTUnwrap(SessionChapterRequest(task: fixture.tasks[0], features: features, local: true))
+        let first = fixture.replies[0]
+        let next = fixture.replies[1]
+        var another = fixture.tasks[0]
+        another.hostId = "remote"
+        let replacement = try XCTUnwrap(SessionSummaryRequest(tasks: [another],
+            features: DaemonFeatures(version: nil, features: flags, host: "remote"), local: true))
+        let sameReply: [String: Any] = [
+            "task_id": another.id, "session_id": try XCTUnwrap(another.sessionId),
+            "trail_session_id": try XCTUnwrap(replacement.tasks.first?.trailID), "source": "supplied_digests",
+            "chapter": ["first_turn": 1, "last_turn": 99, "summary": "Checked."],
+            "latest_turn": ["turn": 99, "exchange_id": "e99", "summary": "Completed."], "pending_from": 100,
+            "reply_excerpt": ["turn": 100, "exchange_id": "e100", "summary": try XCTUnwrap(first.replyExcerpt)]
+        ]
+        let bytes = try JSONSerialization.data(withJSONObject: ["host_id": "remote", "sessions": [sameReply]])
+        let rebound = try XCTUnwrap(replacement.read(bytes).first)
+        XCTAssertEqual(first.replyTurn, rebound.replyTurn)
+        XCTAssertNotEqual(first.hostID, rebound.hostID)
+        let frame = CGRect(x: 0, y: 0, width: 320, height: 360)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        var opened = [URL]()
+        func panel(_ row: SessionSummary?, request: SessionChapterRequest? = nil) -> some View {
+            VStack { if let reply = LastReply(row, request: request) { reply } }
+                .environment(\.originalReadRevision, nil)
+                .environment(\.accessibilityEnabled, true)
+                .environment(\.openURL, OpenURLAction { opened.append($0); return .handled })
+        }
+        let view = NSHostingView(rootView: panel(first))
+        view.sizingOptions = []
+        window.contentView = view
+        view.frame = frame
+        func wait(_ number: Int?, original: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
+            let end = ContinuousClock.now + .seconds(2)
+            var ready = 0
+            repeat {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+                let nodes = elements(in: view)
+                let visible = paragraph(view)
+                let text = number.map { visible?.string.contains("Passed step \($0).") == true } ?? (visible == nil)
+                let source = nodes.contains { ($0 as AnyObject).accessibilityIdentifier?() == "vapor.session.original" }
+                let oldAction = nodes.contains { ($0 as AnyObject).accessibilityIdentifier?() == "vapor.markdown.open" }
+                ready = text && source == original && !oldAction ? ready + 1 : 0
+                if ready == 2 { return }
+            } while ContinuousClock.now < end
+            XCTFail("Expected only the current authorized reply", file: file, line: line)
+        }
+        wait(100)
+        let active = try XCTUnwrap(paragraph(view))
+        active.selectAll(nil)
+        view.rootView = panel(next)
+        wait(101)
+        XCTAssertTrue(paragraph(view) === active)
+        XCTAssertEqual(active.selectedRange().length, 0)
+        view.rootView = panel(first)
+        wait(100)
+        XCTAssertTrue(paragraph(view) === active)
+        let earlierAction = try XCTUnwrap(active.openLink)
+        view.rootView = panel(rebound)
+        wait(100)
+        let other = try XCTUnwrap(paragraph(view))
+        XCTAssertFalse(active === other)
+        XCTAssertNil(active.window)
+        XCTAssertNil(active.openLink)
+        XCTAssertNil(active.revealLink)
+        earlierAction(try XCTUnwrap(URL(string: "https://example.invalid/status")))
+        view.rootView = panel(nil)
+        wait(nil)
+        XCTAssertNil(other.window)
+        view.rootView = panel(first, request: full)
+        wait(100, original: true)
+        let authorized = try XCTUnwrap(paragraph(view))
+        view.rootView = panel(first)
+        wait(100)
+        XCTAssertNil(authorized.window)
+        XCTAssertFalse(paragraph(view) === active)
+        XCTAssertTrue(opened.isEmpty)
+        XCTAssertFalse(window.isVisible || window.isKeyWindow)
+    }
+
+    // spec[ref summary.final.fallback] spec[ref markdown.link.person-opens] spec[ref markdown.source.utf8]
+    @MainActor func testLiveLinkedExcerptRetainsTextButRetiresThePreviousActionAndRange() throws {
+        let app = NSApplication.shared
+        let policy = app.activationPolicy()
+        _ = app.setActivationPolicy(.prohibited)
+        defer { _ = app.setActivationPolicy(policy) }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("A hidden excerpt is required") }
+        let first = "https://example.invalid/old"
+        let second = "https://example.invalid/new"
+        let frame = CGRect(x: 0, y: 0, width: 340, height: 360)
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        var opened = [URL]()
+        func reply(_ source: String, turn: Int = 1) -> some View {
+            VaporMarkdown.replyExcerpt(source, size: 13, row: Data("turn.\(turn)".utf8))
+                .environment(\.accessibilityEnabled, true)
+                .environment(\.openURL, OpenURLAction { opened.append($0); return .handled })
+        }
+        let host = NSHostingView(rootView: reply("Café " + first))
+        host.sizingOptions = []
+        host.frame = frame
+        window.contentView = host
+
+        func settled(_ condition: ([NSObject]) -> Bool, file: StaticString = #filePath, line: UInt = #line) -> [NSObject] {
+            let end = ContinuousClock.now + .seconds(2)
+            var nodes = elements(in: host)
+            while !condition(nodes), ContinuousClock.now < end {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+                nodes = elements(in: host)
+            }
+            XCTAssertTrue(condition(nodes), file: file, line: line)
+            return nodes
+        }
+        func reveal(_ address: String) throws -> [NSObject] {
+            let previous = opened
+            let nodes = elements(in: host)
+            try press("link", in: nodes)
+            let shown = settled { contains(address, in: $0) }
+            XCTAssertEqual(opened, previous)
+            return shown
+        }
+        _ = settled { _ in paragraph(host)?.chips.first?.link.url.absoluteString == first }
+        let view = try XCTUnwrap(paragraph(host))
+        let interrupted = try XCTUnwrap(view.revealLink)
+        let previousOpen = try XCTUnwrap(view.openLink)
+        let board = NSPasteboard.withUniqueName()
+        defer { board.releaseGlobally() }
+        func copy(_ source: String) {
+            view.selectAll(nil)
+            board.clearContents()
+            XCTAssertTrue(view.writeSelection(to: board, type: .string))
+            XCTAssertEqual(board.string(forType: .string).map { Data($0.utf8) }, Data(source.utf8))
+        }
+        _ = try reveal(first)
+        XCTAssertTrue(window.makeFirstResponder(view))
+        copy("Café " + first)
+        // A different reply can repeat all bytes, including the link.
+        // A previous selection and disclosure must still lose authority.
+        host.rootView = reply("Café " + first, turn: 2)
+        _ = settled { !contains(first, in: $0) && view.selectedRange().length == 0 }
+        XCTAssertTrue(paragraph(host) === view)
+        XCTAssertTrue(window.firstResponder === view)
+        interrupted(try XCTUnwrap(URL(string: first)))
+        previousOpen(try XCTUnwrap(URL(string: first)))
+        let currentOpen = try XCTUnwrap(view.openLink)
+        currentOpen(try XCTUnwrap(URL(string: second)))
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.04))
+        XCTAssertTrue(opened.isEmpty)
+        XCTAssertFalse(contains(first, in: elements(in: host)))
+        _ = try reveal(first)
+        copy("Café " + first)
+        let decomposed = "Cafe\u{301} " + first
+        host.rootView = reply(decomposed, turn: 2)
+        _ = settled { !contains(first, in: $0) && view.selectedRange().length == 0 }
+        XCTAssertTrue(paragraph(host) === view)
+        copy(decomposed)
+        let rect = try XCTUnwrap(view.rects(for: 0).first)
+        let point = CGPoint(x: rect.midX, y: rect.midY)
+        XCTAssertEqual(view.hit(point)?.index, 0)
+        func event(_ type: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(point, to: nil), modifierFlags: [],
+                                            timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                            eventNumber: 1, clickCount: 1, pressure: 0))
+        }
+        view.mouseDown(with: try event(.leftMouseDown))
+        host.rootView = reply("Done " + second)
+        _ = settled { _ in paragraph(host)?.chips.first?.link.url.absoluteString == second }
+        XCTAssertTrue(paragraph(host) === view)
+        XCTAssertEqual(view.selectedRange().length, 0)
+        view.mouseUp(with: try event(.leftMouseUp))
+        interrupted(try XCTUnwrap(URL(string: first)))
+        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.04))
+        let current = elements(in: host)
+        XCTAssertFalse(contains(first, in: current) || contains(second, in: current))
+        XCTAssertFalse(current.contains { ($0 as AnyObject).accessibilityIdentifier?() == "vapor.markdown.open" })
+        copy("Done " + second)
+        try press("open", in: reveal(second))
+        XCTAssertEqual(opened.map(\.absoluteString), [second])
+        let long = String(repeating: "Reflow ", count: 120) + first
+        host.rootView = reply(long, turn: 3)
+        _ = settled { _ in paragraph(host)?.chips.first?.link.url.absoluteString == first && view.bounds.height > 54 }
+        let previousHeight = view.bounds.height
+        copy(long)
+        host.rootView = reply("Done " + second, turn: 4)
+        _ = settled { _ in paragraph(host)?.chips.first?.link.url.absoluteString == second && view.bounds.height < previousHeight }
+        XCTAssertTrue(paragraph(host) === view)
+        XCTAssertEqual(view.selectedRange().length, 0)
+        copy("Done " + second)
+        let oldLink = try XCTUnwrap(elements(in: host).first {
+            ($0 as AnyObject).accessibilityIdentifier?() == "vapor.markdown.link"
+        })
+        let oldReveal = try XCTUnwrap(view.revealLink)
+        let oldOpen = try XCTUnwrap(view.openLink)
+        let url = try XCTUnwrap(URL(string: second))
+        func tryOldActions() {
+            _ = (oldLink as AnyObject).accessibilityPerformPress?()
+            oldReveal(url)
+            oldOpen(url)
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.04))
+            let nodes = elements(in: host)
+            XCTAssertFalse(contains(second, in: nodes))
+            XCTAssertFalse(nodes.contains { ($0 as AnyObject).accessibilityIdentifier?() == "vapor.markdown.open" })
+            XCTAssertEqual(opened, [url])
+        }
+        host.rootView = reply("No links", turn: 5)
+        _ = settled { nodes in
+            paragraph(host) == nil && !nodes.contains { ($0 as AnyObject).accessibilityIdentifier?() == "vapor.markdown.link" }
+        }
+        XCTAssertFalse(window.firstResponder === view)
+        tryOldActions()
+        // The same address returns in the same position on a later turn.
+        host.rootView = reply("Done " + second, turn: 6)
+        _ = settled { nodes in
+            paragraph(host)?.chips.first?.link.url == url &&
+                nodes.contains { ($0 as AnyObject).accessibilityIdentifier?() == "vapor.markdown.link" }
+        }
+        tryOldActions()
+        try press("open", in: reveal(second))
+        XCTAssertEqual(opened, [url, url])
+        XCTAssertEqual(app.activationPolicy(), .prohibited)
+        XCTAssertFalse(window.isVisible)
+    }
+
+    // spec[verify markdown.link.person-opens] spec[ref session.live.revocation]
+    @MainActor func testHiddenReplyRejectsActionsEvenWhileTheReaderIsRetained() throws {
+        let reading = MarkdownReading()
+        let source = "Update https://example.invalid/update"
+        let row = Data("same turn".utf8)
+        _ = reading.read(source, row: row)
+        let link = try XCTUnwrap(reading.excerpt()?.compactMap(\.link).first)
+        var opened = [URL]()
+        let handler = OpenURLAction { opened.append($0); return .handled }
+        let old = reading.projections
+        let selection = reading.disclosure(for: old)
+        let open = reading.openLink(for: old, using: handler)
+        selection.wrappedValue = link
+        XCTAssertEqual(selection.wrappedValue, link)
+
+        // A transition may leave the reader alive after its window has gone.
+        reading.stop(old)
+        selection.wrappedValue = link
+        open(link.url)
+        XCTAssertNil(selection.wrappedValue)
+        XCTAssertTrue(opened.isEmpty)
+        _ = reading.read(source, row: row)
+        reading.start(old)
+        let current = reading.projections
+        XCTAssertNotEqual(current, old)
+        open(link.url)
+        selection.wrappedValue = link
+        XCTAssertNil(selection.wrappedValue)
+        XCTAssertTrue(opened.isEmpty)
+        let fresh = reading.disclosure(for: current)
+        XCTAssertNil(fresh.wrappedValue)
+        fresh.wrappedValue = link
+        reading.stop(old)
+        XCTAssertEqual(fresh.wrappedValue, link)
+        reading.openLink(for: current, using: handler)(link.url)
+        XCTAssertEqual(opened, [link.url])
+    }
+
     // spec[verify markdown.link.person-opens] spec[verify markdown.link.target-shown]
     @MainActor func testSavedForumReleasesRevealTargetsAndOpenOnlyOnConfirmation() throws {
         _ = NSApplication.shared
