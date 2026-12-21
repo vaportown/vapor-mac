@@ -31,6 +31,16 @@ final class PairedInputTests: XCTestCase, @unchecked Sendable {
 
 @MainActor
 private final class InputFixture {
+    // Encode the current offer once per read. The locator already encodes the public fields.
+    private struct Offer: Encodable {
+        let locator: PairedInputLocator
+        let actions: [String]
+        let prompt_revision: Int
+        let idle: Bool
+        let steer_turn: String?
+        let expires_at = 300
+    }
+
     let locator: PairedInputLocator
     var now: UInt64 = 100
     var revision: Int = 7
@@ -49,11 +59,12 @@ private final class InputFixture {
     var onRead: (@MainActor () async -> Void)?
     var onCheck: (@MainActor (String) async -> Void)?
 
-    init() throws { locator = try PairedInputLocator(Data(inputLocator.utf8)) }
+    private static let approved = Result { try PairedInputLocator(Data(inputLocator.utf8)) }
+    init() throws { locator = try Self.approved.get() }
 
     func receipt(_ id: String) throws -> Data {
         if outcome == "dropped" { throw URLError(.timedOut) }
-        return try JSONSerialization.data(withJSONObject: [
+        return try JSONEncoder().encode([
             "request_id": wrongReceipt ? String(repeating: "f", count: 32) : id, "phase": outcome
         ])
     }
@@ -61,10 +72,8 @@ private final class InputFixture {
     func open(current: (@MainActor () -> Bool)? = nil) -> PairedInputEditor {
         PairedInputEditor(locator: locator, channel: .init(current: current ?? { self.active }, read: {
             await self.onRead?()
-            var fields: [String: Any] = ["locator": try JSONSerialization.jsonObject(with: self.locator.json),
-                "actions": self.allowed, "prompt_revision": self.revision, "idle": self.idle, "expires_at": 300]
-            fields["steer_turn"] = self.turn
-            return try JSONSerialization.data(withJSONObject: fields)
+            return try JSONEncoder().encode(Offer(locator: self.locator, actions: self.allowed,
+                prompt_revision: self.revision, idle: self.idle, steer_turn: self.turn))
         }, send: { data, begin in
             self.beforeSend?()
             try begin()

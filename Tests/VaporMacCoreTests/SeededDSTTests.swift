@@ -82,8 +82,12 @@ private struct PoolSimulation {
             return (id: id, prompt: "prompt for \(id)", block: "blk-\(id)", session: "sess-\(id)")
         }
         let windows = (0..<4).map { "w\($0)" }
+        let burstSessions = (0..<stepsPerSeed).map { step in (0..<4).map { "s-\(step)-\($0)" } }
+        let handoffSessions = (0..<4).map { "sess-\($0)" }
+        let unknownTypes = (0..<100).map { "future_event_\($0)" }
         let malformed = ["{", "{\"type\":123}", "null", "[]", "{\"missing_type\":true}"].map { Data($0.utf8) }
         let states: [TaskState] = [.launching, .working, .waiting, .idle, .exited, .failed]
+        let headlines = states.map { "State \($0.rawValue)" }
 
         for seed in seeds {
             var rng = SeededRNG(seed: seed)
@@ -130,11 +134,11 @@ private struct PoolSimulation {
                     check(state.hasInitialSnapshot, "seed=\(seed) step=\(step)")
 
                 case 4: // limit_hit_burst (1..4 rapid events)
-                    let burstCount = 1 + rng.nextInt(upperBound: 4)
+                    let burstCount = 1 + rng.nextInt(upperBound: burstSessions[step].count)
                     for b in 0..<burstCount {
                         let (accId, provider) = accountPool[rng.nextInt(upperBound: accountPool.count)]
                         let ev = PoolEvent.limitHit(
-                            sessionId: "s-\(step)-\(b)",
+                            sessionId: burstSessions[step][b],
                             accountId: accId,
                             provider: provider,
                             reason: "5h rate limit"
@@ -173,7 +177,7 @@ private struct PoolSimulation {
                     let (fromAcc, _) = accountPool[rng.nextInt(upperBound: accountPool.count)]
                     let (toAcc, toProv) = accountPool[rng.nextInt(upperBound: accountPool.count)]
                     let receipt = HandoffReceipt(
-                        sessionId: "sess-\(rng.nextInt(upperBound: 4))",
+                        sessionId: handoffSessions[rng.nextInt(upperBound: handoffSessions.count)],
                         swapEpoch: UInt64(rng.nextInt(upperBound: 3)),
                         fromAccount: fromAcc,
                         toAccount: toAcc,
@@ -196,7 +200,7 @@ private struct PoolSimulation {
                     )
 
                 case 7: // unknown_event + malformed JSON resilience
-                    let unknownType = "future_event_\(rng.nextInt(upperBound: 100))"
+                    let unknownType = unknownTypes[rng.nextInt(upperBound: unknownTypes.count)]
                     let unknownJson = "{\"type\":\"\(unknownType)\",\"extra\":\(rng.nextInt(upperBound: 1000))}"
                     let decodedUnknown = try? decoder.decode(PoolEvent.self, from: Data(unknownJson.utf8))
                     check(decodedUnknown == .unknown(unknownType), "seed=\(seed) step=\(step)")
@@ -211,7 +215,7 @@ private struct PoolSimulation {
                     let burstCount = 1 + rng.nextInt(upperBound: 5)
                     for _ in 0..<burstCount {
                         let item = tasks[rng.nextInt(upperBound: tasks.count)]
-                        let taskState = states[rng.nextInt(upperBound: states.count)]
+                        let stateIndex = rng.nextInt(upperBound: states.count)
                         let task = TaskRecord(
                             id: item.id,
                             prompt: item.prompt,
@@ -225,8 +229,8 @@ private struct PoolSimulation {
                             accountId: "claude:work",
                             sessionId: item.session,
                             pid: UInt32(1000 + rng.nextInt(upperBound: 9000)),
-                            state: taskState,
-                            headline: "State \(taskState.rawValue)",
+                            state: states[stateIndex],
+                            headline: headlines[stateIndex],
                             createdAtSecs: nowSecs.saturatingSub(UInt64(rng.nextInt(upperBound: 300))),
                             updatedAtSecs: nowSecs
                         )
@@ -288,10 +292,9 @@ private struct PoolSimulation {
 
             if intent.category == NotificationPolicy.handoffCommittedCategory {
                 check(
-                    !oracleSeenHandoffIds.contains(intent.identifier),
+                    oracleSeenHandoffIds.insert(intent.identifier).inserted,
                     "Duplicate handoff notification \(intent.identifier) at seed=\(seed) step=\(step)"
                 )
-                oracleSeenHandoffIds.insert(intent.identifier)
             }
         }
     }

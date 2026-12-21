@@ -156,13 +156,14 @@ final class PendingDispatchSequenceTests: XCTestCase {
             case 0, 1:
                 action = "send"
                 sent += 1
+                let row = "r\(sent)"
                 let prompt = rng.next(2) == 0 ? "alpha" : "beta"
                 let project: String? = [Optional("x"), "y", "x", "y", nil][rng.next(5)]
                 let host: String? = rng.next(3) == 0 ? nil : macs[rng.next(macs.count)]
-                ledger.enqueue(PendingDispatch(id: "r\(sent)", prompt: prompt, composerText: prompt, project: project, provider: .claude,
+                ledger.enqueue(PendingDispatch(id: row, prompt: prompt, composerText: prompt, project: project, provider: .claude,
                                                hostId: host, connection: connection, knownSessions: known(prompt), createdAtSecs: now))
-                attempt(row: "r\(sent)", prompt: prompt, project: project, host: host)
-                added = "r\(sent)"
+                attempt(row: row, prompt: prompt, project: project, host: host)
+                added = row
             case 2, 3, 4:
                 action = "session listed"
                 let window = PendingDispatch.lateSessionWindowSecs
@@ -260,9 +261,20 @@ final class PendingDispatchSequenceTests: XCTestCase {
             return nil
         }
 
+        // These checks only need IDs. Avoid passing entire dispatch records through a
+        // predicate for each pair of rows in the before, after and visible lists.
+        private func containsRow(_ id: String, in rows: [PendingDispatch]) -> Bool {
+            var index = 0
+            while index < rows.count {
+                if rows[index].id == id { return true }
+                index += 1
+            }
+            return false
+        }
+
         private mutating func check(before: PendingDispatchLedger, mid: PendingDispatchLedger, explained: String?, added: String?) -> String? {
             let after = ledger
-            for row in before.pending where !after.pending.contains(where: { $0.id == row.id }) {
+            for row in before.pending where !containsRow(row.id, in: after.pending) {
                 if row.id == explained { continue }
                 guard let midRow = mid.pending.first(where: { $0.id == row.id }) else { return "\(row.id) was removed with no cause" }
                 let taken = listed.indices.filter { after.aliases[listedKeys[$0]] == row.id && mid.aliases[listedKeys[$0]] != row.id }
@@ -271,14 +283,14 @@ final class PendingDispatchSequenceTests: XCTestCase {
                 settled.insert(listedKeys[taken[0]])
                 adoptions += 1
             }
-            for row in after.pending where row.id != added && !before.pending.contains(where: { $0.id == row.id }) {
+            for row in after.pending where row.id != added && !containsRow(row.id, in: before.pending) {
                 return "\(row.id) appeared"
             }
             let hiding = after.hiding
             for (key, by) in hiding {
                 guard let at = listedKeys.firstIndex(of: key) else { return "\(key) is hidden and not listed" }
                 guard listed[at].state == .failed else { return "\(key) is hidden and did not fail" }
-                guard after.pending.contains(where: { $0.id == by }) else { return "\(key) is hidden behind no row" }
+                guard containsRow(by, in: after.pending) else { return "\(key) is hidden behind no row" }
             }
             hiddenSeen += hiding.count
             guard !after.pending.isEmpty else { return nil }
@@ -287,7 +299,7 @@ final class PendingDispatchSequenceTests: XCTestCase {
             let visible = after.visible(selectedHostId: nil, connection: connection)
             var copy = after
             for row in after.pending {
-                if !visible.contains(where: { $0.id == row.id }) {
+                if !containsRow(row.id, in: visible) {
                     guard !row.isFailed, let key = row.linkedTask, after.aliases[key] == row.id, listedKeys.contains(key)
                     else { return "\(row.id) is not listed and no listed session stands for it" }
                 }
