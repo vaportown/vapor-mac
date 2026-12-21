@@ -99,7 +99,7 @@
     },
     "home-harnesses-and-sessions": {
       "title": "See sessions that need you, running work and quotas on Home",
-      "start": "macOS 14+ and Swift 6. Uses real SwiftUI views with synthetic state. The scenario harness separately dispatches a session, verifies its row and the Needs you section on Home, and expands Add login.",
+      "start": "macOS 14+ and Swift 6. Uses the real retained menu rows and native controls with synthetic state. The scenario harness separately dispatches a session, verifies its row and the Needs you section on Home, and expands Add login.",
       "steps": [
         {
           "action": "Open Home with no sessions.",
@@ -111,7 +111,10 @@
         {"action": "Inspect the details for each harness.", "expect": "Each card identifies its harness and shows the available usage information.", "image": "23-harness-hover-cards.png"},
         {"action": "Show two sessions waiting on the person, two running and one ready.", "expect": "Needs you is the first section. It shows the oldest request first. Working and Ready follow. Open App stays in the footer. The empty prompt offers Set shortcut until you choose keys or turn the shortcut off. It shows the active shortcut when it fits. Typing hides both.", "image": "17-home-needs-you.png"},
         {"action": "Show eight sessions under Working with a three-line prompt.", "expect": "All three lines fit above the controls. Typing hides the shortcut or Set shortcut button. At least seven two-line rows are visible above the footer.", "image": "08-home-busy-multiline.png"},
-        {"action": "Finish all sessions and return to Home.", "expect": "Provider logins lead again. Closed follows the logins and any open browser tabs.", "image": "06-home-completed-tasks.png"}
+        {"action": "Finish all sessions and return to Home.", "expect": "Provider logins lead again. Closed follows the logins and any open browser tabs.", "image": "06-home-completed-tasks.png"},
+        {"action": "Select paper in the unsent prompt while Check print margins is reading files.", "expect": "The prompt and selection stay above two working sessions. The print proof shows Reading files beside the title.", "image": "scene-menu-reading.png"},
+        {"action": "Let the proof start searching. Open the row actions from the keyboard.", "expect": "Searching replaces Reading files without moving the title. The row menu includes Archive. The prompt still has the same selection.", "image": "scene-menu-actions.png"},
+        {"action": "Replace the print session with Order binding samples in the same row. Open the new session.", "expect": "The old actions disappear. The selection and draft survive. Open resolves exactly once to the current session.", "image": "scene-menu-returned.png"}
       ],
       "run": [
         "scripts/replay-home.sh"
@@ -119,6 +122,10 @@
       "sources": [
         "Sources/VaporApp/PoolView.swift",
         "Sources/VaporApp/MenuSessionsView.swift",
+        "Sources/VaporApp/Engine/MenuScene.swift",
+        "Sources/VaporApp/Engine/VaporScene.swift",
+        "Sources/VaporApp/SnapshotRenderer+MenuScene.swift",
+        "Tests/VaporAppTests/Engine/MenuSceneTests.swift",
         "Sources/VaporApp/SnapshotRenderer.swift"
       ]
     },

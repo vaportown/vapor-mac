@@ -42,9 +42,10 @@ enum VaporScene {
         case submit(Target)           // from the active editor
     }
 
-    enum Style: Equatable, Sendable {
+    enum Style: Hashable, Sendable {
         case background, card, selectedCard, separator, panel, requestBubble
         case title, status, muted, label, body, request, heading
+        case menuTitle, menuStatus, menuMeta, menuTool
         case editor, button, primaryButton
     }
 
@@ -87,6 +88,34 @@ enum VaporScene {
                 return id.utf8.elementsEqual(next.utf8)
             }
             return true
+        }
+    }
+
+    /// Every surface compares against the last published image, including
+    /// exact UTF-8 content, ordering and removed controls. Skipped offers
+    /// never advance the revision or replace the baseline used for input.
+    struct FrameBuilder {
+        private(set) var last: Frame?
+        private(set) var paint: [ID: Node] = [:]
+
+        mutating func publish(_ next: [Node], size: CGSize, focus: ID? = nil,
+                              selection: NSRange? = nil, repaint: Bool = false) -> Frame? {
+            var drawn: [ID: Node] = [:]
+            var changed: Set<ID> = []
+            for node in next {
+                drawn[node.id] = node
+                if repaint || paint[node.id]?.displays(node) != true { changed.insert(node.id) }
+            }
+            let removed = Set(paint.keys.filter { drawn[$0] == nil })
+            let focused: ID? = focus.flatMap { drawn[$0]?.target == nil ? nil : $0 }
+            guard !changed.isEmpty || !removed.isEmpty || last?.size != size ||
+                last?.focus != focused || last?.selection != selection ||
+                last?.nodes.map(\.id) != next.map(\.id) else { return nil }
+            let frame = Frame(revision: (last?.revision ?? 0) &+ 1, size: size, nodes: next, changed: changed,
+                              removed: removed, focus: focused, selection: selection, caret: nil)
+            last = frame
+            paint = drawn
+            return frame
         }
     }
 

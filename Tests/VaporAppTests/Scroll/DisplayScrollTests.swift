@@ -1048,7 +1048,8 @@ final class DisplayScrollTests: XCTestCase {
             panel.orderFrontRegardless()
             let deadline = ContinuousClock.now + .seconds(3)
             let expectedLinks = linked ? 10 + TaskPresentation.recentLimit : 0
-            while (!panel.isPresented(on: display) || MenuScrollFixture.linkCount(in: menu) != expectedLinks),
+            while (!panel.isPresented(on: display) || MenuScrollFixture.linkCount(in: menu) != expectedLinks
+                || MenuScrollFixture.paintedRows(in: menu).isEmpty),
                   ContinuousClock.now < deadline {
                 deliverAppEvents()
                 try await Task.sleep(for: .milliseconds(25))
@@ -1059,6 +1060,10 @@ final class DisplayScrollTests: XCTestCase {
                 ($0.documentView?.frame.height ?? 0) > $0.bounds.height + 200
             })
             XCTAssertEqual(MenuScrollFixture.linkCount(in: menu), expectedLinks)
+            let rows = MenuScrollFixture.paintedRows(in: menu)
+            let names = rows.compactMap { $0.slots["menu.title"] }
+            XCTAssertFalse(names.isEmpty, "The normal menu must actually paint its session surfaces.")
+            if !linked { XCTAssertTrue(rows.contains { $0.slots["menu.provider"]?.artwork != nil }) }
             let pass = try MenuWheelPass(scroll: list, hz: cadence.hz)
             let driver = menu.displayLink(target: pass, selector: #selector(MenuWheelPass.tick))
             driver.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
@@ -1082,6 +1087,12 @@ final class DisplayScrollTests: XCTestCase {
             XCTAssertEqual(pass.timings.mainThreadMs.count, pass.intervals.count)
             result["visibleThroughout"] = pass.visible
             result["links"] = expectedLinks
+            let returned = MenuScrollFixture.paintedRows(in: menu)
+            let retained = returned.compactMap { $0.slots["menu.title"] }.filter { title in
+                names.contains { $0 === title }
+            }.count
+            result["menuScene"] = ["before": names.count, "after": returned.count, "retainedTitles": retained]
+            XCTAssertGreaterThan(retained, 0, "The menu discarded every title during a round trip")
             receipt[key] = result
             try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys]).write(to: output, options: .atomic)
             XCTAssertEqual(pass.intervals.count, 2 * cadence.hz)

@@ -34,7 +34,7 @@ extension VaporScene {
         private(set) var selection: NSRange?
         private(set) var needsFrame = true
         private(set) var visible: [ID: Card] = [:]
-        private(set) var last: Frame?
+        var last: Frame? { frames.last }
         private var pendingReveal = false
         private(set) var hovered: ID?
 
@@ -46,8 +46,8 @@ extension VaporScene {
         }
 
         private var sent = false
-        private var revision: UInt64 = 0
-        private var paint: [ID: Node] = [:]
+        private var frames = FrameBuilder()
+        private var paint: [ID: Node] { frames.paint }
         private var document = Conversation()
         private var repaint = true
         private var gridDirty = true
@@ -335,23 +335,9 @@ extension VaporScene {
             if let reader, !layout.reader.isEmpty {
                 document.place(reader, in: layout.reader, submitted: sent, measure: measure, into: &next)
             }
-            var drawn: [ID: Node] = [:]
-            var changed: Set<ID> = []
-            for node in next {
-                drawn[node.id] = node
-                if repaint || paint[node.id]?.displays(node) != true { changed.insert(node.id) }
-            }
+            let frame = frames.publish(next, size: layout.size, focus: focus, selection: selection, repaint: repaint)
             repaint = false
-            let removed = Set(paint.keys.filter { drawn[$0] == nil })
-            if let focus, drawn[focus]?.target == nil { self.focus = nil }
-            guard !changed.isEmpty || !removed.isEmpty || last?.size != layout.size ||
-                last?.focus != focus || last?.selection != selection ||
-                last?.nodes.map(\.id) != next.map(\.id) else { return nil }
-            revision &+= 1
-            let frame = Frame(revision: revision, size: layout.size, nodes: next, changed: changed,
-                              removed: removed, focus: focus, selection: selection, caret: nil)
-            last = frame
-            paint = drawn
+            focus = frames.last?.focus
             return frame
         }
 

@@ -20,6 +20,8 @@ struct VaporSceneAppearance: Equatable {
     var muted: NSColor = .secondaryLabelColor
     var accent: NSColor = .controlAccentColor
     var accentInk: NSColor = .alternateSelectedControlTextColor
+    var activity: NSColor = .systemBlue
+    var symbols: String?
 
     func type(_ style: VaporScene.Style) -> (font: NSFont, step: CGFloat) {
         let size: CGFloat
@@ -31,6 +33,11 @@ struct VaporSceneAppearance: Equatable {
         case .editor:
             let face = source.flatMap { NSFont(name: $0, size: 12.5) }
             return (face ?? .monospacedSystemFont(ofSize: 12.5, weight: .regular), 18)
+        case .menuTool:
+            let face = symbols.flatMap { NSFont(name: $0, size: 10) }
+            return (face ?? .systemFont(ofSize: 10), 14)
+        case .menuTitle: (size, step) = (12, 15)
+        case .menuStatus, .menuMeta: (size, step) = (10.5, 14)
         case .heading: (size, step) = (14, 19)
         case .title: (size, step) = (12.5, 17)
         case .status, .muted: (size, step) = (11, 15)
@@ -43,7 +50,8 @@ struct VaporSceneAppearance: Equatable {
 
     func color(_ style: VaporScene.Style) -> NSColor {
         switch style {
-        case .muted: muted
+        case .muted, .menuMeta, .menuTool: muted
+        case .menuStatus: activity
         case .status: accent
         case .primaryButton: accentInk
         default: ink

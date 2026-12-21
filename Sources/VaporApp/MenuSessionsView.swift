@@ -17,6 +17,7 @@ struct MenuSessionsView: View {
     @State private var foldedRecent = false
     @State private var selection: MenuSessionTarget?
     @State private var renderWindow = SessionRenderWindow()
+    @State private var sceneFrames = MenuSceneFrames()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Rows moving between Needs you, Working and Ready fly to their new place.
     @Namespace private var rowSpace
@@ -199,6 +200,11 @@ struct MenuSessionsView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            MenuSceneClock(frames: sceneFrames)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .summaryDocument(store, renderWindow: renderWindow)
         .modifier(MenuSessionKeys(store: store, menus: overlayCoordinator, rows: rows,
                                   recentLimit: $shownRecent, foldedRecent: $foldedRecent, selection: $selection))
@@ -243,7 +249,7 @@ struct MenuSessionsView: View {
                                               || overlayCoordinator.keyboardContextMenuID == "task." + task.hostIdentity
                                               || store.sessionInputs.expanded?.subject.taskID == task.id) {
                             TaskRowView(task: store.menuRow(task), store: store, showHostBadge: showHostBadges,
-                                        overlayCoordinator: overlayCoordinator)
+                                        overlayCoordinator: overlayCoordinator, sceneFrames: sceneFrames)
                                 .matchedGeometryEffect(id: item.id, in: rowSpace)
                         }
                         .summaryRow(task)
@@ -313,6 +319,7 @@ struct TaskRowView: View {
     let showHostBadge: Bool
     let overlayCoordinator: VaporOverlayCoordinator
     var isHovering = false
+    var sceneFrames: MenuSceneFrames?
 
     // Only the affected session and changes to its model or host need
     // to rebuild its controls, slot views, and accessibility text.
@@ -327,7 +334,8 @@ struct TaskRowView: View {
         // With more than one Mac in view, the line opens with the Mac the session runs on.
         let hostName = showHostBadge ? pool.hostName(for: task.hostId) : nil
         MenuSessionRow(task: task, store: store, overlayCoordinator: overlayCoordinator,
-                       display: display, modelLabel: model.shortLabel, hostName: hostName, isHovering: isHovering)
+                       display: display, modelLabel: model.shortLabel, hostName: hostName,
+                       offer: MenuSessionOffer(task, in: store), sceneFrames: sceneFrames, isHovering: isHovering)
     }
 }
 
@@ -338,6 +346,8 @@ private struct MenuSessionRow: View {
     let display: SessionDisplay
     let modelLabel: String
     let hostName: String?
+    let offer: MenuSessionOffer
+    let sceneFrames: MenuSceneFrames?
     @Environment(\.sessionScroll) private var sessionScroll
     @State var isHovering = false
     @State private var controlChangedAt: Date?
@@ -345,6 +355,8 @@ private struct MenuSessionRow: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     @Environment(\.vaporSessionSlotProjection) private var slots
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.redactionReasons) private var redaction
 
     private var mark: TaskMark { TaskPresentation.mark(for: task) }
 
@@ -386,7 +398,11 @@ private struct MenuSessionRow: View {
     private var permission: Bool { task.needsYou && task.attention?.kind == .permission }
 
     private func row(mount: SessionApprovalMount?) -> some View {
-        let handleSlotAction = SessionActions.slotHandler(for: task, store: store)
+        let action = SessionActions.slotHandler(for: task, store: store)
+        let handleSlotAction: @MainActor (String) -> Void = { id in
+            guard offer.current(in: store) != nil else { return }
+            action(id)
+        }
         let local = TaskPresentation.metaSegments(task: task, modelLabel: modelLabel)
         let segments = metaSegments(local, status: display.status)
         let expanded = mount != nil && store.sessionInputs.expanded == mount
@@ -404,89 +420,146 @@ private struct MenuSessionRow: View {
         let message = permission ? task.attention?.message.trimmingCharacters(in: .whitespacesAndNewlines) : nil
         let heading = message.map { $0.isEmpty ? "Permission requested" : $0 } ?? display.title
 
-        func inspect(recent: [String]) -> some View {
-            Button {
-                if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
-                    guard canFocus else { return }
-                    openInRex()
-                } else {
-                    // spec[impl session.menu-bar.opens-app]
-                    store.openMainWindow(pane: .sessions, selecting: task.hostIdentity)
+        func titleLine(_ recent: [String]) -> some View {
+            HStack(spacing: 6) {
+                VaporSessionSlot(.sessionRowTitle, task: task) {
+                    Group {
+                        if permission { Text(verbatim: heading).font(VaporFont.regular(12)) }
+                        else { VaporMarkdownPreview(display.titleSource, size: 12, role: .title) }
+                    }
+                        .foregroundStyle(VaporTheme.ink)
+                        .lineLimit(permission ? (expanded ? nil : 2) : 1)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: permission)
+                        .truncationMode(.tail)
+                        .privacySensitive()
                 }
-            } label: {
+                // spec[impl session.menu-bar.summaries]
+                if !recent.isEmpty {
+                    HStack(spacing: 3) {
+                        ForEach(recent.indices, id: \.self) { index in
+                            VaporGlyphIcon(glyph: Self.toolIcon(recent[index]), size: 10)
+                        }
+                    }
+                    .foregroundStyle(VaporTheme.inkMuted)
+                    .fixedSize()
+                }
+                if let label = display.progress {
+                    Text(verbatim: label)
+                        .font(VaporFont.regular(10.5))
+                        .foregroundStyle(mark == .working ? VaporTheme.rexBlue : VaporTheme.inkMuted)
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                }
+            }
+        }
+
+        func metadata() -> some View {
+            HStack(spacing: 5) {
+                VaporProviderIcon(
+                    provider: task.provider,
+                    size: 10,
+                    tint: VaporTheme.providerColor(task.provider)
+                )
+                VaporSessionSlot(.sessionRowMeta, task: task) {
+                    if permission {
+                        VaporMarkdownPreview(display.titleSource, size: 10.5, role: .title,
+                                             prefix: "Permission · ")
+                            .foregroundStyle(VaporTheme.ink.opacity(0.86))
+                            .lineLimit(1)
+                            .privacySensitive()
+                    } else if display.reportsLanding {
+                        LandingMetaLine(segments: segments, isStuck: mark == .failed)
+                    } else {
+                        let ink = mark == .needsYou ? VaporTheme.ink.opacity(0.86) : VaporTheme.inkMuted
+                        display.rowText(meta, task: task, size: display.statusIsProse ? 11 : 10.5, ink: ink,
+                                        leading: useStatus ? "" : hostName.map { $0 + " · " } ?? "",
+                                        trailing: useStatus ? "" : [local.model, local.place].filter { !$0.isEmpty }.map { " · " + $0 }.joined())
+                            .foregroundStyle(ink)
+                            .lineLimit(request ? nil : (useStatus && !task.needsYou && display.supplement == nil ? 2 : 1))
+                            .fixedSize(horizontal: false, vertical: useStatus)
+                            .multilineTextAlignment(.leading)
+                            .truncationMode(.tail)
+                            .modifier(SummaryShimmer(active: display.showingPreview))
+                            .privacySensitive()
+                    }
+                }
+            }
+        }
+
+        @ViewBuilder
+        func nativeLabels(_ recent: [String]) -> some View {
+            titleLine(recent)
+            metadata()
+        }
+
+        @ViewBuilder
+        func supplement() -> some View {
+            if let extra = display.supplement {
+                SessionSummaryNote(note: extra, lines: 1)
+                    .padding(.leading, 15)
+            }
+        }
+
+        // Keep the dynamic, interactive portions on their native path. The
+        // engine owns the fixed bands and the existing button owns the hit.
+        @ViewBuilder
+        func face(_ recent: [String]) -> some View {
+            let prompt = task.headline.isEmpty && meta == task.prompt && !task.prompt.isEmpty
+            let plain = !useStatus && !display.reportsLanding && !display.statusIsProse && !prompt
+            if direction == .leftToRight, redaction.isEmpty,
+               let row = VaporScene.CompactRow(task: task, display: display, slots: slots, detail: meta,
+                                                plainDetail: plain, plainTitle: !permission,
+                                                recent: recent.map(Self.toolIcon)) {
+                VStack(alignment: .leading, spacing: 2) {
+                    ZStack(alignment: .topLeading) {
+                        MenuSceneSurface(row: row, frames: sceneFrames)
+                            .frame(height: VaporScene.CompactRow.height)
+                            .frame(maxWidth: .infinity)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                            .privacySensitive()
+                        if row.title == nil {
+                            VStack(alignment: .leading, spacing: 2) { nativeLabels(recent) }
+                                .padding(.leading, row.indent)
+                        } else if row.detail == nil {
+                            metadata()
+                                .padding(.leading, row.indent)
+                                .padding(.top, VaporScene.CompactRow.secondLine)
+                        }
+                    }
+                    supplement().padding(.leading, row.indent)
+                }
+            } else {
+                // A plug-in can supply an arbitrary leading control with its
+                // own geometry, tracking, focus and accessibility.
                 HStack(alignment: .top, spacing: 8) {
                     VaporSessionSlot(.sessionRowLeadingVisual, task: task) {
                         AnimatedSessionMark(kind: .session(mark))
                             .frame(width: 14, height: 15, alignment: .center)
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 6) {
-                            VaporSessionSlot(.sessionRowTitle, task: task) {
-                                Group {
-                                    if permission { Text(verbatim: heading).font(VaporFont.regular(12)) }
-                                    else { VaporMarkdownPreview(display.titleSource, size: 12, role: .title) }
-                                }
-                                    .foregroundStyle(VaporTheme.ink)
-                                    .lineLimit(permission ? (expanded ? nil : 2) : 1)
-                                    .multilineTextAlignment(.leading)
-                                    .fixedSize(horizontal: false, vertical: permission)
-                                    .truncationMode(.tail)
-                                    .privacySensitive()
-                            }
-                            // spec[impl session.menu-bar.summaries]
-                            if !recent.isEmpty {
-                                HStack(spacing: 3) {
-                                    ForEach(recent.indices, id: \.self) { index in
-                                        VaporGlyphIcon(glyph: Self.toolIcon(recent[index]), size: 10)
-                                    }
-                                }
-                                .foregroundStyle(VaporTheme.inkMuted)
-                                .fixedSize()
-                            }
-                            if let label = display.progress {
-                                Text(verbatim: label)
-                                    .font(VaporFont.regular(10.5))
-                                    .foregroundStyle(mark == .working ? VaporTheme.rexBlue : VaporTheme.inkMuted)
-                                    .lineLimit(1)
-                                    .layoutPriority(1)
-                            }
-                        }
-                        HStack(spacing: 5) {
-                            VaporProviderIcon(
-                                provider: task.provider,
-                                size: 10,
-                                tint: VaporTheme.providerColor(task.provider)
-                            )
-                            VaporSessionSlot(.sessionRowMeta, task: task) {
-                                if permission {
-                                    VaporMarkdownPreview(display.titleSource, size: 10.5, role: .title,
-                                                         prefix: "Permission · ")
-                                        .foregroundStyle(VaporTheme.ink.opacity(0.86))
-                                        .lineLimit(1)
-                                        .privacySensitive()
-                                } else if display.reportsLanding {
-                                    LandingMetaLine(segments: segments, isStuck: mark == .failed)
-                                } else {
-                                    let ink = mark == .needsYou ? VaporTheme.ink.opacity(0.86) : VaporTheme.inkMuted
-                                    display.rowText(meta, task: task, size: display.statusIsProse ? 11 : 10.5, ink: ink,
-                                                    leading: useStatus ? "" : hostName.map { $0 + " · " } ?? "",
-                                                    trailing: useStatus ? "" : [local.model, local.place].filter { !$0.isEmpty }.map { " · " + $0 }.joined())
-                                        .foregroundStyle(ink)
-                                        .lineLimit(request ? nil : (useStatus && !task.needsYou && display.supplement == nil ? 2 : 1))
-                                        .fixedSize(horizontal: false, vertical: useStatus)
-                                        .multilineTextAlignment(.leading)
-                                        .truncationMode(.tail)
-                                        .modifier(SummaryShimmer(active: display.showingPreview))
-                                        .privacySensitive()
-                                }
-                            }
-                        }
-                        if let extra = display.supplement {
-                            SessionSummaryNote(note: extra, lines: 1)
-                                .padding(.leading, 15)
-                        }
+                        nativeLabels(recent)
+                        supplement()
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+        }
+
+        func inspect(recent: [String]) -> some View {
+            Button {
+                guard let current = offer.current(in: store) else { return }
+                if NSApp.currentEvent?.modifierFlags.contains(.option) == true {
+                    guard canFocus else { return }
+                    openInRex()
+                } else {
+                    // spec[impl session.menu-bar.opens-app]
+                    store.openMainWindow(pane: .sessions, selecting: current.hostIdentity)
+                }
+            } label: {
+                HStack(alignment: .top, spacing: 8) {
+                    face(recent)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     VaporSessionSlot(.sessionRowBadges, task: task)
                     VaporSessionSlot(.sessionRowTrailingActions, task: task, onAction: handleSlotAction)
                     if permission || !isHovering {
@@ -510,6 +583,7 @@ private struct MenuSessionRow: View {
             .accessibilityLabel(accessibilityText(display, meta: detail, recent: recent))
             .markdownRowActions()
             .accessibilityAction(named: Text(verbatim: dismissHelp)) { performRowAction() }
+            .id(offer)
         }
 
         let visible = !store.allowConnections || store.isPopoverOpen
@@ -522,7 +596,7 @@ private struct MenuSessionRow: View {
                 let open = store.sessionInputs.expanded == mount
                 let action = !task.acceptsSessionInput ? "Replies…" : task.state == .working ? "Queue…" : "Reply…"
                 Button(open ? "Hide" : action) {
-                    guard store.inputMount(task) == mount else { return }
+                    guard offer.current(in: store) != nil, store.inputMount(task) == mount else { return }
                     withAnimation(VaporMotion.animation(VaporMotion.reveal, reduceMotion: reduceMotion)) {
                         store.sessionInputs.expanded = open ? nil : mount
                     }
@@ -575,7 +649,9 @@ private struct MenuSessionRow: View {
         .onChange(of: permission) { _, _ in controlChangedAt = Date() }
         .onChange(of: browser?.requestId) { _, _ in controlChangedAt = Date() }
         .onChange(of: TaskRowControl.control(for: task)) { _, _ in controlChangedAt = Date() }
-        .vaporContextMenu(id: "task.\(task.hostIdentity)", coordinator: overlayCoordinator) {
+        .onChange(of: offer) { old, _ in dismissActions(old) }
+        .onDisappear { dismissActions(offer) }
+        .vaporContextMenu(id: offer.menuID, coordinator: overlayCoordinator) {
             var items: [VaporMenuItem] = []
             if canFocus {
                 items.append(
@@ -607,7 +683,10 @@ private struct MenuSessionRow: View {
                         title: archive.name,
                         glyph: archive.glyph,
                         isDividerBefore: true,
-                        action: { store.archive(task) }
+                        action: {
+                            guard let current = offer.current(in: store) else { return }
+                            store.archive(current)
+                        }
                     )
                 )
             }
@@ -619,7 +698,7 @@ private struct MenuSessionRow: View {
                                            glyph: control == .stop ? .stop : .close,
                                            isDestructive: true, isDividerBefore: true) {
                     Task {
-                        guard store.sessionsCurrent, store.connectionGeneration == generation,
+                        guard offer.current(in: store) != nil, store.connectionGeneration == generation,
                               let row = VaporSessionSlotProjection.actionTarget(task, in: store.state.filteredTasks,
                                                                                 selectedHost: store.state.selectedHostId),
                               row.attention == task.attention, TaskRowControl.control(for: row) == control else { return }
@@ -634,17 +713,25 @@ private struct MenuSessionRow: View {
         }
     }
 
+    private func dismissActions(_ previous: MenuSessionOffer) {
+        if overlayCoordinator.activeMenu?.id == previous.menuID { overlayCoordinator.dismiss() }
+        if overlayCoordinator.keyboardContextMenuID == previous.menuID { overlayCoordinator.keyboardContextMenuID = nil }
+    }
+
     private func browserDestination(_ need: SessionBrowserAttention) -> some View {
         let label = need.kind == "pick" ? "Point in Browser" : "Open in Browser"
         return Button(label) {
-            guard !openingBrowser, TaskRowControl.acceptsClick(controlChangedAt: controlChangedAt) else { return }
+            guard !openingBrowser, TaskRowControl.acceptsClick(controlChangedAt: controlChangedAt),
+                  offer.current(in: store) != nil else { return }
             openingBrowser = true
             Task {
                 defer { openingBrowser = false }
+                guard let current = offer.current(in: store) else { return }
                 do {
-                    try await store.sessionBrowser.focusRequest(for: task)
+                    try await store.sessionBrowser.focusRequest(for: current)
                 } catch {
-                    store.openMainWindow(pane: .sessions, selecting: task.hostIdentity)
+                    guard let current = offer.current(in: store) else { return }
+                    store.openMainWindow(pane: .sessions, selecting: current.hostIdentity)
                 }
             }
         }
@@ -731,15 +818,23 @@ private struct MenuSessionRow: View {
     }
 
     private func openInRex() {
-        Task { await store.focusTask(task) }
+        Task {
+            guard let current = offer.current(in: store) else { return }
+            await store.focusTask(current)
+        }
     }
 
     private func performRowAction() {
-        guard TaskRowControl.acceptsClick(controlChangedAt: controlChangedAt) else { return }
-        switch TaskRowControl.control(for: task) {
-        case .stop: Task { await store.stopTask(task) }
-        case .close: Task { await store.closeTask(task) }
-        case nil: store.archive(task)
+        guard TaskRowControl.acceptsClick(controlChangedAt: controlChangedAt),
+              let current = offer.current(in: store) else { return }
+        switch TaskRowControl.control(for: current) {
+        case .stop, .close:
+            Task {
+                guard let live = offer.current(in: store) else { return }
+                if TaskRowControl.control(for: live) == .stop { await store.stopTask(live) }
+                else { await store.closeTask(live) }
+            }
+        case nil: store.archive(current)
         }
     }
 
