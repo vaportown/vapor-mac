@@ -127,10 +127,17 @@ final class AutomaticSummaryFallbackTests: XCTestCase {
         await model.read { _ in try self.status(4, ["codex"], ["last_issue": "unavailable"]) }
         let policy = try XCTUnwrap(model.policy)
         XCTAssertTrue(policy.hasRoomForTurn)
-        XCTAssertEqual(policy.guidance(for: .codex), Model.Policy.unavailableNotice)
-        XCTAssertEqual(policy.guidance(for: .claude), Model.Policy.unavailableNotice)
+        XCTAssertNil(policy.sourceNotice(for: .codex))
+        XCTAssertNil(policy.sourceNotice(for: .claude))
+        XCTAssertEqual(policy.lastCheckNotice, Model.Policy.unavailableNotice)
+        for issue in ["model", "capacity"] {
+            var waiting = policy
+            waiting.lastIssue = issue
+            XCTAssertTrue(try XCTUnwrap(waiting.lastCheckNotice).contains("No selected helper"))
+        }
         await model.read { _ in try self.status(4, ["codex"], ["last_issue": "unavailable", "over_turn_limit": true]) }
-        XCTAssertEqual(model.policy?.guidance(for: .codex), Model.Policy.overLimitNotice)
+        XCTAssertNil(model.policy?.lastCheckNotice)
+        XCTAssertEqual(model.policy?.pauseNotice, Model.Policy.overLimitNotice)
     }
 
     func testRejectsMisleadingStatusAndExplainsAChargeAboveReservation() async throws {
@@ -151,7 +158,7 @@ final class AutomaticSummaryFallbackTests: XCTestCase {
         let policy = try XCTUnwrap(model.policy)
         XCTAssertFalse(policy.hasRoomForTurn)
         XCTAssertGreaterThan(policy.remaining, policy.perTurn)
-        XCTAssertTrue(policy.guidance(for: .codex).contains("midnight UTC"))
+        XCTAssertTrue(try XCTUnwrap(policy.pauseNotice).contains("midnight UTC"))
         XCTAssertEqual(policy.subscriptionEstimates, false)
     }
 }

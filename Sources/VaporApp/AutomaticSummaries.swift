@@ -34,7 +34,7 @@ final class AutomaticSummaries {
         var reasoning: String { effort ?? "low" }
 
         var valid: Bool {
-            guard validDestinations, used >= 0, (0...used).contains(reserved ?? 0),
+            guard validDestinations, since <= 253_402_300_799, used >= 0, (0...used).contains(reserved ?? 0),
                   (hostID == nil) == (revision == nil) else { return false }
             if let revision {
                 guard let hostID, !hostID.isEmpty, hostID.utf8.count <= 256,
@@ -70,23 +70,41 @@ final class AutomaticSummaries {
         // balance can be too small for another reservation.
         var hasRoomForTurn: Bool { enabled && overTurnLimit != true && daily >= perTurn && used <= daily - perTurn }
 
-        /// Policy explains eligibility, not the state of a particular model call.
-        func guidance(for provider: ProviderKind) -> String {
-            guard enabled else { return "Off on this Mac. Start a new conversation after turning summaries on." }
+        /// A host-wide check can't identify which session is waiting.
+        func sourceNotice(for provider: ProviderKind) -> String? {
+            guard enabled else { return "Off on this Mac. After turning summaries on, wait one second and start a new conversation." }
             if source == "claude" && provider != .claude {
                 return "Claude Code only. To include \(provider.displayName), choose Change settings and review the sources."
             }
+            return nil
+        }
+
+        var pauseNotice: String? {
+            guard enabled else { return nil }
             if overTurnLimit == true { return Self.overLimitNotice }
-            guard hasRoomForTurn else { return "Waiting for fuel. The remaining daily allowance won’t cover a turn." }
-            if !backups.isEmpty, let lastIssue, ["model", "capacity"].contains(lastIssue) {
-                return "No selected summary helper was available at the last check. You can still read the original reply."
+            guard !hasRoomForTurn else { return nil }
+            return "Another turn needs more fuel. A measured charge replaces the reservation when a call settles."
+        }
+
+        var lastCheckNotice: String? {
+            guard hasRoomForTurn else { return nil }
+            switch lastIssue {
+            case "unavailable": return Self.unavailableNotice
+            case "model", "capacity":
+                if !backups.isEmpty { return "No selected helper was available at the last check. Vapor will check again." }
+                return lastIssue == "model"
+                    ? "The last check couldn’t find the selected model and effort. Vapor will check again."
+                    : "The last check found too little available capacity. Vapor will check again."
+            default: return nil
             }
-            if lastIssue == "unavailable" {
-                return Self.unavailableNotice
-            }
-            if lastIssue == "model" { return "Waiting for the selected model and reasoning effort. Review Intelligence in Settings." }
-            if lastIssue == "capacity" { return "The last summary is waiting for a signed-in Claude login with available capacity." }
-            return "On for new conversations. Earlier conversations show a short reply when available."
+        }
+
+        func firstTurnTip(for provider: ProviderKind?) -> String? {
+            guard hasRoomForTurn, lastIssue == "", lastGenerated == 0, reserved == 0 else { return nil }
+            if let provider, sourceNotice(for: provider) != nil { return nil }
+            return source == "claude"
+                ? "Wait one second after saving. Start a new Claude Code conversation and finish a turn."
+                : "Wait one second after saving. Start a new conversation and finish a turn."
         }
         var fraction: Double { daily > 0 ? min(1, Double(used) / Double(daily)) : 0 }
 
@@ -504,11 +522,8 @@ struct SummaryFuelUsage: View {
                     .monospacedDigit().fixedSize(horizontal: false, vertical: true)
             }
             Text("\(MissionFuel.format(policy.perTurn)) fuel reserved per turn. Resets at midnight UTC.")
-            if policy.overTurnLimit == true {
-                Text(AutomaticSummaries.Policy.overLimitNotice).font(VaporFont.reading(12))
-            } else if !policy.hasRoomForTurn {
-                Text("Another turn needs more fuel. A measured charge replaces the reservation when a call settles.")
-                    .font(VaporFont.reading(12)).fixedSize(horizontal: false, vertical: true)
+            if let pause = policy.pauseNotice {
+                Text(pause).font(VaporFont.reading(12)).fixedSize(horizontal: false, vertical: true)
             }
         }
         .accessibilityElement(children: .combine)

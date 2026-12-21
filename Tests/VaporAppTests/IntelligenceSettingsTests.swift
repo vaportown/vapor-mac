@@ -90,12 +90,55 @@ final class IntelligenceSettingsTests: XCTestCase {
     }
 
     // spec[verify summary.turn.automatic] spec[verify summary.reader.recovery]
+    func testSessionShowsOneHostNoticeWhenTheFirstTurnCannotRun() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        for (used, issue, notice, absent) in [
+            (0, "capacity", "The last check found too little available capacity. Vapor will check again.", "The last summary is waiting"),
+            (19, "model", "Another turn needs more fuel.", "Waiting for fuel."),
+            (0, "unavailable", "The last check on this Mac produced no verified summary. Original replies are still available.", "Waiting for fuel.")
+        ] {
+            let form = AutomaticSummaryForm(sessionProvider: .codex, host: "studio", catalog: true) { args in
+                if args == ["history", "auto-summaries", "models"] {
+                    return Data(#"{"host_id":"studio","availability":"ready","models":[{"model":"claude-sonnet-4-6","efforts":["low"]}]}"#.utf8)
+                }
+                XCTAssertEqual(args, ["history", "auto-summaries", "status"])
+                return Data(#"""
+                {"host_id":"studio","revision":3,"enabled":true,"source":"all","daily_microfuel":20000000,
+                 "per_turn_microfuel":2000000,"used_microfuel":\#(used * 1_000_000),"reserved_microfuel":0,
+                 "since":1799222427,"model":"sonnet","effort":"low","last_issue":"\#(issue)","last_generated_at_secs":0}
+                """#.utf8)
+            }
+            .padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(VaporTheme.panelBg)
+            .transaction { $0.disablesAnimations = true }
+            .environment(\.accessibilityEnabled, true)
+            for width: CGFloat in [320, 560] {
+                try SnapshotRenderer.renderPNG(view: form, to: image("summary-" + issue, width),
+                                               size: CGSize(width: width, height: 520)) { host in
+                    _ = try SnapshotRenderer.element(in: host, text: "Refresh", enabled: true)
+                    if used > 0 {
+                        _ = try SnapshotRenderer.element(in: host, id: "vapor.settings.summaries.fuel")
+                    } else {
+                        _ = try SnapshotRenderer.element(in: host, text: notice)
+                    }
+                    let spoken = SnapshotRenderer.chapterText(in: host).joined(separator: "\n")
+                    XCTAssertEqual(spoken.components(separatedBy: notice).count, 2)
+                    try SnapshotRenderer.rejectChapterText([absent, "Wait one second", "Checking available models"], in: host)
+                }
+            }
+        }
+    }
+
+    // spec[verify summary.turn.automatic] spec[verify summary.reader.recovery]
     func testRefreshDistinguishesTheFirstSummaryFromModelAvailability() throws {
         _ = NSApplication.shared
         VaporFonts.register()
         let empty = "No summaries with these settings yet."
-        let first = "Finish a turn in a new conversation to try summaries."
-        let issued: UInt64 = 1_799_222_400
+        let first = "Wait one second after saving. Start a new conversation and finish a turn."
+        let issued: UInt64 = 1_799_222_427
+        let start = Date(timeIntervalSince1970: Double(issued)).formatted(date: .abbreviated, time: .standard)
         let unavailable = Data(#"{"host_id":"studio","availability":"unavailable","models":[]}"#.utf8)
         let ready = Data(#"{"host_id":"studio","availability":"ready","models":[{"model":"claude-sonnet-4-6","efforts":["low"]}]}"#.utf8)
         for width: CGFloat in [284, 552] {
@@ -118,6 +161,7 @@ final class IntelligenceSettingsTests: XCTestCase {
             let size = CGSize(width: width, height: 510)
             try SnapshotRenderer.renderPNG(view: form, to: image("summary-waiting", width), size: size) { host in
                 _ = try SnapshotRenderer.element(in: host, text: "Check models again", enabled: true)
+                _ = try SnapshotRenderer.element(in: host, text: "The first turn must start after \(start).")
                 _ = try SnapshotRenderer.element(in: host, text: empty)
                 try SnapshotRenderer.rejectChapterText([first, "Last summary"], in: host)
                 available = true
@@ -131,8 +175,8 @@ final class IntelligenceSettingsTests: XCTestCase {
                 last = issued + 300
                 let refresh = try SnapshotRenderer.element(in: host, text: "Refresh", enabled: true)
                 XCTAssertEqual(refresh.accessibilityPerformPress?(), true)
-                let stamp = Date(timeIntervalSince1970: Double(last)).formatted(date: .abbreviated, time: .shortened)
-                _ = try SnapshotRenderer.element(in: host, text: "Last summary \(stamp)")
+                let stamp = Date(timeIntervalSince1970: Double(last)).formatted(date: .abbreviated, time: .standard)
+                _ = try SnapshotRenderer.element(in: host, text: "Last summary on this Mac \(stamp)")
                 try SnapshotRenderer.rejectChapterText([empty, first], in: host)
             }
         }

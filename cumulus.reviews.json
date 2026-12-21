@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "On map d4caa8e7a3ca, vlint 0.9.3 map and map --summary passed. Version 2 and a missing action failed. A note and an extra step worked. Traced the documented commands, VLINT_WALK_DIR, session windows, compact composer and 211 iPhone checkpoints on the iOS 17 and 26 test plans. At 320 points, the offscreen Mac review showed a peer rejection and removed the send control. A submitted reply cleared when a new draft began. The phone permission journey covers approval review, the receipt and withdrawal, then checks expiry at the deadline while Review is visible. The integrated model passed 15 paired question tests and eight receipt tests. A private notification center simulated a clock jump and rollback. The review closed without another read, answer or receipt and stayed closed. The iPhone capture runs on a dedicated simulator.",
-    "fingerprint": "39449bc8b8f140c60a1dc83948cce04ab848e7e085b1acbc8fa366936289621c"
+    "evidence": "Mapped 94 journeys with 420 sources. Replayed 19 focused tests with synthetic state and inspected 16 native frames for the summary timing change. Checked the first turn cutoff, the paused allowance, the identity of the local backup and the three choices in order. A missing action failed the map. An extra step with a new image or a removed action invalidated review. Adding a note did not.",
+    "fingerprint": "868106642973e2fbb1af956e411a70c03eb53ee546362d2ca99f06d279a93cf3"
   },
   "mac.minimum": {
     "assessment": "supported",
