@@ -84,6 +84,7 @@ final class SessionReaderDriver: SessionSurfaceDriver {
         guard session == nil || session == id else { return }
         if session == nil {
             session = id
+            model.observeReaderMount?(self, id)
             // The panel already has a destination at mount. Let the host
             // check it while the window lays out, so a fast response can
             // supply the first frame. The frame never waits on a slow host.

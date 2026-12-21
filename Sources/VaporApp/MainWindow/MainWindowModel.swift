@@ -70,6 +70,9 @@ final class MainWindowModel {
     /// the new renderer. Live stores always follow normal UI routing.
     @ObservationIgnored private(set) var compatibilityFixture = false
 
+    /// The synthetic window can observe the reader before its first host read.
+    @ObservationIgnored var observeReaderMount: ((SessionReaderDriver, String) -> Void)?
+
     func useCompatibilityFixture(_ store: PoolStore) {
         precondition(!store.allowConnections)
         compatibilityFixture = true

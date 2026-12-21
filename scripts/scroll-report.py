@@ -134,6 +134,20 @@ def window_rows(view, pairs):
 
 
 OUTCOMES = ("displayed", "dropped", "expired", "native")
+OPENING = ("mountedMs", "frameAppliedMs", "responseAppliedMs", "offerReadMs", "editorInstalledMs")
+
+
+def check_opening(view, ready):
+    if "readerOpening" not in view:
+        return
+    trace = view["readerOpening"]
+    end = sum(view["measuredIntervalsMs"][:ready])
+    require(isinstance(trace, dict) and set(OPENING) <= trace.keys() <= {*OPENING, "gridNarrowedMs"} and
+            all(type(t) in (int, float) and math.isfinite(t) and 0 <= t <= end + 1e-6
+                for t in trace.values()), "reader opening times")
+    mounted, frame, response, offer, editor = (trace[key] for key in OPENING)
+    require(mounted <= frame <= response and mounted <= offer <= editor and frame <= editor,
+            "reader opening order")
 
 
 def check_presentations(view):
@@ -196,6 +210,7 @@ def window_passes(view, hz):
             + ["reply"] + ["read"] * (first - draft - 1) + ["down"] * 12 + ["back"] * 12,
             "sessions window actions")
     pairs = timings(view, len(actions))
+    check_opening(view, ready)
     check_presentations(view)
     moves = targets(view)
     for key, index in (("selectionCostMs", 0), ("typingCostMs", ready), ("replyCostMs", draft)):
@@ -430,6 +445,20 @@ def scene_summary(groups):
                                             estimate(view)]) + " |")
     if observed:
         lines += presentation_summary(groups)
+    if any("readerOpening" in run["sceneWindow"] for run in runs):
+        require(all("readerOpening" in run["sceneWindow"] for run in runs), "mixed reader opening coverage")
+        lines += ["", "### Opening the reader", "",
+                  "Times are milliseconds from the selection callback. The grid column records the first "
+                  "narrowing of the original scroll view when observed. Frame and reply record applied layers. "
+                  "The offer records when the input client accepted the host reply. The editor is attached and editable. "
+                  "These events precede the typing callback and do not measure display time.",
+                  "", "| Process | Grid narrows | Mount | First frame | Reply | Offer | Editor |",
+                  "|---|---:|---:|---:|---:|---:|---:|"]
+        for group, samples in groups:
+            for index, sample in enumerate(samples, 1):
+                trace = sample["sceneWindow"]["readerOpening"]
+                values = [f"{trace[key]:.2f}" if key in trace else "n/a" for key in ("gridNarrowedMs", *OPENING)]
+                lines.append("| " + " | ".join([f"{group} {index}", *values]) + " |")
     return lines
 
 

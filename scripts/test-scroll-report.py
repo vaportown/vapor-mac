@@ -255,6 +255,31 @@ class ReportTests(unittest.TestCase):
         self.assertIn("Presentation was not measured", text)
         self.assertNotIn("drawable outcomes", text)
 
+    def test_window_opening_is_optional_and_the_offer_can_precede_the_frame(self):
+        sample = self.with_scenes()
+        self.assertNotIn("Opening the reader", report([sample]))
+        trace = dict(mountedMs=1, frameAppliedMs=5, responseAppliedMs=6, offerReadMs=8, editorInstalledMs=10)
+        sample["sceneWindow"]["readerOpening"] = trace
+        self.assertIn("| Suite 1 | n/a | 1.00 | 5.00 | 6.00 | 8.00 | 10.00 |", report([sample]))
+        trace.update(gridNarrowedMs=.5, offerReadMs=3)
+        self.assertIn("| Suite 1 | 0.50 | 1.00 | 5.00 | 6.00 | 3.00 | 10.00 |", report([sample]))
+
+    def test_window_opening_rejects_incomplete_or_out_of_order_receipts(self):
+        sample = self.with_scenes()
+        trace = dict(mountedMs=1, frameAppliedMs=5, responseAppliedMs=6, offerReadMs=8, editorInstalledMs=10)
+        for key, value in (("gridNarrowedMs", -1), ("mountedMs", 7), ("offerReadMs", 11),
+                           ("responseAppliedMs", 4), ("editorInstalledMs", 20), ("frameAppliedMs", True),
+                           ("responseAppliedMs", float("nan"))):
+            sample["sceneWindow"]["readerOpening"] = {**trace, key: value}
+            with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "reader opening"):
+                report([sample])
+        sample["sceneWindow"]["readerOpening"] = trace
+        with self.assertRaisesRegex(ValueError, "mixed reader opening"):
+            report([sample, self.with_scenes()])
+        del trace["offerReadMs"]
+        with self.assertRaisesRegex(ValueError, "reader opening times"):
+            report([sample])
+
     def with_presentations(self):
         sample = self.with_scenes(60)
         # The same revision can be redrawn. Completion order can differ from request order.

@@ -20,6 +20,7 @@ final class SessionBindings {
     private var field: Field?
     private var sending: UInt64?
     private var refreshed: RefreshKey?
+    var observeOfferRead: ((UInt64) -> Void)?
     private var retained: (revision: SessionListRevision, task: TaskRecord)?
 
     init(store: PoolStore, model: MainWindowModel) {
@@ -350,7 +351,8 @@ final class SessionBindings {
         if needsRecovery(current, visit) || (refreshed == read && editor.loading) { return }
         refreshed = read
         field = nil
-        await editor.read(in: current.task.state) {
+        let accepted = observeOfferRead.map { report in { report(visit.epoch) } }
+        await editor.read(in: current.task.state, onOffer: accepted) {
             guard self.panel?.epoch == visit.epoch, let live = self.current(handoff: true) else { return false }
             return live.source == current.source && live.task.state == current.task.state && live.editor === editor
         }
