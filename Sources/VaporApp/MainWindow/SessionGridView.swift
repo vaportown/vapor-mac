@@ -34,7 +34,8 @@ struct SessionGridView: View {
                                 pending: pending,
                                 snapshot: PoolState(accounts: snapshot.accounts, leases: snapshot.leases,
                                                     hosts: snapshot.hosts, selectedHostId: snapshot.selectedHostId),
-                                density: density, columns: columns, missionDensity: missionDensity, width: width)
+                                density: density, columns: columns, missionDensity: missionDensity,
+                                width: width, viewportHeight: geo.size.height)
                 .onChange(of: missionDensity.columns(width: width), initial: true) { _, value in model.missionColumns = value }
                 .onChange(of: fitted, initial: true) { _, value in model.fittedDensity = value }
                 .onChange(of: limit, initial: true) { _, value in model.gridZoomLimit = value }
@@ -146,6 +147,7 @@ private struct SessionGridDocument: View {
     let columns: Int
     let missionDensity: GridDensity
     let width: CGFloat
+    let viewportHeight: CGFloat
 
     @State private var activity = SessionScrollActivity()
     @State private var renderWindow = SessionRenderWindow()
@@ -560,7 +562,8 @@ private struct SessionGridDocument: View {
                     return id
                 }
                 RecycledSessionRows(ids: list, size: size, model: model, columns: max(1, columns),
-                                    window: renderWindow, overlay: overlayCoordinator, store: store, rows: rows) { cell($0, true) }
+                                    viewportHeight: viewportHeight, window: renderWindow, overlay: overlayCoordinator,
+                                    store: store, rows: rows) { cell($0, true) }
             }
         }
         .accessibilityElement(children: .contain)
@@ -1506,6 +1509,7 @@ private struct RecycledSessionRows: View {
     let size: CGSize
     let model: MainWindowModel
     let columns: Int
+    let viewportHeight: CGFloat
     let window: SessionRenderWindow
     let overlay: VaporOverlayCoordinator
     let store: PoolStore
@@ -1526,6 +1530,11 @@ private struct RecycledSessionRows: View {
         let full = accessibility || voiceOver || switchControl
         let index = Dictionary(ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
         let grid = document(keeping: [])
+        let narrowing = full ? nil : band.narrowing(to: grid, viewportHeight: viewportHeight) { prefix in
+            guard !window.fullKeyboardAccess, !drop.entered, NSEvent.pressedMouseButtons & 1 == 0,
+                  overlay.keyboardContextMenuID == nil, overlay.activeMenu == nil else { return false }
+            return model.selection.map(prefix.contains) ?? true
+        }
         Color.clear
             .frame(width: grid.extent.width, height: grid.extent.height)
             .background {
@@ -1549,12 +1558,13 @@ private struct RecycledSessionRows: View {
                 }
             }
             .overlay(alignment: .topLeading) {
-                MountedSessionRows(index: index, grid: grid, band: band, all: full, make: make)
+                MountedSessionRows(layout: SessionRowLayout(index: index, grid: grid, make: make),
+                                   band: band, all: full, narrowing: narrowing)
             }
             .onDrop(of: [.utf8PlainText], delegate: SessionBandDrop(
                 grid: grid, direction: direction, store: store, model: model, hover: drop
             ) { key in
-                guard full || band.keyboard || band.positions.contains(where: { $0.key == key }) else { return nil }
+                guard full || band.keyboard || band.mounted(key, during: narrowing) else { return nil }
                 return rows[key]
             })
             .onDisappear {
@@ -1681,25 +1691,24 @@ private struct SessionCellContent: View {
 }
 
 private struct MountedSessionRows: View {
-    let index: [String: Int]
-    let grid: SessionGridBand.Document
+    let layout: SessionRowLayout
     let band: SessionGridBand
     let all: Bool
-    let make: (String) -> SessionCell?
+    let narrowing: SessionGridBand.Narrowing?
     var body: some View {
         ZStack(alignment: .topLeading) {
             // Keep assistive and keyboard traversal in document order.
             if all || band.keyboard {
-                ForEach(grid.ids, id: \.self) { key in
-                    row(key)
+                ForEach(layout.grid.ids, id: \.self) { key in
+                    layout.row(key)
                 }
             } else {
                 // Resolve geometry in small groups when a position changes
                 // occupants. Every card still has its own document offset.
-                ForEach(band.groups) { group in
+                ForEach(narrowing?.groups ?? band.groups) { group in
                     ZStack(alignment: .topLeading) {
                         ForEach(group.positions) { position in
-                            MountedSessionEntry(position: position, rows: self)
+                            MountedSessionEntry(position: position, layout: layout)
                         }
                     }
                     .geometryGroup()
@@ -1707,6 +1716,14 @@ private struct MountedSessionRows: View {
             }
         }
     }
+}
+
+/// Committing a new set of groups leaves each retained card's layout intact.
+@MainActor
+private struct SessionRowLayout {
+    let index: [String: Int]
+    let grid: SessionGridBand.Document
+    let make: (String) -> SessionCell?
 
     @ViewBuilder func row(_ key: String) -> some View {
 #if DEBUG
@@ -1723,6 +1740,6 @@ private struct MountedSessionRows: View {
 /// Only the position whose occupant changed observes its replacement.
 private struct MountedSessionEntry: View {
     let position: SessionGridBand.Position
-    let rows: MountedSessionRows
-    var body: some View { rows.row(position.key) }
+    let layout: SessionRowLayout
+    var body: some View { layout.row(position.key) }
 }

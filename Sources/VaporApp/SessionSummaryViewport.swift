@@ -346,6 +346,20 @@ final class SessionGridBand {
 
         var step: CGFloat { size.height + gap }
 
+        // The first page and a later clip use the same reservation.
+        fileprivate func capacity(height: CGFloat) -> (rows: Int, buffer: Int, count: Int) {
+            // Reserve a partial row and at least half a row of prefetch
+            // above and below the visible cards.
+            let buffer = 5 * columns
+            let rows = Int(ceil((height > 0 ? height : 640) / step))
+            let budget = min(ids.count, rows * columns + buffer)
+            // Keep the last row or two when a small section nearly fits.
+            // Otherwise reversing can repeatedly replace the same cards.
+            let tail = min(2 * columns, budget / 5, 12)
+            let count = ids.count <= 100 && ids.count - budget <= tail ? ids.count : budget
+            return (rows, buffer, count)
+        }
+
         var extent: CGSize {
             guard !ids.isEmpty else { return .zero }
             let rows = (ids.count + columns - 1) / columns
@@ -403,6 +417,38 @@ final class SessionGridBand {
     @ObservationIgnored private var previous: Range<Int>?
     @ObservationIgnored private var keepEnds = false
     @ObservationIgnored private var pageCapacity: Int?
+
+    struct Narrowing {
+        let groups: [PositionGroup]
+        fileprivate let keys: Set<String>
+    }
+
+    // spec[impl session.grid.layout]
+    // During a split, SwiftUI can ask the old positions to lay out at the
+    // new width before the document change reaches set(). Only the first
+    // page has a predictable prefix. Keep every other transition unchanged.
+    func narrowing(to next: Document, viewportHeight: CGFloat, canLimit: (Set<String>) -> Bool) -> Narrowing? {
+        guard let old = document, next.columns < old.columns, next.extent.width < old.extent.width,
+              next.size.height == old.size.height, next.gap == old.gap,
+              !keyboard, held == nil, pageCapacity == nil, lastClip.minY <= 0,
+              previous?.lowerBound == 0, next.ids == old.ids else { return nil }
+        let count = next.capacity(height: lastClip.height).count
+        // The incoming viewport can grow before the next AppKit clip report.
+        guard count < positions.count, next.capacity(height: viewportHeight).count <= count else { return nil }
+        let prefix = Set(next.ids.prefix(count))
+        guard old.keep.isSubset(of: prefix), next.keep.isSubset(of: prefix), canLimit(prefix) else { return nil }
+        let projected = groups.compactMap { group -> PositionGroup? in
+            let retained = group.positions.filter { prefix.contains($0.key) }
+            return retained.isEmpty ? nil : PositionGroup(id: group.id, positions: retained)
+        }
+        guard projected.reduce(0, { $0 + $1.positions.count }) == count else { return nil }
+        return Narrowing(groups: projected, keys: prefix)
+    }
+
+    // A drag can enter before set() has retired the outgoing positions.
+    func mounted(_ id: String, during narrowing: Narrowing?) -> Bool {
+        narrowing?.keys.contains(id) != false && positions.contains { $0.key == id }
+    }
 
     func set(_ document: Document, keyboard: Bool? = nil, pressed: Bool = false) {
         let changedRows = self.document?.ids != document.ids
@@ -468,29 +514,20 @@ final class SessionGridBand {
         if released { held = nil }
         let count = d.ids.count
         let per = d.columns
-        let height = clip.height > 0 ? clip.height : 640
-        // Keep five extra rows. Reserve a partial row and at least half
-        // a row of prefetch above and below the visible cards.
-        let buffer = 5 * per
-        let visibleRows = Int(ceil(height / d.step))
-        let budget = min(count, visibleRows * per + buffer)
-        // If only a row or two would be left out, reversing direction
-        // repeatedly swaps the same few cards. In sections up to 100 cards,
-        // keep those rows within 12 extra positions and 20% of the budget.
-        let tailLimit = min(2 * per, budget / 5, 12)
-        var length = count <= 100 && count - budget <= tailLimit ? count : budget
+        let capacity = d.capacity(height: clip.height)
+        var length = capacity.count
         // spec[impl session.grid.layout]
         // A wide grid can fit its whole first page. Fill the spare positions
         // as the clip advances, then recycle rows that have left the clip.
         // One partial row and half a row above and below cover the clip.
         var through = 0
         var centered: Int?
-        if let capacity = pageCapacity {
+        if let previousCapacity = pageCapacity {
             let advance = max(0, Int(ceil((clip.maxY - oldClip.maxY) * CGFloat(per) / d.step)))
-            let target = max(capacity, (visibleRows + 2) * per)
+            let target = max(previousCapacity, (capacity.rows + 2) * per)
             let begin = max(0, Int(floor(clip.minY / d.step - 0.5)) * per)
             through = min(count, Int(ceil(clip.maxY / d.step + 0.5)) * per)
-            let needed = max(through - begin, min(target, capacity + advance))
+            let needed = max(through - begin, min(target, previousCapacity + advance))
             pageCapacity = needed < length ? needed : nil
             length = min(length, needed)
             if pageCapacity != nil {
@@ -521,7 +558,7 @@ final class SessionGridBand {
             let prefetch = atEnd ? d.gap : d.step / 2
             // A jump can pass the whole section. Even when no row is
             // visible, only mounted positions can wrap to the other end.
-            let endBuffer = min(buffer, length)
+            let endBuffer = min(capacity.buffer, length)
             if first == 0 {
                 let end = Int(ceil((clip.maxY + prefetch) / d.step)) * per
                 let spare = keepEnds ? endBuffer : (d.keep.contains(d.ids[count - 1]) ? 1 : 0)

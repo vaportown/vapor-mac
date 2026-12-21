@@ -1115,6 +1115,182 @@ final class SessionRenderTests: XCTestCase {
         XCTAssertTrue(band.groups.isEmpty)
     }
 
+    // spec[verify session.grid.layout]
+    func testNarrowingTheFirstPageLaysOutExactlyTheSurvivingPositions() throws {
+        let ids = (0..<100).map(String.init)
+        let table: [(Int, Int, CGFloat, CGFloat)] = [
+            (4, 2, 120, 0), (4, 2, 120, 384), (3, 1, 120, 384.25),
+            (6, 2, 72, 319.75), (10, 5, 59, 601), (12, 4, 59, 620)
+        ]
+        for (wide, narrow, height, viewport) in table {
+            func page(_ columns: Int, width: CGFloat, keep: Set<String> = []) -> SessionGridBand.Document {
+                .init(ids: ids, columns: columns, size: CGSize(width: width, height: height), gap: 8, keep: keep)
+            }
+            let band = SessionGridBand()
+            let source = page(wide, width: 308)
+            let destination = page(narrow, width: 304, keep: ["0"])
+            band.set(source)
+            let top = CGRect(x: 0, y: 0, width: source.extent.width, height: viewport)
+            band.update(clip: top, keyboard: false, pressed: false)
+            let before = band.positions.map(\.id)
+            let preview = try XCTUnwrap(band.narrowing(to: destination, viewportHeight: viewport) { $0.contains("0") })
+            let incoming = preview.groups
+            let kept = incoming.flatMap(\.positions)
+            XCTAssertEqual(band.positions.map(\.id), before, "Planning a layout must leave the document alone")
+            XCTAssertLessThan(kept.count, before.count)
+            XCTAssertEqual(kept.map(\.key), Array(ids.prefix(kept.count)))
+            XCTAssertTrue(band.mounted("0", during: preview))
+            let outgoing = ids[kept.count]
+            XCTAssertTrue(band.mounted(outgoing, during: nil))
+            XCTAssertFalse(band.mounted(outgoing, during: preview))
+            band.set(destination)
+            XCTAssertFalse(band.mounted(outgoing, during: nil))
+            XCTAssertEqual(band.positions.map(\.id), kept.map(\.id))
+            XCTAssertEqual(band.groups.map(\.id), incoming.map(\.id))
+            XCTAssertEqual(band.groups.map { $0.positions.map(\.id) }, incoming.map { $0.positions.map(\.id) })
+            band.set(source)
+            XCTAssertEqual(Set(band.positions.map(\.key)), Set(ids.prefix(before.count)))
+            XCTAssertTrue(Set(kept.map(\.id)).isSubset(of: Set(band.positions.map(\.id))))
+        }
+    }
+
+    // spec[verify session.grid.layout] spec[verify ui.grid.assistive]
+    func testNarrowingTheMountedGridKeepsWrappedTitlesAndCurrentSelection() async throws {
+        _ = NSApplication.shared
+        let now: UInt64 = 1_799_222_400
+        let title = "Review build 594 日本語 👩‍💻 " + String(repeating: "WrapWidth", count: 20)
+        func task(_ index: Int, _ headline: String = "Reading files") -> TaskRecord {
+            TaskRecord(id: "work-\(index)", prompt: "Review status", title: index == 0 ? title : "Check \(index)",
+                       provider: .codex, cwd: "/fixture", project: "studio", rexSession: "test-\(index)",
+                       sessionId: "pane-\(index)", state: .working, headline: headline,
+                       createdAtSecs: now - 600 - UInt64(index), updatedAtSecs: now - UInt64(index), hostId: "studio")
+        }
+        let tasks = (0..<60).map { task($0) }
+        let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
+        let model = MainWindowModel(defaults: nil)
+        model.chooseOrder(.latest)
+        model.density = .standard
+        let grid = SessionGridView(store: store, model: model, overlayCoordinator: VaporOverlayCoordinator())
+            .transaction { $0.disablesAnimations = true }
+        let host = NSHostingView(rootView: grid)
+        host.sizingOptions = []
+        let frame = CGRect(x: 0, y: 0, width: 1280, height: 520)
+        let window = SessionMeasurementWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        defer { window.close() }
+        func settle() async {
+            for _ in 0..<8 {
+                host.layoutSubtreeIfNeeded()
+                await withCheckedContinuation { continuation in
+                    DispatchQueue.main.async { continuation.resume() }
+                }
+            }
+        }
+        let id = tasks[0].hostIdentity
+        await settle()
+        model.select(id, store: store)
+        await settle()
+        XCTAssertEqual(model.gridColumns, 4)
+#if DEBUG
+        let measurement = SessionGridMeasurement()
+        let previous = SessionGridMeasurement.active
+        SessionGridMeasurement.active = measurement
+        defer { SessionGridMeasurement.active = previous }
+        var edits = [String]()
+        measurement.observeCard = { key, selected in edits.append((selected ? "+" : "-") + key) }
+#endif
+        let samples: [(CGFloat, CGFloat, Int)] = [
+            (640, 520, 2), (591, 520, 1), (592, 520, 2), (296, 520, 1), (1280, 520, 4), (640, 1100, 2)
+        ]
+        for (index, sample) in samples.enumerated() {
+            let (width, height, columns) = sample
+            window.setContentSize(CGSize(width: width, height: height))
+            await settle()
+            if index == 0 {
+#if DEBUG
+                // The first clip holds five rows and prefetches another five.
+                // Do not place outgoing rows or evaluate the surviving bodies.
+                if !NSApp.isFullKeyboardAccessEnabled {
+                    XCTAssertEqual(measurement.placements, 20)
+                    XCTAssertEqual(edits, [])
+                }
+#endif
+                store.state.tasks[0] = task(0, "Editing files")
+                await settle()
+#if DEBUG
+                XCTAssertEqual(edits, ["+" + id])
+#endif
+            }
+            let nodes = gridButtons(in: host)
+            let node = try XCTUnwrap(nodes["vapor.grid.cell." + id])
+            let label = try XCTUnwrap((node as AnyObject).accessibilityLabel?())
+            XCTAssertEqual(label, title + ", project studio, Editing files, Standard")
+            XCTAssertEqual(model.selection, id)
+            XCTAssertEqual(model.gridColumns, columns)
+            let first = try XCTUnwrap((node as AnyObject).accessibilityFrame?())
+            XCTAssertEqual(first.width, (width - 24 - CGFloat(columns - 1) * 8) / CGFloat(columns), accuracy: 1)
+            XCTAssertEqual(first.height, width == 296 ? 52 : 120, accuracy: 1)
+            let bounds = window.convertToScreen(host.convert(host.bounds, to: nil))
+            let visible = Int(ceil((first.maxY - bounds.minY) / (first.height + 8))) * columns
+            XCTAssertGreaterThan(visible, 0)
+            for row in tasks.prefix(visible) {
+                XCTAssertNotNil(nodes["vapor.grid.cell." + row.hostIdentity])
+            }
+        }
+        let last = try XCTUnwrap(tasks.last).hostIdentity
+        model.select(last, store: store, reveal: true)
+        await settle()
+        XCTAssertNotNil(gridButtons(in: host)["vapor.grid.cell." + last])
+        store.state.tasks.removeLast()
+        await settle()
+        XCTAssertNil(gridButtons(in: host)["vapor.grid.cell." + last])
+        XCTAssertFalse(window.isVisible)
+        XCTAssertFalse(store.allowConnections)
+    }
+
+    // spec[verify session.grid.layout] spec[verify ui.grid.assistive]
+    func testNarrowingKeepsInteractionsAndUnsettledRowsMounted() {
+        let ids = (0..<100).map(String.init)
+        let band = SessionGridBand()
+        func grid(_ columns: Int, order: [String]? = nil, height: CGFloat = 120,
+                  keep: Set<String> = []) -> SessionGridBand.Document {
+            .init(ids: order ?? ids, columns: columns, size: CGSize(width: 300, height: height), gap: 8, keep: keep)
+        }
+        let wide = grid(4)
+        let narrow = grid(2)
+        let top = CGRect(x: 0, y: 0, width: wide.extent.width, height: 384)
+        func unchanged(_ next: SessionGridBand.Document, permit: Bool = true, viewportHeight: CGFloat = 384,
+                       file: StaticString = #filePath, line: UInt = #line) {
+            let outgoing = band.groups.map { $0.positions.map(\.id) }
+            XCTAssertFalse(outgoing.isEmpty, file: file, line: line)
+            XCTAssertNil(band.narrowing(to: next, viewportHeight: viewportHeight) { _ in permit }, file: file, line: line)
+            XCTAssertEqual(band.groups.map { $0.positions.map(\.id) }, outgoing, file: file, line: line)
+        }
+        band.set(wide)
+        band.update(clip: top, keyboard: false, pressed: false)
+        unchanged(narrow, permit: false)
+        unchanged(narrow, viewportHeight: 385)
+        unchanged(narrow, viewportHeight: 1440)
+        unchanged(grid(2, keep: ["99"]))
+        unchanged(grid(2, order: Array(ids.reversed())))
+        unchanged(grid(2, order: Array(ids.dropLast())))
+        unchanged(grid(2, height: 72))
+        unchanged(wide)
+        band.set(grid(4, keep: ["99"]))
+        unchanged(narrow)
+        band.set(wide)
+        band.update(clip: top, keyboard: false, pressed: true)
+        unchanged(narrow)
+        band.finishDrag()
+        band.update(clip: top, keyboard: true, pressed: false)
+        unchanged(narrow)
+        for y in [CGFloat(1), 384, 768, 760, 384] {
+            band.update(clip: top.offsetBy(dx: 0, dy: y), keyboard: false, pressed: false, edited: true)
+            unchanged(narrow)
+        }
+    }
+
     func testCompactGridKeepsItsPrefetchThroughAReversalAndHeightChanges() {
         let band = SessionGridBand()
         let ids = (0..<100).map(String.init)
