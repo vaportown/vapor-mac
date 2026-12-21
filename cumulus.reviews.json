@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "On b6e50de2, vlint 0.9.3 mapped 95 journeys, 446 files, 45 commands and 690 illustrated steps. Compared the eight conversation checkpoints with the hidden renderer, including compact and wide proof review, withdrawal, draft selection and one submission. The menu replay retains selection through a change of activity, opens actions and rejects a replaced session. The menu clock test grouped 15,000 requests across 100 hidden rows. A missing action or an extra image reopened review. A note left the claim unchanged. Full app replay runs in Mac CI.",
-    "fingerprint": "2d1224606367b06a25f444d5a9f4c95931cf0d71255af79d3c5eef5cd5d5e217"
+    "evidence": "On 925ef514, vlint 0.9.3 mapped 95 journeys, 446 files, 45 commands and 690 illustrated steps. The eight conversation and three menu captures remain on the Debug replay path. Both builds still flush the hidden scene. All 44 focused offscreen tests passed. The nested reader kept its accessibility element when the letters were hidden. The capture rejected that blank image and accepted the visible sentence. A missing action and an extra image reopened review, while a change to a note did not. Full app replay runs in Mac CI.",
+    "fingerprint": "8223dae8b7c0bade9784e12ba1691f8e01dadf620e796644b96c8a8e5762a7d5"
   },
   "mac.minimum": {
     "assessment": "supported",
