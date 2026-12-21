@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "At 4b3d8311, vlint 0.9.3 mapped 95 journeys, 433 files, 45 commands, and 685 illustrated steps. Checked all six edit-live-conversation frames against the hidden renderer. The chapter precedes one labeled response. A two-line draft stays editable while Reply remains disabled. The correction, expired action, and reopened editor each have their own checkpoint. The focused engine and AppKit run passed 30 tests, including input composition, focus, and access changes. The previous hosted replay stopped at the multiline draft and requires a new run.",
-    "fingerprint": "c0e11e4a1be9e0c52ef9598aebe25b5386df5442be215d86106aa3374deecc44"
+    "evidence": "On 45d411ae, vlint 0.9.3 mapped 95 journeys, 439 files, 45 commands, and 688 illustrated steps. Checked the six hidden conversation checkpoints against their renderer, including the chapter, live draft, correction, and revoked send. The Home replay keeps the prompt selection through a status update, opens its actions, and replaces the row. A stale action must fail before the new session can open. A missing action or extra image reopened review. A step note did not. The menu clock test grouped 15,000 updates across 100 hidden rows. Full app replay runs in Mac CI.",
+    "fingerprint": "8a7e122efa76db3840cb4481a1bab2bfac4f613c3b7505ce3a142bb1ddffdb21"
   },
   "mac.minimum": {
     "assessment": "supported",
