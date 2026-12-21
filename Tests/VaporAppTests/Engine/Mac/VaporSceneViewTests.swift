@@ -544,7 +544,7 @@ final class VaporSceneViewTests: XCTestCase {
         }
     }
 
-    // spec[verify session.summary.generated] spec[verify markdown.link.target-shown]
+    // spec[verify session.summary.generated+2] spec[verify markdown.link.target-shown]
     func testWindowUsesTheSameWrapForChapterAndResponseHitsAfterEachWidthChange() throws {
         try render { view, window in
             let chapter = "Check the printer’s proof before printing the blue cover and the illustrations."
