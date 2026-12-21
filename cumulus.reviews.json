@@ -91,9 +91,9 @@
   },
   "panel.controls": {
     "assessment": "supported",
-    "date": "2026-12-20",
-    "evidence": "Checked PoolView.swift (blob b9688010) against MenuHome, the Open App handler and AppDelegate. The offscreen Home, keyboard, composer, chapter and grid replays matched the 51 original images pixel for pixel. Inspected compact session actions and summaries, wide waiting details, their footer controls, and both recovery screens. An installed daemon offers Start Daemon and Retry. A missing executable offers Install in Terminal, Copy and Recheck. All 32 PanelShortcutTests and 13 MainWindowKeysTests passed.",
-    "fingerprint": "858325160e4a12a16ee62afd9a326dbbc002406964e40afe0e1843e5e6656eb4"
+    "date": "2026-12-21",
+    "evidence": "Checked PoolView.swift (blob 39fe03b6) and AppDelegate against the stored offscreen Home, waiting, offline, setup and session window captures. Needs you, Working and Ready precede the logins. Active and closed rows share a clock. The prompt, Open App and recovery controls remain outside it. An installed daemon offers Start Daemon and Retry. A missing one offers Install in Terminal, Copy and Recheck. The Dec 20 runs passed 32 PanelShortcutTests and 13 MainWindowKeysTests. Their sources are unchanged. A hidden window with 100 rows coalesced 15,000 requests into 1,000 callbacks and ignored detached callbacks.",
+    "fingerprint": "8155b6de74fbebf5b685101a4e963451aeb4c876c9d48386709a84f76a9b236d"
   },
   "reset.recovery": {
     "assessment": "supported",

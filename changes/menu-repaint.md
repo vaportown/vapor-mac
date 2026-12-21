@@ -1,0 +1,1 @@
+- Keep your prompt and text selection while session activity changes in the menu bar. If a different session takes the row, Vapor closes the old actions.

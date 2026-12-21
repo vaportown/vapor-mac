@@ -410,6 +410,7 @@ enum SnapshotRenderer {
         writtenPaths.append(contentsOf: try renderOpenCode(to: dirURL, baseNow: baseNow))
         writtenPaths.append(contentsOf: try renderChapterChanges(to: dirURL))
         writtenPaths.append(contentsOf: try renderSessionScenes(to: dirURL))
+        writtenPaths.append(contentsOf: try renderMenuScenes(to: dirURL))
         writtenPaths.append(contentsOf: try renderMissionSummary(in: dirURL))
         writtenPaths.append(contentsOf: try renderMeetingNotes(in: dirURL))
         writtenPaths.append(contentsOf: try renderForumSketch(in: dirURL))
@@ -1188,6 +1189,9 @@ enum SnapshotRenderer {
             )
         }
         try pngData.write(to: url, options: .atomic)
+        #if DEBUG
+        try verifyScenePaint(rep, in: hostingView, checkpoint: url.lastPathComponent)
+        #endif
     }
 
     // MARK: - Realistic Synthetic State

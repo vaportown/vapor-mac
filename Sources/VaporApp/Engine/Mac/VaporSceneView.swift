@@ -10,6 +10,8 @@ import QuartzCore
 final class VaporSceneView: NSView {
     var onInput: ((VaporScene.Input) -> Void)?
     var onFrame: (() -> Void)?
+    /// A compact list can tick all its row surfaces from the same display link.
+    var enqueueFrame: ((VaporSceneView) -> Void)?
     var passesWheelToViewport = false
     var onHover: ((VaporScene.Target?) -> Void)? {
         didSet { updateTrackingAreas() }
@@ -44,7 +46,15 @@ final class VaporSceneView: NSView {
     private var reading: VaporSceneReading?
 
     override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { true }
+    var isDecoration = false {
+        didSet { setAccessibilityElement(!isDecoration) }
+    }
+
+    override var acceptsFirstResponder: Bool { !isDecoration }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        isDecoration ? nil : super.hitTest(point)
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -75,13 +85,14 @@ final class VaporSceneView: NSView {
     private final class Tick: NSObject {
         weak var owner: VaporSceneView?
         @MainActor @objc func fire(_ sender: CADisplayLink) {
-            guard let owner else { sender.invalidate(); return }
+            guard let owner, owner.clock === sender else { sender.invalidate(); return }
             owner.flushFrame()
         }
     }
 
     private func arm() {
         guard frameRequested, window != nil else { return }
+        if let enqueueFrame { enqueueFrame(self); return }
         if clock == nil {
             let proxy = Tick()
             proxy.owner = self
@@ -132,7 +143,9 @@ final class VaporSceneView: NSView {
             NotificationCenter.default.addObserver(self, selector: #selector(lostCapture(_:)), name: name, object: window)
         }
         refresh()
-        requestFrame()
+        // An unattached view can already have a pending request. Arm the
+        // new window once regardless of whether layout came first.
+        frameRequested = true
         arm()
     }
 
@@ -282,7 +295,7 @@ final class VaporSceneView: NSView {
                         selection: frame.selection, palette: palette)
             children.insert(live.textView, at: editorIndex)
         }
-        if changedChildren {
+        if changedChildren, !isDecoration {
             setAccessibilityChildren(children)
             if window != nil { NSAccessibility.post(element: self, notification: .layoutChanged) }
         }
