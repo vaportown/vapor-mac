@@ -51,9 +51,8 @@ final class PromptDraftRecoveryTests: XCTestCase {
             keyboardIntroduction.buttons["Continue"].tap()
         }
         if meeting {
-            // XCTest lost text-entry focus after the first letter even with
-            // the keyboard and its accessory present. Send one physical key
-            // per letter to this prompt and verify its effect before continuing.
+            // Use Shift for the capital, then the visible keyboard. During
+            // hardware-only entry the simulator hid the keyboard after “Samp”.
             let keyboard = app.keyboards.firstMatch
             let hide = app.buttons["Hide keyboard"]
             guard keyboard.waitForExistence(timeout: 5), waitForToolbarButton(hide, in: app, timeout: 5) else {
@@ -62,7 +61,11 @@ final class PromptDraftRecoveryTests: XCTestCase {
                 return app
             }
             let complete = enterPromptKeys(writing, type: { key in
-                typeLetter(key, in: prompt)
+                if key == key.lowercased() {
+                    tapLetter(key, on: keyboard)
+                } else {
+                    typeLetter(key, in: prompt)
+                }
             }) { prefix in
                 guard waitForPromptValue(prefix, in: prompt), app.state == .runningForeground else { return false }
                 return prefix == writing || (keyboard.exists && hide.exists && hide.isHittable)

@@ -1149,6 +1149,7 @@ class CIScopeTests(unittest.TestCase):
         control = helpers.split("func pressSheetSwitchOn(", 1)[1].split("\n}", 1)[0]
         self.assertNotRegex(control, r"\.(?:tap|press)\(|\.isHittable")
         self.assertEqual(control.count("pressSheetCenter("), 1)
+        self.assertIn("duration: 0.25", control)
         for guard in ("try? control.snapshot()", "row.elementType == .switch",
                       "row.isEnabled", 'row.value as? String == "0"'):
             self.assertIn(guard, control)
@@ -1158,10 +1159,11 @@ class CIScopeTests(unittest.TestCase):
         control = helpers.split("func pressSheetCenter(", 1)[1].split("\n}", 1)[0]
         self.assertNotRegex(control, r"\.tap\(|\.isHittable|window\.coordinate\(")
         self.assertEqual(control.count(".press("), 1)
+        self.assertIn("duration: TimeInterval = 0.15", control)
         step = 0
         for guard in ("app.state == .runningForeground", "measureSheetTarget(", "read: readyFrame",
                       "result.stable", "current()", "sheetControlCenter(frame, in: window.frame, confirming: readyFrame())",
-                      "return false", "control.coordinate(withNormalizedOffset: point).press(forDuration: 0.15)",
+                      "return false", "control.coordinate(withNormalizedOffset: point).press(forDuration: duration)",
                       "return true"):
             step = control.index(guard, step) + len(guard)
         point = helpers.split("func sheetControlCenter(", 1)[1].split("\n}", 1)[0]
@@ -1265,7 +1267,8 @@ class CIScopeTests(unittest.TestCase):
         self.assertNotRegex(start, r"(?m)^\s*(while\s|repeat\s*\{|for\s+\w+\s+in\b)")
         steps = ("prompt.tap()", "keyboardIntroduction.waitForExistence", "if meeting {",
                  "keyboard.waitForExistence(timeout: 5)", "waitForToolbarButton(hide, in: app, timeout: 5)",
-                 "enterPromptKeys(writing", "typeLetter(key, in: prompt)",
+                 "enterPromptKeys(writing", "if key == key.lowercased()", "tapLetter(key, on: keyboard)",
+                 "} else {", "typeLetter(key, in: prompt)",
                  "waitForPromptValue(prefix, in: prompt)", "app.state == .runningForeground",
                  "prefix == writing || (keyboard.exists && hide.exists && hide.isHittable)", "guard complete else",
                  'capture("ios-meeting-key", in: app)', "XCTFail(", "return app",
@@ -1274,6 +1277,7 @@ class CIScopeTests(unittest.TestCase):
         for step in steps:
             cursor = start.index(step, cursor) + len(step)
         self.assertEqual(start.count("typeLetter("), 1)
+        self.assertEqual(start.count("tapLetter("), 1)
         self.assertNotIn(".typeKey(", start)
         self.assertEqual(start.count(".typeText("), 1)
         self.assertNotRegex(start, r"\.insertText\(|\.paste\(|\.press\(")

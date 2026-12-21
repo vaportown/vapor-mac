@@ -118,7 +118,9 @@ func pressConfirmedButton(_ control: XCUIElement, in app: XCUIApplication, _ nam
 @MainActor
 func pressSheetSwitchOn(_ control: XCUIElement, in app: XCUIApplication, _ name: String,
                         file: StaticString = #filePath, line: UInt = #line) -> Bool {
-    pressSheetCenter(control, in: app, name, current: { true }, file: file, line: line) {
+    // A cold simulator reported a completed 150 ms press but left the
+    // switch off. Hold the same center for a quarter second, once.
+    pressSheetCenter(control, in: app, name, duration: 0.25, current: { true }, file: file, line: line) {
         guard let row = try? control.snapshot(), row.elementType == .switch,
               row.isEnabled, row.value as? String == "0" else { return nil }
         return row.frame
@@ -127,7 +129,8 @@ func pressSheetSwitchOn(_ control: XCUIElement, in app: XCUIApplication, _ name:
 
 @MainActor
 private func pressSheetCenter(_ control: XCUIElement, in app: XCUIApplication, _ name: String,
-                              current: () -> Bool, file: StaticString, line: UInt, read: () -> CGRect?) -> Bool {
+                              duration: TimeInterval = 0.15, current: () -> Bool, file: StaticString,
+                              line: UInt, read: () -> CGRect?) -> Bool {
     let window = app.windows.firstMatch
     func readyFrame() -> CGRect? {
         guard app.state == .runningForeground else { return nil }
@@ -144,7 +147,7 @@ private func pressSheetCenter(_ control: XCUIElement, in app: XCUIApplication, _
                 file: file, line: line)
         return false
     }
-    control.coordinate(withNormalizedOffset: point).press(forDuration: 0.15)
+    control.coordinate(withNormalizedOffset: point).press(forDuration: duration)
     return true
 }
 
@@ -263,7 +266,7 @@ func typeLetter(_ letter: String, in field: XCUIElement) {
 func tapLetter(_ letter: String, on keyboard: XCUIElement) {
     let key = keyboard.keys[letter]
     guard key.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
-        return XCTFail("Expected the \(letter) key on the tab editor’s keyboard.")
+        return XCTFail("Expected the \(letter) key on the visible keyboard.")
     }
     key.tap()
 }
