@@ -127,7 +127,7 @@ final class SessionEngineTests: XCTestCase {
         XCTAssertTrue(try draw(engine).changed.contains("card.3"))
     }
 
-    // spec[verify session.summary.generated]
+    // spec[verify session.summary.generated+2]
     func testWindowShowsContextAboveOneAttributedResultWithASeparateHistoryAction() throws {
         let engine = Scene.Engine()
         engine.resize(wide)

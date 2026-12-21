@@ -162,7 +162,7 @@ extension VaporScene {
             } else {
                 lines["prompt"] = nil
             }
-            // spec[impl session.summary.generated]
+            // spec[impl session.summary.generated+2]
             // Put chapter context above the latest turn. Attribute the
             // response once, even when both summaries use the same words.
             let labeled = data.hasWindowHeader && !data.speaker.isEmpty
