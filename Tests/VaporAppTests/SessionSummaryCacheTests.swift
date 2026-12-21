@@ -623,17 +623,25 @@ final class SessionSummaryCacheTests: XCTestCase {
         var now = ContinuousClock.now
         var reads: [[String]] = []
         var replace: (() -> Void)?
-+        let cache = SessionSummaryCache(read: { request in
+        var observeFirstPaint: (() -> Void)?
+        let cache = SessionSummaryCache(read: { request in
             reads.append(request.tasks.map(\.taskID))
             if reads.count == 1 {
                 replace?()
                 now = now.advanced(by: .seconds(5))
                 return try self.data(request, pending: true, preview: true)
             }
+            if reads.count == 2 { observeFirstPaint?() }
             return try self.data(request)
         }, wait: { delay in now = now.advanced(by: delay) }, now: { now })
         cache.setVisible(["reader"], in: UUID(), reading: true)
         cache.setVisible(["first"], in: grid)
+        var observed = false
+        observeFirstPaint = { [weak cache] in
+            observed = true
+            XCTAssertNotNil(cache?.summary(selected))
+            XCTAssertNil(cache?.summary(selected)?.pendingTurn)
+        }
         replace = { [weak cache] in
             cache?.setVisible(["second"], in: grid)
             cache?.update(local: true, features: host, tasks: tasks)
@@ -642,6 +650,7 @@ final class SessionSummaryCacheTests: XCTestCase {
         let first = cache.refresh
         await first?.value
         await cache.refresh?.value
+        XCTAssertTrue(observed)
         XCTAssertEqual(reads.prefix(2).map { $0 }, [["reader"], ["second"]])
         XCTAssertEqual(reads.filter { $0 == ["reader"] }.count, 2)
         XCTAssertFalse(reads.contains(["first"]))
