@@ -59,9 +59,13 @@ final class MenuSceneTests: XCTestCase {
             defer { a.detach(); b.detach() }
             root.addSubview(first)
             root.addSubview(next)
-            let reading = try row(task("Reading files"))
-            a.offer(reading, scheme: .dark, contrast: .standard)
-            b.offer(try row(task(title: "Order paper", id: "order")), scheme: .dark, contrast: .standard)
+            let sample = task("Reading files")
+            let second = task(title: "Order paper", id: "order")
+            let store = SnapshotRenderer.makeStore(nowSecs: 130, tasks: [sample, second])
+            let firstOffer = MenuSessionOffer(sample, in: store)
+            let reading = try row(sample)
+            a.offer(reading, for: firstOffer, scheme: .dark, contrast: .standard)
+            b.offer(try row(second), for: MenuSessionOffer(second, in: store), scheme: .dark, contrast: .standard)
             XCTAssertTrue(clock.frameRequested)
             clock.flushFrame()
             XCTAssertFalse(clock.frameRequested || first.frameRequested || next.frameRequested)
@@ -72,11 +76,11 @@ final class MenuSceneTests: XCTestCase {
             let badge = try XCTUnwrap(first.slots["menu.mark"]?.artwork?.layer)
             let initial = try XCTUnwrap(first.scene?.revision)
             let peer = try XCTUnwrap(next.scene?.revision)
-            for _ in 0..<120 { a.offer(reading, scheme: .dark, contrast: .standard) }
+            for _ in 0..<120 { a.offer(reading, for: firstOffer, scheme: .dark, contrast: .standard) }
             XCTAssertFalse(first.frameRequested || clock.frameRequested)
-            a.offer(try row(task("Searching")), scheme: .dark, contrast: .standard)
-            a.offer(try row(task("Editing files")), scheme: .dark, contrast: .standard)
-            a.offer(try row(task("Thinking")), scheme: .dark, contrast: .standard)
+            a.offer(try row(task("Searching")), for: firstOffer, scheme: .dark, contrast: .standard)
+            a.offer(try row(task("Editing files")), for: firstOffer, scheme: .dark, contrast: .standard)
+            a.offer(try row(task("Thinking")), for: firstOffer, scheme: .dark, contrast: .standard)
             XCTAssertEqual(first.scene?.revision, initial)
             XCTAssertTrue(first.frameRequested && clock.frameRequested)
             clock.flushFrame()
@@ -93,7 +97,20 @@ final class MenuSceneTests: XCTestCase {
             let visible = try XCTUnwrap(first.scene)
             XCTAssertEqual(visible.size.width, 132)
             XCTAssertTrue(visible.nodes.allSatisfy { $0.visibleRect.isEmpty || first.bounds.contains($0.visibleRect) })
-            a.offer(reading, scheme: .light, contrast: .increased)
+            a.offer(reading, for: firstOffer, scheme: .light, contrast: .increased)
+            let replacement = task(title: "New session", session: "two")
+            store.state.tasks = [replacement, second]
+            let newOffer = MenuSessionOffer(replacement, in: store)
+            a.offer(try row(replacement), for: newOffer, scheme: .light, contrast: .increased)
+            XCTAssertNil(firstOffer.current(in: store))
+            XCTAssertNotNil(newOffer.current(in: store))
+            XCTAssertTrue(first.slots.isEmpty)
+            XCTAssertNil(first.scene)
+            clock.flushFrame()
+            XCTAssertFalse(first.slots["menu.title"] === title)
+            XCTAssertEqual(first.slots["menu.title"]?.node.text, "New session")
+            a.offer(try row(task("Searching", title: "New session", session: "two")),
+                    for: newOffer, scheme: .light, contrast: .increased)
             a.detach()
             clock.flushFrame()
             XCTAssertNil(first.scene)
@@ -101,10 +118,30 @@ final class MenuSceneTests: XCTestCase {
         }
     }
 
+    func testNarrowMenusKeepAnIdentifyingTitleBeforeToolHistoryAndLongActivity() throws {
+        let record = task("Waiting for client status", title: "Review print register before the final run")
+        let row = try XCTUnwrap(VaporScene.CompactRow(
+            task: record, display: SessionDisplay(record), slots: EnvironmentValues().vaporSessionSlotProjection,
+            detail: "Books", plainDetail: true, plainTitle: true, recent: [.file, .edit, .terminal]))
+        // Force long labels in points independent of installed fonts.
+        for width: CGFloat in [36, 64, 112, 160, 248, 320] {
+            let nodes = row.nodes(size: CGSize(width: width, height: 31)) { _, role in
+                role == .menuTitle ? 258 : 512
+            }
+            let title = try XCTUnwrap(nodes.first { $0.id == "menu.title" })
+            let available = width - row.indent
+            XCTAssertGreaterThanOrEqual(title.visibleRect.width, min(available, max(64, floor(available / 2))))
+            for node in nodes where node.id == "menu.progress" || node.id.hasPrefix("menu.tool.") {
+                XCTAssertGreaterThanOrEqual(node.rect.minX, title.rect.maxX)
+                XCTAssertLessThanOrEqual(node.rect.maxX, width)
+            }
+        }
+    }
+
     // spec[verify markdown.rich.shared]
     func testRichBandsRemoveTheirLiteralLabelsIncludingEquivalentUnicodeSpellings() throws {
         var builder = VaporScene.FrameBuilder()
-        func publish(_ row: VaporScene.CompactRow) -> VaporScene.Frame? {
+        @MainActor func publish(_ row: VaporScene.CompactRow) -> VaporScene.Frame? {
             builder.publish(row.nodes(size: size) { value, _ in CGFloat(value.count * 7) }, size: size)
         }
         let old = try row(task(), detail: "café")

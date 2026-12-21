@@ -513,7 +513,7 @@ private struct MenuSessionRow: View {
                                                 recent: recent.map(Self.toolIcon)) {
                 VStack(alignment: .leading, spacing: 2) {
                     ZStack(alignment: .topLeading) {
-                        MenuSceneSurface(row: row, frames: sceneFrames)
+                        MenuSceneSurface(row: row, offer: offer, frames: sceneFrames)
                             .frame(height: VaporScene.CompactRow.height)
                             .frame(maxWidth: .infinity)
                             .allowsHitTesting(false)

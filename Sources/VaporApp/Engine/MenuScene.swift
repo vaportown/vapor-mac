@@ -171,17 +171,27 @@ extension VaporScene {
             let available = max(0, size.width - indent)
             guard let title, available > 0 else { return result }
             let gap: CGFloat = 6
-            let iconSpace: CGFloat = tools.isEmpty ? 0 : gap + CGFloat(tools.count) * 13 - 3
             let active: Style = working ? .menuStatus : .menuMeta
             let label: String? = progress.flatMap { $0.isEmpty ? nil : $0 }
-            let width = label.map { min(max(0, available - iconSpace - gap), measure($0, active)) } ?? 0
-            var nameWidth = max(0, available - iconSpace - (width > 0 ? width + gap : 0))
-            if !tools.isEmpty || width > 0 {
-                // A short title owns its intrinsic width. A longer activity
-                // can change without asking Core Text to lay out the title.
-                nameWidth = min(measure(title, .menuTitle), nameWidth)
+            var nameWidth = available
+            if !tools.isEmpty || label != nil {
+                // Reserve at least half the line or 64 points for an identifying
+                // prefix. On a narrow row shed old icons and clip activity first.
+                let natural = measure(title, .menuTitle)
+                let reserved = min(available, natural, max(64, floor(available / 2)))
+                let rest = available - reserved
+                var icons = tools[...]
+                let minimumLabel: CGFloat = label == nil ? 0 : 24 + gap
+                while !icons.isEmpty && gap + CGFloat(icons.count) * 13 - 3 + minimumLabel > rest {
+                    icons = icons.dropFirst()
+                }
+                let iconSpace: CGFloat = icons.isEmpty ? 0 : gap + CGFloat(icons.count) * 13 - 3
+                let room = rest - iconSpace - gap
+                let width = room >= 24 ? label.map { min(room, measure($0, active)) } ?? 0 : 0
+                // Give a short title a stable width while its activity changes.
+                nameWidth = min(natural, available - iconSpace - (width > 0 ? width + gap : 0))
                 let x = indent + nameWidth + gap
-                for (index, glyph) in tools.enumerated() {
+                for (index, glyph) in icons.enumerated() {
                     let box = CGRect(x: x + CGFloat(index) * 13, y: 0, width: 10, height: 15)
                     result.append(Node(id: "menu.tool.\(index)", rect: box, clip: clip, style: .menuTool, text: glyph))
                 }
@@ -207,6 +217,7 @@ extension VaporScene {
 /// This view owns the visual nodes, never the request, input field or menu.
 struct MenuSceneSurface: NSViewRepresentable {
     let row: VaporScene.CompactRow
+    let offer: MenuSessionOffer
     let frames: MenuSceneFrames?
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
@@ -225,7 +236,7 @@ struct MenuSceneSurface: NSViewRepresentable {
     }
 
     func updateNSView(_ view: VaporSceneView, context: Context) {
-        context.coordinator.offer(row, scheme: scheme, contrast: contrast)
+        context.coordinator.offer(row, for: offer, scheme: scheme, contrast: contrast)
     }
 
     static func dismantleNSView(_ view: VaporSceneView, coordinator: Driver) {
@@ -236,6 +247,7 @@ struct MenuSceneSurface: NSViewRepresentable {
     final class Driver {
         private weak var view: VaporSceneView?
         private var row: VaporScene.CompactRow?
+        private var binding: MenuSessionOffer?
         private var palette: Palette?
         private var builder = VaporScene.FrameBuilder()
         private var widths = [VaporScene.Style: (String, CGFloat)]()
@@ -255,8 +267,18 @@ struct MenuSceneSurface: NSViewRepresentable {
             view.onFrame = { [weak self] in self?.draw() }
         }
 
-        func offer(_ next: VaporScene.CompactRow, scheme: ColorScheme, contrast: ColorSchemeContrast) {
+        func offer(_ next: VaporScene.CompactRow, for binding: MenuSessionOffer,
+                   scheme: ColorScheme, contrast: ColorSchemeContrast) {
             guard let view else { return }
+            if self.binding != binding {
+                // A recycled row can receive a second offer before its tick.
+                // Retire the previous pixels and pending data immediately.
+                if self.binding != nil { view.reset() }
+                self.binding = binding
+                row = nil
+                builder = VaporScene.FrameBuilder()
+                widths.removeAll(keepingCapacity: true)
+            }
             let theme = VaporAppearanceModel.shared
             let key = Palette(scheme: scheme, contrast: contrast, preference: theme.preference,
                               interface: theme.interfaceFontName)
@@ -278,6 +300,7 @@ struct MenuSceneSurface: NSViewRepresentable {
             view?.reset()
             view = nil
             row = nil
+            binding = nil
             palette = nil
             builder = VaporScene.FrameBuilder()
             widths.removeAll()

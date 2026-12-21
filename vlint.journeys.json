@@ -99,7 +99,7 @@
     },
     "home-harnesses-and-sessions": {
       "title": "See sessions that need you, running work and quotas on Home",
-      "start": "macOS 14+ and Swift 6. Uses the real retained menu rows and native controls with synthetic state. The scenario harness separately dispatches a session, verifies its row and the Needs you section on Home, and expands Add login.",
+      "start": "macOS 14+ and Swift 6. Uses real SwiftUI views with synthetic state. The scenario harness separately dispatches a session, verifies its row and the Needs you section on Home, and expands Add login.",
       "steps": [
         {
           "action": "Open Home with no sessions.",
