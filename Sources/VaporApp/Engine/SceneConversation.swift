@@ -162,29 +162,32 @@ extension VaporScene {
             } else {
                 lines["prompt"] = nil
             }
-            // A short result represents the latest exchange. The chapter is
-            // context available in History, not another message by the agent.
-            // The main panel has a persistent window header and opens the full
-            // history in place. A standalone reader retains its whole chapter.
+            // spec[impl session.summary.generated]
+            // Put chapter context above the latest turn. Attribute the
+            // response once, even when both summaries use the same words.
             let labeled = data.hasWindowHeader && !data.speaker.isEmpty
             let hasAnswer = !data.latest.isEmpty
-            let showChapter = !data.chapter.isEmpty && (!labeled || !hasAnswer) && data.chapter != data.latest
-            let displayContext = showChapter ? data.chapter : ""
-            let speaker: String
-            if labeled, showChapter || hasAnswer {
-                let source = showChapter ? "Summary" : data.sourceLabel
-                speaker = source.isEmpty ? data.speaker : data.speaker + "  ·  " + source
-            } else {
-                speaker = hasAnswer ? data.latestLabel : ""
+            let chapter = data.chapter != data.latest ? data.chapter : ""
+            let source = hasAnswer ? data.sourceLabel : "Summary"
+            let speaker = source.isEmpty ? data.speaker : data.speaker + "  ·  " + source
+            var messages: [(ID, String, Style, String)] = []
+            if hasAnswer, !chapter.isEmpty {
+                messages.append(("chapter", chapter, labeled ? .context : .label, "Current chapter"))
             }
-            let visibleLabel = labeled ? speaker : ""
-            let legacyLabel = labeled ? "" : speaker
-            for (id, value, style, label) in [
-                ("speaker", visibleLabel, Style.muted, visibleLabel),
-                ("chapter", displayContext, labeled ? .body : .label, "Current chapter"),
-                ("turn", legacyLabel, .muted, "Latest turn"),
-                ("response", data.latest, .body, data.latestLabel.isEmpty ? "Response" : data.latestLabel)
-            ] {
+            if labeled, hasAnswer || !chapter.isEmpty {
+                messages.append(("speaker", speaker, .muted, speaker))
+            } else if hasAnswer {
+                messages.append(("turn", data.latestLabel, .muted, "Latest turn"))
+            }
+            if hasAnswer {
+                messages.append(("response", data.latest, .body, data.latestLabel.isEmpty ? "Response" : data.latestLabel))
+            } else if !chapter.isEmpty {
+                messages.append(("chapter", chapter, labeled ? .body : .label, "Current chapter"))
+            }
+            for id in ["chapter", "speaker", "turn", "response"] where !messages.contains(where: { $0.0 == id }) {
+                lines[id] = nil
+            }
+            for (id, value, style, label) in messages {
                 guard !value.isEmpty else { lines[id] = nil; continue }
                 let h = measured(id, value, style, body.width, measure: measure)
                 flow.append(.init(id: id, rect: .init(x: body.minX, y: y, width: body.width, height: h),

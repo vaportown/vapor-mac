@@ -28,6 +28,9 @@ struct VaporSceneAppearance: Equatable {
         case .body, .request:
             let face = reading.flatMap { NSFont(name: $0, size: 13.5) }
             return (face ?? .systemFont(ofSize: 13.5), 19)
+        case .context:
+            let face = reading.flatMap { NSFont(name: $0, size: 12.5) }
+            return (face ?? .systemFont(ofSize: 12.5), 17)
         case .editor:
             let face = source.flatMap { NSFont(name: $0, size: 12.5) }
             return (face ?? .monospacedSystemFont(ofSize: 12.5, weight: .regular), 18)
@@ -43,7 +46,7 @@ struct VaporSceneAppearance: Equatable {
 
     func color(_ style: VaporScene.Style) -> NSColor {
         switch style {
-        case .muted: muted
+        case .muted, .context: muted
         case .status: accent
         case .primaryButton: accentInk
         default: ink

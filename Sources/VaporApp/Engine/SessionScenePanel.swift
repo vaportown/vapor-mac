@@ -16,9 +16,14 @@ struct SessionScenePanel: View {
 
     enum Route { case conversation, controls, history }
     @State private var route = Route.conversation
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.accessibilityEnabled) private var accessibility
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
 
     var body: some View {
-        if route == .conversation && !task.needsYou && !model.sessionsCovered && !model.compatibilityFixture {
+        if route == .conversation, !task.needsYou, !model.sessionsCovered, !model.compatibilityFixture,
+           direction == .leftToRight, !accessibility, !voiceOver, !switchControl {
             SessionSurface {
                 SessionReaderDriver(store: store, model: model)
             } update: { owner in
@@ -139,6 +144,8 @@ final class SessionReaderDriver: SessionSurfaceDriver {
         guard let view, route != nil else { return }
         let command = engine.input(event)
         switch command {
+        case .moveOutside(let backwards):
+            view.moveOutside(backwards: backwards)
         case .edit(let reader, let text):
             if !bindings.edit(reader, text: text), case .draft(let target, _, _) = event {
                 view.rejectDraft(target)
@@ -148,7 +155,13 @@ final class SessionReaderDriver: SessionSurfaceDriver {
             engine.show(project())
             dirty = true
         case .submit(let reader):
-            if !bindings.submit(reader) { engine.refused(reader) }
+            if let editor = view.editor, let composer = reader.composer,
+               editor.target.epoch == composer.epoch, editor.target.session == reader.id,
+               editor.containsCommittedText(composer.draft) {
+                if !bindings.submit(reader) { engine.refused(reader) }
+            } else {
+                engine.refused(reader)
+            }
             dirty = true
         case .inspect(let reader), .close(let reader):
             guard let current = project(), reader.id == current.id, reader.epoch == current.epoch else {

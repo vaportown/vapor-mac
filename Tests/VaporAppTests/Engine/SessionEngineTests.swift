@@ -70,7 +70,13 @@ final class SessionEngineTests: XCTestCase {
         let first = try draw(engine)
         XCTAssertEqual(first.focus, "card.0")
         XCTAssertEqual(engine.offset, 0)
-        _ = engine.input(.key(.backTab))
+        XCTAssertEqual(engine.input(.key(.backTab)), .moveOutside(backwards: true))
+        XCTAssertNil(try draw(engine).focus)
+        XCTAssertNil(engine.input(.key(.backTab)))
+        XCTAssertEqual(try draw(engine).focus, "composer.send")
+        XCTAssertEqual(engine.input(.key(.tab)), .moveOutside(backwards: false))
+        XCTAssertNil(try draw(engine).focus)
+        XCTAssertNil(engine.input(.key(.backTab)))
         XCTAssertEqual(try draw(engine).focus, "composer.send")
         _ = engine.input(.key(.backTab))
         XCTAssertEqual(try draw(engine).focus, "composer.editor")
@@ -121,7 +127,8 @@ final class SessionEngineTests: XCTestCase {
         XCTAssertTrue(try draw(engine).changed.contains("card.3"))
     }
 
-    func testWindowShowsOneAttributedResultWithASeparateHistoryAction() throws {
+    // spec[verify session.summary.generated]
+    func testWindowShowsContextAboveOneAttributedResultWithASeparateHistoryAction() throws {
         let engine = Scene.Engine()
         engine.resize(wide)
         var message = conversation
@@ -132,7 +139,11 @@ final class SessionEngineTests: XCTestCase {
         engine.show(message)
         let frame = try draw(engine)
         let items = Dictionary(uniqueKeysWithValues: frame.nodes.map { ($0.id, $0) })
-        XCTAssertNil(items["chapter"])
+        let context = try XCTUnwrap(items["chapter"])
+        XCTAssertEqual(context.text, message.chapter)
+        XCTAssertEqual(context.style, .context)
+        XCTAssertLessThan(context.rect.maxY, try XCTUnwrap(items["speaker"]).rect.minY)
+        XCTAssertLessThan(try XCTUnwrap(items["speaker"]).rect.maxY, try XCTUnwrap(items["response"]).rect.minY)
         XCTAssertNil(items["turn"])
         XCTAssertNil(items["reader.status"])
         XCTAssertEqual(items["speaker"]?.text, "Codex  ·  Summary")
@@ -152,6 +163,10 @@ final class SessionEngineTests: XCTestCase {
         let fallback = try draw(engine)
         XCTAssertEqual(fallback.nodes.first { $0.id == "chapter" }?.text, message.chapter)
         XCTAssertFalse(fallback.nodes.contains { $0.id == "response" })
+        message.latest = message.chapter
+        engine.show(message)
+        let same = try draw(engine)
+        XCTAssertEqual(same.nodes.filter { $0.text == message.latest }.map(\.id), ["response"])
     }
 
     func testComposerIncludesItsActionAndNeverObstructsTheInputOrCorrection() throws {

@@ -185,6 +185,14 @@ final class VaporSceneEditor: NSView, NSTextViewDelegate {
         current?.onInput?(.submit(target))
     }
 
+    /// A button can outlive an input event by one frame. Never submit the
+    /// accepted draft while an input method is replacing it on screen.
+    func containsCommittedText(_ draft: String) -> Bool {
+        guard current != nil, textView.isEditable, !textView.hasMarkedText(),
+              !textView.inputInFlight, let delivered else { return false }
+        return delivered.0.utf8.elementsEqual(draft.utf8) && textView.string.utf8.elementsEqual(draft.utf8)
+    }
+
     func key(_ key: VaporScene.Key) { current?.onInput?(.key(key)) }
 
     func context(_ event: NSEvent) {

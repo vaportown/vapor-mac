@@ -44,7 +44,7 @@ enum VaporScene {
 
     enum Style: Equatable, Sendable {
         case background, card, selectedCard, separator, panel, requestBubble
-        case title, status, muted, label, body, request, heading
+        case title, status, muted, label, context, body, request, heading
         case editor, button, primaryButton
     }
 

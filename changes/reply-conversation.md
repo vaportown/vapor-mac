@@ -1,1 +1,1 @@
-Read the latest response in the Sessions sidebar and open History for the longer summary. The reply prompt keeps its action inside the field and shows corrections below it.
+Read the latest response below its chapter in the Sessions sidebar. Reply sits inside the prompt, with corrections below it. Use Tab to reach History or move to the next control outside the conversation.

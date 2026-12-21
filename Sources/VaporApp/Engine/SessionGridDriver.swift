@@ -200,6 +200,8 @@ final class SessionGridDriver: SessionSurfaceDriver {
         guard exposed, let view, let slots, !model.sessionsCovered, !overlay.isMenuOpen else { return }
         if case .key(let key) = event, navigate(key, in: view) { return }
         switch engine.input(event) {
+        case .moveOutside(let backwards):
+            view.moveOutside(backwards: backwards)
         case .select(let card):
             _ = bindings.select(card)
         case .menu(let card, let point):

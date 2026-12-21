@@ -305,9 +305,17 @@ final class VaporSceneView: NSView {
         guard window != nil, let slot = slots[id], slot.element === element, slot.node.role == .button,
               slot.node.enabled, slot.node.target == target, let onInput else { return false }
         let rect = slot.clip.frame
-        guard scene?.hit(CGPoint(x: rect.midX, y: rect.midY)) == target else { return false }
+        let center = CGPoint(x: rect.midX, y: rect.midY)
+        guard acceptsScenePoint(center), scene?.hit(center) == target, acceptsAction(target) else { return false }
         onInput(.activate(target))
         return true
+    }
+
+    private func acceptsAction(_ target: VaporScene.Target) -> Bool {
+        guard target.intent == .send else { return true }
+        guard let editor, editor.target.epoch == target.epoch, editor.target.session == target.session,
+              let field = slots[editor.target.id]?.node, field.target == editor.target else { return false }
+        return editor.containsCommittedText(field.text)
     }
 
     private func point(_ event: NSEvent) -> NSPoint { convert(event.locationInWindow, from: nil) }
@@ -389,7 +397,8 @@ final class VaporSceneView: NSView {
             return
         }
         selection.clear()
-        guard acceptsScenePoint(at), let target = scene?.hit(at) else { return }
+        // Check before changing responders, which can commit marked text.
+        guard acceptsScenePoint(at), let target = scene?.hit(at), acceptsAction(target) else { return }
         if editor?.target == target, let editor { window?.makeFirstResponder(editor.textView); return }
         window?.makeFirstResponder(self)
         pressed = target
@@ -469,7 +478,7 @@ final class VaporSceneView: NSView {
         let down = pressed
         pressed = nil
         let at = point(event)
-        guard let down, acceptsScenePoint(at), scene?.hit(at) == down else { return }
+        guard let down, acceptsScenePoint(at), scene?.hit(at) == down, acceptsAction(down) else { return }
         onInput?(.activate(down))
     }
 
@@ -525,7 +534,36 @@ final class VaporSceneView: NSView {
         return super.performKeyEquivalent(with: event)
     }
 
+    /// The window's grid shortcuts must not consume a focused button's key.
+    func handlesActivation(_ event: NSEvent) -> Bool {
+        guard window?.firstResponder === self, let id = scene?.focus,
+              slots[id]?.node.role == .button,
+              event.modifierFlags.intersection([.shift, .control, .command, .option]).isEmpty else { return false }
+        return event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 49
+    }
+
+    /// Skip the scene's own native text client when leaving a virtual
+    /// control. A key view loop can contain only this scene and its editor.
+    func moveOutside(backwards: Bool) {
+        guard let window, window.firstResponder === self || window.firstResponder === editor?.textView else { return }
+        var visited = Set([ObjectIdentifier(self)])
+        var cursor: NSView = self
+        while let next = backwards ? cursor.previousValidKeyView : cursor.nextValidKeyView,
+              visited.insert(ObjectIdentifier(next)).inserted {
+            if !next.isDescendant(of: self), next.window === window, window.makeFirstResponder(next) { return }
+            cursor = next
+        }
+        window.makeFirstResponder(nil)
+    }
+
     override func keyDown(with event: NSEvent) {
+        if handlesActivation(event) {
+            if !event.isARepeat, let id = scene?.focus, let slot = slots[id],
+               let element = slot.element, let target = slot.node.target {
+                _ = press(element, id: id, target: target)
+            }
+            return
+        }
         if event.keyCode == 53, selection.slot != nil { selection.clear(); return }
         if event.keyCode == 53, dragging != nil || pressed != nil { cancelCapture(); return }
         guard event.modifierFlags.intersection([.control, .command, .option]).isEmpty else {
