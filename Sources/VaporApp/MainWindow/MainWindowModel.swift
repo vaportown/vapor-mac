@@ -819,16 +819,16 @@ final class MainWindowModel {
             // members again when another session arrives.
             let last = Dictionary(existing.indices.map { (existing[$0].project, $0) },
                                   uniquingKeysWith: { _, next in next })
-            var additions = Dictionary(grouping: added, by: \.project)
+            let additions = Dictionary(grouping: added, by: \.project)
             var ids: [String] = []
             ids.reserveCapacity(rows.count)
             for (index, row) in existing.enumerated() {
                 ids.append(row.hostIdentity)
-                if last[row.project] == index, let new = additions.removeValue(forKey: row.project) {
+                if last[row.project] == index, let new = additions[row.project] {
                     ids.append(contentsOf: new.map(\.hostIdentity))
                 }
             }
-            for row in added where additions[row.project] != nil { ids.append(row.hostIdentity) }
+            for row in added where last[row.project] == nil { ids.append(row.hostIdentity) }
             order = SessionMap(order: ids)
         } else {
             order = SessionMap(order: SessionMap.localOrder(rows))
