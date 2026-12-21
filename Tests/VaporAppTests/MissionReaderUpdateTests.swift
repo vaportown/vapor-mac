@@ -141,20 +141,6 @@ final class MissionReaderUpdateTests: XCTestCase {
             await model.refreshWhileReading()
             XCTAssertTrue(changed)
             XCTAssertEqual(model.passes.first?.checkpoint?.result, "Corrected")
-            let balance = model.current?.balanceMicrofuel
-            for stop: Bool? in [true, false, true, nil] {
-                try history("Corrected", stop: stop)
-                await model.refreshWhileReading()
-                let replacement = try XCTUnwrap(model.passes.first)
-                XCTAssertEqual(replacement.id, first.id)
-                XCTAssertEqual(replacement.fuelStopRequested, stop)
-                XCTAssertEqual(replacement.historyStatus, stop == true ? "Launch claimed · Fuel stop requested" : "Launch claimed")
-                XCTAssertNil(replacement.fuelStopReview)
-                XCTAssertEqual(replacement.checkpoint?.result, "Corrected")
-                XCTAssertEqual(model.current?.balanceMicrofuel, balance)
-                XCTAssertEqual(model.recentPassFuel.comparison(for: replacement).percentile, 0.8)
-                XCTAssertEqual(model.navigationRevision, position)
-            }
             try history("Corrected", amount: 1)
             await model.refreshWhileReading()
             XCTAssertEqual(model.recentPassFuel.comparison(for: first).percentile, 1)
@@ -167,6 +153,23 @@ final class MissionReaderUpdateTests: XCTestCase {
             await model.refreshWhileReading()
             XCTAssertEqual(model.passes.first?.routes.first?.observedModel, "updated")
             XCTAssertEqual(host.passReadCount(), 6)
+            // Change only the request marker. Each refresh reads the pass list once.
+            let balance = model.current?.balanceMicrofuel
+            for stop: Bool? in [true, false, true, nil] {
+                let reads = host.passReadCount()
+                try history("Corrected", amount: 1, observed: "updated", stop: stop)
+                await model.refreshWhileReading()
+                XCTAssertEqual(host.passReadCount(), reads + 1)
+                let replacement = try XCTUnwrap(model.passes.first)
+                XCTAssertEqual(replacement.id, first.id)
+                XCTAssertEqual(replacement.fuelStopRequested, stop)
+                XCTAssertEqual(replacement.historyStatus, stop == true ? "Launch claimed · Fuel stop requested" : "Launch claimed")
+                XCTAssertNil(replacement.fuelStopReview)
+                XCTAssertEqual(replacement.checkpoint?.result, "Corrected")
+                XCTAssertEqual(model.current?.balanceMicrofuel, balance)
+                XCTAssertEqual(model.recentPassFuel.comparison(for: replacement).percentile, 1)
+                XCTAssertEqual(model.navigationRevision, position)
+            }
             // The checkpoint can carry a literal link. Preserve the spelling the host sent.
             for result in ["café", "cafe\u{301}"] {
                 try history(result)
