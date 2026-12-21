@@ -1061,7 +1061,9 @@ class CIScopeTests(unittest.TestCase):
         self.assertLess(checked, prompt.index('app.buttons["Move up one line"]'))
         self.assertLess(prompt.index("hide.tap()"), prompt.index("XCTAssertEqual(prompt.value as? String, text)"))
         self.assertLess(prompt.index('tapSheetTarget(app.buttons["Cancel"]'), prompt.rindex("XCTAssertEqual(prompt.value as? String, text)"))
-        helper = flow.split("private func enterCompactPrompt(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("enterPromptKeys(text", prompt)
+        shared = (ROOT / "ios/UITests/TapTarget.swift").read_text()
+        helper = shared.split("func enterPromptKeys(", 1)[1].split("\n}", 1)[0]
         self.assertEqual(helper.count("type("), 1)
         self.assertIn("guard received(prefix) else { return false }", helper)
         app = (ROOT / "Sources/VaporIOS/IOSPromptEditor.swift").read_text()
@@ -1223,6 +1225,30 @@ class CIScopeTests(unittest.TestCase):
         helper = source.split("private func enterText(", 1)[1].split("\n    }", 1)[0]
         self.assertEqual(helper.count(".typeText("), 1)
         self.assertIn("XCTAssertEqual(editor.value as? String, text,", helper)
+
+    def test_meeting_recovery_stops_at_a_lost_prompt_key_without_refocusing(self):
+        draft = (ROOT / "ios/UITests/PromptDraftRecoveryTests.swift").read_text()
+        start = draft.split("private func newSession(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(start.count("prompt.tap()"), 1)
+        self.assertEqual(start.count("prompt.typeText(writing)"), 1)
+        self.assertEqual(start.count("enterPromptKeys("), 1)
+        self.assertNotRegex(start, r"(?m)^\s*(while\s|repeat\s*\{|for\s+\w+\s+in\b)")
+        steps = ("prompt.tap()", "keyboardIntroduction.waitForExistence", "if meeting {",
+                 "keyboard.waitForExistence(timeout: 5)", "waitForToolbarButton(hide, in: app, timeout: 5)",
+                 "enterPromptKeys(writing", "prompt.typeText($0)", "waitForPromptValue(prefix, in: prompt)",
+                 "prefix == writing || (keyboard.exists && hide.exists)", "guard complete else",
+                 'capture("ios-meeting-key", in: app)', "XCTFail(", "return app",
+                 "} else {", "prompt.typeText(writing)", "checkTyping(writing, in: prompt")
+        cursor = 0
+        for step in steps:
+            cursor = start.index(step, cursor) + len(step)
+        self.assertEqual(start.count("prompt.typeText("), 2)
+        self.assertIn("let app = newSession(meeting: true)", draft)
+        helper = (ROOT / "ios/UITests/TapTarget.swift").read_text()
+        value = helper.split("func waitForPromptValue(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("waitForSheetValue(expected, timeout: 5", value)
+        self.assertIn("prompt.value as? String", value)
+        self.assertNotRegex(value, r"\.(tap|typeText|press)\(")
 
     def test_meeting_and_mission_resume_the_same_draft_after_keyboard_dismissal(self):
         source = (ROOT / "ios/UITests/PromptDraftRecoveryTests.swift").read_text()
