@@ -2183,9 +2183,20 @@ private struct IOSNewTaskSheet: View {
             : AnyLayout(HStackLayout(spacing: 8))
         layout {
             if recording.mode != .handsFree {
-                HStack(spacing: 6) {
-                    VaporGlyphIcon(glyph: .mic, size: IOSMetric.iconSize(.mic)).accessibilityHidden(true)
-                    Text(recording.mode == .hold ? (voicePhase == .preparing ? "Preparing…" : "Release to insert") : "Hold to dictate")
+                let title = recording.mode == .hold
+                    ? (voicePhase == .preparing ? "Preparing…" : "Release to insert")
+                    : "Hold to dictate"
+                // Keep the gesture on one control as the text changes. Give
+                // the full instruction room before the decorative microphone.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        VaporGlyphIcon(glyph: .mic, size: IOSMetric.iconSize(.mic)).accessibilityHidden(true)
+                        Text(title)
+                    }
+                    .fixedSize()
+                    Text(title)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 .font(IOSType.meta)
                 .foregroundStyle(VaporTheme.ink)
@@ -2199,6 +2210,7 @@ private struct IOSNewTaskSheet: View {
                                     (recording.mode == .hold ? "Stop dictation" : "Hold to dictate"))
                 .accessibilityHint(voicePhase == .preparing ? "Waiting for microphone access." :
                                    (recording.mode == .hold ? "Inserts the words in the draft." : "Double-tap to start and again to stop."))
+                .accessibilityIdentifier("vapor.prompt.hold")
                 .accessibilityAction { holdMicrophone(recording.mode != .hold) }
             }
             if voicePhase == .listening, let start = recording.startedAt {
