@@ -409,6 +409,7 @@ enum SnapshotRenderer {
         writtenPaths.append(contentsOf: try renderSystemSettings(in: dirURL))
         writtenPaths.append(contentsOf: try renderOpenCode(to: dirURL, baseNow: baseNow))
         writtenPaths.append(contentsOf: try renderChapterChanges(to: dirURL))
+        writtenPaths.append(contentsOf: try renderSessionScenes(to: dirURL))
         writtenPaths.append(contentsOf: try renderMissionSummary(in: dirURL))
         writtenPaths.append(contentsOf: try renderMeetingNotes(in: dirURL))
         writtenPaths.append(contentsOf: try renderForumSketch(in: dirURL))
@@ -687,9 +688,11 @@ enum SnapshotRenderer {
 
     static func makeMainWindow(
         store: PoolStore,
+        compatibility: Bool = false,
         configure: (MainWindowModel, VaporOverlayCoordinator) -> Void = { _, _ in }
     ) -> AnyView {
         let model = MainWindowModel(defaults: nil)
+        if compatibility { model.useCompatibilityFixture(store) }
         let coordinator = VaporOverlayCoordinator()
         model.syncSelection(store)
         configure(model, coordinator)
@@ -1109,6 +1112,7 @@ enum SnapshotRenderer {
     }
 
     static func writePNG(_ hostingView: NSView, to url: URL, size: CGSize) throws {
+        if hostingView.window?.isVisible == false { flushScenes(in: hostingView) }
         let width = size.width
         let height = size.height
         let scale = 2

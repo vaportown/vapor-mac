@@ -563,6 +563,11 @@ private struct SessionGridDocument: View {
                                     window: renderWindow, overlay: overlayCoordinator, store: store, rows: rows) { cell($0, true) }
             }
         }
+        .modifier(SessionSceneSection(
+            grid: lastPrompt == nil ? .init(ids: items.map(\.id), columns: max(1, columns),
+                                            size: size, gap: CGFloat(GridDensity.gap), keep: []) : nil,
+            rows: rows, map: map, store: store, model: model, overlay: overlayCoordinator
+        ))
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(section.title), \(items.count) \(items.count == 1 ? "session" : "sessions"), \(rowCount) rows of \(max(1, columns))")
     }
@@ -1566,7 +1571,7 @@ private struct RecycledSessionRows: View {
 
 /// The document stays put as its clip moves. Keep the full map of row
 /// frames until the order, layout, or document origin changes.
-private struct SessionDocumentFrames: View, Equatable {
+struct SessionDocumentFrames: View, Equatable {
     let grid: SessionGridBand.Document
     let index: [String: Int]
     let origin: CGPoint

@@ -81,6 +81,11 @@ public final class VaporAppearanceModel: Observable, @unchecked Sendable {
         typography.code.registeredPostScriptName ?? VaporFontRegistry.regularPostScriptName
     }
 
+    /// Native text layout falls back to the system reading face if registration fails.
+    public var readingFontName: String? {
+        readingFace.registeredPostScriptName
+    }
+
     func setTypeface(_ face: VaporTypeface, for role: VaporTextRole) {
         guard typography[keyPath: role.keyPath] != face else { return }
         registrar.withMutation(of: self, keyPath: \.typography) {

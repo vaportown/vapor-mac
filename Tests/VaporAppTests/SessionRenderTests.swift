@@ -84,12 +84,12 @@ private final class GridDragFixture: NSObject, NSDraggingInfo {
 final class SessionRenderTests: XCTestCase {
 #if DEBUG
     // spec[verify session.grid.layout]
-    func testSessionHeadlinesLeaveThePromptAlone() async throws {
+    func testCompatibilitySessionHeadlinesLeaveThePromptAlone() async throws {
         await checkHeadlineUpdates(size: MainWindowMetrics.compactPreviewSize, showsStatus: false)
     }
 
     // spec[verify session.grid.layout]
-    func testSessionHeadlinesLeaveHarnessStatusAlone() async throws {
+    func testCompatibilitySessionHeadlinesLeaveHarnessStatusAlone() async throws {
         await checkHeadlineUpdates(size: CGSize(width: 1200, height: 780), showsStatus: true)
     }
 
@@ -101,7 +101,7 @@ final class SessionRenderTests: XCTestCase {
                        rexSession: "fixture", state: .working, headline: headline, createdAtSecs: now, updatedAtSecs: now)
         }
         let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: [row("Starting")])
-        let host = NSHostingView(rootView: SnapshotRenderer.makeMainWindow(store: store))
+        let host = NSHostingView(rootView: SnapshotRenderer.makeMainWindow(store: store, compatibility: true))
         host.sizingOptions = []
         let frame = CGRect(origin: .zero, size: size)
         let window = SessionMeasurementWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)

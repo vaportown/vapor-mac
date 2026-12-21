@@ -1,0 +1,356 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import Foundation
+import VaporMacCore
+import VaporUI
+
+/// The scene owns geometry and focus. Live permissions, credentials, drafts and
+/// pending requests stay with the same objects used by the menu and the panel.
+@MainActor
+final class SessionBindings {
+    private let store: PoolStore
+    private let model: MainWindowModel
+    private static var serial: UInt64 = 0
+    private var cards: [String: (visit: Visit, target: GridMenu.Target)] = [:]
+    private var previousSubmission: String?
+    private var observed: TaskState?
+    private var panel: Visit?
+    private var field: Field?
+    private var sending: UInt64?
+    private var refreshed: RefreshKey?
+    private var retained: (revision: SessionListRevision, task: TaskRecord)?
+
+    init(store: PoolStore, model: MainWindowModel) {
+        self.store = store
+        self.model = model
+    }
+
+    private func next() -> UInt64 {
+        Self.serial += 1
+        return Self.serial
+    }
+
+    // hostIdentity identifies a location in the grid. A different wrapper,
+    // account or native conversation can occupy it, even in the same second.
+    private struct Source: Equatable {
+        let id: String
+        let conversation: SessionSummaryRequest.Selection
+        let host: Data?
+        let connection: UInt64
+        let access: UInt64
+        let window: UInt64
+    }
+
+    private struct Visit {
+        let source: Source
+        let epoch: UInt64
+    }
+
+    private func source(_ task: TaskRecord) -> Source? {
+        let state = store.gridPresentation
+        guard store.isMainWindowOpen, !model.sessionsCovered, !state.subscriptionRequired,
+              !store.allowConnections || (model.workspaceConnected(store) && store.sessionsCurrent &&
+                  !store.selectionNeedsSessionList && store.wakeHosts == nil),
+              state.selectedHostId == nil || SessionIdentity.same(state.selectedHostId, task.hostId),
+              !store.pendingDispatches.hides(task),
+              let conversation = SessionSummaryRequest.Selection(task, host: task.hostId ?? "") else { return nil }
+        return Source(id: task.hostIdentity, conversation: conversation, host: state.selectedHostId.map { Data($0.utf8) },
+                      connection: store.connectionGeneration, access: store.sessionApprovalRevision,
+                      window: store.windowToolVisit)
+    }
+
+    /// Use the grid's existing per-cell index. A search candidate can supply a
+    /// title to the filter without being entitled to a displayed row.
+    func card(_ task: TaskRecord) -> VaporScene.Card? {
+        let id = task.hostIdentity
+        guard let row = model.gridDocument(store)[id], let source = source(row),
+              row.sameSurfaceRecord(as: task) else {
+            cards[id] = nil
+            return nil
+        }
+        let target = GridMenu.Target(task: row)
+        let visit = cards[id].flatMap { $0.visit.source == source && $0.target == target ? $0.visit : nil }
+            ?? Visit(source: source, epoch: next())
+        cards[id] = (visit, target)
+        let display = store.display(row)
+        return VaporScene.Card(id: id, epoch: visit.epoch, title: display.title, project: row.project,
+                               status: display.progress ?? SessionMarkView.spokenState(TaskPresentation.mark(for: row)),
+                               detail: display.status ?? "", needsYou: row.needsYou)
+    }
+
+    func decoratedCard(_ row: TaskRecord, slots: VaporSessionSlotProjection,
+                       map: SessionMap?, activity: SessionScrollActivity?) -> VaporScene.Card? {
+        guard var value = card(row) else { return nil }
+        let state = store.gridPresentation
+        let status = TaskPresentation.mark(for: row)
+        value.state = status.rawValue
+        value.provider = row.provider.rawValue
+        value.model = TaskModelResolver.resolve(task: row, leases: state.leases, accounts: state.accounts,
+                                                relay: store.connectionMode.isCloudRelay).shortLabel ?? ""
+        value.host = state.showsSessionHost ? state.hostName(for: row.hostId) ?? "" : ""
+        let since = (row.needsYou ? row.attention?.sinceSecs : nil) ?? row.updatedAtSecs
+        value.age = VaporTheme.relativeTime(since: since, nowSecs: activity?.displayTime(relativeTo: since) ?? store.nowSecs)
+        value.supplement = store.display(row).supplement?.text ?? ""
+        value.slot = store.marks.slot(for: row.project)
+        value.topic = map?.topic(for: row.hostIdentity)
+        switch slots.node(.sessionRowLeadingVisual, task: row) {
+        case let .sessionAvatar(id, _, status):
+            value.visual = .avatar(id: id, status: status.rawValue, topic: value.topic, slot: value.slot)
+        case .defaultSlot:
+            value.visual = .mark(status.rawValue)
+        default:
+            return nil
+        }
+        return value
+    }
+
+    func trim(to ids: Set<String>) {
+        cards = cards.filter { ids.contains($0.key) }
+    }
+
+    // Keep one proven unique row. A single replacement preserves the set of
+    // host-qualified IDs even when it reorders the feed. A new list, a missed
+    // revision or a handoff requires a fresh uniqueness check.
+    private func live(_ id: String, handoff: Bool) -> TaskRecord? {
+        let state = store.gridPresentation
+        let revision = state.sessionListRevision
+        if !handoff, let retained, retained.task.hostIdentity == id {
+            if retained.revision == revision { return retained.task }
+            if let edit = state.changedSession(since: retained.revision) {
+                let task = edit.hostIdentity == id ? edit : retained.task
+                self.retained = (revision, task)
+                return task
+            }
+        }
+        var matches = state.tasks.lazy.filter { $0.hostIdentity == id }.makeIterator()
+        guard let row = matches.next(), matches.next() == nil else { return nil }
+        retained = (revision, row)
+        return row
+    }
+
+    /// Only a currently displayed card can resolve to an action target.
+    func resolve(_ card: VaporScene.Card) -> TaskRecord? {
+        guard let bound = cards[card.id], bound.visit.epoch == card.epoch,
+              let row = live(card.id, handoff: true), source(row) == bound.visit.source,
+              bound.target == GridMenu.Target(task: row),
+              GridMenu.isCurrent(row, store: store, model: model) else { return nil }
+        return row
+    }
+
+    func select(_ card: VaporScene.Card) -> Bool {
+        guard let row = resolve(card) else { return false }
+        if panel?.source != cards[card.id]?.visit.source { retirePanel() }
+        GridMenu.open(row, store: store, model: model)
+        return model.panelSelection == card.id && model.selection == card.id && !model.sessionsCovered
+    }
+
+    private struct Panel {
+        let task: TaskRecord
+        let source: Source
+        let editor: SessionInput?
+    }
+
+    /// A highlighted row can run ahead of the reader and the grid can defer
+    /// activity paint. Only the current open panel can own a reply.
+    private func current(handoff: Bool = false) -> Panel? {
+        guard model.pane == .sessions, model.sessionMissions.panel == nil, model.fieldDrafts.isEmpty,
+              let id = model.panelSelection, model.selection == id,
+              let task = live(id, handoff: handoff), model.gridDocument(store)[id] != nil,
+              let source = source(task), !task.needsYou, task.browserNeed == nil,
+              store.sessionRequests[row: Data(task.id.utf8)].isEmpty, store.forumSource(for: task) == nil else { return nil }
+        // A possible tab or an update notice belongs to the full panel. Avoid
+        // the Browser ownership scan when projecting this read-only decision.
+        let link = BrowserSessionLink(sessionId: task.sessionId, taskId: task.isTerminalSession ? nil : task.id)
+        guard !store.sessionBrowser.tabs.contains(where: { $0.link.belongs(to: link) }),
+              store.supportsSessionInput || store.daemonFeatures?.updatePending == nil else { return nil }
+        let mount = store.inputMount(task, listed: !handoff)
+        let editor = mount.map { store.sessionInputs.editor($0) }
+        if store.allowConnections && task.state.isActive && editor == nil { return nil }
+        if let editor {
+            guard task.acceptsSessionInput, !editor.needsStatusCheck, editor.receiptError == nil,
+                  editor.browserAttachment == nil, !editor.offersSteering else { return nil }
+            for item in editor.items {
+                let sending = item.id == editor.sending && editor.operation(item) == .send
+                guard !item.steering, !item.hasBrowserContext,
+                      item.phase == .submitted || (sending && item.phase == .unknown) else { return nil }
+            }
+        }
+        return Panel(task: task, source: source, editor: editor)
+    }
+
+    func reader() -> VaporScene.Reader? {
+        guard let current = current() else {
+            retirePanel()
+            return nil
+        }
+        let visit = bind(current)
+        guard !needsRecovery(current, visit) else {
+            field = nil
+            return nil
+        }
+        let task = current.task
+        let display = store.display(task)
+        let summary = store.canReadLocalChapters || !store.allowConnections ? store.summaries.summary(task) : nil
+        let outline = SessionChapterDisplay(summary: summary)
+        var result = VaporScene.Reader(id: visit.source.id, epoch: visit.epoch, title: display.title,
+                                      status: display.progress ?? SessionMarkView.spokenState(TaskPresentation.mark(for: task)),
+                                      launchPrompt: SessionFacts.hasPrompt(task) ? task.prompt : "",
+                                      chapter: outline.chapter?.summary ?? "")
+        if let reply = summary?.replyTurn {
+            result.latest = reply.summary
+            result.latestLabel = "Latest reply"
+        } else if let turn = outline.latest {
+            result.latest = turn.summary
+            result.latestLabel = "Latest turn \(turn.turn)"
+        } else if let text = SessionDisplay.authoredHeadline(task, status: display.status) {
+            result.latest = text.source
+            result.latestLabel = "Last result"
+        }
+        if let editor = current.editor {
+            if editor.sending != nil {
+                result.status = "Sending reply…"
+                field = nil
+                return result
+            }
+            if let id = editor.submittedReplyID, id != previousSubmission, let item = editor.items.last,
+               item.id == id { result.outgoing = item.text }
+        }
+        guard let editor = current.editor, refreshed == key(current, visit, editor),
+              let token = editor.browserIntent, let timing = editor.timing else {
+            field = nil
+            return result
+        }
+        if field?.editor !== editor || field?.token != token || field?.timing != timing ||
+            field?.keyboard.intent != editor.intent {
+            field = Field(epoch: next(), editor: editor, keyboard: SessionInput.Keyboard(editor),
+                          token: token, timing: timing, edit: next())
+        }
+        if let field {
+            let queue = timing == .queue
+            result.composer = .init(epoch: field.epoch, draft: editor.draft,
+                                    placeholder: queue ? "Queue for the next turn" : "Reply to this session",
+                                    action: queue ? "Queue" : "Reply",
+                                    canSubmit: sending == nil && field.keyboard.intent != nil,
+                                    note: editor.draft.isEmpty ? "" : (editor.draftCorrection ?? ""), edit: field.edit)
+        }
+        return result
+    }
+
+    private func bind(_ current: Panel) -> Visit {
+        let state = current.task.state
+        if let panel, panel.source == current.source {
+            if observed == .working && state != .working { previousSubmission = current.editor?.submittedReplyID }
+            observed = state
+            return panel
+        }
+        retirePanel()
+        observed = state
+        previousSubmission = current.editor?.submittedReplyID
+        let visit = Visit(source: current.source, epoch: next())
+        panel = visit
+        return visit
+    }
+
+    private struct Field {
+        let epoch: UInt64
+        let editor: SessionInput
+        let keyboard: SessionInput.Keyboard
+        var token: UUID?
+        let timing: SessionInput.Timing
+        var edit: UInt64
+    }
+
+    // The shared editor's token changes on a read or any edit, including a
+    // change on another surface back to the very same bytes.
+    private func validated(_ reader: VaporScene.Reader, handoff: Bool = false) -> Field? {
+        guard sending == nil, let panel, reader.id == panel.source.id, reader.epoch == panel.epoch,
+              let composer = reader.composer, let field, composer.epoch == field.epoch,
+              composer.edit == field.edit, let current = current(handoff: handoff), current.source == panel.source,
+              current.editor === field.editor, refreshed == key(current, panel, field.editor),
+              field.token != nil, field.token == field.editor.browserIntent,
+              field.editor.timing == field.timing, SessionIdentity.same(composer.draft, field.editor.draft) else { return nil }
+        return field
+    }
+
+    func edit(_ reader: VaporScene.Reader, text: String) -> Bool {
+        guard var field = validated(reader) else { return false }
+        field.keyboard.type(text)
+        if field.token != field.editor.browserIntent {
+            field.token = field.editor.browserIntent
+            field.edit = next()
+            self.field = field
+        }
+        return true
+    }
+
+    func submit(_ reader: VaporScene.Reader) -> Bool {
+        guard reader.composer?.canSubmit == true, let field = validated(reader, handoff: true),
+              let intent = field.keyboard.intent else { return false }
+        let request = next()
+        sending = request
+        Task { [weak self] in
+            guard let self, sending == request else { return }
+            sending = nil
+            await field.editor.send(intent) {
+                self.validated(reader, handoff: true)?.keyboard.intent == intent
+            }
+        }
+        return true
+    }
+
+    struct RefreshKey: Hashable, Sendable {
+        let epoch: UInt64
+        let state: TaskState
+        let request: Int
+    }
+
+    private func key(_ current: Panel, _ visit: Visit, _ editor: SessionInput) -> RefreshKey {
+        RefreshKey(epoch: visit.epoch, state: current.task.state, request: editor.readRequest)
+    }
+
+    // A completed read with no valid offer needs Check session and Open in
+    // Rex. Leave retry and receipt recovery with SessionInputControl.
+    private func needsRecovery(_ current: Panel, _ visit: Visit) -> Bool {
+        guard let editor = current.editor, refreshed == key(current, visit, editor),
+              editor.sending == nil else { return false }
+        return !editor.loading && editor.timing == nil
+    }
+
+    /// Observe the same read trigger as SessionInputControl. Typing must
+    /// never cause another host read or a new editing offer.
+    func refreshKey() -> RefreshKey? {
+        guard let current = current(), let editor = current.editor else { return nil }
+        let visit = bind(current)
+        return needsRecovery(current, visit) ? nil : key(current, visit, editor)
+    }
+
+    func refresh() async {
+        guard !Task.isCancelled, sending == nil, let current = current(handoff: true),
+              let editor = current.editor, editor.sending == nil else { return }
+        let visit = bind(current)
+        let read = key(current, visit, editor)
+        if needsRecovery(current, visit) || (refreshed == read && editor.loading) { return }
+        refreshed = read
+        field = nil
+        await editor.read(in: current.task.state) {
+            guard self.panel?.epoch == visit.epoch, let live = self.current(handoff: true) else { return false }
+            return live.source == current.source && live.task.state == current.task.state && live.editor === editor
+        }
+    }
+
+    private func retirePanel() {
+        panel = nil
+        previousSubmission = nil
+        observed = nil
+        retained = nil
+        refreshed = nil
+        field = nil
+        sending = nil
+    }
+
+    func detach() {
+        retirePanel()
+        cards.removeAll()
+    }
+}

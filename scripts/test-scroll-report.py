@@ -199,6 +199,111 @@ class ReportTests(unittest.TestCase):
             scrollPointsTraversed=720)
         return sample
 
+    def with_scenes(self, hz=120, idle=None):
+        sample = self.with_reader(hz, idle)
+        sample.update(sceneVersion=1, gridRenderer="compatibility")
+        sample["reader"]["renderer"] = "compatibility"
+        reader = copy.deepcopy(sample["reader"])
+        count = 2 * hz + 2
+        reader.update(renderer="retained", links=0, sourceLinks=9, origin="tail", chapterStartVerified=True,
+                      latestReplyVerified=True, firstWheelIndex=2, chapterHeights=reader.pop("documentHeights"),
+                      frameCostMs=[.1] * count, layerReflows=[7, 1] + [0] * (count - 2))
+        for key in ("measuredIntervalsMs", "targetLeadMs", "moveCostMs", "mainThreadMs"):
+            reader[key] = reader[key][:count]
+        sample["sceneReader"] = reader
+        actions = ["select", "mount", "type", "edit", "reply", "read"] + ["down"] * 12 + ["back"] * 12
+        size = len(actions)
+        sample["sceneWindow"] = dict(
+            renderer="sessions-window", requestedHz=hz, targetHz=120, visibleThroughout=True,
+            presentationMeasured=False, deadlineStatus=reader["deadlineStatus"],
+            idleHz=reader["idleHz"], idleIntervalsMs=reader["idleIntervalsMs"].copy(),
+            rows=100, icons=["avatar", "chip", "provider"], states=["launching", "needsYou"],
+            activePulses=0, hostReads=1, submissions=0, editorReadyIndex=2, draftRenderedIndex=4,
+            firstWheelIndex=6, actions=actions, positions=[60 + min(i, 24 - i) * 15 for i in range(25)],
+            clipLagIndices=[1, 13, 24], selectionCostMs=.2, typingCostMs=.6, replyCostMs=.3,
+            mainThreadMs=[2] * size, measuredIntervalsMs=[1000 / hz] * size,
+            targetLeadMs=[6] * size, moveCostMs=[1] * size)
+        return sample
+
+    def test_separates_compatibility_retained_reader_and_real_window(self):
+        sample = self.with_scenes()
+        sample["freshProcess"] = copy.deepcopy(sample)
+        window = sample["sceneWindow"]
+        window["measuredIntervalsMs"][:7] = [100, 12, 9, 10, 6, 7, 18]
+        window["measuredIntervalsMs"][18] = 14
+        window["targetLeadMs"][0] = 0
+        sample["sceneReader"]["moveCostMs"][1] = 7
+        text = report([sample], require_pair=True)
+        self.assertIn("Compatibility", text)
+        self.assertIn("nine URLs", text)
+        self.assertIn("| Suite | Retained wheel and reply | 16 |", text)
+        self.assertIn("| Suite | Window to editor | 2 | 1 | 0 | 0 |", text)
+        self.assertIn("| Suite | Window grid burst | 24 | 0 | 0 | 2 |", text)
+        self.assertIn("| Suite 1 | 120.00 | 112.00 | 19.00 | 13.00 | 18.00 | 14.00 | 3/24 |", text)
+        self.assertIn("| Fresh 1 | 120.00 | 16.67 | 16.67 | 16.67 |", text)
+        self.assertIn("1/242", text)
+        self.assertIn("1/30", text)
+        self.assertIn("Presentation was not measured", text)
+
+    def test_each_scene_requires_its_own_idle_cadence_and_complete_pair(self):
+        for sample in (self.with_scenes(60), self.with_scenes(120, idle=60)):
+            text = report([sample], isolated_release=True)
+            self.assertEqual(text.count("| Unscored |"), 3)
+            self.assertIn("| Isolated | Window grid burst |", text)
+        sample = self.with_scenes()
+        sample["sceneWindow"].update(idleHz=60, idleIntervalsMs=[1000 / 60] * 24, deadlineStatus="unscored")
+        self.assertEqual(report([sample]).count("| Unscored |"), 1)
+        for key in ("sceneReader", "sceneWindow", "sceneVersion", "gridRenderer", "reader", "configuration"):
+            sample = self.with_scenes()
+            del sample[key]
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                report([sample])
+        for runs in ([self.with_reader(), self.with_scenes()],
+                     [dict(self.with_scenes(), freshProcess=self.with_reader())]):
+            with self.assertRaisesRegex(ValueError, "mixed scene"):
+                report(runs)
+        for key in ("sceneReader", "sceneWindow"):
+            for field, value in (("renderer", "compatibility"), ("idleHz", 50), ("visibleThroughout", False),
+                                 ("requestedHz", 60), ("presentationMeasured", True), ("targetHz", 60),
+                                 ("rows", 0), ("deadlineStatus", "unscored"), ("moveCostMs", [])):
+                sample = self.with_scenes()
+                sample[key][field] = value
+                with self.subTest(key=key, field=field), self.assertRaises(ValueError):
+                    report([sample])
+
+    def test_retained_frame_work_is_bounded_by_the_same_move(self):
+        for key, value in (("links", 9), ("sourceLinks", 0), ("origin", "start"), ("chapterStartVerified", False),
+                           ("latestReplyVerified", False), ("firstWheelIndex", 4), ("chapterHeights", [])):
+            sample = self.with_scenes()
+            sample["sceneReader"][key] = value
+            with self.subTest(key=key), self.assertRaises(ValueError):
+                report([sample])
+        for key, index, value in (("frameCostMs", 0, .3), ("frameCostMs", 1, .7), ("frameCostMs", 16, .5),
+                                  ("layerReflows", 1, False), ("layerReflows", 1, -1), ("layerReflows", 1, 1.5),
+                                  ("chapterHeights", 1, 901), ("gridPositions", 1, 5), ("afterInput", 1, 7)):
+            sample = self.with_scenes()
+            sample["sceneReader"][key][index] = value
+            with self.subTest(key=key, index=index), self.assertRaises(ValueError):
+                report([sample])
+
+    def test_real_window_guards_activation_draft_reply_and_grid_reversal(self):
+        for key, value in (("activePulses", True), ("icons", ["chip", "provider"]), ("states", ["launching"]),
+                           ("submissions", False), ("submissions", 1), ("hostReads", 0), ("editorReadyIndex", 1),
+                           ("draftRenderedIndex", 5), ("firstWheelIndex", 2**40), ("typingCostMs", 2),
+                           ("replyCostMs", float("nan")), ("clipLagIndices", [0]), ("clipLagIndices", [25]),
+                           ("clipLagIndices", [1, 1]), ("clipLagIndices", [5, 1]), ("clipLagIndices", [True])):
+            sample = self.with_scenes()
+            sample["sceneWindow"][key] = value
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                report([sample])
+        for key, index, value in (("actions", 1, "select"), ("actions", 2, "edit"), ("actions", 4, "read"),
+                                  ("actions", 18, "down"), ("positions", 12, 225), ("positions", 24, 75),
+                                  ("targetLeadMs", 0, False), ("moveCostMs", 2, .5)):
+            sample = self.with_scenes()
+            sample["sceneWindow"][key][index] = value
+            with self.subTest(key=key, index=index), self.assertRaises(ValueError):
+                report([sample])
+
     def test_isolated_release_reports_every_reader_without_scoring_a_slow_display(self):
         samples = [self.with_reader(60) for _ in range(3)]
         samples[0]["reader"]["measuredIntervalsMs"][0] = 210

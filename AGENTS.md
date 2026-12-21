@@ -269,9 +269,15 @@ bunx --package "$vlint_package" vlint walk read-session-chapters session-harness
 bunx --package "$vlint_package" vlint walk mac-turn-image
 bunx --package "$vlint_package" vlint walk mac-turn-reply
 bunx --package "$vlint_package" vlint walk session-grid session-work-windows panel-layout
+bunx --package "$vlint_package" vlint walk edit-live-conversation
 bunx --package "$vlint_package" vlint walk review-mission-answer compose-above-sessions meeting-notes panel-library panel-files read-sketch
 bunx --package "$vlint_package" vlint walk share-session-question
 bunx --package "$vlint_package" vlint walk review-session-input
+
+# For edit-live-conversation, use macOS 14 or later with full Xcode and Metal.
+# Keep activation prohibited. Check the pinned proof, two-line draft, live update,
+# loss of access and one fresh reply. The clip and editor use synthetic data.
+# Display timing needs the dedicated Mac display runner. This walk only checks frames.
 
 # For mac-turn-image, use full Xcode on macOS. Check the offscreen review, cancellation and lost access at 320 and 480 points. Verify the first-page and first-frame disclosures at 320 points. Check the smaller preview requires fresh approval after exceeding 256 KiB. This replay runs without a phone or sign-in.
 # For mac-turn-reply, use full Xcode on macOS. Check the offscreen literal link destination, time limit and cancellation at both widths. The fixture simulates lost access before approval.

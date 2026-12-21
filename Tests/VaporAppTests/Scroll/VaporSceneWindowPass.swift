@@ -1,0 +1,335 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import AppKit
+import QuartzCore
+import SwiftUI
+import VaporMacCore
+import XCTest
+@testable import VaporApp
+
+/// Exercise the application mount as well as the isolated frame cost probe.
+/// Only the existing opt-in display job supplies a visible window. Never
+/// force a layout or a frame inside a timed display callback.
+@MainActor
+final class VaporSceneWindowPass: NSObject {
+    private enum Failure: Error { case display, selection, editor, wheel, timeout }
+    private let fixture: SnapshotRenderer.SceneFixture
+    private let host: NSHostingView<AnyView>
+    private let model: MainWindowModel
+    private let cadence: ScrollCadence
+    private var idle = ScrollTimings()
+    private var timings = ScrollTimings()
+    private var targets = ScrollTargets(count: 64)
+    private let draft = ["Please ", "extend ", "the sky."]
+    private var reader: VaporSceneView?
+    private var editor: VaporSceneEditor?
+    private var list: NSScrollView?
+    private var grid = [SessionSceneClip]()
+    private var card: VaporSceneView?
+    private var events = [NSEvent]()
+    private var action = [String]()
+    private var wheelEvents = [NSEvent]()
+    private var positions = [CGFloat]()
+    private var clipLag = [Int]()
+    private var firstReply = false
+    private var changedReply = false
+    private var visible = true
+    private var finished = false
+    private var failure: Error?
+    private var icons = Set<String>()
+    private var marks = Set<String>()
+    private var pulses = 0
+    private var selectionCost: Double?
+    private var inputCost: Double?
+    private var replyCost: Double?
+    private var mountAt: Int?
+    private var editedAt: Int?
+    private var wheelAt: Int?
+
+    fileprivate init(window: NSWindow, cadence: ScrollCadence) throws {
+        let scene = try SnapshotRenderer.SceneFixture()
+        fixture = scene
+        self.cadence = cadence
+        var current: MainWindowModel?
+        let root = scene.window { model, _ in
+            model.density = .standard
+            model.request(.list(clearSelection: true), store: scene.store)
+            current = model
+        }
+        guard let current else { scene.close(); throw Failure.selection }
+        model = current
+        host = NSHostingView(rootView: AnyView(root.environment(\.accessibilityEnabled, false)))
+        super.init()
+        do {
+            for delta: Int32 in [-15, 15] {
+                let raw = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel,
+                                               wheelCount: 2, wheel1: delta, wheel2: 0, wheel3: 0))
+                let wheel = try XCTUnwrap(NSEvent(cgEvent: raw))
+                wheelEvents += Array(repeating: wheel, count: 12)
+            }
+        } catch {
+            fixture.close()
+            throw error
+        }
+        host.sizingOptions = []
+        host.frame = NSRect(origin: .zero, size: ReaderDisplayPass.size)
+        window.contentView = host
+        host.layoutSubtreeIfNeeded()
+    }
+
+    fileprivate func detach() {
+        host.window?.contentView = nil
+        fixture.close()
+    }
+
+    private func surfaces(in parent: NSView) -> [VaporSceneView] {
+        if let view = parent as? VaporSceneView { return [view] }
+        return parent.subviews.flatMap(surfaces)
+    }
+
+    /// Flatten the initial hierarchy and create events before measuring the
+    /// selection. Both events use the same captured hit on this window.
+    private func prepare() throws -> Bool {
+        let key = VaporScene.Card.key(fixture.selected)
+        guard let window = host.window, model.panelSelection == nil,
+              fixture.store.summaries.summary(fixture.task)?.latest.summary == fixture.latest else { return false }
+        let views = surfaces(in: host)
+        guard let view = views.first(where: { $0.slots[key] != nil }),
+              let picked = view.slots[key], picked.element?.isAccessibilityEnabled() == true,
+              let target = picked.node.target, target.intent == .select(fixture.selected) else { return false }
+        let point = CGPoint(x: picked.clip.frame.midX, y: picked.clip.frame.midY)
+        guard view.visibleRect.contains(point), view.scene?.hit(point) == target else { return false }
+        let location = view.convert(point, to: nil)
+        events = try [NSEvent.EventType.leftMouseDown, .leftMouseUp].map {
+            try XCTUnwrap(NSEvent.mouseEvent(with: $0, location: location, modifierFlags: [], timestamp: 0,
+                                           windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                                           clickCount: 1, pressure: 1))
+        }
+        for scene in views {
+            for slot in scene.slots.values where slot.artwork != nil {
+                switch slot.node.ornament {
+                case .avatar: icons.insert("avatar")
+                case .provider: icons.insert("provider")
+                case .chip: icons.insert("chip")
+                case .mark: icons.insert("mark")
+                case .card(let status, _, _): marks.insert(status)
+                case nil: break
+                }
+                if let pulse = slot.artwork?.pulse {
+                    XCTAssertEqual(pulse.animation(forKey: "vapor.launching") != nil, !scene.reducedMotion)
+                    if !scene.reducedMotion { pulses += 1 }
+                }
+            }
+        }
+        card = view
+        return true
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        do { try step(target: link.targetTimestamp) }
+        catch { failure = error; finished = true }
+        if finished { link.invalidate() }
+    }
+
+    private func step(target: CFTimeInterval) throws {
+        guard !finished else { return }
+        let now = CACurrentMediaTime()
+        let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        guard let window = host.window else { throw Failure.display }
+        visible = visible && window.occlusionState.contains(.visible)
+        if card == nil {
+            guard try prepare() else { return }
+            return
+        }
+        if idle.intervals.count < ReaderDisplayPass.idleCount {
+            idle.sample(at: now, cpu: cpu)
+            guard idle.intervals.count == ReaderDisplayPass.idleCount else { return }
+        }
+        timings.sample(at: now, cpu: cpu)
+        let index = timings.intervals.count
+        if index > 0, model.selection != fixture.selected || model.panelSelection != fixture.selected {
+            throw Failure.selection
+        }
+        if let editor {
+            guard let reader, reader.window === window, reader.editor === editor,
+                  editor.textView.string == draft.joined(), window.firstResponder === editor.textView else {
+                throw Failure.editor
+            }
+        }
+        if let list, let wheelAt {
+            guard list.window === window else { throw Failure.wheel }
+            let step = index - wheelAt
+            positions.append(list.contentView.bounds.minY)
+            // A display link can run ahead of the section callback. Preserve
+            // that ordering as evidence rather than forcing an update here.
+            let behind = grid.filter { section in
+                let rect = section.visibleRect.intersection(section.bounds)
+                guard !rect.isEmpty else { return false }
+                return section.viewport.frame.minY != rect.minY || section.viewport.frame.height != rect.height
+                    || !section.viewport.slots.values.contains { $0.node.role == .button }
+            }
+            if !behind.isEmpty { clipLag.append(step) }
+            if step == wheelEvents.count {
+                finished = true
+                return
+            }
+        }
+        let move = targets.begin(at: now, target: target)
+        defer { targets.finish(move, at: CACurrentMediaTime()) }
+        if index == 0 {
+            guard let card, card.window === window else { throw Failure.selection }
+            action.append("select")
+            let start = CACurrentMediaTime()
+            card.mouseDown(with: events[0])
+            card.mouseUp(with: events[1])
+            selectionCost = (CACurrentMediaTime() - start) * 1_000
+            return
+        }
+        if editor == nil {
+            let views = surfaces(in: host)
+            guard let panel = views.first(where: { $0.slots["reader"] != nil }),
+                  let live = panel.editor, live.target.session == fixture.selected,
+                  panel.slots["response"]?.element?.accessibilityValue() as? String == fixture.latest else {
+                action.append("mount")
+                return
+            }
+            reader = panel
+            editor = live
+            mountAt = index
+            firstReply = true
+            action.append("type")
+            let start = CACurrentMediaTime()
+            guard window.makeFirstResponder(live.textView) else { throw Failure.editor }
+            for part in draft {
+                live.textView.insertText(part, replacementRange: NSRange(location: NSNotFound, length: 0))
+            }
+            inputCost = (CACurrentMediaTime() - start) * 1_000
+            return
+        }
+        guard let reader, reader.slots["composer.editor"]?.node.text == draft.joined(),
+              reader.slots["composer.send"]?.node.enabled == true else {
+            guard editedAt == nil else { throw Failure.editor }
+            action.append("edit")
+            return
+        }
+        if editedAt == nil {
+            editedAt = index
+            action.append("reply")
+            let start = CACurrentMediaTime()
+            try fixture.reply(1)
+            replyCost = (CACurrentMediaTime() - start) * 1_000
+            return
+        }
+        if wheelAt == nil {
+            guard reader.slots["response"]?.element?.accessibilityValue() as? String == fixture.latest else {
+                action.append("read")
+                return
+            }
+            changedReply = true
+            let views = surfaces(in: host)
+            grid = views.compactMap { $0.superview as? SessionSceneClip }
+            let key = VaporScene.Card.key(fixture.selected)
+            guard let current = grid.first(where: { $0.viewport.slots[key] != nil }),
+                  let list = current.enclosingScrollView else { throw Failure.wheel }
+            self.list = list
+            wheelAt = index
+            positions.append(list.contentView.bounds.minY)
+        }
+        let step = index - (wheelAt ?? index)
+        action.append(step < 12 ? "down" : "back")
+        list?.contentView.scrollWheel(with: wheelEvents[step])
+    }
+
+    fileprivate func receipt() throws -> [String: Any] {
+        guard finished, let mountAt, let editedAt, let wheelAt,
+              let selectionCost, let inputCost, let replyCost,
+              let origin = positions.first else { throw Failure.timeout }
+        XCTAssertTrue(firstReply && changedReply)
+        XCTAssertEqual(fixture.reads, 1)
+        XCTAssertTrue(fixture.submissions.isEmpty)
+        XCTAssertTrue(icons.contains("mark") || icons.contains("avatar"))
+        XCTAssertTrue(icons.isSuperset(of: ["chip", "provider"]))
+        XCTAssertTrue(marks.isSuperset(of: [TaskMark.launching.rawValue, TaskMark.needsYou.rawValue]))
+        XCTAssertEqual(timings.intervals.count, action.count)
+        XCTAssertEqual(action.count, wheelAt + wheelEvents.count)
+        XCTAssertEqual(positions.count, wheelEvents.count + 1)
+        XCTAssertTrue(positions.enumerated().allSatisfy { index, y in
+            abs(y - origin - CGFloat(min(index, wheelEvents.count - index) * 15)) <= 1
+        })
+        let idleHz = 1_000 * Double(ReaderDisplayPass.idleCount) / idle.intervals.reduce(0, +)
+        let eligible = visible && cadence.hz == 120 && idleHz.rounded() == 120
+        var result: [String: Any] = [
+            "renderer": "sessions-window", "requestedHz": cadence.hz, "targetHz": 120,
+            "idleHz": idleHz, "idleIntervalsMs": idle.intervals, "visibleThroughout": visible,
+            "deadlineStatus": eligible ? "estimate" : "unscored", "presentationMeasured": false,
+            "rows": fixture.store.state.tasks.count, "icons": icons.sorted(), "states": marks.sorted(),
+            "activePulses": pulses, "hostReads": fixture.reads, "submissions": fixture.submissions.count,
+            "selectionCostMs": selectionCost, "typingCostMs": inputCost, "replyCostMs": replyCost,
+            "actions": action, "editorReadyIndex": mountAt, "draftRenderedIndex": editedAt,
+            "firstWheelIndex": wheelAt, "positions": positions, "clipLagIndices": clipLag,
+            "measuredIntervalsMs": timings.intervals, "mainThreadMs": timings.mainThreadMs
+        ]
+        targets.add(to: &result)
+        return result
+    }
+
+    static func measure(window: NSWindow, display: NSScreen, cadence: ScrollCadence,
+                        deliver: () -> Void) async throws -> [String: Any] {
+        let pass = try VaporSceneWindowPass(window: window, cadence: cadence)
+        defer { pass.detach() }
+        guard window.occlusionState.contains(.visible), window.screen == display,
+              pass.host.bounds.size == ReaderDisplayPass.size else { throw Failure.display }
+        let link = pass.host.displayLink(target: pass, selector: #selector(tick))
+        let hz = Float(cadence.hz)
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
+        link.add(to: .main, forMode: .common)
+        defer { link.invalidate() }
+        let deadline = ContinuousClock.now + .seconds(15)
+        while !pass.finished, ContinuousClock.now < deadline {
+            deliver()
+            try await Task.sleep(for: .milliseconds(15))
+        }
+        if let failure = pass.failure { throw failure }
+        guard pass.visible, window.screen == display,
+              pass.host.bounds.size == ReaderDisplayPass.size else { throw Failure.display }
+        return try pass.receipt()
+    }
+
+    /// A hidden host may never receive a display callback. Drive the same
+    /// operations synchronously for correctness, with all scoring disabled.
+    fileprivate func hiddenRun() async throws -> [String: Any] {
+        let deadline = ContinuousClock.now + .seconds(10)
+        while !finished, ContinuousClock.now < deadline {
+            guard host.window?.isVisible == false else { throw Failure.display }
+            host.layoutSubtreeIfNeeded()
+            for view in surfaces(in: host) { view.flushFrame() }
+            try step(target: CACurrentMediaTime())
+            try await Task.sleep(for: .milliseconds(8))
+        }
+        return try receipt()
+    }
+}
+
+@MainActor
+final class VaporSceneWindowPassTests: XCTestCase {
+    func testMountedReplyUsesOneRealInputOfferThroughTheSplitGridReversal() async throws {
+        let app = NSApplication.shared
+        let previous = app.activationPolicy()
+        if previous != .prohibited { _ = app.setActivationPolicy(.prohibited) }
+        defer { if previous != .prohibited { _ = app.setActivationPolicy(previous) } }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected a hidden test") }
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: ReaderDisplayPass.size),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let rate = try XCTUnwrap(ScrollCadence(maximum: 60))
+        let pass = try VaporSceneWindowPass(window: window, cadence: rate)
+        defer { pass.detach() }
+        let receipt = try await pass.hiddenRun()
+        XCTAssertEqual(receipt["visibleThroughout"] as? Bool, false)
+        XCTAssertEqual(receipt["deadlineStatus"] as? String, "unscored")
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(receipt))
+        XCTAssertFalse(window.isVisible || window.isKeyWindow)
+    }
+}

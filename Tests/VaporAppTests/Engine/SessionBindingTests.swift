@@ -1,0 +1,437 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import AppKit
+import struct SwiftUI.EnvironmentValues
+import XCTest
+import VaporMacCore
+import VaporUI
+@testable import VaporApp
+
+private final class NoBindingNetwork: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+    override func stopLoading() {}
+}
+
+@MainActor
+final class SessionBindingTests: XCTestCase {
+    @MainActor private final class Host {
+        var calls = [String]()
+        var duringRead: (() -> Void)?
+        var idle = true
+        var failRead = false
+        var submitted = false
+        var duringSend: (() -> Void)?
+        var sent: [String: Any]?
+
+        func run(_ args: [String], _ body: Data, _ endpoint: DaemonEndpoint) async throws -> Data {
+            let verb = args[2]
+            XCTAssertEqual(args, ["sessions", "input", verb, "--stdin"])
+            XCTAssertEqual(endpoint, .defaultLocal)
+            calls.append(verb)
+            let input = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            if verb == "read" {
+                duringRead?()
+                if failRead { return Data("{}".utf8) }
+                let target: [String: Any] = ["subject": input, "instance": String(repeating: "1", count: 32),
+                                             "generation": String(repeating: "2", count: 32)]
+                return try JSONSerialization.data(withJSONObject: ["target": target, "idle": idle, "prompt_revision": 7])
+            }
+            XCTAssertEqual(verb, "send")
+            sent = input
+            duringSend?()
+            if submitted {
+                return try JSONSerialization.data(withJSONObject: ["request_id": try XCTUnwrap(input["request_id"]),
+                                                                   "phase": "submitted"])
+            }
+            throw URLError(.timedOut)
+        }
+    }
+
+    private func row(_ id: String = "book", native: String = "1", account: String = "desk",
+                     attention: TaskAttention? = nil) -> TaskRecord {
+        TaskRecord(id: id, prompt: "Audit the build", title: "Release checks", provider: .codex,
+                   cwd: "/fixture", project: "demo", rexSession: "shell", accountId: account,
+                   sessionId: "wrapper", pid: 41, state: .idle, headline: "Reviewed the logs",
+                   createdAtSecs: 1, updatedAtSecs: 2, hostId: "studio", attention: attention,
+                   facets: ["vapor.native_session": .object(["provider": .string("codex"),
+                      "id": .string(native + "1111111-1111-1111-1111-111111111111")])])
+    }
+
+    private func withPanel(_ run: (SessionBindings, PoolStore, MainWindowModel, Host) async throws -> Void) async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [NoBindingNetwork.self]
+        let session = URLSession(configuration: config)
+        defer { session.invalidateAndCancel() }
+        let host = Host()
+        let inputs = SessionInputs(run: host.run)
+        let store = PoolStore(session: session, environment: [
+            "VAPOR_DAEMON_URL": "http://127.0.0.1:1",
+            "VAPOR_MAC_LOG_PATH": root.appendingPathComponent("log").path,
+            "VAPOR_MAC_STATE_PATH": root.appendingPathComponent("state").path
+        ], loadCloudToken: { nil }, connectionModeOverride: .local(.defaultLocal), locateRex: { nil },
+           sessionInputs: inputs, summaryRead: { batch in
+               let selection = try XCTUnwrap(batch.tasks.first)
+               let response: [String: Any] = [
+                   "task_id": selection.taskID, "session_id": "wrapper",
+                   "trail_session_id": try XCTUnwrap(selection.trailID), "source": "supplied_digests",
+                   "chapter": ["first_turn": 1, "last_turn": 3, "title": "Private title", "summary": "Verified the package."],
+                   "latest_turn": ["turn": 3, "exchange_id": "e3", "summary": "Checks passed."]
+               ]
+               return try JSONSerialization.data(withJSONObject: ["host_id": batch.hostID, "sessions": [response]])
+           })
+        store.isMainWindowOpen = true
+        defer { store.isMainWindowOpen = false }
+        store.state.connection = .connected(hasInitialSnapshot: true)
+        store.state.hosts = [.init(hostId: "studio", name: "Studio", online: true,
+                                   lastSeenSecs: 2, projectCount: 1, activeTasks: 1)]
+        store.state.tasks = [row()]
+        store.sessionsLoaded = true
+        store.daemonFeatures = .init(version: "fixture", features: [
+            SessionApprovalMount.feature, SessionInput.feature, "history-session-summaries-v2"
+        ], host: "studio")
+        let model = MainWindowModel(defaults: nil)
+        let binding = SessionBindings(store: store, model: model)
+        defer { binding.detach() }
+        try await run(binding, store, model, host)
+    }
+
+    func testOnlyDisplayedRowsMayOpenAndOnlyBoundPrivateTextMayReturn() async throws {
+        try await withPanel { bindings, store, model, host in
+            let task = row()
+            let card = try XCTUnwrap(bindings.card(task))
+            XCTAssertEqual(card.epoch, bindings.card(task)?.epoch)
+            XCTAssertNil(bindings.card(row("absent")))
+            bindings.trim(to: [])
+            XCTAssertFalse(bindings.select(card))
+            XCTAssertTrue(bindings.select(try XCTUnwrap(bindings.card(task))))
+            let first = try XCTUnwrap(bindings.reader())
+            XCTAssertEqual(first.launchPrompt, "Audit the build")
+            XCTAssertEqual(first.latest, "Reviewed the logs")
+            let surface = UUID()
+            store.summaries.setVisible([task.hostIdentity], in: surface)
+            defer { store.summaries.setVisible([], in: surface) }
+            store.summaries.update(store: store, force: true)
+            await store.summaries.refresh?.value
+            let updated = try XCTUnwrap(bindings.reader())
+            XCTAssertEqual(updated.epoch, first.epoch)
+            XCTAssertEqual(updated.chapter, "Verified the package.")
+            XCTAssertEqual(updated.latestLabel, "Latest turn 3")
+            XCTAssertEqual(updated.latest, "Checks passed.")
+            let published = try XCTUnwrap(bindings.card(task))
+            XCTAssertEqual(published.title, "Release checks")
+            XCTAssertEqual(published.detail, updated.latest)
+            model.filter = "absent project"
+            XCTAssertNil(bindings.card(task))
+            XCTAssertNil(bindings.reader())
+            XCTAssertFalse(bindings.select(published))
+            model.filter = ""
+            let before = try XCTUnwrap(bindings.card(task))
+            let other = row(native: "2")
+            store.state.tasks = [other]
+            XCTAssertFalse(bindings.select(before))
+            XCTAssertNotEqual(before.epoch, bindings.card(other)?.epoch)
+            XCTAssertTrue(try XCTUnwrap(bindings.reader()).chapter.isEmpty)
+            XCTAssertTrue(host.calls.isEmpty)
+        }
+    }
+
+    func testSharedComposerInvalidatesExternalEditsAndKeepsOneUncertainSend() async throws {
+        try await withPanel { bindings, store, _, host in
+            let card = try XCTUnwrap(bindings.card(row()))
+            XCTAssertTrue(bindings.select(card))
+            await bindings.refresh()
+            let editor = store.sessionInputs.editor(try XCTUnwrap(store.inputMount(row())))
+            let initial = try XCTUnwrap(bindings.reader())
+            let key = try XCTUnwrap(bindings.refreshKey())
+            XCTAssertTrue(bindings.edit(initial, text: "Run checks"))
+            let first = try XCTUnwrap(bindings.reader())
+            XCTAssertEqual(first.composer?.epoch, initial.composer?.epoch)
+            XCTAssertEqual(key, bindings.refreshKey())
+            XCTAssertNotEqual(first.composer?.edit, initial.composer?.edit)
+            XCTAssertEqual(editor.draft, "Run checks")
+            XCTAssertTrue(bindings.edit(first, text: "New"))
+            XCTAssertTrue(bindings.edit(try XCTUnwrap(bindings.reader()), text: "Run checks"))
+            XCTAssertFalse(bindings.submit(first))
+            let same = try XCTUnwrap(bindings.reader())
+            editor.draft = "Menu edit"
+            editor.draft = "Run checks"
+            XCTAssertFalse(bindings.edit(same, text: "Replace"))
+            XCTAssertFalse(bindings.submit(same))
+            let fresh = try XCTUnwrap(bindings.reader())
+            XCTAssertNotEqual(fresh.composer?.epoch, same.composer?.epoch)
+            XCTAssertTrue(bindings.submit(fresh))
+            XCTAssertFalse(bindings.submit(fresh))
+            let until = ContinuousClock.now + .seconds(3)
+            while host.sent == nil && ContinuousClock.now < until { try await Task.sleep(for: .milliseconds(5)) }
+            XCTAssertEqual(host.calls, ["read", "send"])
+            XCTAssertEqual(host.sent?["text"] as? String, "Run checks")
+            XCTAssertEqual(host.sent?["prompt_revision"] as? Int, 7)
+            XCTAssertEqual(host.sent?["timing"] as? String, "reply")
+            XCTAssertNil(bindings.reader(), "The full panel owns delivery recovery")
+            await bindings.refresh()
+            XCTAssertEqual(host.calls, ["read", "send"])
+        }
+    }
+
+    func testChangingCursorOrPermissionCannotRedirectThePanelDraft() async throws {
+        try await withPanel { bindings, store, model, host in
+            store.state.tasks = [row(), row("other")]
+            model.select(row().hostIdentity, store: store)
+            await bindings.refresh()
+            XCTAssertTrue(bindings.edit(try XCTUnwrap(bindings.reader()), text: "Keep this draft"))
+            let ready = try XCTUnwrap(bindings.reader())
+            model.selection = row("other").hostIdentity
+            XCTAssertNotEqual(model.selection, model.panelSelection)
+            XCTAssertFalse(bindings.submit(ready))
+            XCTAssertFalse(bindings.edit(ready, text: "Wrong session"))
+            XCTAssertNil(bindings.reader())
+            model.select(row().hostIdentity, store: store)
+            XCTAssertNil(bindings.reader()?.composer)
+            await bindings.refresh()
+            let returned = try XCTUnwrap(bindings.reader())
+            XCTAssertEqual(returned.composer?.draft, "Keep this draft")
+            XCTAssertFalse(bindings.submit(ready))
+            let features = store.daemonFeatures
+            store.daemonFeatures = nil
+            store.daemonFeatures = features
+            XCTAssertFalse(bindings.submit(returned))
+            await bindings.refresh()
+            let refreshed = try XCTUnwrap(bindings.reader())
+            XCTAssertTrue(bindings.submit(refreshed))
+            bindings.detach()
+            await Task.yield()
+            XCTAssertNil(host.sent)
+            XCTAssertNil(bindings.reader()?.composer)
+            await bindings.refresh()
+            XCTAssertEqual(bindings.reader()?.composer?.draft, "Keep this draft")
+            XCTAssertNil(bindings.card(row("other", native: "4")))
+        }
+    }
+
+    func testInterruptedReadAndChangedOwnerWithdrawTheOffer() async throws {
+        try await withPanel { bindings, store, model, host in
+            model.select(row().hostIdentity, store: store)
+            host.duringRead = { bindings.detach() }
+            await bindings.refresh()
+            XCTAssertNil(bindings.reader()?.composer)
+            host.duringRead = nil
+            await bindings.refresh()
+            let open = try XCTUnwrap(bindings.reader())
+            XCTAssertTrue(bindings.edit(open, text: "Two\nlines"))
+            XCTAssertFalse(try XCTUnwrap(bindings.reader()?.composer).canSubmit)
+            let editable = try XCTUnwrap(bindings.reader())
+            XCTAssertTrue(bindings.edit(editable, text: "Look again"))
+            let ready = try XCTUnwrap(bindings.reader())
+            store.state.tasks = [row(account: "another")]
+            XCTAssertFalse(bindings.submit(ready))
+            XCTAssertFalse(bindings.edit(ready, text: "Different login"))
+            store.state.tasks = [row(attention: .init(kind: .question, message: "Proceed?", sinceSecs: 3))]
+            XCTAssertNil(bindings.reader())
+            store.state.subscriptionRequired = true
+            XCTAssertNil(bindings.card(store.state.tasks[0]))
+            XCTAssertEqual(host.calls, ["read", "read"])
+        }
+    }
+
+    func testOneVisitCannotConsumeAnotherLoginOrAnotherReadersOffer() async throws {
+        try await withPanel { bindings, store, model, host in
+            model.select(row().hostIdentity, store: store)
+            await bindings.refresh()
+            let original = try XCTUnwrap(bindings.reader())
+            XCTAssertTrue(bindings.edit(original, text: "Keep the launch private"))
+            let ready = try XCTUnwrap(bindings.reader())
+            let offer = try XCTUnwrap(bindings.refreshKey())
+            let second = SessionBindings(store: store, model: model)
+            XCTAssertNil(second.reader()?.composer)
+            XCTAssertFalse(second.submit(ready))
+            store.state.tasks = [row(account: "another")]
+            XCTAssertNotEqual(offer, bindings.refreshKey())
+            XCTAssertNil(bindings.reader()?.composer)
+            XCTAssertFalse(bindings.submit(ready))
+            host.idle = false
+            await bindings.refresh()
+            let replacement = try XCTUnwrap(bindings.reader())
+            XCTAssertEqual(replacement.composer?.action, "Queue")
+            XCTAssertNotEqual(replacement.epoch, ready.epoch)
+            XCTAssertFalse(bindings.submit(ready))
+            store.state.tasks = [row(account: "another"), row(account: "ambiguous")]
+            XCTAssertFalse(bindings.submit(replacement))
+            XCTAssertNil(bindings.reader())
+            XCTAssertEqual(host.calls, ["read", "read"])
+        }
+    }
+
+    func testARejectedOfferHandsOffToTheFullPanelWithoutRetrying() async throws {
+        try await withPanel { bindings, store, model, host in
+            model.select(row().hostIdentity, store: store)
+            host.failRead = true
+            XCTAssertNotNil(bindings.refreshKey())
+            await bindings.refresh()
+            XCTAssertNil(bindings.reader())
+            XCTAssertNil(bindings.refreshKey())
+            await bindings.refresh()
+            XCTAssertEqual(host.calls, ["read"])
+            let editor = store.sessionInputs.editor(try XCTUnwrap(store.inputMount(row())))
+            host.failRead = false
+            await editor.read { true }
+            editor.draft = "Finish in the panel"
+            XCTAssertNotNil(editor.intent)
+            store.state.tasks = [row(attention: .init(kind: .permission, message: "Run?", sinceSecs: 4))]
+            XCTAssertNil(bindings.reader())
+            XCTAssertNil(bindings.refreshKey())
+            XCTAssertEqual(host.calls, ["read", "read"])
+        }
+    }
+
+    func testSubmittedTurnStaysInThisReaderOnlyAndTheNextOfferCanFollow() async throws {
+        try await withPanel { bindings, store, model, host in
+            model.select(row().hostIdentity, store: store)
+            host.submitted = true
+            let first = try XCTUnwrap(bindings.refreshKey())
+            await bindings.refresh()
+            let open = try XCTUnwrap(bindings.reader())
+            XCTAssertTrue(bindings.edit(open, text: "Inspect the package"))
+            host.duringSend = {
+                let sending = bindings.reader()
+                XCTAssertEqual(sending?.epoch, open.epoch)
+                XCTAssertEqual(sending?.status, "Sending reply…")
+                XCTAssertEqual(sending?.outgoing, "")
+                XCTAssertNil(sending?.composer)
+            }
+            XCTAssertTrue(bindings.submit(try XCTUnwrap(bindings.reader())))
+            let limit = ContinuousClock.now + .seconds(3)
+            while bindings.reader()?.outgoing.isEmpty == true && ContinuousClock.now < limit {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            host.duringSend = nil
+            let sent = try XCTUnwrap(bindings.reader())
+            XCTAssertEqual(sent.epoch, open.epoch)
+            XCTAssertEqual(sent.outgoing, "Inspect the package")
+            XCTAssertNotEqual(first, bindings.refreshKey())
+            await bindings.refresh()
+            XCTAssertEqual(bindings.reader()?.outgoing, sent.outgoing)
+            XCTAssertEqual(bindings.reader()?.composer?.draft, "")
+            bindings.detach()
+            XCTAssertEqual(bindings.reader()?.outgoing, "")
+            XCTAssertEqual(host.calls, ["read", "send", "read"])
+        }
+    }
+
+    func testGridMenuUsesTheLiveCommandsAndCannotFollowAReplacement() async throws {
+        try await withPanel { bindings, store, model, host in
+            let app = NSApplication.shared
+            let policy = app.activationPolicy()
+            if policy != .prohibited { _ = app.setActivationPolicy(.prohibited) }
+            defer { if policy != .prohibited { _ = app.setActivationPolicy(policy) } }
+            guard app.activationPolicy() == .prohibited else { return XCTFail("The test menu must stay offscreen") }
+            let bounds = CGRect(x: 0, y: 0, width: 360, height: 300)
+            let window = NSWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer {
+                XCTAssertFalse(window.isVisible || window.isKeyWindow)
+                window.close()
+            }
+            let root = NSView(frame: bounds)
+            let surface = VaporSceneView(frame: CGRect(x: 40, y: 20, width: 180, height: 96))
+            window.contentView = root
+            root.addSubview(surface)
+            let overlay = VaporOverlayCoordinator()
+            overlay.hostHandle.view = root
+            let grid = SessionGridActions(store: store, model: model, bindings: bindings, overlay: overlay)
+            defer { grid.detach() }
+            let slots = EnvironmentValues().vaporSessionSlotProjection
+            let task = row()
+            let card = try XCTUnwrap(bindings.card(task))
+            let point = CGPoint(x: 7, y: 6)
+            XCTAssertFalse(grid.showMenu(card, at: CGPoint(x: 193, y: 6), in: surface, slots: slots))
+            XCTAssertTrue(grid.showMenu(card, at: point, in: surface, slots: slots))
+            XCTAssertEqual(overlay.activeMenu?.anchorRect, CGRect(x: 47, y: 190, width: 1, height: 1))
+            let section = try XCTUnwrap(model.layout(store).section(of: card.id))
+            let native = GridMenu.items(task: task, store: store, model: model, section: section)
+            XCTAssertEqual(overlay.visibleItems.map(\.id), native.map(\.id))
+            let pin = try XCTUnwrap(overlay.visibleItems.firstIndex { $0.id == "pin.book" })
+            let escaped = overlay.visibleItems[pin]
+            overlay.dismiss()
+            escaped.action()
+            XCTAssertFalse(store.marks.isPinned(task))
+            XCTAssertTrue(grid.showMenu(card, at: point, in: surface, slots: slots))
+            escaped.action()
+            XCTAssertFalse(store.marks.isPinned(task))
+            overlay.highlightedIndex = pin
+            store.state.tasks = [row(native: "2")]
+            XCTAssertTrue(overlay.commitHighlighted())
+            XCTAssertFalse(store.marks.isPinned(task))
+
+            let other = try XCTUnwrap(bindings.card(row(native: "2")))
+            XCTAssertTrue(grid.showMenu(other, at: point, in: surface, slots: slots))
+            let abandoned = try XCTUnwrap(overlay.visibleItems.first { $0.id == "pin.book" })
+            grid.reconcile([:], slots: slots)
+            XCTAssertNil(overlay.activeMenu)
+            abandoned.action()
+            XCTAssertFalse(store.marks.isPinned(task))
+
+            XCTAssertTrue(grid.showMenu(other, at: point, in: surface, slots: slots))
+            overlay.highlightedIndex = pin
+            XCTAssertTrue(overlay.commitHighlighted())
+            XCTAssertTrue(store.marks.isPinned(row(native: "2")))
+            XCTAssertTrue(host.calls.isEmpty)
+        }
+    }
+
+    func testDragPinsOnceAndRefusesWithdrawnMovedOrReboundCells() async throws {
+        try await withPanel { bindings, store, model, host in
+            let a = row(), b = row("guide", native: "2"), c = row("plan", native: "3")
+            store.state.tasks = [a, b, c]
+            model.togglePin(b, store: store)
+            XCTAssertTrue(store.marks.isPinned(b))
+            let source = try XCTUnwrap(bindings.card(a))
+            let destination = try XCTUnwrap(bindings.card(b))
+            let third = try XCTUnwrap(bindings.card(c))
+            let grid = SessionGridActions(store: store, model: model, bindings: bindings, overlay: VaporOverlayCoordinator())
+            defer { grid.detach() }
+            let rect = CGRect(x: 24, y: 3, width: 180, height: 60)
+            let middle = CGPoint(x: rect.midX, y: rect.midY)
+            let marks = store.marks.revision
+            @MainActor func start() {
+                XCTAssertTrue(grid.beginDrag(source))
+                XCTAssertFalse(grid.hover(source, frame: rect, at: middle))
+                XCTAssertTrue(grid.hover(destination, frame: rect, at: middle))
+            }
+            start()
+            XCTAssertFalse(grid.hover(third, frame: rect, at: middle))
+            XCTAssertFalse(grid.drop(on: destination, frame: rect, at: middle))
+            start()
+            XCTAssertFalse(grid.drop(on: destination, frame: rect.offsetBy(dx: 1, dy: 0), at: middle))
+            start()
+            grid.reconcile([source.id: source], slots: EnvironmentValues().vaporSessionSlotProjection)
+            XCTAssertFalse(grid.drop(on: destination, frame: rect, at: middle))
+            start()
+            store.state.tasks = [row(native: "4"), b, c]
+            XCTAssertFalse(grid.drop(on: destination, frame: rect, at: middle))
+            store.state.tasks = [a, b, c]
+            start()
+            store.state.tasks = [a, row("guide", native: "4"), c]
+            XCTAssertFalse(grid.drop(on: destination, frame: rect, at: middle))
+            XCTAssertEqual(store.marks.revision, marks)
+            store.state.tasks = [a, b, c]
+            start()
+            model.togglePin(c, store: store)
+            XCTAssertFalse(grid.drop(on: destination, frame: rect, at: middle))
+            XCTAssertFalse(store.marks.isPinned(a))
+            start()
+            XCTAssertTrue(grid.hover(destination, frame: rect, at: middle))
+            XCTAssertTrue(grid.drop(on: destination, frame: rect, at: middle))
+            XCTAssertTrue(store.marks.isPinned(a))
+            let final = store.marks.revision
+            XCTAssertFalse(grid.drop(on: destination, frame: rect, at: middle))
+            XCTAssertEqual(store.marks.revision, final)
+            XCTAssertTrue(host.calls.isEmpty)
+        }
+    }
+}

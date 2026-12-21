@@ -1,0 +1,677 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import AppKit
+import QuartzCore
+import XCTest
+@testable import VaporApp
+
+@MainActor
+final class VaporSceneViewTests: XCTestCase {
+    private let bounds = CGRect(x: 0, y: 0, width: 480, height: 280)
+
+    private func render(_ check: (VaporSceneView, NSWindow) throws -> Void) throws {
+        let app = NSApplication.shared
+        let policy = app.activationPolicy()
+        if policy != .prohibited { _ = app.setActivationPolicy(.prohibited) }
+        defer { if policy != .prohibited { _ = app.setActivationPolicy(policy) } }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("The test window stays hidden") }
+        let view = VaporSceneView(frame: bounds)
+        let window = NSWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer {
+            XCTAssertFalse(window.isVisible || window.isKeyWindow)
+            XCTAssertEqual(app.activationPolicy(), .prohibited)
+            window.close()
+        }
+        window.contentView = view
+        try check(view, window)
+    }
+
+    private func frame(_ revision: UInt64, _ nodes: [VaporScene.Node],
+                       changed: Set<String> = [], focus: String? = nil, range: NSRange? = nil) -> VaporScene.Frame {
+        .init(revision: revision, size: bounds.size, nodes: nodes, changed: changed, removed: [],
+              focus: focus, selection: range, caret: nil)
+    }
+
+    private func card(_ epoch: UInt64 = 1) -> VaporScene.Node {
+        .init(id: "one", rect: CGRect(x: 22, y: 12, width: 227, height: 86), clip: bounds,
+              style: .card, role: .button, label: "Review estimates", identifier: "vapor.grid.cell.one",
+              target: .init(id: "one", epoch: epoch, intent: .select("host:one")))
+    }
+
+    private func key(_ code: UInt16, flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+        try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                     windowNumber: 0, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
+                                     isARepeat: false, keyCode: code))
+    }
+
+    // spec[verify session.grid.layout] spec[verify ui.grid.assistive]
+    func testInteractionAndAccessibilityShareTheVisibleClipAndCurrentEpoch() throws {
+        try render { view, window in
+            var events = [VaporScene.Input]()
+            view.onInput = { events.append($0) }
+            var row = card()
+            row.clip = CGRect(x: 0, y: 40, width: 480, height: 180)
+            view.apply(frame(1, [row]))
+            let item = try XCTUnwrap(view.slots["one"]?.element)
+            let target = try XCTUnwrap(row.target)
+            XCTAssertTrue(view.wantsLayer)
+            XCTAssertNil(view.scene?.hit(CGPoint(x: 40, y: 30)))
+            XCTAssertEqual(view.scene?.hit(CGPoint(x: 40, y: 42)), target)
+            XCTAssertEqual(item.accessibilityFrame(), window.convertToScreen(view.convert(row.visibleRect, to: nil)))
+            XCTAssertEqual(item.accessibilityIdentifier(), row.identifier)
+            XCTAssertEqual(item.accessibilityLabel(), row.label)
+            XCTAssertTrue(item.accessibilityPerformPress())
+            XCTAssertEqual(events, [.activate(target)])
+            @MainActor func mouse(_ kind: NSEvent.EventType) throws -> NSEvent {
+                let point = view.convert(NSPoint(x: 49, y: 57), to: nil)
+                return try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [], timestamp: 1,
+                                                       windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                                                       clickCount: 1, pressure: 1))
+            }
+            events.removeAll()
+            view.mouseDown(with: try mouse(.leftMouseDown))
+            view.apply(frame(2, [card(2)], changed: ["one"]))
+            view.mouseUp(with: try mouse(.leftMouseUp))
+            XCTAssertEqual(events, [.focus(target)])
+            XCTAssertFalse(item.accessibilityPerformPress())
+            XCTAssertNil(item.accessibilityLabel())
+            XCTAssertEqual(item.accessibilityFrame(), .zero)
+            let replacement = try XCTUnwrap(view.slots["one"]?.element)
+            XCTAssertFalse(replacement === item)
+            var disabled = card(2)
+            disabled.enabled = false
+            view.apply(frame(3, [disabled], changed: ["one"]))
+            XCTAssertFalse(replacement.accessibilityPerformPress())
+            view.apply(frame(4, []))
+            view.apply(frame(3, [row]))
+            XCTAssertTrue(view.slots.isEmpty)
+            XCTAssertFalse(replacement.accessibilityPerformPress())
+            XCTAssertEqual(events, [.focus(target)])
+        }
+    }
+
+    func testShortAndLongTitlesUseTheSameFirstBaselineNextToTheClock() throws {
+        try render { view, _ in
+            var title = VaporScene.Node(id: "title", rect: CGRect(x: 10, y: 10, width: 134, height: 34),
+                                        clip: bounds, style: .title, text: "Open report", maxLines: 2)
+            view.apply(frame(1, [title]))
+            let layers = try XCTUnwrap(view.slots[title.id]?.clip.sublayers?.first)
+            let first = try XCTUnwrap(layers.sublayers?.first as? CATextLayer)
+            XCTAssertEqual(first.frame.minY, 0)
+            title.text = "Open the report and review pending changes"
+            view.apply(frame(2, [title], changed: [title.id]))
+            let current = try XCTUnwrap(layers.sublayers?.compactMap { $0 as? CATextLayer })
+            XCTAssertEqual(current.map { $0.frame.minY }.sorted(), [0, 17])
+            XCTAssertEqual(current.map { $0.frame.maxY }.max(), 34)
+        }
+    }
+
+    func testAttributedTextKeepsTheWindowInkWhenCompositedInTheOppositeAppearance() throws {
+        try render { view, window in
+            // A layer can be drawn outside the view's AppKit drawing context.
+            // Resolve a light window in a dark process and the inverse.
+            let light = try XCTUnwrap(NSAppearance(named: .aqua))
+            let dark = try XCTUnwrap(NSAppearance(named: .darkAqua))
+            let ink = NSColor(name: nil) { mode in
+                mode.bestMatch(from: [.aqua, .darkAqua]) == .aqua ? .black : .white
+            }
+            let paper = NSColor(name: nil) { mode in
+                mode.bestMatch(from: [.aqua, .darkAqua]) == .aqua ? .white : .black
+            }
+            window.setContentSize(.init(width: 180, height: 36))
+            let box = view.bounds
+            let base = VaporScene.Node(id: "sheet", rect: box, clip: box, style: .background)
+            let label = VaporScene.Node(id: "text", rect: box, clip: box, style: .title,
+                                        text: "Morning edition", role: .text)
+            for (i, mode) in [light, dark, light].enumerated() {
+                window.appearance = mode
+                view.palette = VaporSceneAppearance(paper: paper, ink: ink)
+                view.apply(frame(UInt64(i + 1), [base, label]))
+                CATransaction.flush()
+                let face = try XCTUnwrap(view.slots[label.id]?.clip.sublayers?.first)
+                let layer = try XCTUnwrap(face.sublayers?.first as? CATextLayer)
+                let text = try XCTUnwrap(layer.string as? NSAttributedString)
+                let color = try XCTUnwrap(text.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor)
+                let wantsBlack = mode === light
+                let opposite = wantsBlack ? dark : light
+                opposite.performAsCurrentDrawingAppearance {
+                    XCTAssertEqual(color.usingColorSpace(.deviceRGB)?.redComponent ?? -1, wantsBlack ? 0 : 1, accuracy: 0.01)
+                }
+                let bitmap = try XCTUnwrap(view.bitmapImageRepForCachingDisplay(in: box))
+                view.cacheDisplay(in: box, to: bitmap)
+                var count = 0
+                outer: for y in stride(from: 1, to: bitmap.pixelsHigh - 1, by: 2) {
+                    for x in stride(from: 1, to: bitmap.pixelsWide - 1, by: 2) {
+                        guard let pixel = bitmap.colorAt(x: x, y: y)?.usingColorSpace(.deviceRGB),
+                              pixel.alphaComponent > 0.9 else { continue }
+                        if wantsBlack ? pixel.redComponent < 0.4 : pixel.redComponent > 0.6 { count += 1 }
+                        if count >= 16 { break outer }
+                    }
+                }
+                XCTAssertGreaterThanOrEqual(count, 16, "Expected contrasting glyphs on the painted sheet")
+            }
+        }
+    }
+
+    func testMotionPreservesTextAndSkippedFramesCatchUp() throws {
+        try render { view, _ in
+            let source = String(repeating: "Read the result. 確認 👨‍👧\n", count: 160)
+            let height = view.measure(source, style: .body, width: 240)
+            XCTAssertGreaterThan(height, 2000)
+            XCTAssertGreaterThan(view.measure(source, style: .body, width: 58), height)
+            var text = VaporScene.Node(id: "caption", rect: CGRect(x: 20, y: 1, width: 240, height: height),
+                                       clip: bounds, style: .body, text: source, maxLines: 0, role: .text)
+            view.apply(frame(1, [text]))
+            let slot = try XCTUnwrap(view.slots[text.id])
+            XCTAssertEqual(view.textLayouts, 1)
+            for i in 2...65 {
+                text.rect.origin.y -= 6
+                view.apply(frame(UInt64(i), [text], changed: [text.id]))
+                XCTAssertTrue(view.slots[text.id] === slot)
+                XCTAssertEqual(view.textLayouts, 0)
+                let lines = try XCTUnwrap(slot.clip.sublayers?.first?.sublayers)
+                XCTAssertFalse(lines.isEmpty)
+                XCTAssertLessThanOrEqual(lines.count, 16)
+            }
+            text.text = "Withdrawn"
+            view.apply(frame(67, [text]))
+            XCTAssertEqual(slot.element?.accessibilityValue() as? String, "Withdrawn")
+            XCTAssertEqual(view.textLayouts, 1)
+            view.apply(frame(68, [text, text]))
+            XCTAssertTrue(view.slots.isEmpty)
+        }
+    }
+
+    func testChangingSectionClipRetainsLayoutAndFocusButNarrowerCardsReflow() throws {
+        try render { view, _ in
+            let row = card()
+            var title = VaporScene.Node(id: "title", rect: CGRect(x: 30, y: 24, width: 220, height: 64),
+                                        clip: bounds, style: .body, text: "A field guide to shore birds", maxLines: 2)
+            view.apply(frame(1, [row, title], focus: row.id))
+            let held = try XCTUnwrap(view.slots[row.id]?.element)
+            let slot = try XCTUnwrap(view.slots[title.id])
+            let line = try XCTUnwrap(slot.clip.sublayers?.first?.sublayers?.first)
+            for revision in 2...18 {
+                let height: CGFloat = revision.isMultiple(of: 2) ? 47 : 220
+                let size = CGSize(width: bounds.width, height: height)
+                view.apply(.init(revision: UInt64(revision), size: size, nodes: [row, title], changed: [],
+                                 removed: [], focus: row.id, selection: nil, caret: nil))
+                XCTAssertEqual(view.textLayouts, 0)
+                XCTAssertTrue(view.slots[row.id]?.element === held)
+                XCTAssertEqual(slot.clip.frame.maxY, min(title.rect.maxY, height))
+                XCTAssertTrue(slot.clip.sublayers?.first?.sublayers?.first === line)
+                XCTAssertTrue(held.isAccessibilityFocused())
+            }
+            title.rect.size.width = 108
+            view.apply(frame(19, [row, title], changed: [title.id]))
+            XCTAssertEqual(view.textLayouts, 1)
+            XCTAssertNil(line.superlayer)
+            XCTAssertFalse(held.isAccessibilityFocused())
+        }
+    }
+
+    func testMarkedTextSurvivesAFrameAndOnlyCommitsToItsOwnReply() throws {
+        try render { view, window in
+            let box = CGRect(x: 24, y: 145, width: 366, height: 76)
+            let target = VaporScene.Target(id: "input", epoch: 14, intent: .edit)
+            var field = VaporScene.Node(id: "input", rect: box, clip: bounds, style: .editor,
+                                        role: .editor, label: "Reply", identifier: "vapor.session.input.editor", target: target)
+            var events = [VaporScene.Input]()
+            view.onInput = { events.append($0) }
+            view.apply(frame(1, [field], focus: field.id))
+            let editor = try XCTUnwrap(view.editor?.textView)
+            XCTAssertTrue(window.firstResponder === editor)
+            let replacement = NSRange(location: NSNotFound, length: 0)
+            editor.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0), replacementRange: replacement)
+            XCTAssertTrue(editor.hasMarkedText())
+            view.apply(frame(2, [field, card()], changed: ["one"], focus: field.id))
+            XCTAssertTrue(editor.hasMarkedText())
+            XCTAssertEqual(editor.string, "に")
+            view.editor?.submit()
+            XCTAssertTrue(events.isEmpty)
+            editor.insertText("日本", replacementRange: replacement)
+            XCTAssertEqual(events, [.draft(target, "日本", NSRange(location: 2, length: 0))])
+            editor.keyDown(with: try key(36, flags: .shift))
+            XCTAssertEqual(editor.string, "日本\n")
+            editor.keyDown(with: try key(36))
+            XCTAssertEqual(events.last, .submit(target))
+            events.removeAll()
+            field.target = .init(id: field.id, epoch: 15, intent: .edit)
+            view.apply(frame(3, [field], changed: [field.id], focus: field.id))
+            XCTAssertTrue(window.firstResponder === view.editor?.textView)
+            XCTAssertFalse(editor === view.editor?.textView)
+            XCTAssertEqual(editor.string, "")
+            editor.keyDown(with: try key(36))
+            XCTAssertTrue(events.isEmpty)
+            view.reset()
+            XCTAssertNil(view.editor)
+            XCTAssertFalse(window.firstResponder is VaporSceneField)
+        }
+    }
+
+
+    func testRejectedPasteThenReturnCannotSendOrLeakCompositionBeforeTheTick() throws {
+        try render { view, window in
+            let target = VaporScene.Target(id: "input", epoch: 20, intent: .edit, session: "invoice")
+            let node = VaporScene.Node(id: target.id, rect: CGRect(x: 32, y: 90, width: 300, height: 58),
+                                       clip: bounds, style: .editor, text: "OK", role: .editor, label: "Reply",
+                                       identifier: "vapor.session.input.editor", target: target)
+            let accepted = frame(1, [node], focus: target.id)
+            let append = NSRange(location: NSNotFound, length: 0)
+            var events = [VaporScene.Input]()
+            view.onInput = { [weak view] event in
+                events.append(event)
+                if case .draft(let address, _, _) = event { view?.rejectDraft(address) }
+            }
+            view.onFrame = { [weak view] in view?.apply(accepted) }
+            view.apply(accepted)
+            let rejected = try XCTUnwrap(view.editor?.textView)
+            rejected.insertText("!", replacementRange: append)
+            rejected.keyDown(with: try key(36))
+            XCTAssertNil(view.editor)
+            XCTAssertEqual(rejected.string, "")
+            XCTAssertFalse(rejected.undoManager?.canUndo == true)
+            XCTAssertEqual(events, [.draft(target, "OK!", NSRange(location: 3, length: 0))])
+            view.flushFrame()
+            let restored = try XCTUnwrap(view.editor?.textView)
+            XCTAssertFalse(restored === rejected)
+            XCTAssertTrue(window.firstResponder === restored)
+            XCTAssertEqual(restored.string, "OK")
+            events.removeAll()
+            view.onInput = { events.append($0) }
+            restored.insertText("👍", replacementRange: append)
+            restored.keyDown(with: try key(36, flags: .command))
+            XCTAssertEqual(events, [.draft(target, "OK👍", NSRange(location: 4, length: 0)), .submit(target)])
+
+            restored.setMarkedText("仮", selectedRange: NSRange(location: 1, length: 0), replacementRange: append)
+            var next = node
+            next.target?.session = "report"
+            next.text = ""
+            view.apply(frame(2, [next], changed: [node.id], focus: node.id))
+            XCTAssertEqual(view.editor?.textView.hint?.string, "Reply")
+            XCTAssertFalse(restored.hasMarkedText())
+            XCTAssertTrue(restored.string.isEmpty)
+            XCTAssertEqual(view.editor?.textView.string, "")
+            XCTAssertFalse(restored === view.editor?.textView)
+            XCTAssertEqual(events.count, 2)
+        }
+    }
+
+    func testReadOnlySelectionFollowsTheClipAndExpiresOnCorrectionOrReaderReplacement() throws {
+        try render { view, window in
+            let address = VaporScene.Target(id: "reader", epoch: 5, intent: .action("read"), session: "one")
+            var panel = VaporScene.Node(id: "reader", rect: bounds, clip: bounds, style: .panel, target: address)
+            var response = VaporScene.Node(id: "response", rect: CGRect(x: 24, y: 30, width: 280, height: 140),
+                                           clip: bounds, style: .body, text: "Check the quote.\nTotal: €100 👩‍💻\nCafe\u{301}",
+                                           maxLines: 0, role: .text, label: "Response")
+            view.apply(frame(1, [panel, response]))
+            let slot = try XCTUnwrap(view.slots[response.id])
+            let ax = try XCTUnwrap(slot.element)
+            @MainActor func mouse(_ kind: NSEvent.EventType, _ x: CGFloat, _ y: CGFloat, count: Int = 1) throws -> NSEvent {
+                let at = view.convert(NSPoint(x: x, y: y), to: nil)
+                return try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [], timestamp: 1,
+                                                       windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                                                       clickCount: count, pressure: 1))
+            }
+            view.mouseDown(with: try mouse(.leftMouseDown, 35, 35, count: 2))
+            view.mouseUp(with: try mouse(.leftMouseUp, 35, 35, count: 2))
+            XCTAssertEqual(view.selection.value, "Check")
+            XCTAssertEqual(ax.accessibilitySelectedText(), "Check")
+            XCTAssertEqual(ax.accessibilitySelectedTextRange(), NSRange(location: 0, length: 5))
+            view.mouseDown(with: try mouse(.leftMouseDown, 24, 36))
+            view.mouseDragged(with: try mouse(.leftMouseDragged, 250, 57))
+            view.mouseUp(with: try mouse(.leftMouseUp, 250, 57))
+            XCTAssertTrue(view.selection.value?.hasPrefix("Check the quote.\nTotal: €100 👩‍💻") == true)
+            view.selectAll(nil)
+            var written = ""
+            XCTAssertTrue(view.selection.copy { written = $0 })
+            XCTAssertEqual(Array(written.utf8), Array(response.text.utf8))
+            response.rect.origin.y -= 9
+            view.apply(frame(2, [panel, response], changed: [response.id]))
+            XCTAssertEqual(view.selection.value, response.text)
+            XCTAssertEqual(view.textLayouts, 0)
+            response.text = response.text.precomposedStringWithCanonicalMapping
+            view.apply(frame(3, [panel, response], changed: [response.id]))
+            XCTAssertNil(view.selection.value)
+            XCTAssertNil(ax.accessibilitySelectedText())
+            view.mouseDown(with: try mouse(.leftMouseDown, 40, 25, count: 2))
+            XCTAssertEqual(view.selection.value, "Check")
+            panel.target = .init(id: panel.id, epoch: 6, intent: .action("read"), session: "one")
+            view.apply(frame(4, [panel, response], changed: [panel.id]))
+            view.mouseDragged(with: try mouse(.leftMouseDragged, 120, 48))
+            XCTAssertFalse(view.selection.copy { _ in XCTFail("Withdrew access") })
+            XCTAssertNil(ax.accessibilityValue())
+            XCTAssertNil(ax.accessibilitySelectedText())
+            XCTAssertFalse(view.selection.extending)
+            view.mouseDown(with: try mouse(.leftMouseDown, 42, 25, count: 2))
+            view.apply(frame(5, [panel]))
+            XCTAssertNil(slot.selectedRange)
+            XCTAssertNil(view.selection.slot)
+            XCTAssertNil(view.selection.value)
+        }
+    }
+
+    func testReadingActionsPageTheLiveConversationAndExpireWhenTheSessionChanges() throws {
+        try render { view, _ in
+            let target = VaporScene.Target(id: "reader", epoch: 7, intent: .action("read"), session: "invoice")
+            var panel = VaporScene.Node(id: "reader", rect: bounds, clip: bounds, style: .panel, target: target)
+            let content = CGRect(x: 24, y: 40, width: 432, height: 120)
+            let value = String(repeating: "The export is ready. ", count: 125)
+            let text = VaporScene.Node(id: "response", rect: CGRect(x: 24, y: 40, width: 432, height: 2000),
+                                       clip: content, style: .body, text: value, maxLines: 0, role: .text,
+                                       label: "Latest reply", identifier: "vapor.reader.response")
+            var events = [VaporScene.Input]()
+            view.onInput = { events.append($0) }
+            view.apply(frame(1, [panel, text]))
+            let reading = try XCTUnwrap(view.slots[text.id]?.element)
+            XCTAssertEqual(reading.accessibilityRole(), .staticText)
+            XCTAssertEqual(reading.accessibilityValue() as? String, value)
+            XCTAssertFalse(reading.accessibilityPerformPress())
+            let actions = try XCTUnwrap(reading.accessibilityCustomActions())
+            XCTAssertEqual(actions.map(\.name), ["Scroll conversation up", "Scroll conversation down"])
+            XCTAssertEqual(view.accessibilityCustomActions()?.count, 2)
+            let down = try XCTUnwrap(actions.last?.handler)
+            XCTAssertTrue(down())
+            XCTAssertEqual(events, [.scroll(CGPoint(x: 240, y: 100), 100)])
+            view.keyDown(with: try key(116))
+            view.keyDown(with: try key(121))
+            XCTAssertEqual(events.suffix(2), [
+                .scroll(CGPoint(x: 240, y: 100), -100),
+                .scroll(CGPoint(x: 240, y: 100), 100)
+            ])
+            panel.target?.session = "report"
+            view.apply(frame(2, [panel, text], changed: ["reader"]))
+            XCTAssertFalse(down())
+            XCTAssertNil(reading.accessibilityValue())
+            XCTAssertFalse(reading === view.slots[text.id]?.element)
+            let updated = try XCTUnwrap(view.accessibilityCustomActions()?.first?.handler)
+            XCTAssertTrue(updated())
+            view.reset()
+            XCTAssertFalse(updated())
+            XCTAssertEqual(events.count, 4)
+        }
+    }
+
+    func testDragCancelsClicksAndRechecksTheVisibleDestinationsOnRelease() throws {
+        try render { view, window in
+            let first = card()
+            let source = try XCTUnwrap(first.target)
+            var second = VaporScene.Node(id: "two", rect: CGRect(x: 22, y: 128, width: 208, height: 86), clip: bounds,
+                                         style: .card, role: .button, label: "File the report", identifier: "vapor.grid.cell.two",
+                                         target: .init(id: "two", epoch: 8, intent: .select("host:two")))
+            var starts = 0
+            var cancels = 0
+            var hover = [VaporScene.Target?]()
+            var drops = [VaporScene.Target]()
+            var events = [VaporScene.Input]()
+            view.onInput = { events.append($0) }
+            view.onDrag = { address, rect, _ in
+                XCTAssertEqual(address, source)
+                XCTAssertEqual(rect, first.rect)
+                starts += 1
+                return true
+            }
+            view.onHoverDrop = { address, _, _ in
+                hover.append(address)
+                return address != nil && address != source
+            }
+            view.onDrop = { address, _, _ in drops.append(address); return true }
+            view.onCancelDrag = { cancels += 1 }
+            @MainActor func mouse(_ kind: NSEvent.EventType, y: CGFloat) throws -> NSEvent {
+                let at = view.convert(NSPoint(x: 50, y: y), to: nil)
+                return try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [], timestamp: 1,
+                                                       windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                                                       clickCount: 1, pressure: 1))
+            }
+            let down = try mouse(.leftMouseDown, y: 44)
+            let move = try mouse(.leftMouseDragged, y: 168)
+            let up = try mouse(.leftMouseUp, y: 168)
+            view.apply(frame(1, [first, second]))
+            view.mouseDown(with: down)
+            view.mouseDragged(with: try mouse(.leftMouseDragged, y: 46))
+            XCTAssertEqual(starts, 0)
+            view.mouseDragged(with: move)
+            view.mouseDragged(with: try mouse(.leftMouseDragged, y: 124))
+            XCTAssertEqual(hover, [second.target, nil])
+            second.enabled = false
+            view.apply(frame(2, [first, second], changed: ["two"]))
+            view.mouseUp(with: up)
+            XCTAssertEqual(cancels, 1)
+            XCTAssertTrue(drops.isEmpty)
+            second.enabled = true
+            view.apply(frame(3, [first, second], changed: ["two"]))
+            view.mouseDown(with: down)
+            view.mouseDragged(with: move)
+            view.mouseUp(with: up)
+            XCTAssertEqual(drops, [try XCTUnwrap(second.target)])
+            view.mouseDown(with: down)
+            view.mouseDragged(with: move)
+            view.keyDown(with: try key(53))
+            view.mouseUp(with: up)
+            view.mouseDown(with: down)
+            view.mouseDragged(with: move)
+            view.apply(frame(4, [card(19), second], changed: ["one"]))
+            view.mouseUp(with: up)
+            XCTAssertEqual(starts, 4)
+            XCTAssertEqual(cancels, 3)
+            XCTAssertEqual(drops.count, 1)
+            XCTAssertEqual(events, Array(repeating: .focus(source), count: 4))
+        }
+    }
+
+    func testExternalDropRechecksSourceOnReleaseAndCannotEscapeTheWindow() throws {
+        try render { view, window in
+            let container = NSView(frame: bounds)
+            window.contentView = container
+            container.addSubview(view)
+            view.frame = CGRect(x: 0, y: 0, width: 320, height: 280)
+            var cancellations = 0
+            var phases = [Bool]()
+            var stale = false
+            var accept = true
+            view.onInput = { event in if case .activate = event { XCTFail("A drag cannot become a click") } }
+            view.onDrag = { _, _, _ in true }
+            view.onCancelDrag = { cancellations += 1 }
+            let replacement = frame(2, [card(2)], changed: ["one"])
+            view.onExternalDrag = { [weak view] point, release in
+                XCTAssertEqual(point, CGPoint(x: 360, y: 40))
+                phases.append(release)
+                if stale { view?.apply(replacement) }
+                return accept
+            }
+            @MainActor func mouse(_ kind: NSEvent.EventType, _ x: CGFloat) throws -> NSEvent {
+                let at = view.convert(NSPoint(x: x, y: 40), to: nil)
+                return try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: at, modifierFlags: [], timestamp: 1,
+                                                       windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                                                       clickCount: 1, pressure: 1))
+            }
+            let begin = try mouse(.leftMouseDown, 52)
+            let peer = try mouse(.leftMouseDragged, 360)
+            let end = try mouse(.leftMouseUp, 360)
+            view.apply(frame(1, [card()]))
+            view.mouseDown(with: begin)
+            view.mouseDragged(with: peer)
+            view.mouseUp(with: end)
+            XCTAssertEqual(phases, [false, false, true])
+            XCTAssertEqual(cancellations, 0)
+            phases.removeAll()
+            view.mouseDown(with: begin)
+            view.mouseDragged(with: peer)
+            stale = true
+            view.mouseUp(with: end)
+            XCTAssertEqual(phases, [false, false])
+            XCTAssertEqual(cancellations, 1)
+            stale = false
+            accept = false
+            view.mouseDown(with: begin)
+            view.mouseDragged(with: peer)
+            view.mouseUp(with: end)
+            XCTAssertEqual(phases, [false, false, false])
+            XCTAssertEqual(cancellations, 2)
+            view.mouseDown(with: begin)
+            view.mouseDragged(with: try mouse(.leftMouseDragged, 520))
+            view.mouseUp(with: end)
+            XCTAssertEqual(phases, [false, false, false])
+            XCTAssertEqual(cancellations, 3)
+        }
+    }
+
+    func testContextClickThroughEllipsisNeedsTheCurrentUnderlyingCard() throws {
+        try render { view, window in
+            let row = card()
+            let address = try XCTUnwrap(row.target)
+            let button = VaporScene.Node(id: "menu", rect: CGRect(x: 94, y: 16, width: 28, height: 28), clip: bounds,
+                                         style: .button, text: "…", role: .button, label: "Actions",
+                                         target: .init(id: "menu", epoch: 1, intent: .action("menu"), session: "host:one"))
+            view.apply(frame(1, [row, button]))
+            let point = CGPoint(x: 100, y: 22)
+            XCTAssertEqual(view.scene?.hit(point), button.target)
+            var events = [VaporScene.Input]()
+            view.onInput = { events.append($0) }
+            let click = try XCTUnwrap(NSEvent.mouseEvent(with: .rightMouseDown, location: view.convert(point, to: nil),
+                                                       modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber,
+                                                       context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            view.rightMouseDown(with: click)
+            XCTAssertEqual(events, [.context(address, point)])
+            view.apply(frame(2, [card(2), button], changed: [row.id]))
+            view.rightMouseDown(with: click)
+            XCTAssertEqual(events, [.context(address, point)])
+        }
+    }
+
+    func testLiveReplyPreservesExternalFocusUntilTheEditorIsRequestedAgain() throws {
+        try render { view, window in
+            let target = VaporScene.Target(id: "input", epoch: 20, intent: .edit, session: "invoice")
+            let node = VaporScene.Node(id: target.id, rect: CGRect(x: 32, y: 90, width: 300, height: 58),
+                                       clip: bounds, style: .editor, text: "Hi", role: .editor, label: "Reply",
+                                       identifier: "vapor.session.input.editor", target: target)
+            view.apply(frame(1, [node], focus: target.id))
+            let editor = try XCTUnwrap(view.editor?.textView)
+            XCTAssertTrue(window.firstResponder === editor)
+            XCTAssertTrue(window.makeFirstResponder(view))
+            view.apply(frame(2, [node, card()], changed: ["one"], focus: target.id))
+            XCTAssertTrue(window.firstResponder === view)
+            view.apply(frame(3, [node]))
+            view.apply(frame(4, [node], focus: target.id))
+            XCTAssertTrue(window.firstResponder === editor)
+            let height = view.measure("Line", style: .editor, width: 270)
+            XCTAssertEqual(view.measure("Line\n", style: .editor, width: 270), 2 * height)
+        }
+    }
+
+    func testHoverTracksTheMenuOwnedByTheCardAndReleasesOnMovementOrReset() throws {
+        try render { view, window in
+            var changes = [VaporScene.Target?]()
+            view.onHover = { changes.append($0) }
+            @MainActor func hover(_ x: CGFloat) throws {
+                let at = view.convert(NSPoint(x: x, y: 44), to: nil)
+                let event = try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: at, modifierFlags: [],
+                                                            timestamp: 1, windowNumber: window.windowNumber, context: nil,
+                                                            eventNumber: 1, clickCount: 0, pressure: 0))
+                view.mouseMoved(with: event)
+            }
+            var row = card()
+            let menu = VaporScene.Node(id: "actions", rect: CGRect(x: 175, y: 30, width: 28, height: 28),
+                                       clip: bounds, style: .button, text: "…", role: .button, label: "Actions",
+                                       target: .init(id: "actions", epoch: 1, intent: .action("menu"), session: "host:one"))
+            view.apply(frame(1, [row]))
+            try hover(50)
+            try hover(60)
+            view.apply(frame(2, [row, menu], changed: [menu.id]))
+            try hover(182)
+            XCTAssertEqual(changes, [row.target, menu.target])
+            view.apply(frame(3, [row]))
+            try hover(60)
+            row.rect.origin.y -= 8
+            view.apply(frame(4, [row], changed: [row.id]))
+            try hover(60)
+            view.reset()
+            XCTAssertEqual(changes, [row.target, menu.target, nil, row.target, nil, row.target, nil])
+        }
+    }
+
+    private final class WheelSink: NSScrollView {
+        var events = [NSEvent]()
+        override func scrollWheel(with event: NSEvent) { events.append(event) }
+    }
+
+    func testSectionForwardsOneUnmodifiedWheelToItsScrollView() throws {
+        try render { view, window in
+            let sink = WheelSink(frame: bounds)
+            window.contentView = sink
+            sink.documentView = view
+            view.passesWheelToViewport = true
+            let wheel = try XCTUnwrap(CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2,
+                                             wheel1: -14, wheel2: 0, wheel3: 0))
+            let event = try XCTUnwrap(NSEvent(cgEvent: wheel))
+            view.onInput = { _ in XCTFail("Only the outer viewport moves") }
+            view.scrollWheel(with: event)
+            XCTAssertEqual(sink.events.count, 1)
+            XCTAssertTrue(sink.events.first === event)
+        }
+    }
+
+    func testCardArtworkIsRetainedAcrossMotionAndNeverInterceptsClicksOrVoice() throws {
+        try render { view, _ in
+            var renders = [VaporScene.Ornament]()
+            view.makeArtwork = { ornament, size, _, _ in
+                renders.append(ornament)
+                let layer = CALayer()
+                layer.frame = CGRect(origin: .zero, size: size)
+                return VaporSceneArtwork(layer: layer)
+            }
+            let row = card()
+            let avatar = VaporScene.Ornament.avatar(id: "one", status: "working", topic: 3, slot: 1)
+            var picture = VaporScene.Node(id: "icon", rect: CGRect(x: 34, y: 22, width: 25.5, height: 25.5),
+                                          clip: bounds, style: .label, ornament: avatar)
+            view.apply(frame(1, [row, picture]))
+            let original = try XCTUnwrap(view.slots[picture.id]?.artwork?.layer)
+            XCTAssertEqual(view.scene?.hit(CGPoint(x: 38, y: 28)), row.target)
+            XCTAssertEqual(view.accessibilityChildren()?.count, 1)
+            XCTAssertNil(view.slots[picture.id]?.element)
+            picture.rect.origin.y -= 6
+            picture.clip.origin.y = 18
+            view.apply(frame(2, [row, picture], changed: [picture.id]))
+            XCTAssertTrue(view.slots[picture.id]?.artwork?.layer === original)
+            XCTAssertEqual(renders, [avatar])
+            let alert = VaporScene.Ornament.avatar(id: "one", status: "needsYou", topic: 3, slot: 1)
+            picture.ornament = alert
+            view.apply(frame(3, [row, picture], changed: [picture.id]))
+            XCTAssertEqual(renders, [avatar, alert])
+            XCTAssertNil(original.superlayer)
+            XCTAssertTrue(view.slots[picture.id]?.artwork?.layer !== original)
+            picture.ornament = nil
+            view.apply(frame(4, [row, picture], changed: [picture.id]))
+            XCTAssertNil(view.slots[picture.id]?.artwork)
+            XCTAssertEqual(view.textLayouts, 0)
+        }
+    }
+
+    func testDemandCoalescesAndReentrantInputRequestsTheFollowingFrame() throws {
+        try render { view, _ in
+            var ticks = 0
+            view.onFrame = { [weak view] in
+                ticks += 1
+                if ticks == 1 { view?.requestFrame() }
+            }
+            for _ in 0..<100 { view.requestFrame() }
+            view.flushFrame()
+            XCTAssertEqual(ticks, 1)
+            XCTAssertTrue(view.frameRequested)
+            view.flushFrame()
+            view.flushFrame()
+            XCTAssertFalse(view.frameRequested)
+            XCTAssertEqual(ticks, 2)
+            view.setFrameSize(NSSize(width: 440, height: 284))
+            view.setFrameSize(NSSize(width: 440, height: 284))
+            view.flushFrame()
+            XCTAssertEqual(ticks, 3)
+            view.requestFrame()
+            view.reset()
+            view.flushFrame()
+            XCTAssertEqual(ticks, 3)
+        }
+    }
+}

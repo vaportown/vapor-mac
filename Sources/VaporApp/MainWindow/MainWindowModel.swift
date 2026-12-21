@@ -66,6 +66,15 @@ enum WorkspaceWait: Equatable {
 @MainActor
 @Observable
 final class MainWindowModel {
+    /// Exercise the complete session record in the same synthetic window as
+    /// the new renderer. Live stores always follow normal UI routing.
+    @ObservationIgnored private(set) var compatibilityFixture = false
+
+    func useCompatibilityFixture(_ store: PoolStore) {
+        precondition(!store.allowConnections)
+        compatibilityFixture = true
+    }
+
     var apps = NativeAppsModel()
     @ObservationIgnored weak var chapterAccess: SharedChapterAccess?
     // A fast switch away and back can finish before SwiftUI draws a frame.

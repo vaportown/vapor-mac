@@ -519,6 +519,20 @@
         "Tests/VaporAppTests/RexSetupTests.swift"
       ]
     },
+    "edit-live-conversation": {
+      "title": "Reply while a session is changing",
+      "start": "Full Xcode on macOS 14 or newer. Render the real session grid and conversation in a hidden window with activation prohibited. The isolated host uses synthetic print proofs and never contacts a daemon.",
+      "steps": [
+        {"action": "Open the main window with 120 recent and running sessions.", "expect": "The pinned field guide appears beside the other projects. Only visible cards have drawing layers.", "image": "scene-sessions.png"},
+        {"action": "Open the field guide proof.", "expect": "The opening question sits on the right, the answer on the left. The reply field is available below the conversation.", "image": "scene-reply.png"},
+        {"action": "Write a two-line reply and select heron while the agent revises the cover.", "expect": "The new answer appears in place. The same editor keeps focus, both lines and the selection without another input lookup.", "image": "scene-live.png"},
+        {"action": "Withdraw permission to reply as the person presses Reply.", "expect": "The editor retires, the earlier button stops working and the complete session record remains available. Nothing is sent.", "image": "scene-withdrawn.png"},
+        {"action": "Close the panel, restore access, reopen the same card and type a fresh reply.", "expect": "The new prompt accepts text. An action from the previous prompt cannot send it.", "image": "scene-reopened.png"},
+        {"action": "Press Reply twice in succession.", "expect": "The conversation contains the new outgoing message. The simulated printer receives exactly one copy.", "image": "scene-submitted.png"}
+      ],
+      "run": ["scripts/replay-home.sh"],
+      "sources": ["Sources/VaporApp/SnapshotRenderer+Scene.swift", "Sources/VaporApp/SnapshotRenderer+SceneFixture.swift", "Sources/VaporApp/Engine/SceneEngine.swift", "Sources/VaporApp/Engine/SceneConversation.swift", "Sources/VaporApp/Engine/SessionGridDriver.swift", "Sources/VaporApp/Engine/SessionScenePanel.swift", "Sources/VaporApp/Engine/Mac/VaporSceneView.swift", "Tests/VaporAppTests/Engine/SessionBindingTests.swift", "Tests/VaporAppTests/Engine/SessionEngineTests.swift"]
+    },
     "main-window-sessions": {
       "title": "Read, find, and open sessions in the main window",
       "start": "macOS 14+ and full Xcode. The real main window views render offscreen with synthetic sessions; nothing is ordered on screen and no daemon is contacted. SessionBrowserTests, SessionGridTests and MainWindowKeysTests cover filtering, the grid's order, selection and the keyboard; clicks, typing and the hand-off to Rex need the scenario harness or a live run.",

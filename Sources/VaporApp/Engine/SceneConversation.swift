@@ -1,0 +1,161 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import CoreGraphics
+import Foundation
+
+extension VaporScene {
+    /// Only the current reader has a text cache. A session or permission
+    /// change destroys it immediately. Wheel ticks reuse the measured heights.
+    struct Conversation {
+        static let editorID = "composer.editor"
+        private struct Line {
+            let text: String
+            let width: CGFloat
+            let style: Style
+            let height: CGFloat
+        }
+        private var lines: [ID: Line] = [:]
+        private var offset: CGFloat = 0
+        private var limit: CGFloat = 0
+
+        mutating func scroll(_ delta: CGFloat) -> Bool {
+            let next = min(limit, max(0, offset + delta))
+            guard next != offset else { return false }
+            offset = next
+            return true
+        }
+
+        mutating func clearMeasurements() { lines.removeAll(keepingCapacity: true) }
+
+        private mutating func measured(_ id: ID, _ text: String, _ style: Style, _ width: CGFloat,
+                                       measure: Measure) -> CGFloat {
+            if let known = lines[id], known.width == width, known.style == style,
+               known.text.utf8.elementsEqual(text.utf8) {
+                return known.height
+            }
+            let value = measure(text, style, width)
+            let height = max(19, min(1_000_000, value.isFinite ? value.rounded(.up) : 19))
+            lines[id] = Line(text: text, width: width, style: style, height: height)
+            return height
+        }
+
+        mutating func place(_ data: Reader, in area: CGRect, submitted: Bool,
+                            measure: Measure, into nodes: inout [Node]) {
+            let x = area.minX
+            let width = area.width
+            let inset = min(18, width / 10)
+            let available = width - 2 * inset
+            let top = area.minY
+            nodes.append(.init(id: "reader", rect: area, clip: area, style: .panel,
+                               target: .init(id: "reader", epoch: data.epoch, intent: .action("read"), session: data.id)))
+            guard width >= 128, area.height >= 56 else { return }
+            let progress = data.hasWindowHeader && !data.status.isEmpty && area.height >= 230
+            let header: CGFloat = data.hasWindowHeader ? (progress ? 32 : 8) : (area.height >= 180 ? 64 : 42)
+            if progress {
+                let rect = CGRect(x: x + inset, y: top + 12, width: available, height: 18)
+                nodes.append(.init(id: "reader.status", rect: rect, clip: area, style: .muted, text: data.status,
+                                   role: .text, label: data.status, identifier: "vapor.reader.status"))
+            }
+            if !data.hasWindowHeader {
+                let title = CGRect(x: x + inset, y: top + 10, width: max(1, available - 42), height: 21)
+                nodes.append(.init(id: "reader.title", rect: title, clip: area, style: .heading,
+                                   text: data.title, role: .text, label: data.title, identifier: "vapor.reader.title"))
+                if header > 42, !data.status.isEmpty {
+                    let rect = CGRect(x: title.minX, y: title.maxY + 2, width: title.width, height: 17)
+                    nodes.append(.init(id: "reader.status", rect: rect, clip: area, style: .muted, text: data.status,
+                                       role: .text, label: data.status, identifier: "vapor.reader.status"))
+                }
+                let button = CGRect(x: area.maxX - inset - 28, y: top + 8, width: 28, height: 28)
+                nodes.append(.init(id: "reader.close", rect: button, clip: area, style: .button, text: "×",
+                                   role: .button, label: "Close session", identifier: "vapor.reader.close",
+                                   target: .init(id: "reader.close", epoch: data.epoch, intent: .close, session: data.id)))
+            }
+            var bottom = area.maxY
+            var footer: [Node] = []
+            defer { nodes.append(contentsOf: footer) }
+            if let draft = data.composer, width >= 196, area.height >= 224 {
+                let contentWidth = max(1, available - 26)
+                let natural = measured(Self.editorID, draft.draft, .editor, contentWidth, measure: measure)
+                let h = max(46, min(natural + 20, min(166, area.height * 0.29)))
+                let hasNote = !draft.note.isEmpty
+                bottom -= h + (hasNote ? 70 : 50)
+                let box = CGRect(x: x + inset, y: bottom + 6, width: available, height: h)
+                footer.append(.init(id: Self.editorID, rect: box, clip: area, style: .editor,
+                                   text: draft.draft, maxLines: 0, role: .editor, label: draft.placeholder,
+                                   identifier: "vapor.session.input.editor",
+                                   target: .init(id: Self.editorID, epoch: draft.epoch, intent: .edit, session: data.id)))
+                let send = CGRect(x: box.maxX - 74, y: area.maxY - 36, width: 74, height: 26)
+                let enabled = draft.canSubmit && !submitted
+                footer.append(.init(id: "composer.send", rect: send, clip: area,
+                                   style: enabled ? .primaryButton : .button,
+                                   text: draft.action, role: .button, label: draft.action,
+                                   identifier: "vapor.session.input.send",
+                                   target: .init(id: "composer.send", epoch: draft.epoch, intent: .send,
+                                                 edit: draft.edit, session: data.id),
+                                   enabled: enabled))
+                if hasNote {
+                    let note = CGRect(x: box.minX, y: box.maxY + 2, width: box.width, height: 16)
+                    footer.append(.init(id: "composer.note", rect: note, clip: area, style: .muted,
+                                       text: draft.note, role: .text, label: draft.note,
+                                       identifier: "vapor.session.input.notice"))
+                }
+            } else {
+                lines[Self.editorID] = nil
+            }
+            let body = CGRect(x: x + inset, y: top + header, width: available,
+                              height: max(0, bottom - top - header))
+            guard !body.isEmpty else { return }
+            var flow: [Node] = []
+            var y = body.minY + 6
+            if !data.launchPrompt.isEmpty {
+                let w = max(40, min(body.width - 24, body.width * 0.84))
+                let h = min(measured("prompt", data.launchPrompt, .request, w, measure: measure), 19 * 5)
+                let bubble = CGRect(x: body.maxX - w - 24, y: y, width: w + 24, height: h + 16)
+                flow.append(.init(id: "bubble", rect: bubble, clip: body, style: .requestBubble))
+                flow.append(.init(id: "prompt", rect: bubble.insetBy(dx: 12, dy: 8), clip: body, style: .request,
+                                  text: data.launchPrompt, maxLines: 5, role: .text, label: "Opening request",
+                                  identifier: "vapor.reader.prompt"))
+                y = bubble.maxY + 16
+            } else {
+                lines["prompt"] = nil
+            }
+            let displayContext = data.chapter != data.latest ? data.chapter : ""
+            for (id, value, style, label) in [
+                ("chapter", displayContext, Style.label, "Current chapter"),
+                ("turn", data.latest.isEmpty ? "" : data.latestLabel, .muted, "Latest turn"),
+                ("response", data.latest, .body, "Response")
+            ] {
+                guard !value.isEmpty else { lines[id] = nil; continue }
+                let h = measured(id, value, style, body.width, measure: measure)
+                flow.append(.init(id: id, rect: .init(x: body.minX, y: y, width: body.width, height: h),
+                                  clip: body, style: style, text: value, maxLines: 0, role: .text,
+                                  label: label, identifier: "vapor.reader." + id))
+                y += h + (id == "turn" ? 3 : 12)
+            }
+            if !data.outgoing.isEmpty {
+                let w = max(40, min(body.width - 24, body.width * 0.84))
+                let h = measured("outgoing", data.outgoing, .request, w, measure: measure)
+                let bubble = CGRect(x: body.maxX - w - 24, y: y, width: w + 24, height: h + 16)
+                flow.append(.init(id: "sent", rect: bubble, clip: body, style: .requestBubble))
+                flow.append(.init(id: "outgoing", rect: bubble.insetBy(dx: 12, dy: 8), clip: body, style: .request,
+                                  text: data.outgoing, maxLines: 0, role: .text, label: "Your reply",
+                                  identifier: "vapor.session.input.outgoing"))
+                y = bubble.maxY + 16
+            } else {
+                lines["outgoing"] = nil
+            }
+            let more = CGRect(x: body.minX, y: y, width: min(158, body.width), height: 27)
+            flow.append(.init(id: "reader.inspect", rect: more, clip: body, style: .button, text: "History and details",
+                              role: .button, label: "History and details", identifier: "vapor.reader.inspect",
+                              target: .init(id: "reader.inspect", epoch: data.epoch, intent: .inspect, session: data.id)))
+            let followsTail = offset >= limit
+            limit = max(0, more.maxY + 12 - body.maxY)
+            offset = followsTail ? limit : min(offset, limit)
+            for var node in flow {
+                node.rect.origin.y -= offset
+                if node.rect.intersects(body) { nodes.append(node) }
+            }
+        }
+    }
+}

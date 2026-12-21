@@ -585,7 +585,8 @@ struct MainWindowView: View {
                 VaporFieldDetail(subject: FieldSubject(task, mode: store.client.mode, hosts: store.accountPresentation.hosts),
                                  client: store.allowConnections && !store.accountPresentation.subscriptionRequired ? store.client : nil,
                                  projects: store.workspaceProjects) {
-                    SessionDetailView(task: task, store: store, model: model)
+                    SessionScenePanel(task: task, store: store, model: model)
+                        .id(task.hostIdentity)
                 }
                 .panelBrowser { target in
                     if let link = store.sessionBrowser.link(for: task) {

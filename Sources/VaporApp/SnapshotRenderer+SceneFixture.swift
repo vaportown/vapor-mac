@@ -1,0 +1,255 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import Foundation
+import SwiftUI
+import VaporMacCore
+import VaporUI
+
+/// The window walk and the display trace share one real reader, input mount
+/// and host lifecycle. Neither talks to a daemon, Rex or the notification center.
+extension SnapshotRenderer {
+    @MainActor
+    final class SceneFixture {
+        let store: PoolStore
+        let task: TaskRecord
+        var selected: String { task.hostIdentity }
+        var reads: Int { host.reads }
+        var submissions: [String] { host.submissions }
+        var latest: String { host.latest }
+        var failRead: Bool {
+            get { host.failRead }
+            set { host.failRead = newValue }
+        }
+
+        private let root: URL
+        private let session: URLSession
+        private let host: PressHost
+        private let surface = UUID()
+        private let domain = "town.vapor.scene." + UUID().uuidString
+        private let defaults: UserDefaults
+
+        init(count: Int = 100) throws {
+            guard (1...1_000).contains(count), let defaults = UserDefaults(suiteName: domain) else {
+                throw URLError(.badURL)
+            }
+            self.defaults = defaults
+            root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false,
+                                                    attributes: [.posixPermissions: 0o700])
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [NoSceneNetwork.self]
+            config.httpCookieStorage = nil
+            config.urlCredentialStorage = nil
+            config.urlCache = nil
+            config.timeoutIntervalForResource = 2
+            session = URLSession(configuration: config)
+            let now = UInt64(Date().timeIntervalSince1970)
+            let rows = Self.rows(count: count, now: now)
+            task = rows[0]
+            let press = PressHost(created: task.createdAtSecs)
+            host = press
+            store = PoolStore(session: session, environment: [
+                "VAPOR_DAEMON_URL": "http://127.0.0.1:1", "VAPOR_BROWSER_URL": "http://127.0.0.1:1",
+                "VAPOR_MAC_LOG_PATH": root.appendingPathComponent("log").path,
+                "VAPOR_MAC_STATE_PATH": root.appendingPathComponent("state").path
+            ], openVerificationURL: { _ in }, loadCloudToken: { nil }, storeCloudToken: { _ in },
+               linkCloudHost: { _, _ in throw URLError(.notConnectedToInternet) },
+               clearCloudToken: {}, unlinkCloudHost: { _, _ in }, findBrowserExecutable: { nil },
+               startBrowserService: { _ in }, installBrowser: {}, connectionModeOverride: .local(.defaultLocal),
+               locateRex: { nil }, notificationDefaults: defaults, notificationDelivery: NoSceneAlerts(),
+               identityDefaults: defaults, rexPresenter: .init(yieldActivation: {}, present: { _, _ in nil }),
+               sessionInputs: SessionInputs(run: press.run),
+               summaryRead: { request in try press.summary(request) },
+               runModelCLI: { _, _, _ in throw URLError(.notConnectedToInternet) })
+
+            // Open before installing the synthetic connection. Do not start a
+            // client, probe an executable or run a session list fetch.
+            store.isMainWindowOpen = true
+            store.state.connection = .connected(hasInitialSnapshot: true)
+            store.state.hosts = [.init(hostId: "studio", name: "Studio", online: true, lastSeenSecs: now,
+                                       projectCount: Set(rows.map(\.project)).count,
+                                       activeTasks: rows.filter { $0.state.isActive }.count)]
+            store.state.tasks = rows
+            store.sessionsLoaded = true
+            var marks = SessionMarks()
+            let stamp = Int64(now) * 1_000
+            for (row, key) in zip(rows, ["A", "V", "k"]) {
+                marks.update(row, nowMs: stamp) { $0.pinned = true; $0.gridKey = key }
+            }
+            ProjectPalette.assign(&marks.projectColours, sightings: ProjectPalette.sightings(rows), nowMs: stamp)
+            store.marks.replaceForJourney(marks, now: Date(timeIntervalSince1970: TimeInterval(now)))
+            store.summaries.setVisible([selected], in: surface)
+            restore()
+        }
+
+        /// The fallback panel's approval and phone controls normally poll
+        /// installed commands on foreground activation. Keep them dormant even
+        /// when the display runner orders this synthetic window on screen.
+        func window(_ configure: (MainWindowModel, VaporOverlayCoordinator) -> Void = { _, _ in }) -> AnyView {
+            AnyView(SnapshotRenderer.makeMainWindow(store: store, configure: configure)
+                .environment(\.scenePhase, .inactive))
+        }
+
+        func reply(_ turn: Int) throws {
+            guard (0...1_000).contains(turn) else { throw URLError(.badServerResponse) }
+            host.turn = turn
+            store.summaries.update(store: store, force: true)
+        }
+
+        func withdraw() {
+            host.available = false
+            store.daemonFeatures = .init(version: "fixture", features: ["history-session-summaries-v2"], host: "studio")
+        }
+
+        func restore() {
+            host.available = true
+            store.daemonFeatures = .init(version: "fixture", features: [
+                SessionApprovalMount.feature, SessionInput.feature, "history-session-summaries-v2"
+            ], host: "studio")
+        }
+
+        func close() {
+            host.available = false
+            store.summaries.setVisible([], in: surface)
+            store.isMainWindowOpen = false
+            store.daemonFeatures = nil
+            session.invalidateAndCancel()
+            defaults.removePersistentDomain(forName: domain)
+            try? FileManager.default.removeItem(at: root)
+        }
+
+        private static func rows(count: Int, now: UInt64) -> [TaskRecord] {
+            let press = TaskRecord(
+                id: "press-proof", prompt: "Can we send the field guide to print today, or does the cover still need work?",
+                title: "Review the field guide proof", provider: .codex, cwd: "/fixture/fern-press", project: "fern-press",
+                rexSession: "proof", accountId: "codex:studio", sessionId: "wrapper", pid: 41, state: .idle,
+                headline: "The cover needs another 2 mm of bleed.", createdAtSecs: now - 720, updatedAtSecs: now - 4,
+                hostId: "studio", model: "gpt-5.2-codex",
+                facets: ["vapor.native_session": .object(["provider": .string("codex"),
+                    "id": .string("11111111-1111-1111-1111-111111111111")])])
+            let jobs: [(String, String, TaskState, String)] = [
+                ("fern-press", "Check the backlist", .launching, "Opening the spring catalog."),
+                ("darkroom", "Sort the ferry photos", .waiting, "Keep the foggy frame for the cover?"),
+                ("soundroom", "Master the live set", .working, "Matching the encore to the first side."),
+                ("route-book", "Label the marsh walk", .idle, "The map now includes the ferry landing."),
+                ("radio", "Trim the interview", .working, "Listening for the break before the last song."),
+                ("bookshop", "Print pickup slips", .waiting, "Allow printing the six pickup slips?"),
+                ("studio", "Reconcile invoices", .idle, "All twelve invoices match the bank statement."),
+                ("gallery", "Lay out the invitation", .working, "Fitting the artist credits below the image."),
+                ("orchard", "Count the pear harvest", .exited, "The total is 36 crates."),
+                ("radio", "Write the show notes", .idle, "Added track names and the guest’s reading list."),
+                ("kitchen", "Scale the dinner menu", .working, "Checking quantities for the long table."),
+                ("fern-press", "Proof the bird index", .idle, "The kingfisher now points to page 34."),
+                ("gallery", "Order the wall labels", .launching, "Opening the exhibition plan."),
+                ("soundroom", "Clean up tape noise", .working, "Sampling the silence before the first song."),
+                ("bookshop", "Plan the window display", .idle, "Six paperbacks fit on the lower shelf."),
+                ("route-book", "Export the bike loop", .exited, "Saved a printable map of the loop.")
+            ]
+            var rows = [press]
+            for index in 1..<count {
+                let (project, title, state, update) = jobs[(index - 1) % jobs.count]
+                let issue = (index - 1) / jobs.count
+                let name = issue == 0 ? title : "\(title) · \(issue + 1)"
+                let attention = state == .waiting
+                    ? TaskAttention(kind: project == "bookshop" ? .permission : .question,
+                                    message: update, sinceSecs: now - 95) : nil
+                let codex = index.isMultiple(of: 3)
+                rows.append(TaskRecord(
+                    id: "studio-\(index)", prompt: name, title: name, provider: codex ? .codex : .claude,
+                    cwd: "/fixture/\(project)", project: project, rexSession: "take-\(index)",
+                    accountId: codex ? "codex:studio" : "claude:studio", state: state, headline: update,
+                    createdAtSecs: now - UInt64(900 + index * 75), updatedAtSecs: now - UInt64(5 + index * 15),
+                    hostId: "studio", model: codex ? "gpt-5.2-codex" : "claude-opus-4-6", attention: attention))
+            }
+            return rows
+        }
+    }
+}
+
+private final class NoSceneNetwork: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+    override func stopLoading() {}
+}
+
+@MainActor
+private final class NoSceneAlerts: SessionNotificationDelivering {
+    func post(_ intent: NotificationIntent) {}
+    func withdraw(_ identifiers: [String]) {}
+    func readIdentifiers(_ receive: @escaping @MainActor (Set<String>) -> Void) { receive([]) }
+}
+
+@MainActor
+private final class PressHost {
+    let subject: SessionApprovalSubject
+    var turn = 0
+    var reads = 0
+    var available = false
+    var failRead = false
+    var submissions = [String]()
+    private var requests = Set<String>()
+
+    init(created: UInt64) {
+        subject = .init(hostID: "studio", taskID: "press-proof", createdAtSecs: created, sessionID: "wrapper")
+    }
+
+    var latest: String {
+        switch turn {
+        case 0: "Almost. The pages are ready, but the cover needs 2 mm more bleed. I can extend the blue sky without moving the heron or the title."
+        case 1: "I extended the sky and left the heron in place. The new proof clears the trim on every side."
+        case 2: "I checked the spine against the printer’s template. The lettering sits right in the middle."
+        case 3: "The printer wants one PDF for the cover and another for the pages. Both are ready for your review."
+        case 4: "The blue looks a little darker on uncoated paper. I put the two samples side by side so you can compare."
+        case 5: "I kept the lighter blue. The swallows stand out much better against it."
+        default: "I checked the crop marks on proof \(turn). All four corners line up with the printer’s template."
+        }
+    }
+
+    func summary(_ request: SessionSummaryRequest) throws -> Data {
+        guard request.hostID == subject.hostID else { throw URLError(.badServerResponse) }
+        var rows = [[String: Any]]()
+        if let selection = request.tasks.first(where: { $0.taskID == subject.taskID }),
+           let trail = selection.trailID, selection.sessionID == subject.sessionID {
+            let number = turn + 3
+            rows.append([
+                "task_id": subject.taskID, "session_id": subject.sessionID, "trail_session_id": trail,
+                "source": "supplied_digests",
+                "chapter": ["first_turn": 1, "last_turn": number, "title": "Field guide proof",
+                            "summary": "We checked the page order and the bird index against the print layout."],
+                "latest_turn": ["turn": number, "exchange_id": "proof-\(number)", "summary": latest]
+            ])
+        }
+        return try JSONSerialization.data(withJSONObject: ["host_id": subject.hostID, "sessions": rows])
+    }
+
+    func run(_ args: [String], _ body: Data, _ endpoint: DaemonEndpoint) async throws -> Data {
+        guard available, endpoint == .defaultLocal else { throw URLError(.notConnectedToInternet) }
+        let decoder = JSONDecoder()
+        let target = SessionInput.Target(subject: subject, instance: String(repeating: "1", count: 32),
+                                         generation: String(repeating: "2", count: 32))
+        if args == ["sessions", "input", "read", "--stdin"] {
+            guard try decoder.decode(SessionApprovalSubject.self, from: body) == subject else {
+                throw URLError(.badServerResponse)
+            }
+            reads += 1
+            if failRead { return Data("{}".utf8) }
+            let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(target))
+            return try JSONSerialization.data(withJSONObject: ["target": encoded, "idle": true, "prompt_revision": 7])
+        }
+        struct Submission: Decodable {
+            let target: SessionInput.Target
+            let request_id, text, timing: String
+            let prompt_revision: UInt64
+        }
+        guard args == ["sessions", "input", "send", "--stdin"] else { throw URLError(.badServerResponse) }
+        let request = try decoder.decode(Submission.self, from: body)
+        guard request.target == target, request.prompt_revision == 7, request.timing == "reply",
+              !request.text.isEmpty, !request.request_id.isEmpty, requests.insert(request.request_id).inserted else {
+            throw URLError(.badServerResponse)
+        }
+        submissions.append(request.text)
+        return try JSONSerialization.data(withJSONObject: ["request_id": request.request_id, "phase": "submitted"])
+    }
+}

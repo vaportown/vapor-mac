@@ -1,0 +1,175 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import AppKit
+import Observation
+import SwiftUI
+import VaporMacCore
+import VaporUI
+
+/// The ordinary session is a live scene. Rich history, corrective controls,
+/// pending decisions and embedded apps still use the complete record.
+struct SessionScenePanel: View {
+    let task: TaskRecord
+    let store: PoolStore
+    let model: MainWindowModel
+
+    enum Route { case conversation, controls, history }
+    @State private var route = Route.conversation
+
+    var body: some View {
+        if route == .conversation && !task.needsYou && !model.sessionsCovered && !model.compatibilityFixture {
+            SessionSurface {
+                SessionReaderDriver(store: store, model: model)
+            } update: { owner in
+                owner.show(task.hostIdentity) { destination in
+                    guard model.panelSelection == task.hostIdentity else { return }
+                    route = destination
+                }
+            }
+            .privacySensitive()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .sessionRequestUpdates(store, visible: store.isMainWindowOpen)
+        } else {
+            VStack(alignment: .leading, spacing: 0) {
+                if route == .history && !task.needsYou {
+                    Button("Back to chat") { route = .conversation }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                        .accessibilityIdentifier("vapor.reader.back")
+                        .padding(.horizontal, MainWindowMetrics.detailPadding)
+                        .padding(.vertical, 8)
+                    VaporHairline(subtle: true)
+                }
+                SessionDetailView(task: task, store: store, model: model, showDetails: route == .history)
+            }
+        }
+    }
+}
+
+@MainActor
+final class SessionReaderDriver: SessionSurfaceDriver {
+    private var session: String?
+    private var route: ((SessionScenePanel.Route) -> Void)?
+    private var offer: SessionBindings.RefreshKey?
+    private var read: Task<Void, Never>?
+    private var dirty = true
+    private var generation: UInt64 = 0
+
+    func show(_ id: String, route: @escaping (SessionScenePanel.Route) -> Void) {
+        guard session == nil || session == id else { return }
+        session = id
+        self.route = route
+        view?.setAccessibilityIdentifier("vapor.panel.body")
+        view?.setAccessibilityLabel("Conversation")
+        view?.requestFrame()
+    }
+
+    override func detach() {
+        generation &+= 1
+        read?.cancel()
+        read = nil
+        offer = nil
+        route = nil
+        session = nil
+        dirty = true
+        super.detach()
+    }
+
+    private func project() -> VaporScene.Reader? {
+        guard let session, model.panelSelection == session, var current = bindings.reader(),
+              current.id == session else { return nil }
+        current.hasWindowHeader = true
+        return current
+    }
+
+    private func updateOffer(_ key: SessionBindings.RefreshKey?) {
+        guard offer != key else { return }
+        read?.cancel()
+        read = nil
+        offer = key
+        guard let key else { return }
+        read = Task { [weak self] in
+            guard let self, !Task.isCancelled, offer == key, bindings.refreshKey() == key else { return }
+            await bindings.refresh()
+            guard !Task.isCancelled, offer == key else { return }
+            dirty = true
+            view?.requestFrame()
+        }
+    }
+
+    /// Each observation is consumed once. Ten upstream changes before the
+    /// display callback still produce a single layout and one transaction.
+    private func observe() {
+        dirty = false
+        generation &+= 1
+        let stamp = generation
+        let (reader, key) = withObservationTracking {
+            let reader = project()
+            return (reader, reader == nil ? nil : bindings.refreshKey())
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, generation == stamp else { return }
+                dirty = true
+                view?.requestFrame()
+            }
+        }
+        engine.show(reader)
+        updateOffer(key)
+    }
+
+    override func tick() {
+        guard let view, let session, let route else { return }
+        if dirty { observe() }
+        // Never keep a frame from a prior host on screen while the window
+        // switches from a plain conversation to approval or recovery.
+        guard engine.reader?.id == session, model.panelSelection == session else {
+            view.reset()
+            if model.panelSelection == session && model.selection == session { route(.controls) }
+            return
+        }
+        engine.resize(view.bounds.size, surface: .reader)
+        paint()
+        if model.panelFocusRequest == .session(session), let window = view.window,
+           window.makeFirstResponder(view) {
+            model.panelFocusRequest = nil
+        }
+    }
+
+    override func receive(_ event: VaporScene.Input) {
+        guard let view, route != nil else { return }
+        let command = engine.input(event)
+        switch command {
+        case .edit(let reader, let text):
+            if !bindings.edit(reader, text: text), case .draft(let target, _, _) = event {
+                view.rejectDraft(target)
+            }
+            // A second edit or Return can arrive before the next display
+            // callback. Adopt the accepted bytes and edit serial immediately.
+            engine.show(project())
+            dirty = true
+        case .submit(let reader):
+            if !bindings.submit(reader) { engine.refused(reader) }
+            dirty = true
+        case .inspect(let reader), .close(let reader):
+            guard let current = project(), reader.id == current.id, reader.epoch == current.epoch else {
+                dirty = true
+                view.requestFrame()
+                return
+            }
+            if case .inspect = command {
+                route?(.history)
+            } else {
+                model.request(.list(clearSelection: true), store: store)
+            }
+        case nil:
+            if case .draft(let target, let text, _) = event,
+               engine.reader?.composer?.epoch != target.epoch ||
+               !(engine.reader?.composer?.draft ?? "").utf8.elementsEqual(text.utf8) {
+                view.rejectDraft(target)
+                dirty = true
+            }
+        default: break
+        }
+        if dirty || engine.needsFrame { view.requestFrame() }
+    }
+}

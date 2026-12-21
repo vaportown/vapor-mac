@@ -816,7 +816,9 @@ final class DisplayScrollTests: XCTestCase {
         XCTAssertEqual(SessionDisplay(task(0, headline: updated)).progress, updated)
         let store = SnapshotRenderer.makeStore(nowSecs: now, tasks: tasks)
         var windowModel: MainWindowModel?
-        let host = NSHostingView(rootView: SnapshotRenderer.makeMainWindow(store: store) { model, _ in windowModel = model })
+        let host = NSHostingView(rootView: SnapshotRenderer.makeMainWindow(store: store, compatibility: true) { model, _ in
+            windowModel = model
+        })
         let model = try XCTUnwrap(windowModel)
         // The paired cadence measurement moves the same one-column rows in every run.
         model.chooseDensity(.list)
@@ -891,6 +893,8 @@ final class DisplayScrollTests: XCTestCase {
         receipt["maximumDisplayHz"] = display.maximumFramesPerSecond
         receipt["requestedHz"] = cadence.hz
         receipt["readerVersion"] = 1
+        receipt["sceneVersion"] = 1
+        receipt["gridRenderer"] = "compatibility"
         receipt["measuredIntervalsMs"] = samples
         receipt["mainThreadMs"] = probe.mainThreadMs
 #if DEBUG
@@ -1115,6 +1119,8 @@ final class DisplayScrollTests: XCTestCase {
         window.setContentSize(ReaderDisplayPass.size)
         window.setFrameOrigin(NSPoint(x: display.visibleFrame.midX - window.frame.width / 2,
                                       y: display.visibleFrame.midY - window.frame.height / 2))
+        // Keep the existing native scroll views and nine interactive URLs
+        // as a separate control. The retained surface follows in this window.
         let reader = try ReaderDisplayPass(window: window, cadence: cadence)
         window.makeKeyAndOrderFront(nil)
         window.orderFrontRegardless()
@@ -1142,6 +1148,18 @@ final class DisplayScrollTests: XCTestCase {
         let result = try await reader.receipt()
         XCTAssertEqual(result["visibleThroughout"] as? Bool, true)
         receipt["reader"] = result
+        window.contentView = nil
+        deliverAppEvents()
+        receipt["sceneReader"] = try await VaporSceneDisplayPass.measure(
+            window: window, display: display, cadence: cadence, deliver: deliverAppEvents
+        )
+        try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys])
+            .write(to: output, options: .atomic)
+        window.contentView = nil
+        deliverAppEvents()
+        receipt["sceneWindow"] = try await VaporSceneWindowPass.measure(
+            window: window, display: display, cadence: cadence, deliver: deliverAppEvents
+        )
         try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys])
             .write(to: output, options: .atomic)
     }

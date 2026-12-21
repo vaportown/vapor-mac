@@ -65,7 +65,7 @@ public struct VaporMenuItem: Identifiable {
 }
 
 public struct VaporMenuPresentation {
-    fileprivate let instance = UUID()
+    package let instance = UUID()
     public let id: String
     public let anchorRect: CGRect
     public let minWidth: CGFloat
@@ -132,6 +132,9 @@ public final class VaporOverlayCoordinator {
     public private(set) var hoverCard: VaporHoverCardPresentation?
     /// The overlay host's own view, so hover anchors can be measured against it directly.
     @ObservationIgnored public let hostHandle = VaporViewHandle()
+    /// Commands run after dismissal. A retained row must not treat Escape or
+    /// a newer presentation of the same menu as an invocation.
+    @ObservationIgnored package private(set) var invokingMenu: UUID?
     public var keyboardContextMenuID: String?
     public var highlightedIndex: Int?
     public var query: String = "" {
@@ -267,10 +270,17 @@ public final class VaporOverlayCoordinator {
               visibleItems.indices.contains(idx) else {
             return activeMenu?.search != nil
         }
-        let item = visibleItems[idx]
-        dismiss()
-        item.action()
+        invoke(visibleItems[idx])
         return true
+    }
+
+    fileprivate func invoke(_ item: VaporMenuItem) {
+        guard let instance = activeMenu?.instance else { return }
+        dismiss()
+        let previous = invokingMenu
+        invokingMenu = instance
+        defer { invokingMenu = previous }
+        item.action()
     }
 
     #if os(macOS)
@@ -1097,8 +1107,7 @@ private struct VaporFloatingMenuSurface: View {
                     guard coordinator.activeMenu?.instance == menu.instance,
                           coordinator.visibleItems.indices.contains(index),
                           coordinator.visibleItems[index].id == item.id else { return }
-                    coordinator.dismiss()
-                    item.action()
+                    coordinator.invoke(item)
                     if item.isOption, !item.isSelected, !item.isDestructive {
                         VaporHaptics.selectionChanged(from: menu.items.first(where: \.isSelected)?.id, to: item.id)
                     }
