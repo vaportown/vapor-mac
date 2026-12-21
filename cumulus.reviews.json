@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "On map b4b719bd28e6, vlint 0.9.3 map and map --summary passed. Version 2 and a missing action failed. A note and an extra step worked. Compared documented runners and VLINT_WALK_DIR paths with the session windows, compact composer and 210 iPhone checkpoints in the iOS 17 and 26 test plans. Verified 36 offscreen images at 8d98fd01 and compared the same steps in b4ba98e4. All 31 Mission frames matched byte for byte. The five reader images kept the same request and actions with revised labels. Inspected the separate compact copy change and both new reply frames. Session review still requires a current, unique match with an unchanged pass and tab. No historical page access is granted. Simulator and visible tests stay on dedicated runners.",
-    "fingerprint": "d3e7e16afcb1b7c852b31c860d2b94d6c36d467c9d3a1b92a804a11839d00779"
+    "evidence": "On map ba47564ff142, vlint 0.9.3 map and map --summary passed. Version 2 and a missing action failed. A note and an extra step worked. Compared documented runners and VLINT_WALK_DIR paths with the session windows, compact composer and 210 iPhone checkpoints in the iOS 17 and 26 test plans. Inspected 31 offscreen images across read-session-chapters, share-session-question and review-mission-answer. A peer rejection removed the unsent approval and its Send answer control. No local write occurred. The submitted-reply receipt disappeared once a new draft replaced the previous message. The new text stayed intact. Simulator and visible tests stay on dedicated runners.",
+    "fingerprint": "44728cdf83b09bc8e44fce4c4072cbd3353046b71744e7d7b7f777302dc0735d"
   },
   "mac.minimum": {
     "assessment": "supported",

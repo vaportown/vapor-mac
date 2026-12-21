@@ -19,12 +19,24 @@ extension PoolStore {
     }
 
     var notificationForms: NotificationFormAccess? {
-        guard let host = notificationHost else { return nil }
+        guard !notificationChanges.closed, let host = notificationHost else { return nil }
         let generation = connectionGeneration
-        return Self.localNotificationForms(host: host, isCurrent: { [weak self] in
-            guard let self, self.connectionGeneration == generation else { return false }
+        let supported = daemonFeatures?.features.contains("events") == true
+        let observer = notificationChanges
+        let visit = observer.visit
+        let current: NotificationChanges.Current = { [weak self, weak observer] in
+            guard let self, self.connectionGeneration == generation, observer?.visit == visit,
+                  self.daemonFeatures?.features.contains("events") == supported else { return false }
             return SessionIdentity.same(self.notificationHost, host)
-        })
+        }
+        let local = Self.localNotificationForms(host: host, isCurrent: current)
+        guard supported else { return local }
+        return local.observing(visit) { [weak self] id in
+            observer.subscribe(id, host: host, current: current) { [weak self] position in
+                guard let client = self?.client, current() else { throw CancellationError() }
+                return try await client.notificationEvents(after: position)
+            }
+        }
     }
 
     static func localNotificationForms(
@@ -160,24 +172,24 @@ struct NeedsYouForms: View {
         .task(id: refresh) {
             guard scene != .background, selected == nil, let list = access.list else { return }
             let key = refresh
-            // One reader owns both periodic refresh and extension. An
+            // One reader owns both refresh and extension. An
             // extension reads only its next cursor. A subsequent refresh
             // rechecks all loaded requests before replacing the list.
-            while !Task.isCancelled {
+            await access.follow {
                 let cursor = extending ? listed?.next : nil
                 do {
                     let target = listed?.cursors.count ?? 0
                     var result = cursor == nil ? Listing() : listed ?? Listing()
                     repeat {
                         let page = try await list(result.next)
-                        guard key == refresh, !Task.isCancelled else { return }
+                        guard key == refresh, !Task.isCancelled else { return false }
                         try result.append(page)
                     } while cursor == nil && result.next != nil && result.cursors.count < target
                     listed = result
                     unavailable = false
                     if result.next != failedCursor { failedCursor = nil }
                 } catch {
-                    guard key == refresh, !Task.isCancelled else { return }
+                    guard key == refresh, !Task.isCancelled else { return false }
                     if VaporClientError.canRetryRead(error), let cursor {
                         failedCursor = cursor
                     } else {
@@ -186,7 +198,7 @@ struct NeedsYouForms: View {
                     }
                 }
                 extending = false
-                do { try await Task.sleep(for: .seconds(5)) } catch { return }
+                return !unavailable && failedCursor == nil
             }
         }
         .onChange(of: scene) { _, phase in
@@ -213,6 +225,6 @@ struct NeedsYouFormsButton: View {
             .buttonStyle(VaporActionButtonStyle(compact: true))
             .help("Review requests from this Mac")
             .accessibilityIdentifier("notification-forms-open")
-            .sheet(isPresented: $visible) { NeedsYouForms(access: access).id(access.identity(for: "")) }
+            .sheet(isPresented: $visible) { NeedsYouForms(access: access).id(access.readerIdentity(for: "")) }
     }
 }

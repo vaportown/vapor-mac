@@ -378,13 +378,14 @@ extension SnapshotRenderer {
     /// mailbox records a decision only after a separate review and confirm.
     private static func renderSessionDecisions(in folder: URL) throws -> [String] {
         let page = try JSONDecoder().decode(NotificationFormList.self, from: Data(#"""
-        {"needs_you":1,"items":[{"id":"ntf_preview","title":"Read the build log?",
-         "session_id":"release","updated":"2026-12-11T09:00:00.000Z"}]}
+        {"needs_you":2,"items":[
+         {"id":"ntf_preview","title":"Read the build log?","session_id":"release","updated":"2026-12-11T09:00:00.000Z"},
+         {"id":"ntf_report","title":"Read the test report?","session_id":"release","updated":"2026-12-11T09:01:00.000Z"}]}
         """#.utf8))
-        guard let item = page.items.first else { throw failure("Expected a session request") }
-        func record(answer: String? = nil) throws -> NotificationFormRecord {
+        guard page.items.count == 2 else { throw failure("Expected two session requests") }
+        func record(_ item: NotificationFormList.Item, body: String, answer: String? = nil) throws -> NotificationFormRecord {
             let actions = ["allow_once": "Allow once", "reject_once": "Reject once"]
-            var json: [String: Any] = ["id": item.id, "title": item.title, "body": "Inspect the log for this build only.",
+            var json: [String: Any] = ["id": item.id, "title": item.title, "body": body,
                 "session_id": "release", "updated": item.updated, "state": answer == nil ? "open" : "resolved",
                 "request": ["answer_path": "mailbox", "answer": ["kind": "approval"],
                     "actions": actions.sorted { $0.key < $1.key }.map {
@@ -393,43 +394,60 @@ extension SnapshotRenderer {
             if let answer { json["resolution"] = ["reason": "answered", "action": answer] }
             return try JSONDecoder().decode(NotificationFormRecord.self, from: JSONSerialization.data(withJSONObject: json))
         }
-        let request = try record()
         var paths: [String] = []
-        for (width, action, label) in [(320, "reject_once", "Rejected once"), (560, "allow_once", "Allowed once")] {
+        let cases = [(320, "reject_once", "Rejected once", false), (560, "allow_once", "Allowed once", false),
+                     (320, "allow_once", "Rejected once", true)]
+        for (width, action, label, answeredElsewhere) in cases {
             let sent = OSAllocatedUnfairLock(initialState: [String]())
-            let receipt = try record(answer: action)
+            let item = page.items[answeredElsewhere ? 1 : 0]
+            let body = answeredElsewhere ? "Inspect the report for this test run only." : "Inspect the log for this build only."
+            let request = try record(item, body: body)
+            let receipt = try record(item, body: body, answer: answeredElsewhere ? "reject_once" : action)
+            let received = OSAllocatedUnfairLock(initialState: false)
+            let (events, signal) = AsyncStream<Void>.makeStream()
+            defer { signal.finish() }
             let base = NotificationFormAccess(host: "studio", mountID: "review", surface: "mac",
                 receiptKey: { _ in String(repeating: "a", count: 32) },
                 list: { _ in page }, show: { id in
                     guard id == request.id else { throw CocoaError(.fileNoSuchFile) }
-                    return sent.withLock { $0.isEmpty } ? request : receipt
+                    return received.withLock { $0 } || sent.withLock { !$0.isEmpty } ? receipt : request
                 }, answer: { id, input in
                     guard id == request.id, input.seen_updated == request.updated else { throw CocoaError(.fileReadCorruptFile) }
                     sent.withLock { $0.append(input.action) }
                     return receipt
                 })
-            guard let access = base.sessionRequest(item, taskID: "release", isCurrent: { true }) else {
+            let reader = answeredElsewhere ? base.observing(UUID()) { id in
+                if id == item.id { signal.yield(()) }
+                return events
+            } : base
+            guard let access = reader.sessionRequest(item, taskID: "release", isCurrent: { true }), access.list == nil else {
                 throw failure("Missing session scope")
             }
             let view = NotificationFormView(access: access, notificationID: item.id)
                 .environment(\.accessibilityEnabled, true).environment(\.scenePhase, .active)
             let size = CGSize(width: width, height: 340)
             let review = folder.appendingPathComponent("session-review-\(width).png")
-            let done = folder.appendingPathComponent("session-answer-\(width).png")
+            let done = folder.appendingPathComponent(answeredElsewhere ? "session-peer-answer-320.png" : "session-answer-\(width).png")
             try renderPNG(view: view, to: done, size: size) { host in
                 let button = try element(in: host, id: "notification-form-" + action, inScroll: true, enabled: true)
                 guard button.accessibilityPerformPress?() == true else { throw failure(action) }
                 _ = try element(in: host, id: "notification-form-recipient", text: "Answer to session release", inScroll: true)
                 let confirm = try element(in: host, id: "notification-form-confirm", text: "Send answer", inScroll: true, enabled: true)
-                try writePNG(host, to: review, size: size)
-                guard sent.withLock({ $0.isEmpty }), confirm.accessibilityPerformPress?() == true else {
-                    throw failure("Expected an unsent answer and a separate confirmation")
+                guard sent.withLock({ $0.isEmpty }) else { throw failure("Sent before confirmation") }
+                if answeredElsewhere {
+                    received.withLock { $0 = true }
+                    signal.yield(())
+                } else {
+                    try writePNG(host, to: review, size: size)
+                    guard confirm.accessibilityPerformPress?() == true else { throw failure("Expected a separate confirmation") }
                 }
-                _ = try element(in: host, id: "notification-form-disposition", text: "Answered", inScroll: true)
+                _ = try element(in: host, id: "notification-form-disposition", text: "Answered", inScroll: true,
+                                excluding: "notification-form-confirm")
                 _ = try element(in: host, id: "notification-form-answer", text: label, inScroll: true)
             }
-            guard sent.withLock({ $0 == [action] }) else { throw failure("Expected one decision") }
-            paths += [review.path, done.path]
+            guard sent.withLock({ $0 == (answeredElsewhere ? [] : [action]) }) else { throw failure("Unexpected local answer") }
+            if !answeredElsewhere { paths.append(review.path) }
+            paths.append(done.path)
         }
         return paths
     }

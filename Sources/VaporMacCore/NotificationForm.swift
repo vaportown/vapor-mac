@@ -9,6 +9,9 @@ import CryptoKit
 /// A local person can read the host's bounded list. A paired phone receives one
 /// previously approved notification and has no list operation.
 public struct NotificationFormAccess: Sendable {
+    package typealias Changes = @MainActor @Sendable (String?) -> AsyncStream<Void>
+    private var changes: Changes?
+    private var visit: UUID?
     private let receiptKey: @Sendable (Data) -> String
     public let host: String
     /// Stable for one authenticated connection or exact paired grant generation.
@@ -72,7 +75,7 @@ public struct NotificationFormAccess: Sendable {
             guard !Task.isCancelled, await isCurrent() else { throw CancellationError() }
             return record
         }
-        return Self(host: host, mountID: mountID, surface: surface, receiptKey: receiptKey,
+        var scoped = Self(host: host, mountID: mountID, surface: surface, receiptKey: receiptKey,
                     show: current, answer: { id, submission in
             let fresh = try await current(id)
             guard fresh.updated == submission.seen_updated, submission.matchesApproval(fresh),
@@ -80,6 +83,45 @@ public struct NotificationFormAccess: Sendable {
                   !Task.isCancelled, await isCurrent() else { throw CocoaError(.fileReadCorruptFile) }
             return try verify(await base.answer(id, submission))
         })
+        if let changes {
+            scoped.visit = visit
+            scoped.changes = { _ in changes(item.id) }
+        }
+        return scoped
+    }
+
+    /// Replacing a local reader remounts its view without changing the
+    /// receipt key for a submitted answer. A paired grant has no list.
+    package func observing(_ visit: UUID, changes: @escaping Changes) -> Self {
+        guard surface == "mac", list != nil else { return self }
+        var local = self
+        local.visit = visit
+        local.changes = changes
+        return local
+    }
+
+    package func readerIdentity(for id: String) -> [Data] {
+        guard let visit else { return identity(for: id) }
+        return identity(for: id) + [Data(visit.uuidString.utf8)]
+    }
+
+    /// Seed the cursor before the first read so a change during that read
+    /// cannot be lost. A failed read falls back to the previous cadence.
+    @MainActor package func follow(_ id: String? = nil, read: @MainActor () async -> Bool) async {
+        while !Task.isCancelled {
+            if let changes {
+                var retry = false
+                for await _ in changes(id) {
+                    guard !Task.isCancelled else { return }
+                    if !(await read()) { retry = true; break }
+                }
+                if !retry { return }
+            } else {
+                _ = await read()
+            }
+            // Older readers and interrupted local reads keep the previous cadence.
+            do { try await Task.sleep(for: .seconds(5)) } catch { return }
+        }
     }
 
     public func identity(for id: String) -> [Data] {
@@ -171,6 +213,24 @@ public struct NotificationFormRecord: Decodable, Sendable {
         public let actions: [Action]
         public let answer_path: String
         public let expires: String?
+        fileprivate let deadline: Date?
+
+        private enum CodingKeys: String, CodingKey { case answer, actions, answer_path, expires }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            answer = try fields.decodeIfPresent(Answer.self, forKey: .answer)
+            actions = try fields.decode([Action].self, forKey: .actions)
+            answer_path = try fields.decode(String.self, forKey: .answer_path)
+            expires = try fields.decodeIfPresent(String.self, forKey: .expires)
+            // Keep the original bytes for receipts. Parse once for this record,
+            // then compare the deadline with the current time on every use.
+            deadline = expires.flatMap { value in
+                let formatter = ISO8601DateFormatter()
+                formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+                return formatter.date(from: value)
+            }
+        }
     }
     public struct Resolution: Decodable, Sendable {
         public let reason: String
@@ -202,13 +262,13 @@ public struct NotificationFormRecord: Decodable, Sendable {
     public let resolution: Resolution?
     public let snoozed_until: String?
 
+    package var answerDeadline: Date? { request?.deadline }
+
     public func actions(for surface: String, now: Date = Date()) -> [Request.Action] {
         guard state != .resolved, resolution == nil, let request, request.answer_path == "mailbox",
               ["mac", "ios"].contains(surface), request.actions.count <= 8 else { return [] }
-        if let deadline = request.expires {
-            let formatter = ISO8601DateFormatter()
-            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            guard let expiration = formatter.date(from: deadline), expiration > now else { return [] }
+        if request.expires != nil {
+            guard let expiration = answerDeadline, expiration > now else { return [] }
         }
         return request.actions.filter { action in
             let surfaces = action.surfaces ?? []

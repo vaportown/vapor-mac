@@ -86,6 +86,7 @@ final class PoolStore {
     let openCodeHandoff = OpenCodeHandoff()
     @ObservationIgnored weak var chapterAccess: SharedChapterAccess?
     let sessionRequests = SessionRequestList()
+    let notificationChanges = NotificationChanges()
     let sessionInputs: SessionInputs
     let sessionBrowser = SessionBrowserStore()
 
@@ -425,6 +426,7 @@ final class PoolStore {
     }
 
     private func refreshSessionApprovalHost() {
+        notificationChanges.checkAccess()
         if let chapterAccess {
             if confirmedApprovalHost == nil || daemonFeatures?.features.contains("history-chapters-v1") != true {
                 chapterAccess.revoke()
@@ -3254,6 +3256,7 @@ final class PoolStore {
     /// An automatic socket retry during a local reset repair keeps the same connection.
     @ObservationIgnored private(set) var connectionGeneration: UInt64 = 0 {
         didSet {
+            notificationChanges.checkAccess()
             VaporAppCoreBridge.shared.discardSessionProjections()
             menuToolVisit &+= 1
             windowToolVisit &+= 1

@@ -4,6 +4,28 @@
 import SwiftUI
 import VaporMacCore
 
+/// A relative sleep can end early after a clock correction. Invalidate that
+/// wakeup and compare against wall time before closing the current review.
+struct NotificationFormClock {
+    struct Wake: Equatable {
+        let deadline: Date
+        fileprivate let revision: UInt
+    }
+    private var revision: UInt = 0
+    private(set) var elapsed: Date?
+
+    func wake(for deadline: Date?) -> Wake? {
+        guard let deadline, deadline != elapsed else { return nil }
+        return Wake(deadline: deadline, revision: revision)
+    }
+
+    mutating func check(_ wake: Wake, at now: Date) {
+        guard wake.revision == revision else { return }
+        revision &+= 1
+        if wake.deadline <= now { elapsed = wake.deadline }
+    }
+}
+
 /// One stable request, from an already authorized person client or paired reader.
 @MainActor
 public struct NotificationFormView: View {
@@ -15,7 +37,7 @@ public struct NotificationFormView: View {
     }
     public var body: some View {
         NotificationFormContent(access: access, id: id)
-            .id(access.identity(for: id))
+            .id(access.readerIdentity(for: id))
     }
 }
 
@@ -26,6 +48,7 @@ private struct NotificationFormContent: View {
     @Environment(\.scenePhase) private var scene
     @State private var display = NotificationFormDisplay()
     @State private var refresh = UUID()
+    @State private var clock = NotificationFormClock()
     @State private var answerTask: Task<Void, Never>?
     @State private var scroll = VaporScrollController()
 
@@ -34,7 +57,7 @@ private struct NotificationFormContent: View {
         Button("Retry") { refresh = UUID() }.accessibilityIdentifier("notification-form-refresh")
     }
 
-    private var content: some View {
+    private func content(answerClosed: Bool) -> some View {
         VaporSmoothScrollView(controller: scroll) {
             VStack(alignment: .leading, spacing: 10) {
                 if let record = display.record {
@@ -60,6 +83,9 @@ private struct NotificationFormContent: View {
                         if let answer = resolution.answerLabel {
                             Text(verbatim: answer).accessibilityIdentifier("notification-form-answer")
                         }
+                    } else if answerClosed {
+                        Text("The time to answer has passed.").font(VaporFont.reading(13))
+                            .accessibilityIdentifier("notification-form-closed")
                     } else if display.phase == .current || display.phase == .unavailable || display.phase == .reading {
                         let current = display.phase == .current && scene != .background
                         NotificationAnswerControls(subject: access.subject, record: record, current: current) { input in
@@ -80,6 +106,7 @@ private struct NotificationFormContent: View {
                 case .unconfirmed:
                     Text("Answer unconfirmed. Check the host for its recorded answer.").font(VaporFont.reading(13))
                     retry
+                case .retryAvailable where answerClosed: EmptyView()
                 case .retryAvailable:
                     Text("The host still has this question open.").font(VaporFont.reading(13))
                     Button("Retry the same answer") { answerTask = Task { await display.retry(id, access: access) } }
@@ -91,6 +118,9 @@ private struct NotificationFormContent: View {
     }
 
     var body: some View {
+        let deadline = access.surface == "mac" && display.record?.resolution == nil ? display.record?.answerDeadline : nil
+        let wake = scene == .background ? nil : clock.wake(for: deadline)
+        let answerClosed = display.phase != .submitting && deadline.map { clock.elapsed == $0 || $0 <= .now } == true
         VStack(spacing: 0) {
             if interrupted {
                 HStack {
@@ -99,17 +129,34 @@ private struct NotificationFormContent: View {
                     retry
                 }.padding(.horizontal, 12).padding(.top, 8)
             }
-            content
+            content(answerClosed: answerClosed)
         }
         .background(VaporTheme.panelBg).foregroundStyle(VaporTheme.ink)
         .font(VaporFont.regular(14))
         .buttonStyle(VaporActionButtonStyle())
+        // Retire a timed choice even if the host has not yet reported its
+        // result. Only a fresh authorized read can say how the request ended.
+        .task(id: wake) {
+            guard let wake else { return }
+            let delay = wake.deadline.timeIntervalSinceNow
+            if delay > 0 {
+                do { try await Task.sleep(for: .seconds(min(delay, 86_400))) } catch { return }
+            }
+            guard !Task.isCancelled else { return }
+            clock.check(wake, at: .now)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange).receive(on: RunLoop.main)) { _ in
+            if let wake { clock.check(wake, at: .now) }
+        }
         .task(id: refresh) {
             guard scene != .background else { return }
-            await display.read(id, access: access, refreshing: access.surface == "mac")
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .seconds(5)) } catch { return }
-                await display.read(id, access: access, refreshing: true)
+            var refreshing = access.surface == "mac"
+            await access.follow(id) {
+                if display.phase == .submitting { await answerTask?.value }
+                guard !Task.isCancelled else { return false }
+                await display.read(id, access: access, refreshing: refreshing)
+                refreshing = true
+                return display.phase != .unavailable && display.phase != .unconfirmed
             }
         }
         .onChange(of: scene) { _, phase in

@@ -1572,6 +1572,20 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.session-peer-answer": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/read-session-chapters/steps/19/image",
+      "value": "session-answer-320.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.session-peer-action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/read-session-chapters/steps/19/action",
+      "value": "Send the local answer before another device responds.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
+    },
     "replay.mac-turn-image-action": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/mac-turn-image/steps/1/action",

@@ -24,60 +24,90 @@ final class SessionRequestList {
     }
 
     private var identity: [Data]?
-    @ObservationIgnored private var fetching = false
-    @ObservationIgnored private var last: ContinuousClock.Instant?
-    @ObservationIgnored private var readers = 0
+    @ObservationIgnored private var worker: Task<Void, Never>?
+    @ObservationIgnored private var readers: [UUID: AsyncStream<Void>.Continuation] = [:]
 
     func questions(_ task: TaskRecord, access: NotificationFormAccess) -> [Item] {
-        guard SessionIdentity.same(task.hostId, access.host), identity == access.identity(for: ""),
+        guard SessionIdentity.same(task.hostId, access.host), identity == access.readerIdentity(for: ""),
               task.state.isActive else { return [] }
         return self[row: Data(task.id.utf8)]
     }
 
     func watch(_ access: NotificationFormAccess) async {
-        guard let list = access.list else { return }
-        readers += 1
-        defer {
-            readers -= 1
-            if readers == 0 { publish([:]); identity = nil; last = nil }
+        guard let list = access.list, !Task.isCancelled else { return }
+        let key = access.readerIdentity(for: "")
+        if identity != key {
+            stop()
+            identity = key
         }
-        let key = access.identity(for: "")
-        while !Task.isCancelled {
-            if !fetching, identity != key || (last.map({ $0.duration(to: .now) >= .seconds(5) }) ?? true) {
-                fetching = true
-                defer { fetching = false }
-                var index: [Data: [Item]] = [:]
-                var cursor: String?
-                var seen = Set<String>()
-                do {
-                    repeat {
-                        try Task.checkCancellation()
-                        let page = try await list(cursor)
-                        for row in page.items {
-                            guard seen.insert(row.id).inserted, NotificationFormRecord.validID(row.id) else {
-                                throw CocoaError(.fileReadCorruptFile)
-                            }
-                            if let id = row.session_id { index[Data(id.utf8), default: []].append(row) }
-                        }
-                        cursor = page.next_before
-                        if let cursor, cursor != page.items.last?.id { throw CocoaError(.fileReadCorruptFile) }
-                    } while cursor != nil
-                } catch { index = [:] }
-                guard !Task.isCancelled else { return }
-                if identity != key { identity = key }
-                publish(index)
-                last = .now
+        let id = UUID()
+        let (lifetime, end) = AsyncStream<Void>.makeStream()
+        readers[id] = end
+        if worker == nil {
+            // The list belongs to all foreground views. Closing the first one
+            // must not cancel the initial read or drop a change during it.
+            worker = Task {
+                await access.follow { await self.refresh(list) }
+                if !Task.isCancelled { self.stop() }
             }
-            do { try await Task.sleep(for: .seconds(5)) } catch { return }
         }
+        // An identity change finishes all readers. A disappearing view
+        // cancels just its own stream, even while the worker is reading.
+        for await _ in lifetime {}
+        if readers.removeValue(forKey: id) != nil && readers.isEmpty { stop() }
+    }
+
+    private func refresh(_ list: @Sendable (String?) async throws -> NotificationFormList) async -> Bool {
+        var index: [Data: [Item]] = [:]
+        var cursor: String?
+        var seen = Set<String>()
+        do {
+            repeat {
+                try Task.checkCancellation()
+                let page = try await list(cursor)
+                for row in page.items {
+                    guard seen.insert(row.id).inserted, NotificationFormRecord.validID(row.id) else {
+                        throw CocoaError(.fileReadCorruptFile)
+                    }
+                    if let id = row.session_id { index[Data(id.utf8), default: []].append(row) }
+                }
+                cursor = page.next_before
+                if let cursor, cursor != page.items.last?.id { throw CocoaError(.fileReadCorruptFile) }
+            } while cursor != nil
+            try Task.checkCancellation()
+            publish(index)
+            return true
+        } catch {
+            if !Task.isCancelled { publish([:]) }
+            return false
+        }
+    }
+
+    func stop() {
+        worker?.cancel()
+        worker = nil
+        for reader in readers.values { reader.finish() }
+        readers.removeAll()
+        publish([:])
+        identity = nil
     }
 }
 
 extension View {
     @MainActor
     func sessionRequestUpdates(_ store: PoolStore, visible: Bool) -> some View {
-        let access = visible && store.confirmedApprovalHost != nil ? store.notificationForms : nil
-        return task(id: access?.identity(for: String(store.sessionApprovalRevision))) {
+        modifier(SessionRequestUpdates(store: store, visible: visible))
+    }
+}
+
+private struct SessionRequestUpdates: ViewModifier {
+    let store: PoolStore
+    let visible: Bool
+    @Environment(\.scenePhase) private var scene
+
+    func body(content: Content) -> some View {
+        let access = visible && scene != .background && store.confirmedApprovalHost != nil ? store.notificationForms : nil
+        return content.task(id: access?.readerIdentity(for: String(store.sessionApprovalRevision))) {
             if let access { await store.sessionRequests.watch(access) }
         }
     }
