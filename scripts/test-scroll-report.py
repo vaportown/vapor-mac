@@ -313,6 +313,13 @@ class ReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mixed grid document"):
             report([sample, legacy])
 
+    def test_grid_cpu_must_fit_each_interval_even_when_total_cost_fits(self):
+        for stamp, at in (("mountedMs", .1), ("gridNarrowedMs", 1.1)):
+            sample = self.with_grid_document()
+            sample["sceneWindow"]["readerOpening"][stamp] = at
+            with self.subTest(stamp=stamp), self.assertRaisesRegex(ValueError, "grid document interval"):
+                report([sample])
+
     def test_grid_document_rejects_missing_events_and_inconsistent_costs(self):
         for event, stage, key, value in [
                 ("mount", "root", "calls", -1), ("mount", "root", "calls", True),

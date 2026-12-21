@@ -149,7 +149,8 @@ def check_grid_document(samples, trace, cpu):
     events = grid_events(trace)
     require(isinstance(samples, dict) and samples.keys() == {k for k, _ in events}, "grid document events")
     previous = {key: (0, 0) for key in GRID_WORK}
-    for event, _ in events:
+    last_time = last_total = 0
+    for event, at in events:
         sample = samples[event]
         require(isinstance(sample, dict) and sample.keys() == set(GRID_WORK), "grid document stages")
         for key, stage in sample.items():
@@ -159,8 +160,13 @@ def check_grid_document(samples, trace, cpu):
             require(type(calls) is int and calls >= before and type(cost) in (int, float) and math.isfinite(cost)
                     and cost >= elapsed and (calls > 0 or cost == 0), "grid document work")
             previous[key] = (calls, cost)
-        require(sample["layout"]["calls"] <= sample["fit"]["calls"] and
-                sum(stage["cpuMs"] for stage in sample.values()) <= cpu + 1e-6, "grid document totals")
+        total = sum(stage["cpuMs"] for stage in sample.values())
+        require(sample["layout"]["calls"] <= sample["fit"]["calls"] and total <= cpu + 1e-6,
+                "grid document totals")
+        # One thread, with nested work charged once. Allow 50 µs between
+        # reading the display clock and sampling the thread clock.
+        require(total - last_total <= at - last_time + .05, "grid document interval")
+        last_time, last_total = at, total
 
 
 def check_opening(view, ready):
