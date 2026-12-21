@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "Verified 95 journeys, 429 source paths, 45 replay commands and 681 image steps after integrating summary preferences. Confirmed the six new scene filenames against five explicit writes and the final offscreen render. A missing action broke the map. Adding or removing a checkpoint reopened journeys.replay and an unrelated note left it unchanged. Ran all 635 mutation cases.",
-    "fingerprint": "c8848f364487cac3c91aed7e024a522a43b9f710c53cb46e3b0cb169c4fe2a4f"
+    "evidence": "Mapped 95 journeys and 429 sources with vlint 0.9.3. Checked the six scene captures against five explicit writes and the final offscreen render. Verified that the iPhone larger-text expectation matches the dictation checkpoint in ComposerHistoryTests. Missing actions failed the map. Added or removed checkpoints reopened review separately, while a note left it unchanged.",
+    "fingerprint": "16702de411ee85879b61e994825bb79814a7a137bc0b67cde01b66995181b57b"
   },
   "mac.minimum": {
     "assessment": "supported",
