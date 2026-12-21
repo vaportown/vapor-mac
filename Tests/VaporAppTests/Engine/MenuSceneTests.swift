@@ -124,7 +124,8 @@ final class MenuSceneTests: XCTestCase {
             task: record, display: SessionDisplay(record), slots: EnvironmentValues().vaporSessionSlotProjection,
             detail: "Books", plainDetail: true, plainTitle: true, recent: [.file, .edit, .terminal]))
         // Force long labels in points independent of installed fonts.
-        for width: CGFloat in [36, 64, 112, 160, 248, 320] {
+        let widths: [CGFloat] = [36, 64, 112, 160, 248, 320]
+        for width in widths {
             let nodes = row.nodes(size: CGSize(width: width, height: 31)) { _, role in
                 role == .menuTitle ? 258 : 512
             }

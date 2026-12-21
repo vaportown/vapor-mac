@@ -509,8 +509,9 @@ private struct MenuSessionRow: View {
             let plain = !useStatus && !display.reportsLanding && !display.statusIsProse && !prompt
             if direction == .leftToRight, redaction.isEmpty,
                let row = VaporScene.CompactRow(task: task, display: display, slots: slots, detail: meta,
-                                                plainDetail: plain, plainTitle: !permission,
-                                                recent: recent.map(Self.toolIcon)) {
+                                                plainDetail: plain,
+                                                plainTitle: !permission && (recent.isEmpty || VaporFontRegistry.isRegularAvailable),
+                                                recent: recent.map { Self.toolIcon($0) }) {
                 VStack(alignment: .leading, spacing: 2) {
                     ZStack(alignment: .topLeading) {
                         MenuSceneSurface(row: row, offer: offer, frames: sceneFrames)

@@ -135,8 +135,7 @@ extension VaporScene {
                 // A plug-in supplied its own layout or action.
                 return nil
             }
-            if plainTitle, recent.isEmpty || VaporFontRegistry.isRegularAvailable,
-               case .defaultSlot = slots.node(.sessionRowTitle, task: task) {
+            if plainTitle, case .defaultSlot = slots.node(.sessionRowTitle, task: task) {
                 title = VaporMarkdownPreview.literalTitle(display.titleSource)
             } else { title = nil }
             progress = title != nil ? display.progress : nil
