@@ -76,11 +76,53 @@ final class MissionWireTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func testFuelStopEvidenceCanChangeWithoutChangingSettlementOrTheCheckpoint() throws {
+        var fields: [String: Any] = [
+            "id": "run", "mission_id": "guide", "started_at_secs": 30, "state": "measured",
+            "reserved_microfuel": 20, "launch_claimed": true, "estimated_settlement": false,
+            "actual_microfuel": 47, "price_basis": "closed/v1", "routes": [],
+            "checkpoint": ["result": "Index checked.", "next_wake": ["kind": "question", "question_id": "q-23"]]
+        ]
+        func read(_ flag: Any? = nil) throws -> MissionPass {
+            fields["fuel_stop_requested"] = flag
+            return try MissionWire.decode(MissionPass.self, from: JSONSerialization.data(withJSONObject: fields))
+        }
+
+        let absent = try read()
+        XCTAssertNil(absent.fuelStopRequested)
+        XCTAssertEqual(try read(NSNull()), absent)
+        let clear = try read(false)
+        let requested = try read(true)
+        XCTAssertEqual(clear.fuelStopRequested, false)
+        XCTAssertEqual(requested.fuelStopRequested, true)
+        XCTAssertNotEqual(requested, clear)
+        XCTAssertNotEqual(requested, absent)
+        XCTAssertEqual(requested.state, "measured")
+        XCTAssertEqual(requested.measuredMicrofuel, 47)
+        XCTAssertEqual(requested.reservedMicrofuel, 20)
+        XCTAssertEqual(requested.priceBasis, "closed/v1")
+        XCTAssertEqual(requested.checkpoint, absent.checkpoint)
+        XCTAssertEqual(requested.checkpoint?.nextWake.questionId, "q-23")
+
+        fields.removeValue(forKey: "checkpoint")
+        fields.removeValue(forKey: "actual_microfuel")
+        fields["estimated_settlement"] = true
+        fields["state"] = "estimated"
+        let estimate = try read(true)
+        XCTAssertTrue(estimate.estimatedSettlement)
+        XCTAssertNil(estimate.measuredMicrofuel)
+        XCTAssertNil(estimate.checkpoint)
+        for bad in ["true", 1, ["requested": true]] as [Any] {
+            XCTAssertThrowsError(try read(bad))
+        }
+    }
+
     func testRelativeFuelComparesOtherMeasuredPassesInTheRecentWindow() {
         func pass(_ id: String, _ amount: Int64?, estimated: Bool = false, basis: String? = "fixture-v1") -> MissionPass {
             MissionPass(id: id, missionId: "one", project: nil, workClass: nil, startedAtSecs: 1,
                         state: nil, retryAtSecs: nil, reservedMicrofuel: 900, launchClaimed: true,
-                        estimatedSettlement: estimated, actualMicrofuel: amount, priceBasis: basis, checkpoint: nil, routes: [])
+                        fuelStopRequested: nil, estimatedSettlement: estimated, actualMicrofuel: amount,
+                        priceBasis: basis, checkpoint: nil, routes: [])
         }
         let target = pass("target", 10)
         let recent = [pass("a", 0), pass("b", 10), pass("c", 10), pass("d", 20), pass("e", .max)]

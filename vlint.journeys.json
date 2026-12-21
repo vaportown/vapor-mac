@@ -937,10 +937,12 @@
         {"action": "Open the narrow grid.", "expect": "Sessions appear in one column, starting with Review session 0.", "image": "session-drop-narrow.png"},
         {"action": "Widen the window and scroll down eight rows.", "expect": "The grid shows four columns. Review session 41 sits below Review session 37.", "image": "session-drop-wide.png"},
         {"action": "Drag session 41 over session 37. The host replaces session 37 before release. Try again and let the host remove session 37 before release.", "expect": "Both drops leave the remaining sessions in order. Session 38 now occupies the old target.", "image": "session-drop-removed.png"},
-        {"action": "Start a new drag over session 38. Move to session 39 and release after its activity changes.", "expect": "Session 41 moves between sessions 38 and 39.", "image": "session-drop-moved.png"}
+        {"action": "Start a new drag over session 38. Move to session 39 and release after its activity changes.", "expect": "Session 41 moves between sessions 38 and 39.", "image": "session-drop-moved.png"},
+        {"action": "Select Projects and load three sessions from different projects.", "expect": "The first row shows Review pier, Review sky and Review ferry in that order.", "image": "session-drop-projects.png"},
+        {"action": "Reconnect after an empty list. Review ferry joins the Harbor project and Review lights starts there.", "expect": "All three original sessions keep their places. Review lights appears after Review ferry. The refresh sends nothing to Rex.", "image": "session-drop-reconnected.png"}
       ],
       "run": ["scripts/check-apple.sh", "debug", "VaporAppTests.SessionRenderTests/testSessionDropKeepsItsTargetWhenTheGridRefreshes"],
-      "sources": ["Sources/VaporApp/MainWindow/SessionGridView.swift", "Sources/VaporApp/SessionSummaryViewport.swift", "Tests/VaporAppTests/SessionRenderTests.swift"]
+      "sources": ["Sources/VaporApp/MainWindow/SessionGridView.swift", "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/MainWindow/RexGridRefresh.swift", "Sources/VaporMacCore/RexSessionGrid.swift", "Sources/VaporApp/SessionSummaryViewport.swift", "Tests/VaporAppTests/SessionRenderTests.swift", "Tests/VaporAppTests/RexGridRefreshTests.swift", "Tests/VaporMacCoreTests/RexSessionGridTests.swift"]
     },
     "move-missions": {
       "title": "Move a Mission after the previous target disappears",
@@ -1864,6 +1866,8 @@
         {"action": "Choose View shares on a paired Mac Studio that runs Vapor 0.7.0.", "expect": "The Mission stays open. The notice names the required host update and both commands you can run on Mac Studio. Earlier allocation weights are cleared.", "image": "53-mission-pool-update.png"},
         {"action": "Reopen the synth guide Mission after answering its Forum question on another device.", "expect": "The Mac shows Forum answer received, the preset Lantern and the negative fuel balance returned by the older host.", "image": "55-mission-answer-received.png"},
         {"action": "Read the Fuel gauges beside the six Mission passes.", "expect": "The high, tied and low measurements share a compact column. Their named gauges report percentiles 100, 30 and 0. A dash marks the older measurement, the estimate and the reservation.", "image": "56-mission-pass-fuel.png"},
+        {"action": "Check the running pass at 320 points after the host requests a fuel stop.", "expect": "The pass still says Running. With no checkpoint yet, the reader asks you to check the session and fuel balance. The saved result retains its Forum question.", "image": "mission-pass-stop-320.png"},
+        {"action": "At 420 points, compare the saved result with the pass whose session exited before recording a checkpoint.", "expect": "The host’s recovery instructions appear once with a manual return. The reader identifies the initial reservation and explains that the host may hold more. The other pass keeps its measured amount. No pass starts.", "image": "mission-pass-stop-420.png"},
         {"action": "Read the brief for the weekly build log.", "expect": "The last result opens as an excerpt. The Mission names the trigger and offers Wake, Pause, and Edit brief above the Markdown instructions.", "image": "57-mission-brief.png"},
         {"action": "Open the scheduled build check at 320 points.", "expect": "The two-hour schedule, next run, and latest summary fit above the controls. The meter shows 30 of 80 fuel with Budget closed.", "image": "mission-schedule.png"},
         {"action": "Open the local Mission’s latest summary at 320 points.", "expect": "The summary marker and the release question appear together with the original folded.", "image": "mission-summary.png"},

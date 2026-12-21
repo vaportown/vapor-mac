@@ -29,6 +29,10 @@ final class MissionReaderUpdateTests: XCTestCase {
             host.sizingOptions = []
             window.contentView = host
             host.frame = frame
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.mission.pass-amount.fuel-7",
+                                             text: "Estimated fuel  2")
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.mission.pass-amount.fuel-8",
+                                             text: "Reserved fuel  2")
             let ranks = [5: (6, 100), 2: (2, 30), 0: (1, 0)]
             var previous: NSRect?
             for index in [5, 2, 0, 6, 7, 8] {
@@ -56,6 +60,40 @@ final class MissionReaderUpdateTests: XCTestCase {
             }
         }
     }
+
+    // spec[verify mission.reader.latest]
+    func testFuelStopHistoryShowsTheCurrentStateAndOneRecoveryAtBothWidths() throws {
+        _ = NSApplication.shared
+        MarkdownLinkTests.registerCaptureFonts()
+        for width in [320, 420] {
+            let frame = NSRect(x: 0, y: 0, width: CGFloat(width), height: 680)
+            let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            defer { window.close() }
+            let host = NSHostingView(rootView: MissionJourneyView(.passStops)
+                .environment(\.accessibilityEnabled, true))
+            host.sizingOptions = []
+            window.contentView = host
+            host.frame = frame
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.mission.pass-state.running",
+                                             text: "Running · Fuel stop requested")
+            _ = try SnapshotRenderer.element(in: host, text: "No checkpoint yet. Check the session and fuel balance before waking this Mission.")
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.mission.pass-state.saved",
+                                             text: "Measured · Fuel stop requested")
+            _ = try SnapshotRenderer.element(in: host, text: "Read Forum question")
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.mission.pass-state.recovered",
+                                             text: "Estimated · Fuel stop requested")
+            _ = try SnapshotRenderer.element(in: host, text: "Next return  When you wake it")
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.mission.pass-amount.running",
+                                             text: "Initially reserved  2 Fuel")
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.mission.pass-amount.saved",
+                                             text: "Measured fuel  4.8")
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.mission.pass-amount.recovered",
+                                             text: "Initially reserved  2 Fuel")
+            _ = try SnapshotRenderer.element(in: host, text: "The host may hold more until the price is final.")
+            XCTAssertFalse(window.isVisible || window.isKeyWindow)
+        }
+    }
     #endif
 
     private func withReader(_ run: (MissionWorkspaceModel, MissionTestProtocol.Host) async throws -> Void) async throws {
@@ -76,14 +114,16 @@ final class MissionReaderUpdateTests: XCTestCase {
     // spec[verify mission.reader.latest]
     func testAQuietReadKeepsTheHistoryUntilAPassChanges() async throws {
         try await withReader { model, host in
-            func history(_ result: String, amount: Int = 40, observed: String = "first", cursor: Bool = true) throws {
+            func history(_ result: String, amount: Int = 40, observed: String = "first", cursor: Bool = true,
+                         stop: Bool? = nil) throws {
                 let route = ["provider": "codex", "requested_model": "test", "requested_effort": "low", "observed_model": observed]
-                let passes: [[String: Any]] = (0..<6).map { index in
+                var passes: [[String: Any]] = (0..<6).map { index in
                     ["id": "run-\(index)", "mission_id": "welcome", "started_at_secs": 30 - index, "reserved_microfuel": 50,
                      "launch_claimed": true, "estimated_settlement": false, "price_basis": "fixture", "routes": [route],
                      "actual_microfuel": index == 1 ? amount : 30 - index,
                      "checkpoint": ["next_wake": ["kind": "manual"], "result": result]]
                 }
+                if let stop { passes[0]["fuel_stop_requested"] = stop }
                 var page: [String: Any] = ["host": "studio", "passes": passes, "next_cursor": NSNull()]
                 if cursor { page["next_cursor"] = "run-5" }
                 host.history(try JSONSerialization.data(withJSONObject: page))
@@ -123,6 +163,23 @@ final class MissionReaderUpdateTests: XCTestCase {
             await model.refreshWhileReading()
             XCTAssertEqual(model.passes.first?.routes.first?.observedModel, "updated")
             XCTAssertEqual(host.passReadCount(), 6)
+            // Change only the request marker. Each refresh reads the pass list once.
+            let balance = model.current?.balanceMicrofuel
+            for stop: Bool? in [true, false, true, nil] {
+                let reads = host.passReadCount()
+                try history("Corrected", amount: 1, observed: "updated", stop: stop)
+                await model.refreshWhileReading()
+                XCTAssertEqual(host.passReadCount(), reads + 1)
+                let replacement = try XCTUnwrap(model.passes.first)
+                XCTAssertEqual(replacement.id, first.id)
+                XCTAssertEqual(replacement.fuelStopRequested, stop)
+                XCTAssertEqual(replacement.historyStatus, stop == true ? "Launch claimed · Fuel stop requested" : "Launch claimed")
+                XCTAssertNil(replacement.fuelStopReview)
+                XCTAssertEqual(replacement.checkpoint?.result, "Corrected")
+                XCTAssertEqual(model.current?.balanceMicrofuel, balance)
+                XCTAssertEqual(model.recentPassFuel.comparison(for: replacement).percentile, 1)
+                XCTAssertEqual(model.navigationRevision, position)
+            }
             // The checkpoint can carry a literal link. Preserve the spelling the host sent.
             for result in ["café", "cafe\u{301}"] {
                 try history(result)

@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "Mapped 95 journeys and 429 sources with vlint 0.9.3. Checked the six scene captures against five explicit writes and the final offscreen render. Verified that the iPhone larger-text expectation matches the dictation checkpoint in ComposerHistoryTests. Missing actions failed the map. Added or removed checkpoints reopened review separately, while a note left it unchanged.",
-    "fingerprint": "16702de411ee85879b61e994825bb79814a7a137bc0b67cde01b66995181b57b"
+    "evidence": "Mapped 95 journeys and 433 sources with vlint 0.9.3. Replayed the pinned journey map after combining edit-live-conversation, move-sessions and the Mission fuel-stop views. Verified every source and command, the six live window checkpoints, all gesture and recovery steps, and both Mission fuel additions. Confirmed a broken action and a changed image are caught. Offscreen hosted screenshots remain the visual checks.",
+    "fingerprint": "c617ed74de76bd4894ca8345affe915fd9673434f816b39aa5e23271ce391d2e"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -133,9 +133,9 @@
   },
   "session.archive": {
     "assessment": "supported",
-    "date": "2026-12-20",
-    "evidence": "Verified stop, working session visibility, host confirmation, menu and keyboard handling in 41 grid, 13 keyboard and 16 older-session cases. Checked the archive images, retry, continuation and Report 26 preview. The host, wrapper and capability checks precede the mark. At 864030d0 state/archive.rs requires pane ownership and confirmed closure or a missing closed task pane. Unarchive clears the mark without relaunch. Reviewed mark order, 24-row paging and host, filter and cursor retention.",
-    "fingerprint": "507aa64414e48ccc537d74d2ea8066562017e2b9bec380e85ce2e47a4bf7e18c"
+    "date": "2026-12-21",
+    "evidence": "Inspected MainWindowModel and SessionArchive on 9ec944fb. A move cannot run in Archive, and taking a snapshot only reads the managed connection and registered rows. Archiving still checks host identity and wrapper, offers to stop a working session, and waits for the host before changing its mark. Unarchive clears the mark without restarting a pane. The existing 24-row paging, filter retention and preview paths are unchanged.",
+    "fingerprint": "163ef20f0af80dee62e1af7d9c14ce03c4c49c6f6c0fab31411532d441c7a555"
   },
   "session.prompts": {
     "assessment": "supported",
