@@ -81,6 +81,11 @@ private struct SessionSceneViewport: NSViewRepresentable {
     }
 
     func updateNSView(_ host: SessionSceneClip, context: Context) {
+#if DEBUG
+        let meter = SessionGridMeasurement.active?.opening
+        let previous = meter?.begin(.configure)
+        defer { meter?.end(previous) }
+#endif
         let driver = context.coordinator
         driver.appearance(scheme: scheme, contrast: contrast)
         driver.configure(grid: grid, rows: rows, map: map, slots: slots, activity: activity, complete: complete)

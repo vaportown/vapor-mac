@@ -299,10 +299,53 @@ private struct SessionSummaryViewport: NSViewRepresentable {
 }
 
 #if DEBUG
+/// Only installed between a synthetic card press and the callback in which
+/// the editor first accepts input. Charge each CPU interval to the innermost
+/// scope. A display callback nested in AppKit splits the active scope too.
+@MainActor
+final class SessionOpenWork {
+    enum Stage: String {
+        case configure, viewport, card, gridBuild, gridApply, readerBuild, readerApply
+    }
+
+    struct Sample {
+        var calls: [String: Int] = [:]
+        var nanos: [String: UInt64] = [:]
+    }
+
+    private var totals = Sample()
+    private var active: Stage?
+    private var last: UInt64 = 0
+
+    private func accrue(to cpu: UInt64) {
+        if let active, cpu >= last { totals.nanos[active.rawValue, default: 0] += cpu - last }
+        last = cpu
+    }
+
+    func begin(_ stage: Stage, at cpu: UInt64 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) -> Stage? {
+        accrue(to: cpu)
+        let previous = active
+        active = stage
+        totals.calls[stage.rawValue, default: 0] += 1
+        return previous
+    }
+
+    func end(_ previous: Stage?, at cpu: UInt64 = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)) {
+        accrue(to: cpu)
+        active = previous
+    }
+
+    func sample(at cpu: UInt64) -> Sample {
+        accrue(to: cpu)
+        return totals
+    }
+}
+
 /// Active only during a synthetic session-list measurement.
 @MainActor
 final class SessionGridMeasurement {
     static var active: SessionGridMeasurement?
+    var opening: SessionOpenWork?
     var avatarMounts = 0
     var rebinds = 0
     var membershipScans = 0

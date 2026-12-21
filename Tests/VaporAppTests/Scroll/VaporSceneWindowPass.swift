@@ -46,6 +46,23 @@ final class VaporSceneWindowPass: NSObject {
     private var mountAt: Int?
     private var editedAt: Int?
     private var wheelAt: Int?
+#if DEBUG
+    private let counts = SessionGridMeasurement()
+    private let opening = SessionOpenWork()
+    private var firstCallback: SessionOpenWork.Sample?
+    private var mounted: SessionOpenWork.Sample?
+
+    private func stopTracing() {
+        if SessionGridMeasurement.active === counts { SessionGridMeasurement.active = nil }
+        counts.opening = nil
+    }
+
+    private func attribution(_ work: SessionOpenWork.Sample, _ cpu: Double) -> [String: Any] {
+        let total = Double(work.nanos.values.reduce(0, +)) / 1_000_000
+        return ["cpuMs": cpu, "stagesMs": work.nanos.mapValues { Double($0) / 1_000_000 },
+                "calls": work.calls, "otherMs": cpu - total]
+    }
+#endif
 
     fileprivate init(window: NSWindow, cadence: ScrollCadence) throws {
         let scene = try SnapshotRenderer.SceneFixture()
@@ -79,6 +96,9 @@ final class VaporSceneWindowPass: NSObject {
     }
 
     fileprivate func detach() {
+#if DEBUG
+        stopTracing()
+#endif
         host.window?.contentView = nil
         fixture.close()
     }
@@ -148,6 +168,15 @@ final class VaporSceneWindowPass: NSObject {
         }
         timings.sample(at: now, cpu: cpu)
         let index = timings.intervals.count
+#if DEBUG
+        if index == 0 {
+            guard SessionGridMeasurement.active == nil else { throw Failure.display }
+            counts.opening = opening
+            SessionGridMeasurement.active = counts
+        } else if index == 1 {
+            firstCallback = opening.sample(at: cpu)
+        }
+#endif
         if index > 0, model.selection != fixture.selected || model.panelSelection != fixture.selected {
             throw Failure.selection
         }
@@ -194,6 +223,10 @@ final class VaporSceneWindowPass: NSObject {
                 action.append("mount")
                 return
             }
+#if DEBUG
+            mounted = opening.sample(at: cpu)
+            stopTracing()
+#endif
             reader = panel
             editor = live
             mountAt = index
@@ -270,6 +303,18 @@ final class VaporSceneWindowPass: NSObject {
             "firstWheelIndex": wheelAt, "positions": positions, "clipLagIndices": clipLag,
             "measuredIntervalsMs": timings.intervals, "mainThreadMs": timings.mainThreadMs
         ]
+#if DEBUG
+        guard let firstCallback, let mounted, let firstCPU = timings.mainThreadMs.first else {
+            throw Failure.display
+        }
+        result["openWork"] = [
+            "firstCallback": attribution(firstCallback, firstCPU),
+            "throughEditor": attribution(mounted, timings.mainThreadMs.prefix(mountAt).reduce(0, +)),
+            "mappedFrames": counts.mappedFrames, "membershipScans": counts.membershipScans,
+            "cardBodies": counts.cellBodies, "mapControls": counts.mapControlsBodies,
+            "composerBodies": counts.composerBodies, "harnessStatus": counts.harnessStatusBodies
+        ] as [String: Any]
+#endif
         targets.add(to: &result)
         return result
     }
@@ -313,6 +358,24 @@ final class VaporSceneWindowPass: NSObject {
 
 @MainActor
 final class VaporSceneWindowPassTests: XCTestCase {
+#if DEBUG
+    func testNestedCardWorkIsChargedOnceAcrossTheDisplayBoundary() {
+        let work = SessionOpenWork()
+        let first = work.begin(.viewport, at: 30)
+        let grid = work.begin(.gridBuild, at: 60)
+        let card = work.begin(.card, at: 70)
+        let boundary = work.sample(at: 80)
+        work.end(card, at: 100)
+        work.end(grid, at: 120)
+        work.end(first, at: 145)
+        let throughEditor = work.sample(at: 160)
+        XCTAssertEqual(boundary.nanos, ["viewport": 30, "gridBuild": 10, "card": 10])
+        XCTAssertEqual(throughEditor.nanos, ["viewport": 55, "gridBuild": 30, "card": 30])
+        XCTAssertEqual(throughEditor.calls, ["viewport": 1, "gridBuild": 1, "card": 1])
+        XCTAssertEqual(throughEditor.calls, boundary.calls)
+    }
+#endif
+
     func testMountedReplyUsesOneRealInputOfferThroughTheSplitGridReversal() async throws {
         let app = NSApplication.shared
         let previous = app.activationPolicy()
@@ -330,6 +393,19 @@ final class VaporSceneWindowPassTests: XCTestCase {
         XCTAssertEqual(receipt["visibleThroughout"] as? Bool, false)
         XCTAssertEqual(receipt["deadlineStatus"] as? String, "unscored")
         XCTAssertTrue(JSONSerialization.isValidJSONObject(receipt))
+#if DEBUG
+        let opening = try XCTUnwrap(receipt["openWork"] as? [String: Any])
+        let ready = try XCTUnwrap(opening["throughEditor"] as? [String: Any])
+        let calls = try XCTUnwrap(ready["calls"] as? [String: Int])
+        XCTAssertGreaterThan(calls["readerApply"] ?? 0, 0)
+        XCTAssertGreaterThan(calls["gridApply"] ?? 0, 0)
+        let stages = try XCTUnwrap(ready["stagesMs"] as? [String: Double])
+        let accounted = try XCTUnwrap(ready["cpuMs"] as? Double)
+        let remainder = try XCTUnwrap(ready["otherMs"] as? Double)
+        XCTAssertGreaterThanOrEqual(remainder, -0.0001)
+        XCTAssertEqual(stages.values.reduce(0, +) + remainder, accounted, accuracy: 0.0001)
+        XCTAssertNil(SessionGridMeasurement.active)
+#endif
         XCTAssertFalse(window.isVisible || window.isKeyWindow)
     }
 }
