@@ -141,6 +141,12 @@ final class SessionEngineTests: XCTestCase {
                              try XCTUnwrap(items["response"]).rect.minX)
         let inspect = try target("reader.inspect", frame)
         XCTAssertEqual(engine.input(.activate(inspect)), .inspect(message))
+        message.hasWindowHeader = false
+        engine.show(message)
+        let full = try draw(engine)
+        XCTAssertEqual(full.nodes.first { $0.id == "chapter" }?.text, message.chapter)
+        XCTAssertEqual(full.nodes.first { $0.id == "response" }?.text, message.latest)
+        message.hasWindowHeader = true
         message.latest = ""
         engine.show(message)
         let fallback = try draw(engine)

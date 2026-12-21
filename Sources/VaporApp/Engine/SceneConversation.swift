@@ -164,7 +164,9 @@ extension VaporScene {
             }
             // A short result represents the latest exchange. The chapter is
             // context available in History, not another message by the agent.
-            let labeled = !data.speaker.isEmpty
+            // The main panel has a persistent window header and opens the full
+            // history in place. A standalone reader retains its whole chapter.
+            let labeled = data.hasWindowHeader && !data.speaker.isEmpty
             let hasAnswer = !data.latest.isEmpty
             let showChapter = !data.chapter.isEmpty && (!labeled || !hasAnswer) && data.chapter != data.latest
             let displayContext = showChapter ? data.chapter : ""
