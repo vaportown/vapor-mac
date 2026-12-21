@@ -108,9 +108,9 @@ final class SessionReaderDriver: SessionSurfaceDriver {
             return (reader, reader == nil ? nil : bindings.refreshKey())
         } onChange: { [weak self] in
             Task { @MainActor in
-                guard let self, generation == stamp else { return }
-                dirty = true
-                view?.requestFrame()
+                guard let self, self.generation == stamp else { return }
+                self.dirty = true
+                self.view?.requestFrame()
             }
         }
         engine.show(reader)
