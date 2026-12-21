@@ -257,6 +257,17 @@ func typeLetter(_ letter: String, in field: XCUIElement) {
     field.typeKey(XCUIKeyboardKey(rawValue: key), modifierFlags: key == letter ? [] : .shift)
 }
 
+// A synthesized hardware event can finish without editing a focused field.
+// After the initial capital use the visible lowercase keys, one tap each.
+@MainActor
+func tapLetter(_ letter: String, on keyboard: XCUIElement) {
+    let key = keyboard.keys[letter]
+    guard key.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
+        return XCTFail("Expected the \(letter) key on the tab editor’s keyboard.")
+    }
+    key.tap()
+}
+
 // Never retry a key, append a missing suffix or refocus after an interruption.
 @MainActor
 func enterPromptKeys(_ text: String, type: (String) -> Void, received: (String) -> Bool) -> Bool {

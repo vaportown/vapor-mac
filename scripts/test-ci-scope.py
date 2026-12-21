@@ -1788,7 +1788,8 @@ class CIScopeTests(unittest.TestCase):
         helper = source.split("private func enterReviewText(", 1)[1].split("\n    }", 1)[0]
         self.assertEqual(helper.count(".typeText("), 1)
         self.assertNotIn("while ", helper)
-        self.assertEqual(helper.count("typeLetter("), 2)
+        self.assertEqual(helper.count("typeLetter("), 1)
+        self.assertEqual(helper.count("tapLetter("), 1)
         self.assertEqual(helper.count("enterPromptKeys("), 1)
         self.assertEqual(helper.count("received("), 4)
         actions = ["UIContinuousPathIntroductionView", "keyboard.waitForExistence",
@@ -1796,7 +1797,7 @@ class CIScopeTests(unittest.TestCase):
                    "field.value as? String == expected", "toEqual: false", "typeLetter(first, in: field)",
                    "guard received(first)", "toEqual: true", "keyboard.exists", "hide.isHittable",
                    "field.value as? String == first", "enterPromptKeys(String(text.dropFirst())",
-                   "typeLetter($0, in: field)",
+                   "tapLetter($0, on: keyboard)",
                    "received(first + tail) && keyboard.exists && hide.exists && hide.isHittable && field.isHittable",
                    "field.typeText(text)", "complete = received(text)", "guard complete else",
                    "XCTAssertEqual(field.value as? String, text"]
@@ -1816,6 +1817,17 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("guidance.frame.height - height", checks)
         self.assertIn('checkpoint("ios-layout-name-focus"', checks)
         self.assertNotIn(".tap()", first.split("let keyboard =")[1] + remaining)
+
+    def test_tab_name_taps_only_the_named_software_key_once(self):
+        source = (ROOT / "ios/UITests/TapTarget.swift").read_text()
+        self.assertIn("func tapLetter(", source)
+        tap = source.split("func tapLetter(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("let key = keyboard.keys[letter]", tap)
+        self.assertIn(r"guard key.wait(for: \.isHittable, toEqual: true, timeout: 5) else", tap)
+        self.assertEqual(tap.count(".tap()"), 1)
+        self.assertLess(tap.index("guard key.wait("), tap.index("key.tap()"))
+        for fallback in (".typeKey(", ".typeText(", "coordinate(", "while ", "for "):
+            self.assertNotIn(fallback, tap)
 
     def test_debug_device_preview_does_not_use_simulator_only_helpers(self):
         # The simulator job compiles both the fixture and its caller. On a
@@ -2417,10 +2429,13 @@ class CIScopeTests(unittest.TestCase):
         tap = body.split("func tap(", 1)[1].split("\n        }", 1)[0]
         self.assertNotIn("app.swipe", body)
         self.assertNotIn(".tap()", tap)
-        self.assertIn('tapSheetTarget(button, in: app, identifier, briefPress: id == "confirm")', tap)
-        self.assertEqual(tap.count("tapSheetTarget("), 1)
-        for step in ("app.scrollViews.containing(.button", "revealTurnContent(", "button.isEnabled"):
-            self.assertLess(tap.index(step), tap.index("tapSheetTarget("))
+        self.assertNotIn("tapSheetTarget(", tap)
+        self.assertNotIn(".coordinate(", tap)
+        self.assertEqual(tap.count(".press("), 1)
+        for step in ("let button = app.buttons[identifier]", "app.scrollViews.containing(.button",
+                     "revealTurnContent(", "button.isEnabled", "assertSheetTarget(button, identifier)",
+                     "window.frame.contains(frame)", "app.state == .runningForeground"):
+            self.assertLess(tap.index(step), tap.index("button.press(forDuration: 0.15)"))
         self.assertIn('checkpoint("ios-turn-image-failed-', body)
         self.assertEqual(body.count('try tap("scan")'), 1)
         after = body.split('try tap("scan")', 1)[1].split('try review("sample")', 1)[0]

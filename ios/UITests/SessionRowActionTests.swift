@@ -1527,10 +1527,12 @@ final class SessionRowActionTests: XCTestCase {
             let button = app.buttons[identifier]
             let viewport = app.scrollViews.containing(.button, identifier: identifier).firstMatch
             guard app.state == .runningForeground, revealTurnContent(button, in: viewport, window: window),
-                  button.isEnabled else { throw failed(id) }
-            // A short tap on Open image left the confirmation untouched.
-            // Hold across input samples once, then require the image.
-            tapSheetTarget(button, in: app, identifier, briefPress: id == "confirm")
+                  let frame = assertSheetTarget(button, identifier), window.frame.contains(frame),
+                  app.state == .runningForeground, button.isEnabled else { throw failed(id) }
+            // Window-coordinate synthesis timed out even after Scan opened.
+            // Press the settled control once. Each caller checks the next
+            // screen before sending another action.
+            button.press(forDuration: 0.15)
         }
         func review(_ sample: String, label: String = "PNG from turn 5") throws {
             try tap(sample)
@@ -2085,7 +2087,7 @@ final class SessionRowActionTests: XCTestCase {
                 checkpoint("ios-layout-name-guidance", in: app)
                 return XCTFail("Expected the tab name guidance to stay in place during editing.", file: file, line: line)
             }
-            complete = enterPromptKeys(String(text.dropFirst()), type: { typeLetter($0, in: field) }) { tail in
+            complete = enterPromptKeys(String(text.dropFirst()), type: { tapLetter($0, on: keyboard) }) { tail in
                 received(first + tail) && keyboard.exists && hide.exists && hide.isHittable && field.isHittable
             }
         } else {
