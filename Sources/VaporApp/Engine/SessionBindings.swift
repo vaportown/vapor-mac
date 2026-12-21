@@ -343,7 +343,7 @@ final class SessionBindings {
         return needsRecovery(current, visit) ? nil : key(current, visit, editor)
     }
 
-    func refresh() async {
+    func refresh(onOffer: (() -> Void)? = nil) async {
         guard !Task.isCancelled, sending == nil, let current = current(handoff: true),
               let editor = current.editor, editor.sending == nil else { return }
         let visit = bind(current)
@@ -351,8 +351,11 @@ final class SessionBindings {
         if needsRecovery(current, visit) || (refreshed == read && editor.loading) { return }
         refreshed = read
         field = nil
-        let accepted = observeOfferRead.map { report in { report(visit.epoch) } }
-        await editor.read(in: current.task.state, onOffer: accepted) {
+        let report = observeOfferRead
+        await editor.read(in: current.task.state, onOffer: {
+            report?(visit.epoch)
+            onOffer?()
+        }) {
             guard self.panel?.epoch == visit.epoch, let live = self.current(handoff: true) else { return false }
             return live.source == current.source && live.task.state == current.task.state && live.editor === editor
         }
