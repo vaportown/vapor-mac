@@ -13,6 +13,8 @@ extension VaporScene {
         var project: String = ""
         var status: String = ""
         var detail: String = ""
+        var latestResult = ""
+        var hasProgress = false
         var needsYou: Bool = false
         var visual: Ornament?
         var state = ""

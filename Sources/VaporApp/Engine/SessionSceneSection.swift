@@ -24,7 +24,9 @@ struct SessionSceneSection: ViewModifier {
     @State private var complete = false
 
     func body(content: Content) -> some View {
-        if let grid, !grid.ids.isEmpty, !model.compatibilityFixture,
+        // spec[impl session.grid.topics]
+        // Mapped cells share their hover and outline with the named topic key.
+        if let grid, !grid.ids.isEmpty, map == nil, !model.compatibilityFixture,
            direction == .leftToRight, !accessibility, !voiceOver, !switchControl,
            !complete, !model.sessionsCovered, store.isMainWindowOpen {
             let index = Dictionary(grid.ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })

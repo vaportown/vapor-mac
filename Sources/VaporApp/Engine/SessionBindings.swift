@@ -74,9 +74,15 @@ final class SessionBindings {
             ?? Visit(source: source, epoch: next())
         cards[id] = (visit, target)
         let display = store.display(row)
+        // A question or pending preview can move the result to the second
+        // line. A pull request can occupy that same line on a later frame.
+        let latest = display.latestTurn.map(TaskPresentation.oneLine)
+            ?? display.replyExcerpt.map { SessionDisplay.Supplement.reply($0).text }
+            ?? ""
         return VaporScene.Card(id: id, epoch: visit.epoch, title: display.title, project: row.project,
                                status: display.progress ?? SessionMarkView.spokenState(TaskPresentation.mark(for: row)),
-                               detail: display.status ?? "", needsYou: row.needsYou)
+                               detail: display.status ?? "", latestResult: latest, hasProgress: display.progress != nil,
+                               needsYou: row.needsYou, supplement: display.supplement?.text ?? "")
     }
 
     func decoratedCard(_ row: TaskRecord, slots: VaporSessionSlotProjection,
@@ -91,7 +97,6 @@ final class SessionBindings {
         value.host = state.showsSessionHost ? state.hostName(for: row.hostId) ?? "" : ""
         let since = (row.needsYou ? row.attention?.sinceSecs : nil) ?? row.updatedAtSecs
         value.age = VaporTheme.relativeTime(since: since, nowSecs: activity?.displayTime(relativeTo: since) ?? store.nowSecs)
-        value.supplement = store.display(row).supplement?.text ?? ""
         value.slot = store.marks.slot(for: row.project)
         value.topic = map?.topic(for: row.hostIdentity)
         switch slots.node(.sessionRowLeadingVisual, task: row) {
