@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "Mapped 95 journeys and 433 sources with vlint 0.9.3. Replayed the pinned journey map after combining edit-live-conversation, move-sessions and the Mission fuel-stop views. Verified every source and command, the six live window checkpoints, all gesture and recovery steps, and both Mission fuel additions. Confirmed a broken action and a changed image are caught. Offscreen hosted screenshots remain the visual checks.",
-    "fingerprint": "c617ed74de76bd4894ca8345affe915fd9673434f816b39aa5e23271ce391d2e"
+    "evidence": "Mapped 95 journeys, 433 files, 45 replay commands and 685 image steps with vlint 0.9.3. Compared the two actual 2420×1580 hidden window captures at e1d59835 with the scene chrome and mounted timing pass. Checked that the two-line reply remains editable with Reply disabled, the disabled action cannot follow the corrected one-line edit and the prior editor cannot survive withdrawal. Traced the named synthetic inputs through a local empty Mission page and current login fixture. Missing actions and extra steps triggered review. Step notes left the receipt unchanged.",
+    "fingerprint": "28991e34bbcfdc4903a3e04bc62eba545940cb49d68d8f511fbf169d2f3c8098"
   },
   "mac.minimum": {
     "assessment": "supported",
