@@ -158,11 +158,25 @@ final class SessionSummaryCache {
         return values[id]
     }
 
+    // A corrected destination can compare equal under Unicode normalization.
+    // Compare the source of each actionable passage before skipping a publish.
+    // spec[impl markdown.source.utf8]
+    private static func unchanged(_ old: SessionSummary?, _ next: SessionSummary?) -> Bool {
+        guard old == next else { return false }
+        guard let old, let next else { return true }
+        return SessionIdentity.same(old.hostID, next.hostID)
+            && SessionIdentity.same(old.chapter.summary, next.chapter.summary)
+            && SessionIdentity.same(old.latest.exchangeID, next.latest.exchangeID)
+            && SessionIdentity.same(old.latest.summary, next.latest.summary)
+            && SessionIdentity.same(old.replyTurn?.exchangeID, next.replyTurn?.exchangeID)
+            && SessionIdentity.same(old.replyExcerpt, next.replyExcerpt)
+    }
+
     private var rows: [String: SessionSummary] {
         get { values }
         set {
             let readers = readers.allObjects
-            for id in Set(values.keys).union(newValue.keys) where values[id] != newValue[id] {
+            for id in Set(values.keys).union(newValue.keys) where !Self.unchanged(values[id], newValue[id]) {
                 for reader in readers where reader.taskID == id {
                     reader.replacing(values[id], with: newValue[id])
                 }
@@ -689,7 +703,9 @@ final class SessionSummaryCache {
                     }
                     self.observeMapRead(request, loaded)
                     if admitted != self.titles { self.titles = admitted }
-                    if updated != self.rows { self.rows = updated }
+                    // The setter compares the displayed bytes of each row.
+                    // Dictionary equality can hide a same-turn correction.
+                    self.rows = updated
                     self.scheduleExpiry()
                 }
                 // A partial failure can remove verified neighbors. Include

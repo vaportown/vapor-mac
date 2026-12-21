@@ -3,12 +3,66 @@
 
 import AppKit
 import SwiftUI
+import VaporMacCore
 import VaporUI
 import XCTest
 @testable import VaporApp
 
 @MainActor
 final class SessionReadingTests: XCTestCase {
+    // spec[verify markdown.source.utf8] spec[verify markdown.link.target-shown]
+    func testSameTurnCorrectionRevokesTheOldAddressBeforeTheNextFrame() throws {
+        let fixture = try ReaderScrollFixture()
+        let store = fixture.store
+        let task = fixture.tasks[0]
+        let features = DaemonFeatures(version: "fixture",
+            features: ["history-session-summaries-v2", "history-reply-excerpt-v1"], host: "studio")
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task], features: features, local: true))
+        let trail = try XCTUnwrap(request.tasks.first?.trailID)
+        let session = try XCTUnwrap(task.sessionId)
+        let url = "https://press.invalid/K"
+        let corrected = "https://press.invalid/\u{212a}"
+        XCTAssertEqual(url, corrected)
+        XCTAssertFalse(url.utf8.elementsEqual(corrected.utf8))
+        func summary(_ chapter: String, _ latest: String, reply: String?) throws -> SessionSummary {
+            var row: [String: Any] = [
+                "task_id": task.id, "session_id": session, "trail_session_id": trail, "source": "supplied_digests",
+                "chapter": ["first_turn": 1, "last_turn": 3, "summary": "Chapter \(chapter)"],
+                "latest_turn": ["turn": 3, "exchange_id": "e3", "summary": "Proof \(latest)"]
+            ]
+            if let reply {
+                row["pending_from"] = 4
+                row["reply_excerpt"] = ["turn": 4, "exchange_id": "e4", "summary": "Reply \(reply)"]
+            }
+            let data = try JSONSerialization.data(withJSONObject: ["host_id": request.hostID, "sessions": [row]])
+            return try XCTUnwrap(request.read(data).first)
+        }
+        let cache = store.summaries
+        let passages = SessionPassages()
+        var revision: UInt64 = 0
+        var reader = VaporScene.Reader(id: task.hostIdentity, epoch: 1, title: "Proof")
+        for preview in [false, true] {
+            let original = try summary(url, url, reply: preview ? url : nil)
+            cache.installFixture([original], store: store)
+            passages.update(&reader, from: cache.summary(task), in: cache) { revision += 1; return revision }
+            let chapter = try XCTUnwrap(reader.chapterText)
+            let answer = try XCTUnwrap(reader.responseText)
+            XCTAssertEqual(answer.runs.compactMap(\.address), [url])
+            XCTAssertTrue(passages.permits(answer, owner: 1, summary: cache.summary(task)))
+            let edit = try summary(url, preview ? url : corrected, reply: preview ? corrected : nil)
+            cache.installFixture([edit], store: store)
+            let current = try XCTUnwrap(cache.summary(task))
+            XCTAssertTrue((current.replyExcerpt ?? current.latest.summary).utf8.elementsEqual(
+                (preview ? "Reply \(corrected)" : "Proof \(corrected)").utf8))
+            XCTAssertFalse(passages.permits(answer, owner: 1, summary: current))
+            XCTAssertTrue(passages.permits(chapter, owner: 1, summary: current))
+            cache.installFixture([try summary(corrected, url, reply: preview ? url : nil)], store: store)
+            cache.installFixture([original], store: store)
+            XCTAssertFalse(passages.permits(chapter, owner: 1, summary: cache.summary(task)))
+            XCTAssertFalse(passages.permits(answer, owner: 1, summary: cache.summary(task)))
+        }
+    }
+
     // spec[verify markdown.core.one] spec[verify markdown.source.utf8]
     // spec[verify markdown.link.scheme-confirm] spec[verify markdown.budget.degrade]
     func testOnlySupportedProseRunsCanRequestReview() throws {
