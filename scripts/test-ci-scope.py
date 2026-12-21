@@ -1294,13 +1294,14 @@ class CIScopeTests(unittest.TestCase):
         source = (ROOT / "ios/UITests/PromptDraftRecoveryTests.swift").read_text()
         self.assertNotIn('app.buttons["Hide keyboard"].tap()', source)
         helper = source.split("private func dismissDraftKeyboard(", 1)[1].split("\n    }", 1)[0]
-        self.assertEqual(helper.count(".tap()"), 1)
-        self.assertNotIn("typeText", helper)
-        self.assertNotIn("prompt.tap()", helper)
+        self.assertEqual(helper.count("pressConfirmedButton("), 1)
+        self.assertNotRegex(helper, r"\btap\(|\.press\(|tapSheetTarget\(|\b(?:while|repeat)\b|sleep\(|typeText")
         steps = ['app.buttons["Hide keyboard"]', "app.keyboards.firstMatch", "hide.exists || keyboard.exists",
-                 "waitForToolbarButton(hide,", "hide.tap()", "keyboard.waitForNonExistence(",
-                 "hide.waitForNonExistence(", "app.state == .runningForeground", "prompt.exists",
-                 'prompt.value as? String == draft', 'capture("ios-draft-keyboard', "XCTFail("]
+                 "waitForToolbarButton(hide,", 'guard pressConfirmedButton(hide, in: app, "Hide keyboard", current:',
+                 "prompt.exists", "prompt.value as? String == draft",
+                 "keyboard.waitForNonExistence(timeout: 8)", "hide.waitForNonExistence(timeout: 5)",
+                 "app.state == .runningForeground", "prompt.exists", "prompt.value as? String == draft",
+                 "!keyboard.exists, !hide.exists", 'capture("ios-draft-keyboard', "XCTFail("]
         pos = -1
         for step in steps:
             pos = helper.index(step, pos + 1)

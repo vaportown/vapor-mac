@@ -112,7 +112,14 @@ final class PromptDraftRecoveryTests: XCTestCase {
         let keyboard = app.keyboards.firstMatch
         let prompt = app.textViews["vapor.compose.prompt"]
         if hide.exists || keyboard.exists, waitForToolbarButton(hide, in: app, timeout: 5), hide.exists {
-            hide.tap()
+            // A quick tap left the accessory open after the last keystroke.
+            // Confirm the draft at the settled button before one press.
+            guard pressConfirmedButton(hide, in: app, "Hide keyboard", current: {
+                prompt.exists && prompt.value as? String == draft
+            }) else {
+                capture("ios-draft-keyboard-target", in: app)
+                return
+            }
         }
         guard keyboard.waitForNonExistence(timeout: 8), hide.waitForNonExistence(timeout: 5),
               app.state == .runningForeground, prompt.exists, prompt.value as? String == draft,
