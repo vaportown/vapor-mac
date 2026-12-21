@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "Compared the stop guard with the late Apps capture in job 156420730940. Job 156431864958 passed all 32 process checks and 31 images. I inspected the four Apps screens and all six interval and six Notes images in job 156431864943. The schedule moved to the background and back, then confirmed one save. The compact input trace stopped at Pl in job 156431864969. Separate Debug simulator checks now cover exact prefixes and rapid native edits. All 40 synthetic prefix cases passed. Verified the registered commands and VLINT_WALK_DIR paths. Session windows, compact composer and all 210 iPhone checkpoints matched on iOS 17 and 26. On map fc4e8b87ffa3, vlint 0.9.3 map and map --summary passed. Version 2 and a missing action failed. An extra step and a note worked. Visible and iPhone checks stay on dedicated runners.",
-    "fingerprint": "ba62b7f43a72b0b26f8cf110391a8be801993b35fd95db30f8e61248ec61a979"
+    "evidence": "On map b4b719bd28e6, vlint 0.9.3 map and map --summary passed. Version 2 and a missing action failed. A note and an extra step worked. Compared documented runners and VLINT_WALK_DIR paths with the session windows, compact composer and 210 iPhone checkpoints in the iOS 17 and 26 test plans. Verified 36 offscreen images at 8d98fd01 and compared the same steps in b4ba98e4. All 31 Mission frames matched byte for byte. The five reader images kept the same request and actions with revised labels. Inspected the separate compact copy change and both new reply frames. Session review still requires a current, unique match with an unchanged pass and tab. No historical page access is granted. Simulator and visible tests stay on dedicated runners.",
+    "fingerprint": "d3e7e16afcb1b7c852b31c860d2b94d6c36d467c9d3a1b92a804a11839d00779"
   },
   "mac.minimum": {
     "assessment": "supported",

@@ -374,6 +374,8 @@ Apple builds resolve the immutable Rust XCFramework declared in `Package.swift`.
 
 ## Mission journeys
 
+Run the pinned `vlint walk mission-browser` offscreen on a Mac with full Xcode and Metal. For a cold checkout, build the fixtures first with `VAPOR_TEST_BUILD_JOBS=3 bash scripts/check-apple.sh debug VaporAppTests.MissionBrowserSessionTests`. The replay prohibits activation and uses synthetic inputs. Check the current session at 320 and 688 points. A document change, lost session or removed pin must stop the handoff. A pin by itself cannot identify a page from a previous Browser process.
+
 Replay `vlint walk keyboard-missions` on the offscreen Mac test runner with Xcode and Metal. The hidden window uses a synthetic host and prohibits activation. Compare the Mission highlight before and after Escape. Check that End and Home scroll to the last session and back. Return opens the Mission brief. The draft must survive all six steps.
 
 Run the pinned `vlint map` and `vlint walk missions` directly, like `main-window-sessions`. Run the iPhone equivalents in `ios-cloud-state-recovery` on the dedicated simulator runner.

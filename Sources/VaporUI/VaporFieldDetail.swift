@@ -586,6 +586,14 @@ public struct VaporFieldDetail<Detail: View>: View {
     }
 
     #if os(macOS)
+    private var missionModel: MissionWorkspaceModel?
+
+    func reviewingMission(_ model: MissionWorkspaceModel) -> Self {
+        var result = self
+        result.missionModel = model
+        return result
+    }
+
     private struct PanelRequest: Equatable {
         let subject: FieldSubject
         let record: FieldQuoteRecord
@@ -1000,6 +1008,12 @@ public struct VaporFieldDetail<Detail: View>: View {
         if let tab = reading.tab, tab.app != .forum {
             if tab.app == .browser, let browser {
                 browser(tab.target).id([tab.id, tab.target ?? ""])
+            } else if tab.app == .browser, let missionModel {
+                let visit = panelRequest
+                MissionBrowserReview(model: missionModel, page: reading, tab: tab) {
+                    scene == .active && visit != nil && panelRequest == visit && selectedReading === reading
+                }
+                .id([tab.id, tab.target ?? "", String(reading.tabs?.revision ?? 0)])
             } else if tab.app == .notes, let notes {
                 notePage(reading, tab: tab, source: notes)
             } else if tab.app == .links || tab.app == .music || tab.app == .files {

@@ -217,6 +217,7 @@ struct MissionPageView: View {
         }
             .recordNavigation(navigation)
             #if os(macOS)
+            .reviewingMission(model)
             .environment(\.vaporFieldRecord, subject == nil ? nil : model.current.map { .mission($0.revision) })
             #endif
             .modifier(MissionInputPreference(model: model, interrupted: interrupted))

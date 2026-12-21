@@ -1,0 +1,1 @@
+- Choose **Review current session** on a Mission’s Browser pin to open its active session in Vapor on this Mac. The pin can’t verify the original tab.

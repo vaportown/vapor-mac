@@ -1220,6 +1220,20 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.mission-browser": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/mission-browser/run/2",
+      "value": "VaporAppTests.MissionBrowserSessionTests/testMissing",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.mission-browser-removal": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/mission-browser/steps/5/image",
+      "value": "mission-browser-688-current.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.forum-images": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/forum-images/run/2",
