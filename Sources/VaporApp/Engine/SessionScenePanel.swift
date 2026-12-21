@@ -62,7 +62,13 @@ final class SessionReaderDriver: SessionSurfaceDriver {
 
     func show(_ id: String, route: @escaping (SessionScenePanel.Route) -> Void) {
         guard session == nil || session == id else { return }
-        session = id
+        if session == nil {
+            session = id
+            // The panel already has a destination at mount. Let the host
+            // check it while the window lays out, so a fast response can
+            // supply the first frame. The frame never waits on a slow host.
+            if model.panelSelection == id { updateOffer(bindings.refreshKey()) }
+        }
         self.route = route
         view?.setAccessibilityIdentifier("vapor.panel.body")
         view?.setAccessibilityLabel("Conversation")
@@ -94,7 +100,15 @@ final class SessionReaderDriver: SessionSurfaceDriver {
         offer = key
         guard let key else { return }
         read = Task { [weak self] in
-            guard let self, !Task.isCancelled, offer == key, bindings.refreshKey() == key else { return }
+            guard let self, !Task.isCancelled, offer == key else { return }
+            guard model.panelSelection == session, bindings.refreshKey() == key else {
+                // A cursor move can interrupt the read before the first
+                // observation. Leave the next visit free to try again.
+                offer = nil
+                dirty = true
+                view?.requestFrame()
+                return
+            }
             await bindings.refresh()
             guard !Task.isCancelled, offer == key else { return }
             dirty = true
