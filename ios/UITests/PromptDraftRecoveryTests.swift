@@ -51,8 +51,9 @@ final class PromptDraftRecoveryTests: XCTestCase {
             keyboardIntroduction.buttons["Continue"].tap()
         }
         if meeting {
-            // One cold run delivered only "s" and lost the keyboard. Confirm
-            // each edit before sending the next one to this same prompt.
+            // XCTest lost text-entry focus after the first letter even with
+            // the keyboard and its accessory present. Send one physical key
+            // per letter to this prompt and verify its effect before continuing.
             let keyboard = app.keyboards.firstMatch
             let hide = app.buttons["Hide keyboard"]
             guard keyboard.waitForExistence(timeout: 5), waitForToolbarButton(hide, in: app, timeout: 5) else {
@@ -60,9 +61,11 @@ final class PromptDraftRecoveryTests: XCTestCase {
                 XCTFail("Expected the keyboard and Hide keyboard before entering the meeting draft.")
                 return app
             }
-            let complete = enterPromptKeys(writing, type: { prompt.typeText($0) }) { prefix in
-                guard waitForPromptValue(prefix, in: prompt) else { return false }
-                return prefix == writing || (keyboard.exists && hide.exists)
+            let complete = enterPromptKeys(writing, type: { key in
+                prompt.typeKey(XCUIKeyboardKey(rawValue: key), modifierFlags: [])
+            }) { prefix in
+                guard waitForPromptValue(prefix, in: prompt), app.state == .runningForeground else { return false }
+                return prefix == writing || (keyboard.exists && hide.exists && hide.isHittable)
             }
             guard complete else {
                 capture("ios-meeting-key", in: app)

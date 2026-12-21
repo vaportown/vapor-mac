@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "On 5de8a38b, vlint 0.9.3 mapped the eight conversation checkpoints. I traced the hidden window from the grid to the link review, withdrawal and fresh reply. Disabling accessibility hid Open link at both 390 and 1,210 points. An isolated SwiftUI run exposed the enabled button and full address at both widths with the Debug fixture selected. The ordinary, unrelated and mirrored readers kept the full record. The Release probe kept the full record for every accessible reader. Mac CI runs the complete app replay. These checks do not measure display presentation.",
-    "fingerprint": "c3b0660ed2294ed99a8f3af0aeac1ef80e9dbdc4a5fc2f5abc6faf4e6c7690fd"
+    "evidence": "vlint 0.9.3 maps 95 journeys and rejects the version 2 control. The Home runner passes VLINT_WALK_DIR to the renderer. All eight scene filenames match the map. The 9eb611ce CI artifacts stop after scene-withdrawn. I traced the stale target from the approval change to the delayed card refresh. The replay now waits for that fresh target, presses once and checks selection. Both iOS simulator target typechecks passed. All 35 keyboard controls caught the intended interruptions or accepted the full prefix. The complete Home and simulator replays run in CI.",
+    "fingerprint": "2d9c8d535c4e1fff88a47ead0f693342f376ca7880d018c507fd3cabbb4b9579"
   },
   "mac.minimum": {
     "assessment": "supported",

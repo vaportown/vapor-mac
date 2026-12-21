@@ -57,14 +57,24 @@ extension SnapshotRenderer {
                 throw failure("No scene checkpoint for " + label)
             }
             let id = VaporScene.Card.key(fixture.selected)
-            @MainActor func open() throws {
+            @MainActor func open(after withdrawn: UInt64? = nil) throws {
                 var card: VaporSceneElement?
-                try wait("the pinned proof") { surfaces in
+                try wait(withdrawn == nil ? "the pinned proof" : "the restored proof on a fresh card") { surfaces in
                     let cells = surfaces.flatMap { $0.slots.values }.filter { $0.node.identifier.hasPrefix("vapor.grid.cell.") }
-                    card = surfaces.compactMap { $0.slots[id]?.element }.first
-                    return card != nil && !cells.isEmpty && cells.count < 120
+                    guard !cells.isEmpty, cells.count < 120, let slot = surfaces.compactMap({ $0.slots[id] }).first,
+                          let target = slot.node.target else { return false }
+                    // A visible card can still belong to the previous permission.
+                    // Wait for its replacement before attempting the one press.
+                    if let withdrawn, target.epoch == withdrawn || !slot.node.label.contains(fixture.latest) {
+                        return false
+                    }
+                    card = slot.element
+                    return card != nil
                 }
                 guard card?.accessibilityPerformPress() == true else { throw failure("No visible session to open.") }
+                guard model.selection == fixture.selected, model.panelSelection == fixture.selected else {
+                    throw failure("The pinned card did not open its session.")
+                }
             }
             @MainActor func reader() throws -> VaporSceneView {
                 var mounted: VaporSceneView?
@@ -169,12 +179,18 @@ extension SnapshotRenderer {
             try writePNG(root, to: files[4], size: size)
 
             model.request(.list(clearSelection: true), store: fixture.store)
-            try wait("the closed panel") { surfaces in
-                model.panelSelection == nil && surfaces.allSatisfy { $0.slots["reader"] == nil }
+            var withdrawn: UInt64?
+            try wait("the closed panel and deselected card") { surfaces in
+                guard model.panelSelection == nil, model.selection == nil,
+                      surfaces.allSatisfy({ $0.slots["reader"] == nil }),
+                      let slot = surfaces.compactMap({ $0.slots[id] }).first, !slot.node.selected else { return false }
+                withdrawn = slot.node.target?.epoch
+                return withdrawn != nil
             }
+            guard let withdrawn else { throw failure("Missing the withdrawn card.") }
             fixture.restore()
             try fixture.reply(2)
-            try open()
+            try open(after: withdrawn)
             let second = try reader()
             guard second !== first, second.editor?.textView !== field, !stale.accessibilityPerformPress(),
                   fixture.submissions.isEmpty else { throw failure("An earlier editor survived the new offer.") }

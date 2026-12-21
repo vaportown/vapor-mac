@@ -1265,14 +1265,17 @@ class CIScopeTests(unittest.TestCase):
         self.assertNotRegex(start, r"(?m)^\s*(while\s|repeat\s*\{|for\s+\w+\s+in\b)")
         steps = ("prompt.tap()", "keyboardIntroduction.waitForExistence", "if meeting {",
                  "keyboard.waitForExistence(timeout: 5)", "waitForToolbarButton(hide, in: app, timeout: 5)",
-                 "enterPromptKeys(writing", "prompt.typeText($0)", "waitForPromptValue(prefix, in: prompt)",
-                 "prefix == writing || (keyboard.exists && hide.exists)", "guard complete else",
+                 "enterPromptKeys(writing", "prompt.typeKey(XCUIKeyboardKey(rawValue: key), modifierFlags: [])",
+                 "waitForPromptValue(prefix, in: prompt)", "app.state == .runningForeground",
+                 "prefix == writing || (keyboard.exists && hide.exists && hide.isHittable)", "guard complete else",
                  'capture("ios-meeting-key", in: app)', "XCTFail(", "return app",
                  "} else {", "prompt.typeText(writing)", "checkTyping(writing, in: prompt")
         cursor = 0
         for step in steps:
             cursor = start.index(step, cursor) + len(step)
-        self.assertEqual(start.count("prompt.typeText("), 2)
+        self.assertEqual(start.count(".typeKey("), 1)
+        self.assertEqual(start.count(".typeText("), 1)
+        self.assertNotRegex(start, r"\.insertText\(|\.paste\(|\.press\(")
         self.assertIn("let app = newSession(meeting: true)", draft)
         helper = (ROOT / "ios/UITests/TapTarget.swift").read_text()
         value = helper.split("func waitForPromptValue(", 1)[1].split("\n}", 1)[0]

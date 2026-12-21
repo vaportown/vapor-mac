@@ -238,6 +238,39 @@ final class SessionBindingTests: XCTestCase {
         }
     }
 
+    // spec[verify session.grid.identity] spec[verify session.live.revocation]
+    func testRestoringInputRequiresANewCardForTheSameSession() async throws {
+        try await withPanel { bindings, store, model, host in
+            let task = row()
+            let initial = try XCTUnwrap(bindings.card(task))
+            XCTAssertTrue(bindings.select(initial))
+            await bindings.refresh()
+            XCTAssertTrue(bindings.edit(try XCTUnwrap(bindings.reader()), text: "Keep this draft"))
+            let before = try XCTUnwrap(bindings.reader())
+            XCTAssertEqual(before.composer?.canSubmit, true)
+            let features = store.daemonFeatures
+            store.daemonFeatures = .init(version: "fixture", features: ["history-session-summaries-v2"], host: "studio")
+            model.request(.list(clearSelection: true), store: store)
+            let withdrawn = try XCTUnwrap(bindings.card(task))
+            XCTAssertNotEqual(initial.epoch, withdrawn.epoch)
+            store.daemonFeatures = features
+            // Tap before the grid observes the restoration.
+            XCTAssertFalse(bindings.select(withdrawn))
+            XCTAssertNil(model.panelSelection)
+            let fresh = try XCTUnwrap(bindings.card(task))
+            XCTAssertNotEqual(fresh.epoch, withdrawn.epoch)
+            XCTAssertFalse(bindings.select(initial))
+            XCTAssertTrue(bindings.select(fresh))
+            XCTAssertEqual(model.panelSelection, task.hostIdentity)
+            XCTAssertFalse(bindings.submit(before))
+            XCTAssertNil(bindings.reader()?.composer)
+            await bindings.refresh()
+            XCTAssertEqual(bindings.reader()?.composer?.draft, "Keep this draft")
+            XCTAssertFalse(bindings.submit(before))
+            XCTAssertEqual(host.calls, ["read", "read"])
+        }
+    }
+
     func testInterruptedReadAndChangedOwnerWithdrawTheOffer() async throws {
         try await withPanel { bindings, store, model, host in
             model.select(row().hostIdentity, store: store)
