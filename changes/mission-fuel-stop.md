@@ -1,1 +1,0 @@
-- Mission pass history shows when a host requested a fuel stop, whether the pass is still running, and any checkpoint or recovery instructions.

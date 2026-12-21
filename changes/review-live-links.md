@@ -1,1 +1,0 @@
-- Select a link in a live conversation to check its full address before opening or copying it. The review closes if the reply changes or you lose access.

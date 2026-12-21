@@ -1,1 +1,0 @@
-Opening a session now checks its conversation immediately. Scrolling other sessions keeps the same read in progress. A timeout clears the previous reply and tries once more while you are looking at it.

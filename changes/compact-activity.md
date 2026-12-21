@@ -1,1 +1,0 @@
-- When the session has only activity to show, see which turn completed, failed or stopped. Counts appear only when there’s something to count.

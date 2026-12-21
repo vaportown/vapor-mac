@@ -2,6 +2,26 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.110
+
+- When you answer a request on another device, the Mac replaces your open review with the recorded answer as soon as it hears from the host. For timed requests, the Mac hides Send answer at the deadline while it waits for the host’s result.
+- When the session has only activity to show, see which turn completed, failed or stopped. Counts appear only when there’s something to count.
+- On iPhone, the dictation button makes room for the full instruction when you use Larger Text.
+- On iPhone, a timed question or permission request closes its answer form when time runs out, even while you’re reviewing a decision.
+- Sessions keep their places when a project changes or a Mac reconnects. With a compatible host, moving a card in Projects can move its pane and the neighbors it crossed. Starting a Mission keeps your existing Rex panes in order.
+- The latest reply can update its text and links without rebuilding the paragraph. An earlier link selection closes when the reply changes.
+- Keep your prompt and text selection while session activity changes in the menu bar. If a different session takes the row, Vapor closes the old actions.
+- Choose **Review current session** on a Mission’s Browser pin to open its active session in Vapor on this Mac. The pin can’t verify the original tab.
+- Mission pass history shows when a host requested a fuel stop, whether the pass is still running, and any checkpoint or recovery instructions.
+- If Vapor loses the reply while opening OpenCode, Welcome and General ask you to check Terminal before you try again. If setup opened, continue in that window.
+- Copy a plain request directly from its message in the Mac sidebar. Formatted and folded requests still offer the original text.
+- Opening a session now checks its conversation immediately. Scrolling other sessions keeps the same read in progress. A timeout clears the previous reply and tries once more while you are looking at it.
+- In an open session, see the reply you just sent above the next draft. A paperclip marks an attached browser selection or page. Dismiss the receipt without losing what you’re typing.
+- Read the latest response below its chapter in the Sessions sidebar. Reply sits inside the prompt, with corrections below it. Use Tab to reach History or move to the next control outside the conversation.
+- Select a link in a live conversation to check its full address before opening or copying it. The review closes if the reply changes or you lose access.
+- The Mac draws visible session cards and live conversations in a new display engine. Keep editing a reply as the conversation changes, and open the full session for history and other controls.
+- Summary settings show when a new conversation can qualify and explain each pause once. The local backup is labeled Ollama and states which app handles the text.
+
 ## 0.14.109
 
 - Close a side-by-side session immediately so the previous reply clears as the grid expands.
