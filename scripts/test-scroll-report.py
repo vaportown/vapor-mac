@@ -280,6 +280,60 @@ class ReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "reader opening times"):
             report([sample])
 
+    def with_grid_document(self):
+        sample = self.with_scenes()
+        window = sample["sceneWindow"]
+        window["readerOpening"] = dict(mountedMs=1, gridNarrowedMs=3, frameAppliedMs=5,
+                                       responseAppliedMs=6, offerReadMs=8, editorInstalledMs=10)
+        window["gridDocument"] = dict(
+            mount=dict(root=dict(calls=1, cpuMs=.2), fit=dict(calls=0, cpuMs=0), layout=dict(calls=0, cpuMs=0)),
+            narrow=dict(root=dict(calls=1, cpuMs=.3), fit=dict(calls=1, cpuMs=.4), layout=dict(calls=0, cpuMs=0)),
+            editor=dict(root=dict(calls=2, cpuMs=.6), fit=dict(calls=1, cpuMs=.5), layout=dict(calls=1, cpuMs=.7)))
+        return sample
+
+    def test_grid_costs_follow_the_reader_clock_and_stop_at_the_first_editable_frame(self):
+        sample = self.with_grid_document()
+        window = sample["sceneWindow"]
+        text = report([sample], isolated_release=True)
+        self.assertIn("| Isolated 1 | mount | 1.00 | 1 | 0.20 | 0 | 0.00 | 0 | 0.00 | 0.20 |", text)
+        self.assertIn("| Isolated 1 | narrow | 3.00 | 1 | 0.30 | 1 | 0.40 | 0 | 0.00 | 0.70 |", text)
+        self.assertIn("| Isolated 1 | editor | 10.00 | 2 | 0.60 | 1 | 0.50 | 1 | 0.70 | 1.80 |", text)
+        window["readerOpening"]["gridNarrowedMs"] = .5
+        work = window["gridDocument"]
+        work["narrow"], work["mount"] = work["mount"], work["narrow"]
+        text = report([sample])
+        self.assertLess(text.index("| Suite 1 | narrow |"), text.index("| Suite 1 | mount |"))
+        window["readerOpening"]["gridNarrowedMs"] = 11
+        del work["narrow"]
+        self.assertNotIn("| Suite 1 | narrow |", report([sample]))
+        del window["readerOpening"]["gridNarrowedMs"]
+        legacy = copy.deepcopy(sample)
+        del legacy["sceneWindow"]["gridDocument"]
+        self.assertNotIn("Grid document work", report([legacy]))
+        with self.assertRaisesRegex(ValueError, "mixed grid document"):
+            report([sample, legacy])
+
+    def test_grid_document_rejects_missing_events_and_inconsistent_costs(self):
+        for event, stage, key, value in [
+                ("mount", "root", "calls", -1), ("mount", "root", "calls", True),
+                ("mount", "fit", "cpuMs", .01), ("narrow", "root", "calls", 0),
+                ("narrow", "root", "cpuMs", .1), ("narrow", "fit", "cpuMs", float("nan")),
+                ("editor", "layout", "calls", 2), ("editor", "layout", "cpuMs", 3.1)]:
+            sample = self.with_grid_document()
+            sample["sceneWindow"]["gridDocument"][event][stage][key] = value
+            with self.subTest(event=event, stage=stage, key=key, value=value), \
+                    self.assertRaisesRegex(ValueError, "grid document"):
+                report([sample])
+        for path in (["readerOpening"], ["gridDocument", "narrow"], ["gridDocument", "editor", "fit"],
+                     ["gridDocument", "mount", "layout", "cpuMs"]):
+            sample = self.with_grid_document()
+            parent = sample["sceneWindow"]
+            for key in path[:-1]:
+                parent = parent[key]
+            del parent[path[-1]]
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "grid document"):
+                report([sample])
+
     def with_presentations(self):
         sample = self.with_scenes(60)
         # The same revision can be redrawn. Completion order can differ from request order.

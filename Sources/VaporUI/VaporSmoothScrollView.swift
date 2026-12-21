@@ -291,8 +291,20 @@ struct VaporScrollFade {
 public typealias VaporGPUClipView = VaporViewport.VaporGPUClipView
 public typealias VaporOverlayScroller = VaporViewport.VaporOverlayScroller
 
+enum VaporDocumentWork: String, CaseIterable {
+    case root, fit, layout
+}
+
+/// A display test can observe one scroll view without scheduling any layout.
+@MainActor
+protocol VaporDocumentObserver: AnyObject {
+    func begin(_ work: VaporDocumentWork)
+    func end()
+}
+
 /// Keep the app palette live when a person changes appearance.
 open class VaporOverlayScrollView: VaporViewport.VaporOverlayScrollView {
+    weak var documentObserver: (any VaporDocumentObserver)?
     public override var indicatorInk: NSColor { VaporTheme.inkNSColor }
 }
 
@@ -392,8 +404,11 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
     }
 
     func update(rootView: Content, scrollToTopTrigger: Int, environment: EnvironmentValues, keepsTopVisible: Bool) {
+        let observer = documentObserver
+        observer?.begin(.root)
         hostingController.rootView = VaporScrollDocument(content: rootView, relay: heightRelay, environment: environment,
                                                         keepsTopVisible: keepsTopVisible)
+        observer?.end()
         // The height relay invalidates the fit when rows grow or shrink.
         // A live status change can redraw in place at the same width.
 
@@ -454,9 +469,14 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
         measuredWidth = viewportWidth
         documentMeasurements += 1
 
+        let observer = documentObserver
+        observer?.begin(.fit)
         let fitted = hostingController.sizeThatFits(
             in: NSSize(width: viewportWidth, height: .greatestFiniteMagnitude)
         )
+        observer?.end()
+        observer?.begin(.layout)
+        defer { observer?.end() }
         let targetHeight = max(ceil(fitted.height), 1)
         let newSize = NSSize(width: viewportWidth, height: targetHeight)
 

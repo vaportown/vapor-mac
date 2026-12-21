@@ -7,6 +7,7 @@ import SwiftUI
 import VaporMacCore
 import XCTest
 @testable import VaporApp
+@testable import VaporUI
 
 /// Observe only the mounted surfaces the workload already visits. The reader
 /// may have drawn before its first visit. Record that boundary for each view.
@@ -123,6 +124,56 @@ private struct ReaderOpening {
     }
 }
 
+/// Synchronous hosting work on the clicked grid, split at the reader's own
+/// timestamps. Charge nested operations only to the innermost call.
+@MainActor
+private final class GridDocumentOpening: VaporDocumentObserver {
+    private struct Counter {
+        var calls = 0
+        var nanos: UInt64 = 0
+    }
+
+    private let clock: () -> UInt64
+    private var previous: UInt64 = 0
+    private var stack = [VaporDocumentWork]()
+    private var totals = Dictionary(uniqueKeysWithValues: VaporDocumentWork.allCases.map { ($0, Counter()) })
+    private var samples = [String: [VaporDocumentWork: Counter]]()
+
+    init(clock: @escaping () -> UInt64 = { clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) }) {
+        self.clock = clock
+    }
+
+    private func accrue() {
+        let cpu = clock()
+        if let stage = stack.last, cpu >= previous { totals[stage]?.nanos += cpu - previous }
+        previous = cpu
+    }
+
+    func begin(_ work: VaporDocumentWork) {
+        accrue()
+        stack.append(work)
+        totals[work]?.calls += 1
+    }
+
+    func end() {
+        accrue()
+        stack.removeLast()
+    }
+
+    func sample(_ event: String) {
+        accrue()
+        samples[event] = totals
+    }
+
+    var receipt: [String: [String: [String: Any]]] {
+        samples.mapValues { sample in
+            Dictionary(uniqueKeysWithValues: sample.map { stage, counter in
+                (stage.rawValue, ["calls": counter.calls, "cpuMs": Double(counter.nanos) / 1_000_000] as [String: Any])
+            })
+        }
+    }
+}
+
 /// Only the existing opt-in display job supplies a visible window. Never
 /// force a layout or a frame inside a timed display callback.
 @MainActor
@@ -165,7 +216,8 @@ final class VaporSceneWindowPass: NSObject {
     private var readerReady: (visit: UInt64, field: UInt64, at: Double)?
     private weak var observedDriver: SessionReaderDriver?
     private weak var observedEditor: VaporSceneEditor?
-    private weak var observedGrid: NSScrollView?
+    private weak var observedGrid: VaporOverlayScrollView?
+    private let gridDocument = GridDocumentOpening()
     private var gridWidth: CGFloat = 0
 #if DEBUG
     private let counts = SessionGridMeasurement()
@@ -225,6 +277,7 @@ final class VaporSceneWindowPass: NSObject {
         stopTracing()
 #endif
         model.observeReaderMount = nil
+        if observedGrid?.documentObserver === gridDocument { observedGrid?.documentObserver = nil }
         NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: observedGrid)
         presentations?.detach()
         host.window?.contentView = nil
@@ -235,6 +288,7 @@ final class VaporSceneWindowPass: NSObject {
     /// installing the text view and accessibility children, before presentation.
     private func observe(_ driver: SessionReaderDriver) {
         readerOpening.mount(at: CACurrentMediaTime())
+        gridDocument.sample("mount")
         observedDriver = driver
         guard let view = driver.view, let draw = view.onFrame else { return }
         driver.bindings.observeOfferRead = { [weak self] visit in
@@ -251,7 +305,17 @@ final class VaporSceneWindowPass: NSObject {
             var editor: UInt64?
             if let live = view.editor, live.target.session == target.session,
                live.target.epoch == current.composer?.epoch, live.textView.window === window, live.textView.isEditable {
-                if readerOpening.installed == nil { observedEditor = live }
+                if readerOpening.installed == nil {
+                    guard let observedGrid, observedGrid.window === window,
+                          observedGrid.documentObserver === gridDocument else {
+                        failure = Failure.display
+                        finished = true
+                        return
+                    }
+                    observedEditor = live
+                    gridDocument.sample("editor")
+                    observedGrid.documentObserver = nil
+                }
                 editor = live.target.epoch
             }
             readerOpening.applied(target.epoch, response: reply, editor: editor, at: now)
@@ -263,6 +327,7 @@ final class VaporSceneWindowPass: NSObject {
         guard readerOpening.start != nil, readerOpening.narrowed == nil,
               let grid = observedGrid, grid.frame.width > 0, grid.frame.width < gridWidth else { return }
         readerOpening.narrowed = CACurrentMediaTime()
+        if readerOpening.installed == nil { gridDocument.sample("narrow") }
         NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: grid)
     }
 
@@ -308,12 +373,11 @@ final class VaporSceneWindowPass: NSObject {
                 }
             }
         }
-        if let grid = view.enclosingScrollView {
-            observedGrid = grid
-            gridWidth = grid.frame.width
-            NotificationCenter.default.addObserver(self, selector: #selector(gridResized),
-                                                   name: NSView.frameDidChangeNotification, object: grid)
-        }
+        guard let grid = view.enclosingScrollView as? VaporOverlayScrollView else { return false }
+        observedGrid = grid
+        gridWidth = grid.frame.width
+        NotificationCenter.default.addObserver(self, selector: #selector(gridResized),
+                                               name: NSView.frameDidChangeNotification, object: grid)
         card = view
         return true
     }
@@ -380,9 +444,11 @@ final class VaporSceneWindowPass: NSObject {
         let move = targets.begin(at: now, target: target)
         defer { targets.finish(move, at: CACurrentMediaTime()) }
         if index == 0 {
-            guard let card, card.window === window else { throw Failure.selection }
+            guard let card, card.window === window, let observedGrid, card.enclosingScrollView === observedGrid,
+                  observedGrid.documentObserver == nil else { throw Failure.selection }
             presentations?.start = now
             readerOpening.start = now
+            observedGrid.documentObserver = gridDocument
             action.append("select")
             let start = CACurrentMediaTime()
             card.mouseDown(with: events[0])
@@ -484,7 +550,7 @@ final class VaporSceneWindowPass: NSObject {
             "activePulses": pulses, "hostReads": fixture.reads, "submissions": fixture.submissions.count,
             "selectionCostMs": selectionCost, "typingCostMs": inputCost, "replyCostMs": replyCost,
             "actions": action, "editorReadyIndex": mountAt, "draftRenderedIndex": editedAt,
-            "readerOpening": readerTimes,
+            "readerOpening": readerTimes, "gridDocument": gridDocument.receipt,
             "firstWheelIndex": wheelAt, "positions": positions, "clipLagIndices": clipLag,
             "measuredIntervalsMs": timings.intervals, "mainThreadMs": timings.mainThreadMs
         ]
@@ -554,6 +620,35 @@ final class VaporSceneWindowPass: NSObject {
 
 @MainActor
 final class VaporSceneWindowPassTests: XCTestCase {
+    func testGridDocumentChargesNestedWorkOnceAndSplitsActiveCallsAtMount() throws {
+        var tick: UInt64 = 0
+        let work = GridDocumentOpening {
+            tick += 1_000_000
+            return tick
+        }
+        work.begin(.root)
+        work.begin(.fit)
+        work.sample("mount")
+        work.end()
+        work.begin(.layout)
+        work.sample("narrow")
+        work.end()
+        work.end()
+        work.sample("editor")
+        work.begin(.root)
+        work.end()
+        let trace = work.receipt
+        XCTAssertEqual(trace["mount"]?["root"]?["cpuMs"] as? Double, 1)
+        XCTAssertEqual(trace["mount"]?["fit"]?["cpuMs"] as? Double, 1)
+        XCTAssertEqual(trace["mount"]?["layout"]?["calls"] as? Int, 0)
+        XCTAssertEqual(trace["narrow"]?["layout"]?["cpuMs"] as? Double, 1)
+        let editor = try XCTUnwrap(trace["editor"])
+        XCTAssertEqual(editor["root"]?["cpuMs"] as? Double, 3)
+        XCTAssertEqual(editor["fit"]?["cpuMs"] as? Double, 2)
+        XCTAssertEqual(editor["layout"]?["cpuMs"] as? Double, 2)
+        XCTAssertEqual(editor["root"]?["calls"] as? Int, 1)
+    }
+
     func testReaderOpeningRetainsFirstFrameAndRequiresTheCurrentVisitAndField() throws {
         var trace = ReaderOpening()
         trace.start = 10
@@ -675,6 +770,12 @@ final class VaporSceneWindowPassTests: XCTestCase {
         XCTAssertNotNil(times["offerReadMs"])
         XCTAssertNotNil(times["responseAppliedMs"])
         XCTAssertNotNil(times["editorInstalledMs"])
+        let samples = try XCTUnwrap(receipt["gridDocument"] as? [String: [String: [String: Any]]])
+        XCTAssertNotNil(samples["mount"])
+        let editor = try XCTUnwrap(samples["editor"])
+        for stage in VaporDocumentWork.allCases {
+            XCTAssertGreaterThan(try XCTUnwrap(editor[stage.rawValue]?["calls"] as? Int), 0)
+        }
         XCTAssertEqual(receipt["visibleThroughout"] as? Bool, false)
         XCTAssertEqual(receipt["presentationMeasured"] as? Bool, false)
         XCTAssertNil(receipt["presentations"])

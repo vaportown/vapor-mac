@@ -135,10 +135,37 @@ def window_rows(view, pairs):
 
 OUTCOMES = ("displayed", "dropped", "expired", "native")
 OPENING = ("mountedMs", "frameAppliedMs", "responseAppliedMs", "offerReadMs", "editorInstalledMs")
+GRID_WORK = ("root", "fit", "layout")
+
+
+def grid_events(trace):
+    events = {"mount": trace["mountedMs"], "editor": trace["editorInstalledMs"]}
+    if "gridNarrowedMs" in trace and trace["gridNarrowedMs"] <= events["editor"]:
+        events["narrow"] = trace["gridNarrowedMs"]
+    return sorted(events.items(), key=lambda item: item[1])
+
+
+def check_grid_document(samples, trace, cpu):
+    events = grid_events(trace)
+    require(isinstance(samples, dict) and samples.keys() == {k for k, _ in events}, "grid document events")
+    previous = {key: (0, 0) for key in GRID_WORK}
+    for event, _ in events:
+        sample = samples[event]
+        require(isinstance(sample, dict) and sample.keys() == set(GRID_WORK), "grid document stages")
+        for key, stage in sample.items():
+            require(isinstance(stage, dict) and stage.keys() == {"cpuMs", "calls"}, "grid document counters")
+            calls, cost = stage["calls"], stage["cpuMs"]
+            before, elapsed = previous[key]
+            require(type(calls) is int and calls >= before and type(cost) in (int, float) and math.isfinite(cost)
+                    and cost >= elapsed and (calls > 0 or cost == 0), "grid document work")
+            previous[key] = (calls, cost)
+        require(sample["layout"]["calls"] <= sample["fit"]["calls"] and
+                sum(stage["cpuMs"] for stage in sample.values()) <= cpu + 1e-6, "grid document totals")
 
 
 def check_opening(view, ready):
     if "readerOpening" not in view:
+        require("gridDocument" not in view, "grid document without reader opening")
         return
     trace = view["readerOpening"]
     end = sum(view["measuredIntervalsMs"][:ready])
@@ -148,6 +175,8 @@ def check_opening(view, ready):
     mounted, frame, response, offer, editor = (trace[key] for key in OPENING)
     require(mounted <= frame <= response and mounted <= offer <= editor and frame <= editor,
             "reader opening order")
+    if "gridDocument" in view:
+        check_grid_document(view["gridDocument"], trace, sum(view["mainThreadMs"][:ready]))
 
 
 def check_presentations(view):
@@ -459,6 +488,26 @@ def scene_summary(groups):
                 trace = sample["sceneWindow"]["readerOpening"]
                 values = [f"{trace[key]:.2f}" if key in trace else "n/a" for key in ("gridNarrowedMs", *OPENING)]
                 lines.append("| " + " | ".join([f"{group} {index}", *values]) + " |")
+    if any("gridDocument" in run["sceneWindow"] for run in runs):
+        require(all("gridDocument" in run["sceneWindow"] for run in runs), "mixed grid document coverage")
+        lines += ["", "### Grid document work while opening the reader", "",
+                  "Each row counts calls begun and main-thread CPU since selection on the clicked grid. "
+                  "Root replaces the hosted SwiftUI document. Fit measures its natural size. "
+                  "Layout places the document and lays out its subtree. Nested calls count CPU once. "
+                  "Sampling ends when the editor becomes editable.",
+                  "", "| Process | Event | Elapsed ms | Roots | Root CPU ms | Fits | Fit CPU ms | "
+                  "Layouts | Layout CPU ms | Grid document CPU ms |",
+                  "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+        for group, samples in groups:
+            for index, sample in enumerate(samples, 1):
+                view = sample["sceneWindow"]
+                for event, time in grid_events(view["readerOpening"]):
+                    work = view["gridDocument"][event]
+                    cells = [f"{group} {index}", event, f"{time:.2f}"]
+                    for key in GRID_WORK:
+                        cells.extend([str(work[key]["calls"]), f"{work[key]['cpuMs']:.2f}"])
+                    cells.append(f"{sum(stage['cpuMs'] for stage in work.values()):.2f}")
+                    lines.append("| " + " | ".join(cells) + " |")
     return lines
 
 
