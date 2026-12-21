@@ -67,7 +67,9 @@ class WindowReportTests(unittest.TestCase):
         # Launch each mode once for success and once for failure. Exercise the
         # same parser and file operations in process for the rest of the matrix.
         if cli:
-            result = subprocess.run([sys.executable, "-B", *argv], capture_output=True, timeout=5)
+            # Bound interpreter startup under contention separately from the
+            # recorded timing limits checked by the report.
+            result = subprocess.run([sys.executable, "-B", *argv], capture_output=True, timeout=20)
         else:
             out, err = io.StringIO(), io.StringIO()
             with patch.object(sys, "argv", argv), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):

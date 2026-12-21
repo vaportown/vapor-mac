@@ -2014,11 +2014,17 @@ class CIScopeTests(unittest.TestCase):
         self.assertLess(helper.index(".typeText("), helper.index("value == %@"))
         self.assertLess(helper.index("typeOnce(text)"), helper.index(".typeText("))
         self.assertLess(helper.index("keyboard.exists"), helper.index(".typeText("))
+        self.assertEqual(helper.count("tapLetter("), 1)
+        self.assertLess(helper.index("keyboard.exists"), helper.index("tapLetter("))
+        self.assertIn("if expected.count == 1 { tapLetter(piece, on: keyboard) } else { prompt.typeText(piece) }",
+                      " ".join(helper.split()))
         self.assertIn("prompt.value as? String == expected", helper)
+        self.assertIn("guard entered, prompt.value as? String == text", helper)
         parts = source.split("private func typeOnce(", 1)[1].split("\n    }", 1)[0]
         self.assertIn("String(text.prefix(1))", parts)
         self.assertIn("guard send(first, first) else { return false }", parts)
         self.assertIn("String(text.dropFirst())", parts)
+        self.assertIn("return rest.isEmpty || send(rest, text)", parts)
         self.assertNotRegex(parts, r"\b(?:for|while|repeat)\b")
 
     def test_cleanup_bounds_every_action_and_verifies_its_own_device_is_gone(self):
