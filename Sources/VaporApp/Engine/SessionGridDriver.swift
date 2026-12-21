@@ -213,7 +213,7 @@ final class SessionGridDriver: SessionSurfaceDriver {
             return !release
         }
         let local = view.convert(point, to: other)
-        guard other.visibleRect.contains(local), let target = other.scene?.hit(local),
+        guard other.acceptsScenePoint(local), let target = other.scene?.hit(local),
               let card = peer.engine.resolve(target), let slot = other.slots[target.id] else {
             _ = actions.hover(nil, frame: .zero, at: point)
             return !release

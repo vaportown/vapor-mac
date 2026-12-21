@@ -313,6 +313,12 @@ final class VaporSceneView: NSView {
     private func point(_ event: NSEvent) -> NSPoint { convert(event.locationInWindow, from: nil) }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    // A parent can allow drawing outside the view. Only the part inside
+    // both the viewport and this surface can accept a click or a drop.
+    func acceptsScenePoint(_ point: CGPoint) -> Bool {
+        bounds.contains(point) && visibleRect.contains(point)
+    }
+
     private func isLive(_ target: VaporScene.Target) -> Bool {
         guard let node = slots[target.id]?.node else { return false }
         return node.enabled && node.target == target
@@ -348,7 +354,7 @@ final class VaporSceneView: NSView {
     override func mouseMoved(with event: NSEvent) {
         guard onHover != nil, pressed == nil, dragging == nil, !selection.extending else { return }
         let at = point(event)
-        guard visibleRect.contains(at), let target = scene?.hit(at), isLive(target) else { clearHover(); return }
+        guard acceptsScenePoint(at), let target = scene?.hit(at), isLive(target) else { clearHover(); return }
         switch target.intent {
         case .select, .action("menu"):
             guard target != hoverTarget else { return }
@@ -375,7 +381,7 @@ final class VaporSceneView: NSView {
         cancelCapture()
         if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
         let at = point(event)
-        if bounds.contains(at), let front = scene?.nodes.last(where: {
+        if acceptsScenePoint(at), let front = scene?.nodes.last(where: {
             ($0.role != nil || $0.style == .panel) && $0.visibleRect.contains(at)
         }), front.role == .text, front.enabled, let layer = slots[front.id], layer.layout != nil {
             guard window?.makeFirstResponder(self) == true else { return }
@@ -383,7 +389,7 @@ final class VaporSceneView: NSView {
             return
         }
         selection.clear()
-        guard bounds.contains(at), let target = scene?.hit(at) else { return }
+        guard acceptsScenePoint(at), let target = scene?.hit(at) else { return }
         if editor?.target == target, let editor { window?.makeFirstResponder(editor.textView); return }
         window?.makeFirstResponder(self)
         pressed = target
@@ -410,7 +416,7 @@ final class VaporSceneView: NSView {
     /// An ellipsis is a separate keyboard button, but it still belongs to the
     /// card under the pointer for menus and drops. Only the same epoch counts.
     private func contextTarget(at point: CGPoint) -> VaporScene.Target? {
-        guard visibleRect.contains(point), let target = scene?.hit(point), isLive(target) else { return nil }
+        guard acceptsScenePoint(point), let target = scene?.hit(point), isLive(target) else { return nil }
         guard target.intent == .action("menu") else { return target }
         guard let id = target.session else { return nil }
         return scene?.nodes.last { node in
@@ -436,7 +442,7 @@ final class VaporSceneView: NSView {
         guard let onExternalDrag else { _ = onHoverDrop?(nil, .zero, at); return nil }
         // A disabled row, a reader panel or a covered control must never
         // deliver a drop through the local surface to another section.
-        let occupied = visibleRect.contains(at) && scene?.nodes.contains { node in
+        let occupied = acceptsScenePoint(at) && scene?.nodes.contains { node in
             (node.role != nil || node.style == .panel) && node.visibleRect.contains(at)
         } == true
         guard !occupied, let root = window?.contentView, root.bounds.contains(convert(at, to: root)),
@@ -463,7 +469,7 @@ final class VaporSceneView: NSView {
         let down = pressed
         pressed = nil
         let at = point(event)
-        guard let down, bounds.contains(at), scene?.hit(at) == down else { return }
+        guard let down, acceptsScenePoint(at), scene?.hit(at) == down else { return }
         onInput?(.activate(down))
     }
 
@@ -483,7 +489,7 @@ final class VaporSceneView: NSView {
         }
         let at = point(event)
         let delta = -event.scrollingDeltaY * (event.hasPreciseScrollingDeltas ? 1 : 24)
-        guard bounds.contains(at), delta.isFinite, delta != 0 else { return }
+        guard acceptsScenePoint(at), delta.isFinite, delta != 0 else { return }
         onInput?(.scroll(at, delta))
     }
 

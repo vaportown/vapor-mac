@@ -240,7 +240,9 @@ extension VaporScene {
                 case .inspect: return reader.map(Command.inspect)
                 case .action("menu"):
                     guard let key = target.session, let card = visible[key], let button = paint[target.id] else { return nil }
-                    return .menu(card, CGPoint(x: button.rect.maxX, y: button.rect.maxY))
+                    let area = button.visibleRect
+                    guard !area.isEmpty else { return nil }
+                    return .menu(card, CGPoint(x: area.midX, y: area.midY))
                 case .action: return nil
                 }
             }

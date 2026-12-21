@@ -204,6 +204,31 @@ final class SessionEngineTests: XCTestCase {
         XCTAssertFalse(engine.needsFrame)
     }
 
+    func testMenuAnchorStaysInsideTheVisiblePartOfTheButton() throws {
+        let engine = Scene.Engine()
+        engine.resize(.init(width: 726, height: 395))
+        engine.replaceOrder((0..<20).map(String.init))
+        _ = try draw(engine)
+        engine.hover("0")
+        let initial = try draw(engine)
+        let button = try XCTUnwrap(initial.nodes.first { $0.target?.intent == .action("menu") })
+        let distance = button.rect.midY - engine.layout.grid.minY
+        _ = engine.input(.scroll(.init(x: 100, y: 100), distance))
+        engine.hover("0")
+        let frame = try draw(engine)
+        let clipped = try XCTUnwrap(frame.nodes.first { $0.id == button.id })
+        XCTAssertLessThan(clipped.visibleRect.height, button.rect.height)
+        let target = try XCTUnwrap(clipped.target)
+        guard case let .menu(row, point) = engine.input(.activate(target)) else {
+            return XCTFail("A visible menu must open from the keyboard")
+        }
+        XCTAssertEqual(row.id, "0")
+        XCTAssertTrue(clipped.visibleRect.contains(point))
+        XCTAssertEqual(frame.hit(point), target)
+        engine.hover(nil)
+        XCTAssertNil(engine.input(.activate(target)))
+    }
+
     func testClippedRowsAndHugeWheelDeltasDoNotProducePhantomTargets() throws {
         let engine = Scene.Engine()
         engine.resize(.init(width: 726, height: 395))

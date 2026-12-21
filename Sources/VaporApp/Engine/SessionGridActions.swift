@@ -62,11 +62,11 @@ final class SessionGridActions {
     }
 
     @discardableResult
-    func showMenu(_ card: VaporScene.Card, at point: CGPoint, in view: NSView,
+    func showMenu(_ card: VaporScene.Card, at point: CGPoint, in view: VaporSceneView,
                   slots: VaporSessionSlotProjection) -> Bool {
         cancelDrag()
         dismissMenu()
-        guard view.visibleRect.contains(point), let window = view.window, let host = overlay.hostHandle.view,
+        guard view.acceptsScenePoint(point), let window = view.window, let host = overlay.hostHandle.view,
               host.window === window, let (target, row) = target(card) else { return false }
         let anchor = host.convert(point, from: view)
         guard host.bounds.contains(anchor) else { return false }

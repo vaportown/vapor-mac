@@ -349,7 +349,12 @@ final class SessionBindingTests: XCTestCase {
             let task = row()
             let card = try XCTUnwrap(bindings.card(task))
             let point = CGPoint(x: 7, y: 6)
-            XCTAssertFalse(grid.showMenu(card, at: CGPoint(x: 193, y: 6), in: surface, slots: slots))
+            for outside in [CGPoint(x: 193, y: 6), CGPoint(x: 180, y: 6), CGPoint(x: -1, y: 6),
+                            CGPoint(x: 7, y: -1), CGPoint(x: 7, y: 96)] {
+                XCTAssertFalse(grid.showMenu(card, at: outside, in: surface, slots: slots))
+                XCTAssertNil(overlay.activeMenu)
+            }
+            XCTAssertTrue(surface.acceptsScenePoint(CGPoint(x: 179.5, y: 95.5)))
             XCTAssertTrue(grid.showMenu(card, at: point, in: surface, slots: slots))
             XCTAssertEqual(overlay.activeMenu?.anchorRect, CGRect(x: 47, y: 190, width: 1, height: 1))
             let section = try XCTUnwrap(model.layout(store).section(of: card.id))
