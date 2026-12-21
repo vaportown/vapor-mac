@@ -2428,6 +2428,17 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("XCTAssertEqual(result.count, 1)", after)
         self.assertIn('capture("ios-history-restored")', after)
 
+    def test_turn_image_stops_before_accessibility_after_a_failed_launch(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        body = source.split("func testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage()", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(body.count("app.launch()"), 1)
+        launch, actions = body.split("app.launch()", 1)
+        self.assertNotIn("addTeardownBlock", launch)
+        before, after = actions.split("openBuildSession(in: app)", 1)
+        self.assertEqual(before.strip(), "guard run.totalFailureCount == 0 else { return }")
+        self.assertTrue(after.strip().startswith("guard run.totalFailureCount == 0 else { return }"))
+        self.assertLess(after.index("addTeardownBlock"), after.index("try await rotate(wide:"))
+
     def test_turn_image_stops_at_the_first_missing_screen_after_one_scoped_tap(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         body = source.split("func testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage()", 1)[1].split("\n    }", 1)[0]
@@ -3326,6 +3337,46 @@ class CIScopeTests(unittest.TestCase):
         other = "SessionRowActionTests/testOther"
         self.assertEqual(parse(log.replace(name.split("/")[1], "testOther"),
                                ["-only-testing:VaporIOSUITests/" + other], confirmed_layout=True), [])
+
+    def test_cold_turn_image_allows_only_xcodes_own_launch_steps_before_teardown(self):
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        scope = {"__file__": str(script)}
+        with tempfile.TemporaryDirectory() as folder, patch("sys.argv", [str(script), "phone", folder, "session-media"]):
+            exec(compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec"), scope)
+        parse = scope["prelaunch_cases"]
+        method = "testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage"
+        name = "SessionRowActionTests/" + method
+        peer = "testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect"
+        cmd = ["-only-testing:VaporIOSUITests/" + arg for arg in (name, "SessionRowActionTests/" + peer)]
+        self.assertTrue(set(cmd).issubset(scope["suites"]))
+        case = "-[VaporIOSUITests.SessionRowActionTests " + method + "]"
+        other = case.replace(method, peer)
+        ready = (" t = 112.41s Setting up automation session\n"
+                 " t = 115.80s Wait for town.vapor.ios to idle\n")
+        log = (f"Test Case '{case}' started.\n"
+               " t = 0.01s Start Test at 2026-12-21 21:08:53.703\n t = 0.80s Set Up\n"
+               " t = 0.87s Open town.vapor.ios\n t = 0.87s Launch town.vapor.ios\n"
+               f"<unknown>:0: error: {case} : Failed to launch <XCUIApplicationImpl: 0x1053cde00 town.vapor.ios at "
+               "/tmp/Debug-iphonesimulator/Vapor.app> via Xcode: Timed out while launching application via Xcode.\n"
+               f"{ready} t = 118.51s Tear Down\n"
+               f"Test Case '{case}' failed (118.520 seconds).\n"
+               f"Test Case '{other}' started.\n t = 1.63s Launch town.vapor.ios\n"
+               f"Test Case '{other}' passed (105.134 seconds).\n"
+               "Test Suite 'Selected tests' failed at 2026-12-21 21:12:40.123.\n"
+               " Executed 2 tests, with 1 failure (0 unexpected) in 223.654 (223.655) seconds\n")
+        self.assertEqual(parse(log, cmd), [name])
+        self.assertEqual(parse(log, cmd, recovery=True), [])
+        for action in ("Wait for town.vapor.ios to become Running Foreground", "Find the Window (First Match)",
+                       "Tap Button", "Launch town.vapor.ios", "Setting up automation session", "XCTAssertTrue failed"):
+            self.assertEqual(parse(log.replace(ready, ready + " t = 118.51s " + action + "\n"), cmd), [])
+        for bad in (log.replace("town.vapor.ios to idle", "other.app to idle"),
+                    log.replace("via Xcode: Timed out", "via Xcode: Crashed"),
+                    log.replace("0 unexpected", "1 unexpected"),
+                    log.replace("Test Suite", "Restarting after unexpected exit, crash, or test timeout\nTest Suite"),
+                    log.split(f"Test Case '{other}'")[0]):
+            self.assertEqual(parse(bad, cmd), [])
 
     def test_only_initial_xcode_launch_timeouts_can_reach_missing_cases(self):
         from unittest.mock import patch

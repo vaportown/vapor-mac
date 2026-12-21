@@ -152,7 +152,8 @@ def switch_schedule_preview(device, output, journey, deadline, current):
 
 def prelaunch_cases(log, cmd, *, recovery=False, confirmed_layout=False):
     """Accept only a complete XCTest report with an exact, cold launch failure prefix."""
-    if re.search(r"unexpected crash|terminating app|test runner exited|XCTAssert\w* failed|signal SIG", log, re.I):
+    if re.search(r"unexpected crash|terminating app|test runner exited|restarting after unexpected exit"
+                 r"|XCTAssert\w* failed|signal SIG", log, re.I):
         return []
     prefix = "-only-testing:VaporIOSUITests/"
     requested = {arg[len(prefix):] for arg in cmd if arg.startswith(prefix)}
@@ -197,6 +198,13 @@ def prelaunch_cases(log, cmd, *, recovery=False, confirmed_layout=False):
             # Every failed case stopped during its first launch. A setup
             # action, assertion, second launch or other fault disqualifies it.
             error = re.escape(f"<unknown>:0: error: -[VaporIOSUITests.{suite} {method}] : ")
+            # In the async turn image test, launch() itself can finish
+            # setting up automation after reporting its timeout. Allow only
+            # that exact suffix, before any foreground or element query.
+            if (not finished and name == "SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage"
+                    and name in requested and len(steps) >= 4 and re.fullmatch(error + launch, steps[-4])
+                    and steps[-3:] == ["Setting up automation session", "Wait for town.vapor.ios to idle", "Tear Down"]):
+                steps = steps[:-3] + ["Tear Down"]
             problem = re.fullmatch(r"Start Test at [^\n]+\nSet Up\nOpen town\.vapor\.ios\nLaunch town\.vapor\.ios\n"
                                    r"(?:Terminate town\.vapor\.ios:\d+\n)?" + error + r"([^\n]+)\nTear Down",
                                    "\n".join(steps))
