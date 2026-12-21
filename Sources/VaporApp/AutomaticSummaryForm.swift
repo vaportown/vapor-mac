@@ -30,8 +30,8 @@ struct AutomaticSummaryForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             if let policy = model.policy {
-                if let sessionProvider {
-                    Text(policy.guidance(for: sessionProvider))
+                if !policy.enabled || !editing, let sessionProvider, let notice = policy.sourceNotice(for: sessionProvider) {
+                    Text(notice)
                         .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.ink)
                 }
                 if advance != nil && !policy.undecided {
@@ -86,11 +86,14 @@ struct AutomaticSummaryForm: View {
         if policy.selection != "sonnet" { Text(verbatim: policy.selection) }
         Text(policy.source == "all" ? "Claude Code, Codex, and Antigravity" : "Claude Code only")
         SummaryBackupOrder(backups: policy.backups)
-        Text("For conversations started after \(Date(timeIntervalSince1970: Double(policy.since)).formatted(date: .abbreviated, time: .shortened)).")
+        if policy.since > 0 {
+            let start = Date(timeIntervalSince1970: Double(policy.since)).formatted(date: .abbreviated, time: .standard)
+            Text("The first turn must start after \(start).")
+        }
         SummaryFuelUsage(policy: policy)
         if let date = policy.lastGenerated {
             if date > 0 {
-                Text("Last summary \(Date(timeIntervalSince1970: Double(date)).formatted(date: .abbreviated, time: .shortened))")
+                Text("Last summary on this Mac \(Date(timeIntervalSince1970: Double(date)).formatted(date: .abbreviated, time: .standard))")
             } else {
                 Text("No summaries with these settings yet.")
             }
@@ -112,12 +115,12 @@ struct AutomaticSummaryForm: View {
     }
 
     @ViewBuilder private func editor(_ policy: AutomaticSummaries.Policy) -> some View {
-        if !policy.enabled {
+        if !policy.enabled && sessionProvider == nil {
             Text("Summaries recommended")
                 .font(VaporFont.regular(13)).foregroundStyle(VaporTheme.ink)
             Text("A completed turn can give you a short summary, a session title, and a running chapter summary.")
-        } else {
-            Text("Changing these settings starts a new eligibility period. Earlier conversations keep their replies and saved summaries.")
+        } else if policy.enabled {
+            Text("After saving changes, wait one second and start a new conversation. Replies in older conversations won’t get new summaries. Saved summaries stay available.")
         }
         Toggle("Include Codex and Antigravity", isOn: $model.includeOthers)
             .toggleStyle(VaporToggleStyle())
@@ -175,7 +178,7 @@ struct AutomaticSummaryForm: View {
             // SummaryFuelUsage already explains the pause.
             EmptyView()
         } else if policy.enabled && !editing && policy.lastIssue == "unavailable" {
-            if sessionProvider == nil { Text(AutomaticSummaries.Policy.unavailableNotice) }
+            Text(AutomaticSummaries.Policy.unavailableNotice)
         } else if model.canEditWithoutClaude && !model.choices.contains(model.effort) {
             Text(model.backups.isEmpty
                  ? "You can remove all backups now. Summaries will wait for Claude."
@@ -192,18 +195,9 @@ struct AutomaticSummaryForm: View {
                      : "The selected model or effort is unavailable. Vapor keeps your replies and won’t switch models.")
                 Button("Check models again") { Task { await model.readModels(run: run) } }
             }
-        } else if policy.enabled && !editing && policy.hasRoomForTurn {
-            switch policy.lastIssue {
-            case "model" where !policy.backups.isEmpty:
-                Text("No selected helper was available at the last check. Vapor will check again.")
-            case "model": Text("The last check couldn’t find the selected model and effort. Vapor will check again.")
-            case "capacity": Text("The last check found too little available capacity. Vapor will check again.")
-            case "" where policy.lastGenerated == 0 && policy.reserved == 0 && sessionProvider == nil:
-                Text(policy.source == "claude"
-                     ? "Finish a turn in a new Claude Code conversation to try summaries."
-                     : "Finish a turn in a new conversation to try summaries.")
-            default: EmptyView()
-            }
+        } else if policy.enabled && !editing,
+                  let notice = policy.lastCheckNotice ?? policy.firstTurnTip(for: sessionProvider) {
+            Text(notice)
         }
     }
 
