@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "Mapped 95 journeys and 433 sources with vlint 0.9.3. Replayed the pinned journey map after combining edit-live-conversation, move-sessions and the Mission fuel-stop views. Verified every source and command, the six live window checkpoints, all gesture and recovery steps, and both Mission fuel additions. Confirmed a broken action and a changed image are caught. Offscreen hosted screenshots remain the visual checks.",
-    "fingerprint": "c617ed74de76bd4894ca8345affe915fd9673434f816b39aa5e23271ce391d2e"
+    "evidence": "At 4b3d8311, vlint 0.9.3 mapped 95 journeys, 433 files, 45 commands, and 685 illustrated steps. Checked all six edit-live-conversation frames against the hidden renderer. The chapter precedes one labeled response. A two-line draft stays editable while Reply remains disabled. The correction, expired action, and reopened editor each have their own checkpoint. The focused engine and AppKit run passed 30 tests, including input composition, focus, and access changes. The previous hosted replay stopped at the multiline draft and requires a new run.",
+    "fingerprint": "c0e11e4a1be9e0c52ef9598aebe25b5386df5442be215d86106aa3374deecc44"
   },
   "mac.minimum": {
     "assessment": "supported",

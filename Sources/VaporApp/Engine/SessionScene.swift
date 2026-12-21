@@ -13,6 +13,8 @@ extension VaporScene {
         var project: String = ""
         var status: String = ""
         var detail: String = ""
+        var latestResult = ""
+        var hasProgress = false
         var needsYou: Bool = false
         var visual: Ornament?
         var state = ""
@@ -37,6 +39,8 @@ extension VaporScene {
         var composer: Composer?
         var hasWindowHeader = false
         var outgoing: String = ""
+        var speaker: String = ""
+        var sourceLabel: String = ""
 
         func sameBytes(as other: Reader?) -> Bool {
             guard let other else { return false }
@@ -44,6 +48,8 @@ extension VaporScene {
                 && status.utf8.elementsEqual(other.status.utf8) && chapter.utf8.elementsEqual(other.chapter.utf8)
                 && launchPrompt.utf8.elementsEqual(other.launchPrompt.utf8) && latest.utf8.elementsEqual(other.latest.utf8)
                 && outgoing.utf8.elementsEqual(other.outgoing.utf8)
+                && speaker.utf8.elementsEqual(other.speaker.utf8)
+                && sourceLabel.utf8.elementsEqual(other.sourceLabel.utf8)
                 && latestLabel.utf8.elementsEqual(other.latestLabel.utf8)
                 && (composer?.draft ?? "").utf8.elementsEqual((other.composer?.draft ?? "").utf8)
         }
@@ -57,5 +63,7 @@ extension VaporScene {
         var canSubmit: Bool
         var note: String = ""
         var edit: UInt64 = 0
+        var byteLimit: Int?
+        var queues = false
     }
 }

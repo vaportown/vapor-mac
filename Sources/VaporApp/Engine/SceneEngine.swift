@@ -12,6 +12,7 @@ extension VaporScene {
         case inspect(Reader)
         case edit(Reader, String)
         case submit(Reader)
+        case moveOutside(backwards: Bool)
     }
 
     typealias Measure = (String, Style, CGFloat) -> CGFloat
@@ -289,10 +290,14 @@ extension VaporScene {
                 node.enabled && !node.visibleRect.isEmpty && node.role != nil ? node.target : nil
             } ?? []
             if key == .tab || key == .backTab {
-                guard !controls.isEmpty else { return nil }
-                let step = key == .tab ? 1 : -1
-                let from = controls.firstIndex { $0.id == focus } ?? (step == 1 ? -1 : 0)
-                return input(.focus(controls[(from + step + controls.count) % controls.count]))
+                let backwards = key == .backTab
+                let from = controls.firstIndex { $0.id == focus } ?? (backwards ? controls.count : -1)
+                let next = from + (backwards ? -1 : 1)
+                guard controls.indices.contains(next) else {
+                    releaseFocus()
+                    return .moveOutside(backwards: backwards)
+                }
+                return input(.focus(controls[next]))
             }
             if key == .enter {
                 if let focus, let target = paint[focus]?.target { return input(.activate(target)) }

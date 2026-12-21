@@ -79,14 +79,16 @@ extension SnapshotRenderer {
                 guard let mounted else { throw failure("The reader closed.") }
                 return mounted
             }
-            @MainActor func type(_ text: String, in scene: VaporSceneView) throws -> VaporSceneElement {
+            @MainActor func type(_ text: String, in scene: VaporSceneView,
+                                 correction: String? = nil) throws -> VaporSceneElement {
                 guard let field = scene.editor?.textView, window.makeFirstResponder(field) else {
                     throw failure("The session editor could not accept focus.")
                 }
                 field.insertText(text, replacementRange: NSRange(location: 0, length: field.string.utf16.count))
-                try wait("a single current send control") { _ in
-                    scene.slots["composer.editor"]?.node.text == text &&
-                        scene.slots["composer.send"]?.node.enabled == true
+                try wait(correction == nil ? "the corrected reply" : "the line break notice") { _ in
+                    field.string == text && scene.slots["composer.editor"]?.node.text == text &&
+                        scene.slots["composer.note"]?.node.text == correction &&
+                        scene.slots["composer.send"]?.node.enabled == (correction == nil)
                 }
                 guard let send = scene.slots["composer.send"]?.element else { throw failure("Missing Reply.") }
                 return send
@@ -97,23 +99,43 @@ extension SnapshotRenderer {
             try open()
             let first = try reader()
             guard let field = first.editor?.textView, let request = first.slots["prompt"]?.node,
-                  let answer = first.slots["response"]?.node, request.rect.minX > answer.rect.minX else {
-                throw failure("The request and answer lost their reading order.")
+                  let answer = first.slots["response"]?.node, request.rect.minX > answer.rect.minX,
+                  let speaker = first.slots["speaker"]?.node, speaker.text.contains("Summary"),
+                  let chapter = first.slots["chapter"]?.node, chapter.text != answer.text,
+                  chapter.rect.maxY < speaker.rect.minY, speaker.rect.maxY < answer.rect.minY,
+                  first.slots["turn"] == nil,
+                  first.slots["reader.inspect"] != nil,
+                  let box = first.slots["composer.editor"]?.node.rect,
+                  let action = first.slots["composer.send"]?.node.rect,
+                  box.contains(action), VaporScene.ReplyLayout.textBox(box).maxY < action.minY else {
+                throw failure("The reader lost its speaker, reading order or integrated reply controls.")
             }
             try writePNG(root, to: files[1], size: wide)
             let reads = fixture.reads
             let draft = "Leave the heron where it is.\nSend a proof before printing."
-            let stale = try type(draft, in: first)
+            let unavailable = try type(draft, in: first, correction: "Keep the reply on one line.")
+            guard !unavailable.accessibilityPerformPress(), fixture.submissions.isEmpty else {
+                throw failure("An uncorrected draft accepted a press.")
+            }
             let selection = (draft as NSString).range(of: "heron")
             field.setSelectedRange(selection)
             try fixture.reply(1)
             let revised = try reader()
             guard revised === first, revised.editor?.textView === field, field.string == draft,
                   field.selectedRange() == selection, fixture.reads == reads,
+                  let correction = revised.slots["composer.note"]?.node.rect,
+                  let enclosing = revised.slots["composer.editor"]?.node.rect,
+                  correction.minY > enclosing.maxY,
+                  revised.slots["composer.send"]?.node.enabled == false,
                   window.firstResponder === field else {
                 throw failure("A live update replaced the editor, draft or selection.")
             }
             try writePNG(root, to: files[2], size: wide)
+            let corrected = "Leave the heron where it is. Send a proof before printing."
+            let stale = try type(corrected, in: first)
+            guard !unavailable.accessibilityPerformPress(), fixture.submissions.isEmpty else {
+                throw failure("A disabled button acquired the next edit.")
+            }
             fixture.withdraw()
             // Exercise a queued press before the display link has observed
             // the withdrawal, then the retained element after retirement.

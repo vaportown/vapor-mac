@@ -298,6 +298,96 @@ final class VaporSceneViewTests: XCTestCase {
     }
 
 
+    // spec[verify ui.action.check-before-repeat]
+    func testReplyButtonCannotSendThePreviousDraftDuringOrAfterComposition() throws {
+        try render { view, window in
+            let edit = VaporScene.Target(id: "input", epoch: 7, intent: .edit, session: "book")
+            let send = VaporScene.Target(id: "send", epoch: 7, intent: .send, edit: 1, session: "book")
+            var field = VaporScene.Node(id: edit.id, rect: CGRect(x: 24, y: 55, width: 350, height: 90),
+                                        clip: bounds, style: .editor, text: "Old", role: .editor,
+                                        label: "Reply", target: edit)
+            var button = VaporScene.Node(id: send.id, rect: CGRect(x: 290, y: 110, width: 74, height: 27),
+                                         clip: bounds, style: .primaryButton, text: "Reply", role: .button,
+                                         label: "Reply", target: send)
+            @MainActor func mouse(_ kind: NSEvent.EventType) throws -> NSEvent {
+                let point = view.convert(CGPoint(x: button.rect.midX, y: button.rect.midY), to: nil)
+                return try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [], timestamp: 1,
+                                                        windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                                                        clickCount: 1, pressure: 1))
+            }
+            var events = [VaporScene.Input]()
+            view.onInput = { events.append($0) }
+            view.apply(frame(1, [field, button], focus: edit.id))
+            let old = try XCTUnwrap(view.slots[send.id]?.element)
+            let editor = try XCTUnwrap(view.editor?.textView)
+            editor.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0),
+                                 replacementRange: NSRange(location: 0, length: 3))
+            XCTAssertTrue(editor.hasMarkedText())
+            XCTAssertFalse(old.accessibilityPerformPress())
+            view.mouseDown(with: try mouse(.leftMouseDown))
+            view.mouseUp(with: try mouse(.leftMouseUp))
+            XCTAssertTrue(window.firstResponder === editor)
+            XCTAssertTrue(editor.hasMarkedText())
+            XCTAssertTrue(events.isEmpty)
+            editor.insertText("日本", replacementRange: NSRange(location: NSNotFound, length: 0))
+            XCTAssertFalse(old.accessibilityPerformPress())
+            XCTAssertEqual(events, [.draft(edit, "日本", NSRange(location: 2, length: 0))])
+            field.text = editor.string
+            var next = send
+            next.edit += 1
+            button.target = next
+            view.apply(frame(2, [field, button], changed: [edit.id, send.id], focus: edit.id))
+            XCTAssertFalse(old.accessibilityPerformPress())
+            XCTAssertTrue(try XCTUnwrap(view.slots[send.id]?.element).accessibilityPerformPress())
+            XCTAssertEqual(events.last, .activate(next))
+        }
+    }
+
+    // spec[verify ui.focus.navigation]
+    func testButtonActivationAndTabPassThroughTheWindowKeyLoop() throws {
+        try render { view, window in
+            let container = NSView(frame: bounds)
+            window.contentView = container
+            let before = NSTextView(frame: CGRect(x: 5, y: 5, width: 80, height: 24))
+            let after = NSTextView(frame: CGRect(x: 5, y: 244, width: 80, height: 24))
+            container.addSubview(before)
+            container.addSubview(view)
+            container.addSubview(after)
+            let history = VaporScene.Target(id: "history", epoch: 2, intent: .inspect, session: "book")
+            let button = VaporScene.Node(id: history.id, rect: CGRect(x: 24, y: 70, width: 130, height: 30),
+                                         clip: bounds, style: .button, text: "History", role: .button,
+                                         label: "History", target: history)
+            let field = VaporScene.Node(id: "input", rect: CGRect(x: 24, y: 112, width: 350, height: 90),
+                                        clip: bounds, style: .editor, role: .editor, label: "Reply",
+                                        target: .init(id: "input", epoch: 3, intent: .edit, session: "book"))
+            var events = [VaporScene.Input]()
+            view.onInput = { events.append($0) }
+            view.apply(frame(1, [button, field], focus: history.id))
+            let editor = try XCTUnwrap(view.editor?.textView)
+            window.autorecalculatesKeyViewLoop = false
+            before.nextKeyView = view
+            view.nextKeyView = editor
+            editor.nextKeyView = after
+            after.nextKeyView = before
+            XCTAssertTrue(window.makeFirstResponder(view))
+            for code: UInt16 in [36, 76, 49] {
+                let event = try key(code)
+                XCTAssertTrue(view.handlesActivation(event))
+                view.keyDown(with: event)
+            }
+            XCTAssertEqual(events, Array(repeating: .activate(history), count: 3))
+            XCTAssertFalse(view.handlesActivation(try key(36, flags: .command)))
+            view.moveOutside(backwards: true)
+            XCTAssertTrue(window.firstResponder === before)
+            XCTAssertTrue(window.makeFirstResponder(editor))
+            view.moveOutside(backwards: false)
+            XCTAssertTrue(window.firstResponder === after)
+            view.apply(frame(2, [button, field]))
+            XCTAssertTrue(window.firstResponder === after)
+            XCTAssertFalse(view.handlesActivation(try key(36)))
+        }
+    }
+
     func testRejectedPasteThenReturnCannotSendOrLeakCompositionBeforeTheTick() throws {
         try render { view, window in
             let target = VaporScene.Target(id: "input", epoch: 20, intent: .edit, session: "invoice")

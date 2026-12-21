@@ -141,6 +141,30 @@ final class SessionBindingTests: XCTestCase {
         }
     }
 
+    func testTwoLineDraftStaysEditableWithoutAuthorizingASend() async throws {
+        try await withPanel { bindings, _, _, host in
+            let card = try XCTUnwrap(bindings.card(row()))
+            XCTAssertTrue(bindings.select(card))
+            await bindings.refresh()
+            let original = try XCTUnwrap(bindings.reader())
+            let draft = "Keep the heron.\nSend a proof."
+            XCTAssertTrue(bindings.edit(original, text: draft))
+            let invalid = try XCTUnwrap(bindings.reader())
+            XCTAssertEqual(invalid.composer?.draft, draft)
+            XCTAssertEqual(invalid.composer?.note, "Keep the reply on one line.")
+            XCTAssertEqual(invalid.composer?.canSubmit, false)
+            XCTAssertFalse(bindings.submit(invalid))
+            XCTAssertTrue(bindings.edit(invalid, text: "Keep the heron. Send a proof."))
+            let corrected = try XCTUnwrap(bindings.reader())
+            XCTAssertEqual(corrected.composer?.canSubmit, true)
+            XCTAssertEqual(corrected.composer?.note, "")
+            XCTAssertEqual(corrected.composer?.epoch, invalid.composer?.epoch)
+            XCTAssertNotEqual(corrected.composer?.edit, invalid.composer?.edit)
+            XCTAssertFalse(bindings.submit(invalid))
+            XCTAssertEqual(host.calls, ["read"])
+        }
+    }
+
     func testSharedComposerInvalidatesExternalEditsAndKeepsOneUncertainSend() async throws {
         try await withPanel { bindings, store, _, host in
             let card = try XCTUnwrap(bindings.card(row()))
@@ -264,6 +288,60 @@ final class SessionBindingTests: XCTestCase {
             XCTAssertFalse(bindings.submit(replacement))
             XCTAssertNil(bindings.reader())
             XCTAssertEqual(host.calls, ["read", "read"])
+        }
+    }
+
+    // spec[verify session.live.window] spec[verify session.live.revocation]
+    func testReaderChecksTheOfferBeforeItsFirstFrameAndCancelsAClosedVisit() async throws {
+        let app = NSApplication.shared
+        let previous = app.activationPolicy()
+        if previous != .prohibited { _ = app.setActivationPolicy(.prohibited) }
+        defer { if previous != .prohibited { _ = app.setActivationPolicy(previous) } }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected a hidden test") }
+        try await withPanel { _, store, model, host in
+            // No window or display clock. A read blocked on the first frame
+            // can never satisfy the first checkpoint.
+            let view = VaporSceneView(frame: CGRect(x: 0, y: 0, width: 480, height: 400))
+            let driver = SessionReaderDriver(store: store, model: model)
+            defer {
+                host.duringRead = nil
+                driver.detach()
+            }
+            let id = row().hostIdentity
+            let editor = store.sessionInputs.editor(try XCTUnwrap(store.inputMount(row())))
+            @MainActor func open() {
+                model.select(id, store: store)
+                driver.attach(view)
+                driver.show(id) { _ in XCTFail("Unexpected fallback") }
+                driver.show(id) { _ in XCTFail("Unexpected fallback") }
+            }
+            host.duringRead = {
+                XCTAssertNil(view.scene)
+                model.request(.list(clearSelection: true), store: store)
+                driver.detach()
+            }
+            open()
+            let closed = ContinuousClock.now + .seconds(3)
+            while editor.readRequest == 0 && ContinuousClock.now < closed {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            host.duringRead = nil
+            XCTAssertEqual(host.calls, ["read"])
+            XCTAssertNil(editor.timing)
+            XCTAssertNil(view.scene)
+            guard driver.view == nil else { return XCTFail("The closed view was retained") }
+            open()
+            let ready = ContinuousClock.now + .seconds(3)
+            while editor.timing == nil && ContinuousClock.now < ready {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            XCTAssertEqual(editor.timing, .reply)
+            XCTAssertNil(view.scene)
+            view.flushFrame()
+            XCTAssertEqual(view.editor?.target.session, id)
+            XCTAssertEqual(view.scene?.revision, 1)
+            XCTAssertEqual(host.calls, ["read", "read"])
+            XCTAssertNil(host.sent)
         }
     }
 

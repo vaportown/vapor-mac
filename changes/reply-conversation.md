@@ -1,0 +1,1 @@
+Read the latest response below its chapter in the Sessions sidebar. Reply sits inside the prompt, with corrections below it. Use Tab to reach History or move to the next control outside the conversation.

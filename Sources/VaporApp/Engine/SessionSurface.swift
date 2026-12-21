@@ -100,7 +100,20 @@ class SessionSurfaceDriver {
 
     func paint(card: (String) -> VaporScene.Card? = { _ in nil }) {
         guard let view else { return }
-        if let frame = engine.draw(card: card, measure: view.measure) ?? engine.last {
+#if DEBUG
+        let meter = SessionGridMeasurement.active?.opening
+        let grid = self is SessionGridDriver
+        let parent = meter?.begin(grid ? .gridBuild : .readerBuild)
+#endif
+        let frame = engine.draw(card: card, measure: view.measure) ?? engine.last
+#if DEBUG
+        meter?.end(parent)
+#endif
+        if let frame {
+#if DEBUG
+            let previous = meter?.begin(grid ? .gridApply : .readerApply)
+            defer { meter?.end(previous) }
+#endif
             view.apply(frame)
         }
     }

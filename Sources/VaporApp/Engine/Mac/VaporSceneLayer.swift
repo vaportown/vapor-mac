@@ -137,7 +137,7 @@ final class VaporSceneLayer {
         let rounded = control || node.style == .requestBubble || node.style == .selectedCard || node.style == .card
         face.backgroundColor = artwork == nil ? fill.cgColor : nil
         face.cornerRadius = rounded ? 8 : 0
-        face.borderWidth = focused ? 2 : (control && artwork == nil ? 1 / scale : 0)
+        face.borderWidth = focused ? (node.style == .editor ? 1 : 2) : (control && artwork == nil ? 1 / scale : 0)
         face.borderColor = (focused ? theme.accent : theme.ink.withAlphaComponent(0.16)).cgColor
         face.opacity = node.enabled ? 1 : 0.52
     }

@@ -566,6 +566,158 @@ final class SessionSummaryCacheTests: XCTestCase {
     }
     #endif
 
+    func testVisibleConversationCanLeadWithoutPullingTheScrollingGridForward() async throws {
+        let start = ContinuousClock.now
+        var now = start
+        let grid = UUID(), header = UUID()
+        let selected = task("reader", session: "one")
+        let neighbor = task("other", session: "two")
+        var calls: [[String]] = []
+        var issued: [Duration] = []
+        let cache = SessionSummaryCache(read: { request in
+            calls.append(request.tasks.map(\.taskID))
+            issued.append(start.duration(to: now))
+            return try self.data(request)
+        }, wait: { delay in now = now.advanced(by: delay) }, now: { now })
+        let host = DaemonFeatures(version: nil, features: [SessionSummaryRequest.boundFeature,
+                                                          SessionSummaryRequest.replyFeature], host: "studio")
+        let tasks = [neighbor, selected]
+        cache.setVisible(["reader", "other"], in: grid)
+        cache.setVisible(["reader"], in: header, reading: true)
+        cache.update(local: true, features: host, tasks: tasks)
+        await cache.refresh?.value
+        XCTAssertEqual(calls, [["reader"], ["other"]])
+        XCTAssertEqual(issued, [.zero, .milliseconds(140)])
+        XCTAssertNotNil(cache.summary(selected))
+        XCTAssertNotNil(cache.summary(neighbor))
+
+        // Reordering the grid cannot start another conversation read.
+        cache.update(local: true, features: host, tasks: [selected, neighbor])
+        await cache.refresh?.value
+        XCTAssertEqual(calls.count, 2)
+        cache.setVisible([], in: grid)
+        cache.update(local: true, features: host, tasks: tasks, force: true)
+        await cache.refresh?.value
+        XCTAssertEqual(issued.last, .milliseconds(140))
+        XCTAssertNil(cache.summary(neighbor))
+
+        // Force does not bypass the shared maximum rate. A closed panel
+        // reverts to the ordinary single group, even with only one cell.
+        cache.update(local: true, features: host, tasks: tasks, force: true)
+        await cache.refresh?.value
+        XCTAssertEqual(issued, [.zero, .milliseconds(140), .milliseconds(140), .milliseconds(280)])
+        cache.setVisible([], in: header)
+        cache.setVisible(["reader", "other"], in: grid)
+        cache.update(local: true, features: host, tasks: tasks, force: true)
+        await cache.refresh?.value
+        XCTAssertEqual(calls.last, ["other", "reader"])
+        XCTAssertEqual(issued.last, .milliseconds(420))
+    }
+
+    func testOpenReaderSurvivesGridChurnAndKeepsTheOriginalPreviewDeadline() async throws {
+        let selected = task("reader", session: "one")
+        let tasks = [selected, task("first"), task("second")]
+        let grid = UUID()
+        let host = DaemonFeatures(version: nil, features: [SessionSummaryRequest.boundFeature,
+                                                          SessionSummaryRequest.replyFeature], host: "studio")
+        var now = ContinuousClock.now
+        var reads: [[String]] = []
+        var replace: (() -> Void)?
+        var observeFirstPaint: (() -> Void)?
+        let cache = SessionSummaryCache(read: { request in
+            reads.append(request.tasks.map(\.taskID))
+            if reads.count == 1 {
+                replace?()
+                now = now.advanced(by: .seconds(5))
+                return try self.data(request, pending: true, preview: true)
+            }
+            if reads.count == 2 { observeFirstPaint?() }
+            return try self.data(request)
+        }, wait: { delay in now = now.advanced(by: delay) }, now: { now })
+        cache.setVisible(["reader"], in: UUID(), reading: true)
+        cache.setVisible(["first"], in: grid)
+        var observed = false
+        observeFirstPaint = { [weak cache] in
+            observed = true
+            XCTAssertNotNil(cache?.summary(selected))
+            XCTAssertNil(cache?.summary(selected)?.pendingTurn)
+        }
+        replace = { [weak cache] in
+            cache?.setVisible(["second"], in: grid)
+            cache?.update(local: true, features: host, tasks: tasks)
+        }
+        cache.update(local: true, features: host, tasks: tasks)
+        let first = cache.refresh
+        await first?.value
+        await cache.refresh?.value
+        XCTAssertTrue(observed)
+        XCTAssertEqual(reads.prefix(2).map { $0 }, [["reader"], ["second"]])
+        XCTAssertEqual(reads.filter { $0 == ["reader"] }.count, 2)
+        XCTAssertFalse(reads.contains(["first"]))
+        XCTAssertNil(cache.summary(selected)?.pendingTurn)
+        XCTAssertNotNil(cache.summary(tasks[2]))
+    }
+
+    func testAnOpenReaderRetriesOneTimeoutButNeverAChangedHostResponse() async throws {
+        let selected = task("reader", session: "one")
+        for timeout in [true, false] {
+            var now = ContinuousClock.now
+            var reads = 0
+            let cache = SessionSummaryCache(read: { request in
+                reads += 1
+                if reads == 1 { return try self.data(request) }
+                if timeout { throw URLError(.timedOut) }
+                return Data(#"{"host_id":"somewhere-else","sessions":[]}"#.utf8)
+            }, wait: { delay in now = now.advanced(by: delay) }, now: { now })
+            cache.setVisible(["reader"], in: UUID(), reading: true)
+            cache.update(local: true, features: features, tasks: [selected])
+            await cache.refresh?.value
+            XCTAssertNotNil(cache.summary(selected))
+            cache.update(local: true, features: features, tasks: [selected], force: true)
+            await cache.refresh?.value
+            XCTAssertNil(cache.summary(selected))
+            XCTAssertNil(cache.chapterTitle(selected))
+            for active in [false, true, true] {
+                now = now.advanced(by: .seconds(2))
+                cache.recheckIfDue { active }
+                await cache.refresh?.value
+                XCTAssertEqual(reads, active && timeout ? 3 : 2)
+            }
+        }
+    }
+
+    func testReaderNeverReusesTextAcrossAHostChangeOrAnEmptyResult() async throws {
+        let selected = task("reader", session: "one")
+        let surface = UUID()
+        var count = 0
+        var now = ContinuousClock.now
+        let cache = SessionSummaryCache(read: { request in
+            count += 1
+            return try self.data(request, omitting: count == 2 ? ["reader"] : [])
+        }, wait: { delay in now = now.advanced(by: delay) }, now: { now })
+        let host = DaemonFeatures(version: nil, features: [SessionSummaryRequest.boundFeature,
+                                                          SessionSummaryRequest.replyFeature], host: "studio")
+        cache.setVisible(["reader"], in: surface, reading: true)
+        cache.update(local: true, features: host, tasks: [selected])
+        await cache.refresh?.value
+        XCTAssertNotNil(cache.summary(selected))
+        cache.update(local: true, features: host, tasks: [selected], force: true)
+        await cache.refresh?.value
+        XCTAssertNil(cache.summary(selected))
+        now = now.advanced(by: .seconds(2))
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(count, 3)
+        XCTAssertNotNil(cache.summary(selected))
+        cache.update(local: true, features: host, tasks: [selected], force: true)
+        let abandoned = cache.refresh
+        cache.update(local: false, features: nil, tasks: [selected])
+        await abandoned?.value
+        XCTAssertNil(cache.summary(selected))
+        XCTAssertNil(cache.chapterTitle(selected))
+        XCTAssertEqual(count, 3)
+    }
+
     private func task(_ id: String, session: String? = nil, updated: UInt64 = 2,
                       headline: String = "Reading files", state: TaskState = .working,
                       prompt: String = "Check the build", attention: TaskAttention? = nil) -> TaskRecord {

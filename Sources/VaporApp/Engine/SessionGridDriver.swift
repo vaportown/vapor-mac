@@ -110,6 +110,11 @@ final class SessionGridDriver: SessionSurfaceDriver {
     /// Every live row subscribes to its own record, summary, minute and slot.
     /// A batch of changes invalidates each entry at most once per frame.
     private func card(_ key: String) -> VaporScene.Card? {
+#if DEBUG
+        let meter = SessionGridMeasurement.active?.opening
+        let previous = meter?.begin(.card)
+        defer { meter?.end(previous) }
+#endif
         version &+= 1
         let stamp = version
         watch[key] = stamp
@@ -149,6 +154,11 @@ final class SessionGridDriver: SessionSurfaceDriver {
     }
 
     override func tick() {
+#if DEBUG
+        let meter = SessionGridMeasurement.active?.opening
+        let previous = meter?.begin(.viewport)
+        defer { meter?.end(previous) }
+#endif
         guard let host, let view, let grid, let slots else { return }
         let clip = host.align()
         guard !clip.isEmpty else {
@@ -190,6 +200,8 @@ final class SessionGridDriver: SessionSurfaceDriver {
         guard exposed, let view, let slots, !model.sessionsCovered, !overlay.isMenuOpen else { return }
         if case .key(let key) = event, navigate(key, in: view) { return }
         switch engine.input(event) {
+        case .moveOutside(let backwards):
+            view.moveOutside(backwards: backwards)
         case .select(let card):
             _ = bindings.select(card)
         case .menu(let card, let point):

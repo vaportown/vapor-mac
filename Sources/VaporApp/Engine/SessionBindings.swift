@@ -74,9 +74,15 @@ final class SessionBindings {
             ?? Visit(source: source, epoch: next())
         cards[id] = (visit, target)
         let display = store.display(row)
+        // A question or pending preview can move the result to the second
+        // line. A pull request can occupy that same line on a later frame.
+        let latest = display.latestTurn.map(TaskPresentation.oneLine)
+            ?? display.replyExcerpt.map { SessionDisplay.Supplement.reply($0).text }
+            ?? ""
         return VaporScene.Card(id: id, epoch: visit.epoch, title: display.title, project: row.project,
                                status: display.progress ?? SessionMarkView.spokenState(TaskPresentation.mark(for: row)),
-                               detail: display.status ?? "", needsYou: row.needsYou)
+                               detail: display.status ?? "", latestResult: latest, hasProgress: display.progress != nil,
+                               needsYou: row.needsYou, supplement: display.supplement?.text ?? "")
     }
 
     func decoratedCard(_ row: TaskRecord, slots: VaporSessionSlotProjection,
@@ -91,7 +97,6 @@ final class SessionBindings {
         value.host = state.showsSessionHost ? state.hostName(for: row.hostId) ?? "" : ""
         let since = (row.needsYou ? row.attention?.sinceSecs : nil) ?? row.updatedAtSecs
         value.age = VaporTheme.relativeTime(since: since, nowSecs: activity?.displayTime(relativeTo: since) ?? store.nowSecs)
-        value.supplement = store.display(row).supplement?.text ?? ""
         value.slot = store.marks.slot(for: row.project)
         value.topic = map?.topic(for: row.hostIdentity)
         switch slots.node(.sessionRowLeadingVisual, task: row) {
@@ -197,15 +202,22 @@ final class SessionBindings {
                                       status: display.progress ?? SessionMarkView.spokenState(TaskPresentation.mark(for: task)),
                                       launchPrompt: SessionFacts.hasPrompt(task) ? task.prompt : "",
                                       chapter: outline.chapter?.summary ?? "")
+        result.speaker = task.provider.displayName
+        if display.progress == nil, TaskPresentation.mark(for: task) == .ready {
+            result.status = ""
+        }
         if let reply = summary?.replyTurn {
             result.latest = reply.summary
             result.latestLabel = "Latest reply"
+            result.sourceLabel = "Reply preview"
         } else if let turn = outline.latest {
             result.latest = turn.summary
             result.latestLabel = "Latest turn \(turn.turn)"
+            result.sourceLabel = "Summary"
         } else if let text = SessionDisplay.authoredHeadline(task, status: display.status) {
             result.latest = text.source
             result.latestLabel = "Last result"
+            result.sourceLabel = "Last result"
         }
         if let editor = current.editor {
             if editor.sending != nil {
@@ -233,6 +245,8 @@ final class SessionBindings {
                                     action: queue ? "Queue" : "Reply",
                                     canSubmit: sending == nil && field.keyboard.intent != nil,
                                     note: editor.draft.isEmpty ? "" : (editor.draftCorrection ?? ""), edit: field.edit)
+            result.composer?.byteLimit = editor.remainingDraftBytes
+            result.composer?.queues = queue
         }
         return result
     }

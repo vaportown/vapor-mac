@@ -16,9 +16,14 @@ struct SessionScenePanel: View {
 
     enum Route { case conversation, controls, history }
     @State private var route = Route.conversation
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.accessibilityEnabled) private var accessibility
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
 
     var body: some View {
-        if route == .conversation && !task.needsYou && !model.sessionsCovered && !model.compatibilityFixture {
+        if route == .conversation, !task.needsYou, !model.sessionsCovered, !model.compatibilityFixture,
+           direction == .leftToRight, !accessibility, !voiceOver, !switchControl {
             SessionSurface {
                 SessionReaderDriver(store: store, model: model)
             } update: { owner in
@@ -57,7 +62,13 @@ final class SessionReaderDriver: SessionSurfaceDriver {
 
     func show(_ id: String, route: @escaping (SessionScenePanel.Route) -> Void) {
         guard session == nil || session == id else { return }
-        session = id
+        if session == nil {
+            session = id
+            // The panel already has a destination at mount. Let the host
+            // check it while the window lays out, so a fast response can
+            // supply the first frame. The frame never waits on a slow host.
+            if model.panelSelection == id { updateOffer(bindings.refreshKey()) }
+        }
         self.route = route
         view?.setAccessibilityIdentifier("vapor.panel.body")
         view?.setAccessibilityLabel("Conversation")
@@ -89,7 +100,15 @@ final class SessionReaderDriver: SessionSurfaceDriver {
         offer = key
         guard let key else { return }
         read = Task { [weak self] in
-            guard let self, !Task.isCancelled, offer == key, bindings.refreshKey() == key else { return }
+            guard let self, !Task.isCancelled, offer == key else { return }
+            guard model.panelSelection == session, bindings.refreshKey() == key else {
+                // A cursor move can interrupt the read before the first
+                // observation. Leave the next visit free to try again.
+                offer = nil
+                dirty = true
+                view?.requestFrame()
+                return
+            }
             await bindings.refresh()
             guard !Task.isCancelled, offer == key else { return }
             dirty = true
@@ -139,6 +158,8 @@ final class SessionReaderDriver: SessionSurfaceDriver {
         guard let view, route != nil else { return }
         let command = engine.input(event)
         switch command {
+        case .moveOutside(let backwards):
+            view.moveOutside(backwards: backwards)
         case .edit(let reader, let text):
             if !bindings.edit(reader, text: text), case .draft(let target, _, _) = event {
                 view.rejectDraft(target)
@@ -148,7 +169,13 @@ final class SessionReaderDriver: SessionSurfaceDriver {
             engine.show(project())
             dirty = true
         case .submit(let reader):
-            if !bindings.submit(reader) { engine.refused(reader) }
+            if let editor = view.editor, let composer = reader.composer,
+               editor.target.epoch == composer.epoch, editor.target.session == reader.id,
+               editor.containsCommittedText(composer.draft) {
+                if !bindings.submit(reader) { engine.refused(reader) }
+            } else {
+                engine.refused(reader)
+            }
             dirty = true
         case .inspect(let reader), .close(let reader):
             guard let current = project(), reader.id == current.id, reader.epoch == current.epoch else {
