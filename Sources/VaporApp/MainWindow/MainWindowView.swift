@@ -394,7 +394,7 @@ struct MainWindowView: View {
                         title
                     }
                     .summaryRow(task)
-                    .summaryDocument(store)
+                    .summaryDocument(store, reading: true)
                     .privacySensitive()
                 } else {
                     stripTitle("Sessions")

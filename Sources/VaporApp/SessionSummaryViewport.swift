@@ -156,17 +156,15 @@ extension View {
         }
     }
 
-    func summaryDocument(_ store: PoolStore, grid: SessionSummaryCache.Grid? = nil) -> some View {
-        summaryDocument(store, grid: grid, renderWindow: nil)
-    }
-
-    func summaryDocument(_ store: PoolStore, grid: SessionSummaryCache.Grid? = nil, renderWindow: SessionRenderWindow?) -> some View {
+    func summaryDocument(_ store: PoolStore, grid: SessionSummaryCache.Grid? = nil,
+                         renderWindow: SessionRenderWindow? = nil, reading: Bool = false) -> some View {
         coordinateSpace(name: "summaryDocument")
             .backgroundPreferenceValue(SessionFrames.self) { frames in
                 // Offline displays and the synthetic scroll runner use the same
                 // rendering window. Only live stores can request summaries.
                 if store.allowConnections || renderWindow != nil {
-                    SessionSummaryViewport(store: store, frames: frames, grid: grid, renderWindow: renderWindow)
+                    SessionSummaryViewport(store: store, frames: frames, grid: grid, renderWindow: renderWindow,
+                                           reading: reading && grid == nil && renderWindow == nil)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
@@ -178,13 +176,15 @@ private struct SessionSummaryViewport: NSViewRepresentable {
     let frames: [String: CGRect]
     let grid: SessionSummaryCache.Grid?
     let renderWindow: SessionRenderWindow?
+    let reading: Bool
 
     func makeNSView(context: Context) -> Probe { Probe() }
     func updateNSView(_ view: Probe, context: Context) {
         view.store = store
-        if view.frames != frames || view.grid != grid || view.renderWindow !== renderWindow {
+        if view.frames != frames || view.grid != grid || view.renderWindow !== renderWindow || view.reading != reading {
             let updateMonitor = view.renderWindow !== renderWindow || (view.grid == nil) != (grid == nil)
             view.renderWindow = renderWindow
+            view.reading = reading
             view.changedGeometry = true
             view.grid = grid
             if updateMonitor { view.observeDrags() }
@@ -202,6 +202,8 @@ private struct SessionSummaryViewport: NSViewRepresentable {
         var frames: [String: CGRect] = [:]
         var grid: SessionSummaryCache.Grid?
         weak var renderWindow: SessionRenderWindow?
+        var reading = false
+        private var lastReading = false
         var changedGeometry = true
         private var lastGrid: SessionSummaryCache.Grid?
         private let surface = UUID()
@@ -256,10 +258,11 @@ private struct SessionSummaryViewport: NSViewRepresentable {
                 rect.intersection(clip).isEmpty ? nil : id
             })
             let active = clip.isEmpty ? nil : grid
-            guard last != ids || lastGrid != active || force else { return }
+            guard last != ids || lastGrid != active || lastReading != reading || force else { return }
             last = ids
             lastGrid = active
-            store.summaries.setVisible(ids, in: surface, grid: active)
+            lastReading = reading
+            store.summaries.setVisible(ids, in: surface, grid: active, reading: reading)
             store.summaries.update(store: store, force: force)
             force = false
         }
