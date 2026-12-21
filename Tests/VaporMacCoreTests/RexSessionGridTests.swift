@@ -42,4 +42,38 @@ final class RexSessionGridTests: XCTestCase {
         XCTAssertNil(RexSessionGrid(features: local, ordered: [session("a", host: "remote")]))
         XCTAssertNil(RexSessionGrid(features: local, ordered: [session("a", block: "")]))
     }
+
+    // spec[verify session.grid.stable-order] spec[verify session.grid.private]
+    func testEveryMoveSendsOnlyTheCrossedIntervalAndItsDirection() throws {
+        let cells = (0..<9).map { session("row-\($0)") }
+        let before = try XCTUnwrap(RexSessionGrid(features: local, ordered: cells))
+        for from in cells.indices {
+            for to in cells.indices {
+                var moved = cells
+                let subject = moved.remove(at: from)
+                moved.insert(subject, at: to)
+                let grid = try XCTUnwrap(RexSessionGrid(features: local, ordered: moved))
+                let request = grid.movement(of: subject.hostIdentity, from: before)
+                if from == to { XCTAssertNil(request); continue }
+                let data = try JSONEncoder().encode(XCTUnwrap(request))
+                let value = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+                XCTAssertEqual(Set(value.keys), ["host_id", "rows", "move"])
+                XCTAssertEqual(value["move"] as? String, to < from ? "earlier" : "later")
+                let rows = try XCTUnwrap(value["rows"] as? [[String: Any]])
+                let crossed = moved[min(from, to)...max(from, to)]
+                XCTAssertEqual(rows.compactMap { $0["task_id"] as? String }, crossed.map(\.id))
+                XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("private"))
+            }
+        }
+    }
+
+    func testMoveRefusesReboundAndRegroupedNeighborsAndNewMembers() throws {
+        let a = session("a"), b = session("b"), c = session("c"), d = session("d")
+        let before = try XCTUnwrap(RexSessionGrid(features: local, ordered: [a, b, c, d]))
+        for rows in [[b, a, session("c", pid: 22), d], [b, a, d, c], [b, a, c], [b, a, c, d, session("e")],
+                     [session("b", block: "other"), a, c, d]] {
+            let after = try XCTUnwrap(RexSessionGrid(features: local, ordered: rows))
+            XCTAssertNil(after.movement(of: b.hostIdentity, from: before))
+        }
+    }
 }

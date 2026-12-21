@@ -923,10 +923,12 @@
         {"action": "Open the narrow grid.", "expect": "Sessions appear in one column, starting with Review session 0.", "image": "session-drop-narrow.png"},
         {"action": "Widen the window and scroll down eight rows.", "expect": "The grid shows four columns. Review session 41 sits below Review session 37.", "image": "session-drop-wide.png"},
         {"action": "Drag session 41 over session 37. The host replaces session 37 before release. Try again and let the host remove session 37 before release.", "expect": "Both drops leave the remaining sessions in order. Session 38 now occupies the old target.", "image": "session-drop-removed.png"},
-        {"action": "Start a new drag over session 38. Move to session 39 and release after its activity changes.", "expect": "Session 41 moves between sessions 38 and 39.", "image": "session-drop-moved.png"}
+        {"action": "Start a new drag over session 38. Move to session 39 and release after its activity changes.", "expect": "Session 41 moves between sessions 38 and 39.", "image": "session-drop-moved.png"},
+        {"action": "Select Projects and load three sessions from different projects.", "expect": "The first row shows Review pier, Review sky and Review ferry in that order.", "image": "session-drop-projects.png"},
+        {"action": "Reconnect after an empty list. Review ferry joins the Harbor project and Review lights starts there.", "expect": "All three original sessions keep their places. Review lights appears after Review ferry. The refresh sends nothing to Rex.", "image": "session-drop-reconnected.png"}
       ],
       "run": ["scripts/check-apple.sh", "debug", "VaporAppTests.SessionRenderTests/testSessionDropKeepsItsTargetWhenTheGridRefreshes"],
-      "sources": ["Sources/VaporApp/MainWindow/SessionGridView.swift", "Sources/VaporApp/SessionSummaryViewport.swift", "Tests/VaporAppTests/SessionRenderTests.swift"]
+      "sources": ["Sources/VaporApp/MainWindow/SessionGridView.swift", "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/MainWindow/RexGridRefresh.swift", "Sources/VaporMacCore/RexSessionGrid.swift", "Sources/VaporApp/SessionSummaryViewport.swift", "Tests/VaporAppTests/SessionRenderTests.swift", "Tests/VaporAppTests/RexGridRefreshTests.swift", "Tests/VaporMacCoreTests/RexSessionGridTests.swift"]
     },
     "move-missions": {
       "title": "Move a Mission after the previous target disappears",

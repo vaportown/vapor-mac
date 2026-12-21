@@ -1297,6 +1297,13 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.session-projects-reconnect": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/move-sessions/steps/5/image",
+      "value": "session-drop-projects.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.mission-drop": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/move-missions/run/2",

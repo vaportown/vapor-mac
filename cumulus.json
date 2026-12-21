@@ -568,7 +568,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/move-missions/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/move-sessions/steps", "each": "/expect"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/move-missions/steps", "each": "/expect"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/move-sessions/steps", "each": "/image", "equals": ["session-drop-narrow.png", "session-drop-wide.png", "session-drop-removed.png", "session-drop-moved.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/move-sessions/steps", "each": "/image", "equals": ["session-drop-narrow.png", "session-drop-wide.png", "session-drop-removed.png", "session-drop-moved.png", "session-drop-projects.png", "session-drop-reconnected.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/move-missions/steps", "each": "/image", "equals": ["mission-drop-narrow.png", "mission-drop-wide.png", "mission-drop-removed.png", "mission-drop-moved.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/keyboard-missions/run", "equals": ["scripts/check-apple.sh", "debug", "VaporAppTests.MissionGridKeyboardTests/testReachPausedMissionFromTheSessionGrid"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/keyboard-missions/steps", "each": "/action"},
