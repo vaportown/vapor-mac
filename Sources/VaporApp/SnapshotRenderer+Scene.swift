@@ -99,8 +99,14 @@ extension SnapshotRenderer {
             try open()
             let first = try reader()
             guard let field = first.editor?.textView, let request = first.slots["prompt"]?.node,
-                  let answer = first.slots["response"]?.node, request.rect.minX > answer.rect.minX else {
-                throw failure("The request and answer lost their reading order.")
+                  let answer = first.slots["response"]?.node, request.rect.minX > answer.rect.minX,
+                  let speaker = first.slots["speaker"]?.node, speaker.text.contains("Summary"),
+                  first.slots["chapter"] == nil, first.slots["turn"] == nil,
+                  first.slots["reader.inspect"] != nil,
+                  let box = first.slots["composer.editor"]?.node.rect,
+                  let action = first.slots["composer.send"]?.node.rect,
+                  box.contains(action), VaporScene.ReplyLayout.textBox(box).maxY < action.minY else {
+                throw failure("The reader lost its speaker, reading order or integrated reply controls.")
             }
             try writePNG(root, to: files[1], size: wide)
             let reads = fixture.reads
@@ -115,6 +121,10 @@ extension SnapshotRenderer {
             let revised = try reader()
             guard revised === first, revised.editor?.textView === field, field.string == draft,
                   field.selectedRange() == selection, fixture.reads == reads,
+                  let correction = revised.slots["composer.note"]?.node.rect,
+                  let enclosing = revised.slots["composer.editor"]?.node.rect,
+                  correction.minY > enclosing.maxY,
+                  revised.slots["composer.send"]?.node.enabled == false,
                   window.firstResponder === field else {
                 throw failure("A live update replaced the editor, draft or selection.")
             }

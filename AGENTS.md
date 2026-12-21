@@ -276,6 +276,8 @@ bunx --package "$vlint_package" vlint walk share-session-question
 bunx --package "$vlint_package" vlint walk review-session-input
 
 # For edit-live-conversation, use macOS 14 or later with full Xcode and Metal.
+# Check the single summary, the History action, Reply inside the field and the
+# correction below the prompt. The text and selection must survive a new answer.
 # Keep activation prohibited. Check the pinned proof, two-line draft, live update,
 # loss of access and one fresh reply. The clip and editor use synthetic data.
 # Display timing needs the dedicated Mac display runner. This walk only checks frames.

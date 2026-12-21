@@ -5,6 +5,29 @@ import CoreGraphics
 import Foundation
 
 extension VaporScene {
+    /// Match the main prompt's field, text gutter and action row. The same
+    /// geometry drives hit testing, native input and the visible scene.
+    enum ReplyLayout {
+        static let leading: CGFloat = 29
+        static let trailing: CGFloat = 11
+        static let top: CGFloat = 10
+        static let bar: CGFloat = 42
+        static let padding: CGFloat = 2
+
+        static func textBox(_ field: CGRect) -> CGRect {
+            // Small independent editor fixtures and previews need no toolbar.
+            guard field.height >= 72, field.width >= 128 else {
+                return field.insetBy(dx: min(11, field.width / 4), dy: min(10, field.height / 4))
+            }
+            return CGRect(x: field.minX + leading, y: field.minY + top,
+                          width: field.width - leading - trailing, height: field.height - top - bar)
+        }
+
+        static func sendBox(_ field: CGRect) -> CGRect {
+            CGRect(x: field.maxX - 86, y: field.maxY - 35, width: 74, height: 27)
+        }
+    }
+
     /// Only the current reader has a text cache. A session or permission
     /// change destroys it immediately. Wheel ticks reuse the measured heights.
     struct Conversation {
@@ -75,33 +98,52 @@ extension VaporScene {
             var footer: [Node] = []
             defer { nodes.append(contentsOf: footer) }
             if let draft = data.composer, width >= 196, area.height >= 224 {
-                let contentWidth = max(1, available - 26)
+                let contentWidth = available - ReplyLayout.leading - ReplyLayout.trailing - 2 * ReplyLayout.padding
                 let natural = measured(Self.editorID, draft.draft, .editor, contentWidth, measure: measure)
-                let h = max(46, min(natural + 20, min(166, area.height * 0.29)))
-                let hasNote = !draft.note.isEmpty
-                bottom -= h + (hasNote ? 70 : 50)
-                let box = CGRect(x: x + inset, y: bottom + 6, width: available, height: h)
+                let noteHeight: CGFloat
+                if !draft.note.isEmpty {
+                    noteHeight = min(60, measured("composer.note", draft.note, .muted, available, measure: measure))
+                } else {
+                    noteHeight = 0
+                    lines["composer.note"] = nil
+                }
+                let height = min(max(72, min(area.height * 0.35, 212)), max(106, natural + ReplyLayout.top + ReplyLayout.bar))
+                let below: CGFloat = noteHeight > 0 ? noteHeight + 16 : 10
+                let box = CGRect(x: x + inset, y: area.maxY - height - below, width: available, height: height)
+                bottom = box.minY - 10
                 footer.append(.init(id: Self.editorID, rect: box, clip: area, style: .editor,
                                    text: draft.draft, maxLines: 0, role: .editor, label: draft.placeholder,
                                    identifier: "vapor.session.input.editor",
                                    target: .init(id: Self.editorID, epoch: draft.epoch, intent: .edit, session: data.id)))
-                let send = CGRect(x: box.maxX - 74, y: area.maxY - 36, width: 74, height: 26)
+                let send = ReplyLayout.sendBox(box)
+                let left = CGRect(x: box.minX + 12, y: send.minY, width: send.minX - box.minX - 18, height: send.height)
+                let count = draft.draft.utf8.count
+                if let limit = draft.byteLimit, limit - count < 80 {
+                    footer.append(.init(id: "composer.bytes", rect: left, clip: box, style: .muted,
+                                       text: "\(count)/\(limit)", role: .text, label: "\(count) of \(limit) bytes",
+                                       identifier: "vapor.session.input.bytes"))
+                } else if draft.queues && left.width >= 148 {
+                    footer.append(.init(id: "composer.wait", rect: left, clip: box, style: .muted,
+                                       text: "Waits up to 1 hour", role: .text,
+                                       label: "Waits up to 1 hour for an empty prompt."))
+                }
                 let enabled = draft.canSubmit && !submitted
-                footer.append(.init(id: "composer.send", rect: send, clip: area,
+                footer.append(.init(id: "composer.send", rect: send, clip: box,
                                    style: enabled ? .primaryButton : .button,
-                                   text: draft.action, role: .button, label: draft.action,
+                                   text: draft.action + "  ↵", role: .button, label: draft.action,
                                    identifier: "vapor.session.input.send",
                                    target: .init(id: "composer.send", epoch: draft.epoch, intent: .send,
                                                  edit: draft.edit, session: data.id),
                                    enabled: enabled))
-                if hasNote {
-                    let note = CGRect(x: box.minX, y: box.maxY + 2, width: box.width, height: 16)
+                if noteHeight > 0 {
+                    let note = CGRect(x: box.minX, y: box.maxY + 6, width: box.width, height: noteHeight)
                     footer.append(.init(id: "composer.note", rect: note, clip: area, style: .muted,
-                                       text: draft.note, role: .text, label: draft.note,
+                                       text: draft.note, maxLines: 0, role: .text, label: draft.note,
                                        identifier: "vapor.session.input.notice"))
                 }
             } else {
                 lines[Self.editorID] = nil
+                lines["composer.note"] = nil
             }
             let body = CGRect(x: x + inset, y: top + header, width: available,
                               height: max(0, bottom - top - header))
@@ -120,18 +162,35 @@ extension VaporScene {
             } else {
                 lines["prompt"] = nil
             }
-            let displayContext = data.chapter != data.latest ? data.chapter : ""
+            // A short result represents the latest exchange. The chapter is
+            // context available in History, not another message by the agent.
+            // The main panel has a persistent window header and opens the full
+            // history in place. A standalone reader retains its whole chapter.
+            let labeled = data.hasWindowHeader && !data.speaker.isEmpty
+            let hasAnswer = !data.latest.isEmpty
+            let showChapter = !data.chapter.isEmpty && (!labeled || !hasAnswer) && data.chapter != data.latest
+            let displayContext = showChapter ? data.chapter : ""
+            let speaker: String
+            if labeled, showChapter || hasAnswer {
+                let source = showChapter ? "Summary" : data.sourceLabel
+                speaker = source.isEmpty ? data.speaker : data.speaker + "  ·  " + source
+            } else {
+                speaker = hasAnswer ? data.latestLabel : ""
+            }
+            let visibleLabel = labeled ? speaker : ""
+            let legacyLabel = labeled ? "" : speaker
             for (id, value, style, label) in [
-                ("chapter", displayContext, Style.label, "Current chapter"),
-                ("turn", data.latest.isEmpty ? "" : data.latestLabel, .muted, "Latest turn"),
-                ("response", data.latest, .body, "Response")
+                ("speaker", visibleLabel, Style.muted, visibleLabel),
+                ("chapter", displayContext, labeled ? .body : .label, "Current chapter"),
+                ("turn", legacyLabel, .muted, "Latest turn"),
+                ("response", data.latest, .body, data.latestLabel.isEmpty ? "Response" : data.latestLabel)
             ] {
                 guard !value.isEmpty else { lines[id] = nil; continue }
                 let h = measured(id, value, style, body.width, measure: measure)
                 flow.append(.init(id: id, rect: .init(x: body.minX, y: y, width: body.width, height: h),
                                   clip: body, style: style, text: value, maxLines: 0, role: .text,
                                   label: label, identifier: "vapor.reader." + id))
-                y += h + (id == "turn" ? 3 : 12)
+                y += h + (id == "turn" || id == "speaker" ? 3 : 12)
             }
             if !data.outgoing.isEmpty {
                 let w = max(40, min(body.width - 24, body.width * 0.84))
@@ -145,8 +204,8 @@ extension VaporScene {
             } else {
                 lines["outgoing"] = nil
             }
-            let more = CGRect(x: body.minX, y: y, width: min(158, body.width), height: 27)
-            flow.append(.init(id: "reader.inspect", rect: more, clip: body, style: .button, text: "History and details",
+            let more = CGRect(x: body.minX, y: y, width: min(78, body.width), height: 27)
+            flow.append(.init(id: "reader.inspect", rect: more, clip: body, style: .button, text: "History",
                               role: .button, label: "History and details", identifier: "vapor.reader.inspect",
                               target: .init(id: "reader.inspect", epoch: data.epoch, intent: .inspect, session: data.id)))
             let followsTail = offset >= limit
