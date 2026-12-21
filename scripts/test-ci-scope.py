@@ -2774,8 +2774,10 @@ class CIScopeTests(unittest.TestCase):
         phone = "12345678-90AB-4CDE-8123-0123456789AB"
         action = "ios-interval-background"
         names = ("ios-interval-draft", "ios-interval-return", "ios-interval-resume")
-        for fault in ("none", "home", "early", "duplicate", "timeout", "stale", "ended", "wrong-device",
-                      "no-permit", "wrong-pid", "overrun", "late", "cancel", "replaced", "extra", "next", "replaced-reply"):
+        denied = ("unconfirmed", "denied-ended", "denied-late", "denied-replaced", "denied-pid", "denied-cancel")
+        for fault in (*denied, "stale-denial", "none", "home", "early", "duplicate", "timeout", "stale",
+                      "ended", "wrong-device", "no-permit", "wrong-pid", "overrun", "late", "cancel",
+                      "replaced", "extra", "next", "replaced-reply"):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as folder:
                 frames = Path(folder)
                 scope = {"__file__": str(script)}
@@ -2790,7 +2792,14 @@ class CIScopeTests(unittest.TestCase):
                     steps.insert(1 if fault == "early" else 2, action)
                 if fault == "duplicate":
                     steps.insert(3, action)
+                groups = [names]
+                if fault == "denied-ended":
+                    # Home failed as well. Keep the missing schedule frame
+                    # missing, but let the independent meeting test run.
+                    groups.append(("ios-notes-recovered",))
+                    steps[-1] = "ios-notes-recovered"
                 receipt = frames / (phone[:-1] + "2.activated")
+                withheld = receipt.with_suffix(".unconfirmed")
                 if fault != "no-permit":
                     (frames / "schedule-switch").touch()
 
@@ -2805,7 +2814,9 @@ class CIScopeTests(unittest.TestCase):
                         item["app"] = "example"
                     if name == action and fault == "stale":
                         receipt.touch()
-                    if name == action and fault == "ended":
+                    if name == action and fault == "stale-denial":
+                        withheld.touch()
+                    if (name == action and fault == "ended") or name == "ios-notes-recovered":
                         (frames / "finished").write_text(names[0])
                     (frames / "request").write_text(json.dumps(item))
                     return False
@@ -2836,6 +2847,15 @@ class CIScopeTests(unittest.TestCase):
                     calls.append(args)
                     if fault == "timeout":
                         raise subprocess.TimeoutExpired(args, timeout)
+                    if fault in denied:
+                        if fault == "denied-late":
+                            now += 26
+                        if fault == "denied-replaced":
+                            receipt.with_suffix(".accepted").write_bytes(b"changed")
+                        if fault == "denied-cancel":
+                            stop.set()
+                        output = "com.apple.Preferences: 123" if fault == "denied-pid" else ""
+                        raise subprocess.CalledProcessError(3, args, output=output)
                     if fault == "replaced-reply":
                         receipt.with_suffix(".accepted").write_bytes(b"changed")
                     if fault == "overrun":
@@ -2846,16 +2866,23 @@ class CIScopeTests(unittest.TestCase):
                 scope.update(booted=booted, print=lambda *a, **kw: None)
                 with patch("time.monotonic", lambda: now), patch.object(stop, "wait", next_frame), \
                         patch("subprocess.run", perform):
-                    scope["capture_checkpoints"](frames, phone, [names], stop, 130, saved)
-                ok = fault in ("none", "home")
-                launched = fault in ("none", "timeout", "duplicate", "wrong-pid", "overrun", "replaced-reply")
+                    scope["capture_checkpoints"](frames, phone, groups, stop, 130, saved)
+                ok = fault in ("none", "home", "unconfirmed", "denied-ended")
+                launched = fault in (*denied, "none", "timeout", "duplicate", "wrong-pid", "overrun", "replaced-reply")
                 self.assertEqual(len(calls), int(launched))
                 self.assertEqual((frames / "failed").exists(), not ok)
-                self.assertEqual(saved, list(names) if ok else list(names[:1 if fault == "early" else 2]))
+                if fault == "denied-ended":
+                    self.assertEqual(saved, [*names[:2], "ios-notes-recovered"])
+                else:
+                    self.assertEqual(saved, list(names) if ok else list(names[:1 if fault == "early" else 2]))
                 if fault != "stale":
                     self.assertEqual(receipt.exists(), fault in ("none", "duplicate"))
                 if fault == "none":
                     self.assertEqual(receipt.read_bytes(), receipt.with_suffix(".accepted").read_bytes())
+                if fault != "stale-denial":
+                    self.assertEqual(withheld.exists(), fault in ("unconfirmed", "denied-ended"))
+                if fault in ("unconfirmed", "denied-ended"):
+                    self.assertEqual(withheld.read_bytes(), receipt.with_suffix(".accepted").read_bytes())
 
     def test_only_the_owned_schedule_simulator_can_switch_away_from_a_live_preview(self):
         import json

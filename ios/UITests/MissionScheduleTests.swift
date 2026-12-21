@@ -26,7 +26,7 @@ final class MissionScheduleTests: XCTestCase {
         verify([.runningForeground, .unknown], actions: [.home, .openSimulatorSettings], entered: false)
         verify([.runningForeground, .notRunning], actions: [.home, .openSimulatorSettings], entered: false)
 
-        enum Reply { case confirmed, stale, timeout }
+        enum Reply { case confirmed, stale, timeout, unconfirmed, mismatched, conflicting }
         func receipt(_ reply: Reply) throws -> Data {
             let fm = FileManager.default
             let device = UUID().uuidString
@@ -42,13 +42,33 @@ final class MissionScheduleTests: XCTestCase {
                 let nonce = try XCTUnwrap(item["nonce"])
                 try fm.moveItem(at: request, to: root.appendingPathComponent(nonce + ".accepted"))
                 guard reply != .timeout else { return }
-                let response = reply == .confirmed ? data : Data("old".utf8)
+                if reply == .unconfirmed || reply == .mismatched || reply == .conflicting {
+                    let response = reply == .mismatched ? Data("old".utf8) : data
+                    try response.write(to: root.appendingPathComponent(nonce + ".unconfirmed"))
+                    guard reply == .conflicting else { return }
+                }
+                let response = reply == .stale ? Data("old".utf8) : data
                 try response.write(to: root.appendingPathComponent(nonce + ".activated"))
             }
         }
         XCTAssertFalse(try receipt(.confirmed).isEmpty)
         XCTAssertThrowsError(try receipt(.stale))
         XCTAssertThrowsError(try receipt(.timeout))
+        for state: XCUIApplication.State in [.runningForeground, .runningBackground,
+                                             .runningBackgroundSuspended, .unknown, .notRunning] {
+            var presses = 0
+            let observed = try requestScheduleSwitch(request: { try receipt(.unconfirmed) },
+                                                     state: { state }, pressHome: { presses += 1 })
+            XCTAssertEqual(presses, state == .runningForeground ? 1 : 0)
+            XCTAssertEqual(observed, state == .runningForeground ? nil : state)
+        }
+        XCTAssertNil(try requestScheduleSwitch(request: { try receipt(.confirmed) },
+                                              state: { .runningForeground }, pressHome: { XCTFail("Extra Home press") }))
+        for reply: Reply in [.stale, .timeout, .mismatched, .conflicting] {
+            XCTAssertThrowsError(try requestScheduleSwitch(request: { try receipt(reply) },
+                                                         state: { .runningForeground },
+                                                         pressHome: { XCTFail("Invalid switch receipt") }))
+        }
     }
 
     // spec[verify mission.edit.chat] spec[verify mission.edit.proposal] spec[verify mission.edit.metered+2]

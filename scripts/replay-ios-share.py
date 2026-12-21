@@ -143,11 +143,22 @@ def switch_schedule_preview(device, output, journey, deadline, current):
         available = booted(device, timeout=min(45, remaining()))
     if not available:
         raise ValueError("The schedule switch needs its own booted Debug simulator")
-    result = subprocess.run(["xcrun", "simctl", "launch", device, "com.apple.Preferences"],
-                            capture_output=True, text=True, timeout=remaining(), check=True)
+    try:
+        result = subprocess.run(["xcrun", "simctl", "launch", device, "com.apple.Preferences"],
+                                capture_output=True, text=True, timeout=remaining(), check=True)
+    except subprocess.CalledProcessError as error:
+        # The owned simulator returned status 3 without a launch receipt.
+        # Leave the real state check and the Home fallback to XCTest. Do
+        # not repeat the launch or mark the shared screenshot worker dead.
+        if error.returncode != 3 or (error.stdout or "").strip():
+            raise
+        print("Settings launch returned status 3. Checking Vapor on the simulator.", flush=True)
+        remaining()
+        return False
     if not re.fullmatch(r"com\.apple\.Preferences: [1-9][0-9]*", result.stdout.strip()):
         raise ValueError("The schedule replay could not confirm Settings launched")
     remaining()
+    return True
 
 
 def prelaunch_cases(log, cmd, *, recovery=False, confirmed_layout=False):
@@ -315,7 +326,8 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
             accepted = frames / (nonce + ".accepted")
             temp = frames / (nonce + ".pending.png")
             activated = frames / (nonce + ".activated")
-            if any(path.exists() or path.is_symlink() for path in (accepted, image, temp, activated)):
+            unconfirmed = frames / (nonce + ".unconfirmed")
+            if any(path.exists() or path.is_symlink() for path in (accepted, image, temp, activated, unconfirmed)):
                 raise ValueError("Stale checkpoint request or image")
             start = time.monotonic()
             limit = min(FRAME_SECONDS, deadline - start)
@@ -333,15 +345,16 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
                             and not accepted.is_symlink() and accepted.is_file()
                             and accepted.stat().st_size == len(data) and accepted.read_bytes() == data
                             and not activated.exists() and not activated.is_symlink()
+                            and not unconfirmed.exists() and not unconfirmed.is_symlink()
                             and not finished.is_symlink()
                             and (not finished.exists() or (finished.is_file() and finished.stat().st_size <= 512
                                                             and finished.read_bytes() != first.encode())))
 
                 print("Home left the interval preview in front. Switching apps on this simulator.", flush=True)
-                switch_schedule_preview(device, output, journey, start + limit, held)
+                confirmed = switch_schedule_preview(device, output, journey, start + limit, held)
                 # The command receipt never counts as a screenshot or proof
                 # of backgrounding. XCTest checks Vapor's actual state next.
-                os.link(accepted, activated)
+                os.link(accepted, activated if confirmed else unconfirmed)
                 continue
             print(f"Capturing {name} on the owned simulator (up to {limit:.1f}s)", flush=True)
             # A delayed acknowledgment or log flush also spends this frame's budget.

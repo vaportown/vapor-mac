@@ -7,6 +7,8 @@ import Foundation
 /// Each prebuilt replay waits for its own screenshot or the one schedule
 /// switch receipt. The host never treats a switch as a captured frame.
 enum QuestionFrame {
+    struct UnconfirmedSwitch: Error {}
+
     struct Failure: Error, CustomStringConvertible {
         let description: String
         init(_ reason: String) { description = reason }
@@ -61,9 +63,10 @@ enum QuestionFrame {
         let accepted = root.appendingPathComponent(nonce + ".accepted")
         let switching = name == "ios-interval-background"
         let response = root.appendingPathComponent(nonce + (switching ? ".activated" : ".png"))
+        let unconfirmed = root.appendingPathComponent(nonce + ".unconfirmed")
         let failed = root.appendingPathComponent("failed")
         let fm = FileManager.default
-        guard ![request, accepted, response, failed].contains(where: { fm.fileExists(atPath: $0.path) }) else {
+        guard ![request, accepted, response, unconfirmed, failed].contains(where: { fm.fileExists(atPath: $0.path) }) else {
             throw Failure("The preceding frame did not finish cleanly.")
         }
         let data = try JSONEncoder().encode(["device": device, "name": name, "nonce": nonce])
@@ -86,9 +89,16 @@ enum QuestionFrame {
                 throw Failure("The host could not capture \(name). See the simctl log.")
             }
             let ready = fm.fileExists(atPath: response.path)
-            if ready || (!acknowledged && observed < deadline && fm.fileExists(atPath: accepted.path)) {
+            let unavailable = switching && fm.fileExists(atPath: unconfirmed.path)
+            if ready || unavailable || (!acknowledged && observed < deadline && fm.fileExists(atPath: accepted.path)) {
                 guard (try? Data(contentsOf: accepted)) == data else {
                     throw Failure("The host did not acknowledge this request for \(name).")
+                }
+                if unavailable {
+                    guard !ready, (try? Data(contentsOf: unconfirmed)) == data else {
+                        throw Failure("Wrong simulator switch receipt.")
+                    }
+                    throw UnconfirmedSwitch()
                 }
                 if ready {
                     let bytes = try Data(contentsOf: response)
