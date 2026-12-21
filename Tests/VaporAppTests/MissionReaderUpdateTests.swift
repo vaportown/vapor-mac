@@ -29,6 +29,10 @@ final class MissionReaderUpdateTests: XCTestCase {
             host.sizingOptions = []
             window.contentView = host
             host.frame = frame
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.mission.pass-amount.fuel-7",
+                                             text: "Estimated fuel  2")
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.mission.pass-amount.fuel-8",
+                                             text: "Reserved fuel  2")
             let ranks = [5: (6, 100), 2: (2, 30), 0: (1, 0)]
             var previous: NSRect?
             for index in [5, 2, 0, 6, 7, 8] {
@@ -80,7 +84,13 @@ final class MissionReaderUpdateTests: XCTestCase {
             _ = try SnapshotRenderer.element(in: host, id: "vapor.mission.pass-state.recovered",
                                              text: "Estimated · Fuel stop requested")
             _ = try SnapshotRenderer.element(in: host, text: "Next return  When you wake it")
-            _ = try SnapshotRenderer.element(in: host, text: "Estimated fuel  2")
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.mission.pass-amount.running",
+                                             text: "Initially reserved  2 Fuel")
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.mission.pass-amount.saved",
+                                             text: "Measured fuel  4.8")
+            _ = try SnapshotRenderer.element(in: host, id: "vapor.mission.pass-amount.recovered",
+                                             text: "Initially reserved  2 Fuel")
+            _ = try SnapshotRenderer.element(in: host, text: "The host may hold more until the price is final.")
             XCTAssertFalse(window.isVisible || window.isKeyWindow)
         }
     }

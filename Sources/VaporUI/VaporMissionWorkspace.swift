@@ -845,6 +845,15 @@ extension MissionPass {
         return fuelStopRequested == true ? status + " · Fuel stop requested" : status
     }
 
+    // A stop request can leave a hold above the original reservation.
+    // The host does not send its size. Never present the reserve as that hold.
+    var historyFuel: String {
+        if let actual = measuredMicrofuel { return "Measured fuel  " + MissionFuel.format(actual) }
+        let amount = MissionFuel.format(reservedMicrofuel)
+        if fuelStopRequested == true { return "Initially reserved  " + amount + " Fuel" }
+        return (estimatedSettlement ? "Estimated fuel  " : "Reserved fuel  ") + amount
+    }
+
     var fuelStopReview: String? {
         guard fuelStopRequested == true else { return nil }
         if let checkpoint, checkpoint.result.contains(where: { !$0.isWhitespace }) { return nil }
@@ -891,8 +900,12 @@ private struct MissionPassRow: View {
                         }
                     }
                 }
-                if let actual = pass.measuredMicrofuel { Text("Measured fuel  " + MissionFuel.format(actual)) }
-                else { Text((pass.estimatedSettlement ? "Estimated fuel  " : "Reserved fuel  ") + MissionFuel.format(pass.reservedMicrofuel)) }
+                Text(verbatim: pass.historyFuel)
+                    .accessibilityIdentifier("vapor.mission.pass-amount." + pass.id)
+                if pass.fuelStopRequested == true, pass.estimatedSettlement, pass.actualMicrofuel == nil {
+                    Text("The host may hold more until the price is final.")
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 ForEach(Array(pass.routes.enumerated()), id: \.offset) { _, route in
                     Text("Requested " + route.requestedModel + " · " + route.requestedEffort)
                     Text(route.observedModel.map { "Observed " + $0 } ?? "Model observation pending").foregroundStyle(VaporTheme.inkMuted)
