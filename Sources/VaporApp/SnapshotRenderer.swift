@@ -432,8 +432,7 @@ enum SnapshotRenderer {
         }
         for width in [320, 420] {
             let url = dirURL.appendingPathComponent("mission-pass-stop-\(width).png")
-            try renderPNG(view: MissionJourneyView(.passStops).preferredColorScheme(.dark), to: url,
-                          size: NSSize(width: CGFloat(width), height: 680))
+            try renderPassStops(width: width, to: url)
             writtenPaths.append(url.path)
         }
         #endif
@@ -446,6 +445,42 @@ enum SnapshotRenderer {
     /// The welcome window's pages on a new Mac: Rex missing, no harness yet, and one
     /// permission of each kind of state.
     #if DEBUG
+    private static func renderPassStops(width: Int, to url: URL) throws {
+        let view = MissionJourneyView(.passStops)
+            .preferredColorScheme(.dark)
+            .environment(\.accessibilityEnabled, true)
+            .transaction { $0.disablesAnimations = true }
+        // A preparation step fixes the hosting view to the requested width.
+        // Wait for the last row too, before AppKit captures the whole panel.
+        let size = CGSize(width: CGFloat(width), height: 680)
+        try renderPNG(view: view, to: url, size: size) { host in
+            guard host.bounds.size == size else { throw failure("Unexpected pass history size.") }
+            for id in ["running", "saved", "recovered"] {
+                _ = try element(in: host, id: "vapor.mission.pass-state." + id)
+                _ = try element(in: host, id: "vapor.mission.pass-amount." + id)
+            }
+            _ = try element(in: host, text: "The host may hold more until the price is final.")
+        }
+        // The accessibility tree can precede the actual paint. A flat panel
+        // passed the tree checks at both widths, so also inspect the PNG.
+        guard let image = NSBitmapImageRep(data: try Data(contentsOf: url)),
+              image.pixelsWide == width * 2, image.pixelsHigh == 1360 else {
+            throw failure("Invalid pass history image.")
+        }
+        for start in [0, image.pixelsHigh / 2] {
+            var low: CGFloat = 1, high: CGFloat = 0
+            for y in stride(from: start + 24, to: start + image.pixelsHigh / 2 - 24, by: 8) {
+                for x in stride(from: 104, to: image.pixelsWide - 40, by: 8) {
+                    if let color = image.colorAt(x: x, y: y)?.usingColorSpace(.sRGB) {
+                        low = min(low, color.brightnessComponent)
+                        high = max(high, color.brightnessComponent)
+                    }
+                }
+            }
+            guard high - low > 0.35 else { throw failure("Empty pass history in " + url.lastPathComponent) }
+        }
+    }
+
     static func renderSystemSettings(in folder: URL) throws -> [String] {
         let permissions = PermissionCenter()
         let before = folder.appendingPathComponent("settings-check.png")
