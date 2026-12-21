@@ -249,6 +249,14 @@ func waitForSheetValue(_ expected: String, timeout: TimeInterval = 12,
     return false
 }
 
+// Use the physical key and an explicit Shift for the initial capital.
+// This keeps the fixture's spelling independent of sentence capitalization.
+@MainActor
+func typeLetter(_ letter: String, in field: XCUIElement) {
+    let key = letter.lowercased()
+    field.typeKey(XCUIKeyboardKey(rawValue: key), modifierFlags: key == letter ? [] : .shift)
+}
+
 // Never retry a key, append a missing suffix or refocus after an interruption.
 @MainActor
 func enterPromptKeys(_ text: String, type: (String) -> Void, received: (String) -> Bool) -> Bool {

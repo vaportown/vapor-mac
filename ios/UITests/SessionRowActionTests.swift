@@ -2047,15 +2047,14 @@ final class SessionRowActionTests: XCTestCase {
             return XCTFail("The review editor did not open the keyboard.", file: file, line: line)
         }
 
-        func typeOnce(_ input: String, expected: String) -> Bool {
-            field.typeText(input)
+        func received(_ expected: String) -> Bool {
             let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: field)
             let result = XCTWaiter.wait(for: [typed], timeout: 6)
             guard result == .completed || result == .timedOut else { return false }
             return app.state == .runningForeground && field.value as? String == expected
         }
 
-        var remaining = text
+        let complete: Bool
         if let save {
             // A valid first letter must enable Save without dismissing the
             // keyboard or moving the rest of the form. Never refocus the
@@ -2069,7 +2068,8 @@ final class SessionRowActionTests: XCTestCase {
                 return XCTFail("Expected name guidance and disabled Save after Clear.", file: file, line: line)
             }
             let height = guidance.frame.height
-            guard typeOnce(first, expected: first) else {
+            typeLetter(first, in: field)
+            guard received(first) else {
                 checkpoint("ios-layout-name-start", in: app)
                 return XCTFail("Expected only the first letter of the tab name.", file: file, line: line)
             }
@@ -2085,9 +2085,14 @@ final class SessionRowActionTests: XCTestCase {
                 checkpoint("ios-layout-name-guidance", in: app)
                 return XCTFail("Expected the tab name guidance to stay in place during editing.", file: file, line: line)
             }
-            remaining = String(text.dropFirst())
+            complete = enterPromptKeys(String(text.dropFirst()), type: { typeLetter($0, in: field) }) { tail in
+                received(first + tail) && keyboard.exists && hide.exists && hide.isHittable && field.isHittable
+            }
+        } else {
+            field.typeText(text)
+            complete = received(text)
         }
-        guard typeOnce(remaining, expected: text) else {
+        guard complete else {
             checkpoint("ios-review-text-incomplete", in: app)
             return XCTFail("The review editor did not accept the complete text.", file: file, line: line)
         }

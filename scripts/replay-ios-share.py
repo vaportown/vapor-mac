@@ -122,6 +122,11 @@ def switch_schedule_preview(device, output, journey, deadline, current):
     # XCTest can time out activating even a prewarmed Settings process.
     # Only the verified schedule runner can request a switch, once.
     def remaining():
+        record = json.loads((output / "runner.json").read_text())
+        if (journey != "draft-recovery" or record.get("ownedSimulator") != device
+                or record.get("previewBuild") != "Debug"
+                or not re.fullmatch(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}", device)):
+            raise ValueError("The schedule switch needs its own Debug simulator")
         if not current():
             raise ValueError("The schedule switch is no longer current")
         seconds = deadline - time.monotonic()
@@ -129,11 +134,14 @@ def switch_schedule_preview(device, output, journey, deadline, current):
             raise TimeoutError("The schedule switch deadline expired")
         return seconds
 
-    record = json.loads((output / "runner.json").read_text())
-    if (journey != "draft-recovery" or record.get("ownedSimulator") != device
-            or record.get("previewBuild") != "Debug"
-            or not re.fullmatch(r"[0-9A-Fa-f]{8}(?:-[0-9A-Fa-f]{4}){3}-[0-9A-Fa-f]{12}", device)
-            or not booted(device, timeout=min(45, remaining()))):
+    try:
+        available = booted(device, timeout=min(45, remaining()))
+    except subprocess.TimeoutExpired:
+        # The read-only inventory can time out after the return screenshot.
+        # Recheck this request within its original deadline. Launch only once.
+        print("Simulator inventory timed out. Checking the schedule simulator once more.", flush=True)
+        available = booted(device, timeout=min(45, remaining()))
+    if not available:
         raise ValueError("The schedule switch needs its own booted Debug simulator")
     result = subprocess.run(["xcrun", "simctl", "launch", device, "com.apple.Preferences"],
                             capture_output=True, text=True, timeout=remaining(), check=True)
@@ -150,8 +158,10 @@ def prelaunch_cases(log, cmd, *, recovery=False, confirmed_layout=False):
     requested = {arg[len(prefix):] for arg in cmd if arg.startswith(prefix)}
     case = re.compile(r"Test Case '-\[VaporIOSUITests\.(\w+) (test\w+)\]' "
                       r"(started|passed|failed)(?: \([\d.]+ seconds\))?\.")
-    launch = (r"Failed to launch <XCUIApplicationImpl: 0x[0-9a-f]+ town\.vapor\.ios at "
-              r"/[^<>\n]+/Debug-iphonesimulator/Vapor\.app> via Xcode: Timed out while launching application via Xcode\.")
+    app = (r"<XCUIApplicationImpl: 0x[0-9a-f]+ town\.vapor\.ios at "
+           r"/[^<>\n]+/Debug-iphonesimulator/Vapor\.app>")
+    launch = r"Failed to launch " + app + r" via Xcode: Timed out while launching application via Xcode\."
+    progress = r"Failed to get launch progress for " + app + r": Timed out while requesting launch progress\."
     background = r"Failed to get background assertion for target app with pid \d+: "
     timeout = background + r"Timed out while acquiring background assertion\."
     first_launch_timeout = False
@@ -193,13 +203,15 @@ def prelaunch_cases(log, cmd, *, recovery=False, confirmed_layout=False):
             if recovery or not problem:
                 return []
             reason = problem[1]
-            if len(missing) != len(finished) and not (
-                    checked_row_only and finished == {row_check} and name == link_check
-                    and requested == {row_check, link_check}):
+            first_share = (checked_row_only and finished == {row_check} and name == link_check
+                           and requested == {row_check, link_check})
+            if len(missing) != len(finished) and not first_share:
                 return []
-            # The action-free Share check changes only the order. The same
-            # two explicit timeout messages qualify on every first launch.
-            if not missing and re.fullmatch(launch, reason):
+            # Xcode can time out asking for progress on Share's first launch.
+            # This does not qualify a second test or a launch without a peer.
+            if first_share and re.fullmatch(progress, reason):
+                pass
+            elif not missing and re.fullmatch(launch, reason):
                 first_launch_timeout = True
             elif first_launch_timeout and len(missing) == 1 and re.fullmatch(
                     background + "No failure details provided", reason):
