@@ -1,7 +1,9 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import Combine
 import SwiftUI
+import UIKit
 import VaporMacCore
 import VaporUI
 import VisionKit
@@ -109,7 +111,7 @@ struct IOSPairedQuestion: View {
                     do { try await Task.sleep(for: .seconds(5)) } catch { return }
                     guard !Task.isCancelled, scene == .active, self.question === question else { return }
                     if question.phase == .ready { await question.check() }
-                    if [.applied, .elsewhere, .unavailable].contains(question.phase) { return }
+                    if [.applied, .elsewhere, .expired, .unavailable].contains(question.phase) { return }
                 }
             }
             .onChange(of: scene) { _, phase in
@@ -182,13 +184,25 @@ struct IOSPairedQuestion: View {
                     operation = Task { await item.submit(answer) }
                 }
                 .id(ObjectIdentifier(item))
+                .task(id: item.expiryID) { await item.waitForExpiry() }
+                .onReceive(NotificationCenter.default.publisher(for: .NSSystemClockDidChange)
+                    .merge(with: NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification))
+                    .receive(on: RunLoop.main)) { _ in
+                    guard scene == .active, item === question else { return }
+                    item.clockDidChange()
+                }
                 #if DEBUG && targetEnvironment(simulator)
                 if fixture && permission {
-                    Button("Withdraw on Mac") {
-                        withdrawn = true
-                        operation = Task { await item.check() }
+                    if form.request?.expires != nil {
+                        Button("Advance to deadline") { item.advanceToSyntheticDeadline() }
+                            .accessibilityIdentifier("ios.question.expire")
+                    } else {
+                        Button("Withdraw on Mac") {
+                            withdrawn = true
+                            operation = Task { await item.check() }
+                        }
+                        .accessibilityIdentifier("ios.question.withdraw")
                     }
-                    .accessibilityIdentifier("ios.question.withdraw")
                 }
                 #endif
             }
@@ -202,6 +216,9 @@ struct IOSPairedQuestion: View {
         case .notApplied:
             Text("Your Mac hasn’t recorded this answer. You can review and retry the same answer.")
             Button("Review again") { operation = Task { await item.check() } }
+        case .expired:
+            Text("Time to answer has passed. Close this request to scan a new one.")
+                .accessibilityIdentifier("ios.question.expired")
         case .unavailable: Text(unavailable).accessibilityIdentifier("ios.question.unavailable")
         }
     }
@@ -241,10 +258,11 @@ struct IOSPairedQuestion: View {
         close()
         #if DEBUG && targetEnvironment(simulator)
         if fixture {
+            let timed = withdrawn
             withdrawn = false
             let state = $withdrawn
             question = try? PairedSessionQuestion.synthetic(task: task, id: IOSPreview.questionTestID,
-                permission: IOSPreview.isPermissionFixture, withdrawn: { state.wrappedValue })
+                permission: IOSPreview.isPermissionFixture, timed: timed, withdrawn: { state.wrappedValue })
             return
         }
         #endif

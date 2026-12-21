@@ -657,7 +657,7 @@ if journey in ("ci", "access", "session-details"):
     ))
     selected.append((
         "SessionRowActionTests/testReviewOnePermissionAndRemoveTheControlsOnWithdrawal",
-        ("ios-permission-review", "ios-permission-received", "ios-permission-withdrawn"),
+        ("ios-permission-review", "ios-permission-received", "ios-permission-withdrawn", "ios-permission-expired"),
     ))
     selected.append((
         "SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse",

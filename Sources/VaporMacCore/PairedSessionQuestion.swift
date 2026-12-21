@@ -11,7 +11,7 @@ import Observation
 @MainActor @Observable
 public final class PairedSessionQuestion {
     public enum Phase: Equatable {
-        case checking, ready, sending, applied, elsewhere, unconfirmed, notApplied, unavailable
+        case checking, ready, sending, applied, elsewhere, unconfirmed, notApplied, expired, unavailable
     }
 
     struct Channel {
@@ -38,6 +38,7 @@ public final class PairedSessionQuestion {
     }
 
     public private(set) var phase: Phase = .checking
+    public private(set) var expiryID: UUID?
     public private(set) var form: NotificationFormRecord?
     public private(set) var sameAnswerRequired = false
     public var subject: NotificationAnswerSubject { channel.subject }
@@ -64,10 +65,49 @@ public final class PairedSessionQuestion {
     }
 
     private func finish(_ result: Phase) {
+        expiryID = nil
         review = nil
         form = nil
         sameAnswerRequired = false
         phase = result
+    }
+
+    /// A refresh of the same record leaves Review open. A later review of
+    /// even the same answer receives a new timer, separate from network reads.
+    public func waitForExpiry() async {
+        await waitForExpiry { deadline in
+            while true {
+                let now = Date()
+                let delay = deadline.timeIntervalSince(now)
+                if delay <= 0 { return now }
+                // Sleep in bounded increments for a distant date or clock adjustment.
+                try await Task.sleep(for: .seconds(min(delay, 86_400)))
+            }
+        }
+    }
+
+    func waitForExpiry(using wait: @MainActor (Date) async throws -> Date) async {
+        guard phase == .ready, let id = expiryID, let deadline = form?.answerDeadline,
+              !Task.isCancelled, let now = try? await wait(deadline),
+              !Task.isCancelled, id == expiryID, live(generation) else { return }
+        _ = expireIfDue(at: now)
+    }
+
+    public func clockDidChange() { clockDidChange(at: .now) }
+
+    /// A wall clock correction does not adjust a relative sleep. Retire the
+    /// review now or replace just the timer, leaving the current read alone.
+    func clockDidChange(at now: Date) {
+        guard phase == .ready, expiryID != nil, live(generation), !expireIfDue(at: now) else { return }
+        expiryID = UUID()
+    }
+
+    private func expireIfDue(at now: Date) -> Bool {
+        guard phase == .ready, let deadline = form?.answerDeadline, now >= deadline else { return false }
+        generation = UUID()
+        stopped = true
+        finish(.expired)
+        return true
     }
 
     private func live(_ attempt: UUID) -> Bool {
@@ -114,7 +154,7 @@ public final class PairedSessionQuestion {
         let previous = phase
         generation = UUID()
         let attempt = generation
-        guard live(attempt) else { return }
+        guard live(attempt), !expireIfDue(at: .now) else { return }
         if previous != .ready { phase = .checking }
         do {
             if previous != .ready, let id = try channel.remembered() {
@@ -133,17 +173,19 @@ public final class PairedSessionQuestion {
             } else {
                 form = record
                 review = fingerprint
+                if record.answerDeadline != nil { expiryID = UUID() }
             }
             phase = .ready
         } catch {
             guard live(attempt) else { return }
+            if previous == .ready, expireIfDue(at: .now) { return }
             if previous == .unconfirmed { finish(.unconfirmed) }
             else { stop() }
         }
     }
 
     public func submit(_ submission: NotificationFormSubmission) async {
-        guard phase == .ready, let review, let form, live(generation),
+        guard phase == .ready, let review, let form, live(generation), !expireIfDue(at: .now),
               submission.matches(form.id, subject: subject), submission.seen_updated == locator.seen_updated,
               submission.host_id == locator.host_id else { return }
         generation = UUID()

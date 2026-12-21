@@ -526,7 +526,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-permission/run", "equals": ["scripts/replay-ios.sh", "access"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-permission/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-permission/steps", "each": "/expect"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-permission/steps", "each": "/image", "equals": ["ios-permission-review.png", "ios-permission-received.png", "ios-permission-withdrawn.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-permission/steps", "each": "/image", "equals": ["ios-permission-review.png", "ios-permission-received.png", "ios-permission-withdrawn.png", "ios-permission-expired.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-question/run", "equals": ["scripts/replay-ios.sh", "access"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-question/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-question/steps", "each": "/expect"},
