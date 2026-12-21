@@ -654,6 +654,17 @@ private final class IOSTabStub: URLProtocol {
         let row = CGRect(x: 16, y: 269, width: 317, height: 87)
         let actions = CGRect(x: 333, y: 269, width: 44, height: 44)
         let ready: Sample = (window, row, actions)
+        // Keep the touch in the first 44 points as the status card grows.
+        for height: CGFloat in [44, 87, 173] {
+            let card = CGRect(origin: row.origin, size: CGSize(width: row.width, height: height))
+            var clock = 0.0
+            let target = SettledSessionRow.measure(now: { clock }, pause: { clock += $0 }) {
+                (window, card, actions)
+            }
+            guard let offset = target?.titleOffset else { return XCTFail("Missing title for a settled row.") }
+            XCTAssertEqual(card.width * offset.dx, 158.5, accuracy: 0.001)
+            XCTAssertEqual(card.height * offset.dy, 22, accuracy: 0.001)
+        }
         func check(_ samples: [Sample?], line: UInt = #line) {
             var time: TimeInterval = 0
             var reads = 0

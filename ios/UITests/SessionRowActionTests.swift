@@ -2138,9 +2138,9 @@ final class SessionRowActionTests: XCTestCase {
         guard app.state == .runningForeground, window.frame == target.window else {
             return failed("The build row lost its settled window.")
         }
-        // The row can miss a tap even after two identical snapshots. Keep
-        // contact across input samples and still require the real destination.
-        row.press(forDuration: 0.15)
+        // Holding the row can open Session actions. Tap the title once,
+        // relative to the live button so a scroll cannot leave a stale point.
+        row.coordinate(withNormalizedOffset: target.titleOffset).tap()
         let heading = app.staticTexts["ios.activity.heading"]
         guard heading.waitForExistence(timeout: 8) else {
             let menuOpen = app.buttons["Open session"].exists && app.buttons["Close"].exists

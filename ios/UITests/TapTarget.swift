@@ -179,6 +179,9 @@ struct SettledSessionRow: Equatable {
     let row: CGRect
     private let actions: CGRect
 
+    // Use the middle of the 44-point title band even on a tall activity card.
+    var titleOffset: CGVector { CGVector(dx: 0.5, dy: 22 / row.height) }
+
     typealias Sample = (window: CGRect, row: CGRect, actions: CGRect)
 
     // One window snapshot keeps both button frames and enabled states on

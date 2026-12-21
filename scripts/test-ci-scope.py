@@ -1671,10 +1671,10 @@ class CIScopeTests(unittest.TestCase):
     def test_build_row_opens_once_by_name_after_settling_and_checks_the_destination(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         helper = source.split("private func openBuildSession(", 1)[1].split("\n    }", 1)[0]
-        self.assertEqual(helper.count(".press("), 1)
-        self.assertNotIn(".tap()", helper)
-        press = "row.press(forDuration: 0.15)"
-        before, after = helper.split(press, 1)
+        self.assertEqual(helper.count(".tap()"), 1)
+        self.assertNotIn(".press(", helper)
+        tap = "row.coordinate(withNormalizedOffset: target.titleOffset).tap()"
+        before, after = helper.split(tap, 1)
         self.assertIn('let rowID = "vapor.sessions.row.studio:studio-build"', before)
         self.assertIn('let actionsID = "ios.sessions.actions.studio:studio-build"', before)
         self.assertIn("let row = app.buttons[rowID]", before)
@@ -1687,7 +1687,7 @@ class CIScopeTests(unittest.TestCase):
         self.assertNotRegex(ready.split(") else {", 1)[0], r"(?:window|row|actions)\.(?:exists|isEnabled|frame)\b")
         self.assertIn("window.frame == target.window", ready)
         self.assertNotIn("tapSheetTarget(", helper)
-        self.assertNotIn(".coordinate(", helper)
+        self.assertEqual(helper.count(".coordinate("), 1)
         self.assertNotRegex(helper, r"(?m)^\s*(?:repeat\s*\{|while\b|for\s+\w+\s+in\b)")
         targets = (ROOT / "ios/UITests/TapTarget.swift").read_text()
         settle = targets.split("struct SettledSessionRow:", 1)[1].split("\n}", 1)[0]
@@ -1705,12 +1705,12 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(settle.count("read().flatMap(Self.init)"), 2)
         self.assertIn("current == previous", settle)
         self.assertNotIn(".tap()", settle)
-        tap = targets.split("func tapSheetTarget(", 1)[1].split("\n}", 1)[0]
-        self.assertIn("bounds.contains(frame)", tap)
-        self.assertIn("frame.divided(atDistance: 44, from: .minYEdge).slice", tap)
-        self.assertEqual(tap.count(".tap()"), 1)
-        self.assertLess(helper.index("app.frame.contains(sample.row)"), helper.index(press))
-        self.assertLess(helper.index(press), helper.index("heading.waitForExistence("))
+        sheet = targets.split("func tapSheetTarget(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("bounds.contains(frame)", sheet)
+        self.assertIn("frame.divided(atDistance: 44, from: .minYEdge).slice", sheet)
+        self.assertEqual(sheet.count(".tap()"), 1)
+        self.assertIn("app.frame.contains(sample.row)", before)
+        self.assertIn("heading.waitForExistence(timeout: 8)", after)
         self.assertLess(helper.index("heading.waitForExistence("), helper.index("heading.wait(for:"))
         self.assertIn('toEqual: "Current turn"', helper)
         self.assertIn('app.buttons["ios.preview.next"]', helper)
