@@ -7,11 +7,16 @@ import XCTest
 
 final class MusicProjectTests: XCTestCase, @unchecked Sendable {
     private func project(_ score: String, model: String = "Private Studio") throws -> MusicProject {
-        let data = try JSONSerialization.data(withJSONObject: [
-            "version": 1, "score": score,
-            "credits": [["section": 0, "part": "keys", "source": "self-reported", "model": model]]
-        ], options: [.sortedKeys])
-        return try MusicProject(bytes: data)
+        // Keep the long score in Swift through encoding, including the 64 KiB rejection case.
+        let fields: [String: JSONValue] = [
+            "version": .int(1), "score": .string(score),
+            "credits": .array([.object([
+                "section": .int(0), "part": .string("keys"), "source": .string("self-reported"), "model": .string(model)
+            ])])
+        ]
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return try MusicProject(bytes: encoder.encode(fields))
     }
 
     // spec[verify app.music.project]
