@@ -197,15 +197,22 @@ final class SessionBindings {
                                       status: display.progress ?? SessionMarkView.spokenState(TaskPresentation.mark(for: task)),
                                       launchPrompt: SessionFacts.hasPrompt(task) ? task.prompt : "",
                                       chapter: outline.chapter?.summary ?? "")
+        result.speaker = task.provider.displayName
+        if display.progress == nil, TaskPresentation.mark(for: task) == .ready {
+            result.status = ""
+        }
         if let reply = summary?.replyTurn {
             result.latest = reply.summary
             result.latestLabel = "Latest reply"
+            result.sourceLabel = "Reply preview"
         } else if let turn = outline.latest {
             result.latest = turn.summary
             result.latestLabel = "Latest turn \(turn.turn)"
+            result.sourceLabel = "Summary"
         } else if let text = SessionDisplay.authoredHeadline(task, status: display.status) {
             result.latest = text.source
             result.latestLabel = "Last result"
+            result.sourceLabel = "Last result"
         }
         if let editor = current.editor {
             if editor.sending != nil {
@@ -233,6 +240,8 @@ final class SessionBindings {
                                     action: queue ? "Queue" : "Reply",
                                     canSubmit: sending == nil && field.keyboard.intent != nil,
                                     note: editor.draft.isEmpty ? "" : (editor.draftCorrection ?? ""), edit: field.edit)
+            result.composer?.byteLimit = editor.remainingDraftBytes
+            result.composer?.queues = queue
         }
         return result
     }

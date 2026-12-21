@@ -11,6 +11,7 @@ final class VaporSceneEditor: NSView, NSTextViewDelegate {
     let textView = VaporSceneField()
     private weak var owner: VaporSceneView?
     private let scroll = NSScrollView()
+    private let promptMark = CAShapeLayer()
     private var installing = false
     private var lastText: String?
     private var lastRange: NSRange?
@@ -26,13 +27,25 @@ final class VaporSceneEditor: NSView, NSTextViewDelegate {
         super.init(frame: .zero)
         setAccessibilityElement(false)
         wantsLayer = true
+        layerContentsRedrawPolicy = .onSetNeedsDisplay
         layer?.masksToBounds = true
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 2, y: 1))
+        path.addLine(to: CGPoint(x: 6, y: 5))
+        path.addLine(to: CGPoint(x: 2, y: 9))
+        promptMark.path = path
+        promptMark.fillColor = nil
+        promptMark.lineWidth = 1.35
+        promptMark.lineCap = .round
+        promptMark.lineJoin = .round
+        layer?.addSublayer(promptMark)
         scroll.borderType = .noBorder
         scroll.drawsBackground = false
         scroll.hasHorizontalScroller = false
         scroll.hasVerticalScroller = false
         scroll.verticalScrollElasticity = .none
         scroll.wantsLayer = true
+        scroll.layerContentsRedrawPolicy = .onSetNeedsDisplay
         textView.client = self
         textView.delegate = self
         textView.isEditable = true
@@ -48,7 +61,7 @@ final class VaporSceneEditor: NSView, NSTextViewDelegate {
         textView.isVerticallyResizable = true
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         textView.textContainer?.widthTracksTextView = true
-        textView.textContainer?.lineFragmentPadding = 2
+        textView.textContainer?.lineFragmentPadding = VaporScene.ReplyLayout.padding
         scroll.documentView = textView
         addSubview(scroll)
         owner.addSubview(self)
@@ -69,7 +82,12 @@ final class VaporSceneEditor: NSView, NSTextViewDelegate {
         installing = true
         defer { installing = false }
         frame = visible
-        let box = node.rect.offsetBy(dx: -visible.minX, dy: -visible.minY).insetBy(dx: 11, dy: 10)
+        let rect = node.rect.offsetBy(dx: -visible.minX, dy: -visible.minY)
+        let box = VaporScene.ReplyLayout.textBox(rect)
+        promptMark.isHidden = box.minX - rect.minX < VaporScene.ReplyLayout.leading
+        promptMark.frame = CGRect(x: rect.minX + 12, y: box.minY + 3, width: 10, height: 10)
+        promptMark.contentsScale = window?.backingScaleFactor ?? 1
+        promptMark.strokeColor = (focused || !node.text.isEmpty ? palette.accent : palette.muted).cgColor
         if scroll.frame != box {
             scroll.frame = box
             textView.minSize = box.size
