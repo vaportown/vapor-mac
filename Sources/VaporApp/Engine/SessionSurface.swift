@@ -57,7 +57,10 @@ class SessionSurfaceDriver {
     func attach(_ view: VaporSceneView) {
         precondition(self.view == nil)
         self.view = view
-        view.drawsOnDisplay = true
+        // The retained frame loop runs on every Mac. Keep the optional
+        // Metal ink plane behind an explicit choice until both surfaces
+        // have presentation evidence on a display.
+        view.drawsOnDisplay = SceneMetalDisplay.optedIn
         view.onFrame = { [weak self] in self?.tick() }
         view.onInput = { [weak self] event in self?.receive(event) }
         view.requestFrame()

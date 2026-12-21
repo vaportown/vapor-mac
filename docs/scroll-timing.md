@@ -38,6 +38,10 @@ After 12 warmup callbacks the runner records 24 idle intervals just before selec
 
 ### Read the Sessions window drawable outcomes
 
+The Sessions grid and reader use the retained frame loop on every Mac. The visible display test opts these two surfaces into the Metal text pass. For a separate run on a dedicated test Mac, launch Vapor with `VAPOR_METAL_SCENE=1`. Without that setting, the app keeps its native text layers. Formatted paragraphs keep their native link and selection layout in either mode. The menu uses one display link for both lists.
+
+Check the grid and reader separately for displayed drawables. A completed test with only native draws gives no evidence of Metal presentation. Keep the opt-in until a visible run records both surfaces and verifies input, clipping and ordering. A 60 Hz test leaves 120 Hz delivery unqualified.
+
 The visible window observes each grid or reader surface when the workload first finds it. The observer can miss the first frame, especially while mounting the reader. **Observing from** shows the attachment time relative to the selection callback. Negative values indicate an earlier attachment. The test filters received outcomes to requests from selection through the callback that closes the last grid move. It waits another 250 ms for outcomes without adding measured intervals. A renderer reset can withdraw a pending drawable before it reports an outcome. A surface with no observations has zero counts and unavailable latency. The hidden test drives frames manually and collects no presentation data.
 
 Each row covers one surface in one process. **Displayed** counts Metal drawables with a presentation timestamp. **Dropped** counts drawables reported without a display time. **Expired** counts drawables whose outcome was still unknown at the renderer’s timeout. **Native** counts draws using native layers, including fallback. Only displayed drawables contribute to the request-to-display and draw-to-display times. These measurements cover the observed drawable, so they cannot establish when the entire window became visible, how long a click took to reach the screen or whether the app sustained 120 Hz.

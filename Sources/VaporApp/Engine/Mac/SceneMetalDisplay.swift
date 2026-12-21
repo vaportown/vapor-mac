@@ -11,6 +11,7 @@ import QuartzCore
 /// the original line layers in the same transaction as the other controls.
 @MainActor
 final class SceneMetalDisplay: NSObject, @preconcurrency CAMetalDisplayLinkDelegate {
+    static let optedIn = ProcessInfo.processInfo.environment["VAPOR_METAL_SCENE"] == "1"
     private let plane = CAMetalLayer()
     private let pass: SceneMetalPass
     private weak var owner: VaporSceneView?
@@ -207,7 +208,9 @@ final class SceneMetalDisplay: NSObject, @preconcurrency CAMetalDisplayLinkDeleg
         for id in order.reversed() {
             guard let slot = owner.slots[id] else { continue }
             let area = slot.clip.frame
-            if !slot.lines.isEmpty, !covered.intersects(area) {
+            // Native text owns the same underlines, strikes and run offsets
+            // that supply a formatted paragraph's link hit regions.
+            if slot.node.passage == nil, !slot.lines.isEmpty, !covered.intersects(area) {
                 for line in slot.lines.values {
                     guard let run = SceneMetalLine(line: line, origin: slot.node.rect.origin, clip: area,
                                                   scale: scale, opacity: slot.node.enabled ? 1 : 0.52) else {

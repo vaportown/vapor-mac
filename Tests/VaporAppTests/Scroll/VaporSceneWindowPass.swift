@@ -16,12 +16,15 @@ private final class WindowPresentations {
     private final class Surface {
         weak var view: VaporSceneView?
         let role: String
+        let previousMode: Bool
         let attached = CACurrentMediaTime()
         var frames = [SceneMetalDisplay.Receipt]()
 
         init(_ view: VaporSceneView) {
             self.view = view
             role = view.superview is SessionSceneClip ? "grid" : "reader"
+            previousMode = view.drawsOnDisplay
+            view.drawsOnDisplay = true
             frames.reserveCapacity(32)
             view.didPresent = { [weak self] frame in self?.frames.append(frame) }
         }
@@ -32,12 +35,15 @@ private final class WindowPresentations {
     var end: CFTimeInterval?
 
     func observe(_ view: VaporSceneView) {
-        guard view.drawsOnDisplay, view.didPresent == nil else { return }
+        guard !view.isDecoration, view.didPresent == nil else { return }
         surfaces.append(Surface(view))
     }
 
     func detach() {
-        for surface in surfaces { surface.view?.didPresent = nil }
+        for surface in surfaces {
+            surface.view?.didPresent = nil
+            surface.view?.drawsOnDisplay = surface.previousMode
+        }
         surfaces.removeAll()
     }
 
@@ -442,10 +448,15 @@ final class VaporSceneWindowPassTests: XCTestCase {
         let clip = SessionSceneClip(frame: .zero)
         let reader = VaporSceneView(frame: .zero)
         let recorder = WindowPresentations()
+        clip.viewport.drawsOnDisplay = true
+        let decoration = VaporSceneView(frame: .zero)
+        decoration.isDecoration = true
+        recorder.observe(decoration)
+        XCTAssertNil(decoration.didPresent)
         for view in [clip.viewport, reader] {
-            view.drawsOnDisplay = true
             recorder.observe(view)
             recorder.observe(view)
+            XCTAssertTrue(view.drawsOnDisplay)
         }
         let start = CACurrentMediaTime() + 1
         recorder.start = start
@@ -463,6 +474,8 @@ final class VaporSceneWindowPassTests: XCTestCase {
         recorder.detach()
         XCTAssertNil(clip.viewport.didPresent)
         XCTAssertNil(reader.didPresent)
+        XCTAssertTrue(clip.viewport.drawsOnDisplay)
+        XCTAssertFalse(reader.drawsOnDisplay)
         XCTAssertTrue(JSONSerialization.isValidJSONObject(receipt))
         XCTAssertEqual(receipt["presentationMeasured"] as? Bool, true)
         let trace = try XCTUnwrap(receipt["presentations"] as? [String: Any])
