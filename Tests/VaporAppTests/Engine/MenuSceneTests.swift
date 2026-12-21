@@ -119,6 +119,51 @@ final class MenuSceneTests: XCTestCase {
         }
     }
 
+    func testReplacingClockOrMovingRowCannotDrainTheNewQueueThroughARetiredClock() throws {
+        try hidden { root in
+            let first = VaporSceneView(frame: root.bounds)
+            let second = VaporSceneView(frame: root.bounds)
+            let view = VaporSceneView(frame: CGRect(origin: .zero, size: size))
+            let a = MenuSceneClock.Coordinator()
+            let b = MenuSceneClock.Coordinator()
+            let shared = MenuSceneFrames()
+            let other = MenuSceneFrames()
+            let driver = MenuSceneSurface.Driver()
+            a.bind(first, to: shared)
+            driver.attach(view, frames: shared)
+            defer {
+                driver.detach()
+                a.bind(first, to: nil)
+                b.bind(second, to: nil)
+            }
+            root.addSubview(first)
+            root.addSubview(second)
+            root.addSubview(view)
+            let sample = task("Reading files")
+            let store = SnapshotRenderer.makeStore(nowSecs: 130, tasks: [sample])
+            let offer = MenuSessionOffer(sample, in: store)
+            driver.offer(try row(sample), for: offer, scheme: .dark, contrast: .standard)
+            let stale = try XCTUnwrap(first.onFrame)
+            b.bind(second, to: shared)
+            stale()
+            first.flushFrame()
+            XCTAssertNil(view.scene)
+            a.bind(first, to: nil)
+            second.flushFrame()
+            XCTAssertEqual(view.slots["menu.progress"]?.node.text, "Reading files")
+
+            driver.offer(try row(task("Thinking")), for: offer, scheme: .dark, contrast: .standard)
+            driver.bind(to: other)
+            a.bind(first, to: other)
+            second.flushFrame()
+            XCTAssertNil(view.scene)
+            XCTAssertTrue(first.frameRequested)
+            first.flushFrame()
+            XCTAssertEqual(view.slots["menu.progress"]?.node.text, "Thinking")
+            XCTAssertFalse(view.frameRequested || first.frameRequested || second.frameRequested)
+        }
+    }
+
     // spec[verify session.menu-bar.last-turn]
     func testRealMenuTitleAndModelRetainTheirLayersWhenControlsAreDisabled() throws {
         try hidden { root in

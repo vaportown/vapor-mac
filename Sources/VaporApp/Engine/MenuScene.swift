@@ -64,10 +64,22 @@ final class MenuSceneFrames {
     private let waiting = NSHashTable<VaporSceneView>.weakObjects()
     private weak var clock: VaporSceneView?
 
-    func attach(_ clock: VaporSceneView) {
-        self.clock = clock
-        clock.onFrame = { [weak self] in self?.draw() }
-        if waiting.count > 0 { clock.requestFrame() }
+    func attach(_ next: VaporSceneView) {
+        guard clock !== next else { return }
+        if let clock { detach(clock) }
+        clock = next
+        next.onFrame = { [weak self, weak next] in
+            guard let self, let next, self.clock === next else { return }
+            self.draw(from: next)
+        }
+        if waiting.count > 0 { next.requestFrame() }
+    }
+
+    func detach(_ owner: VaporSceneView) {
+        guard clock === owner else { return }
+        clock = nil
+        owner.onFrame = nil
+        owner.reset()
     }
 
     func enqueue(_ view: VaporSceneView) {
@@ -75,29 +87,52 @@ final class MenuSceneFrames {
         clock?.requestFrame()
     }
 
-    private func draw() {
-        let work = waiting.allObjects
-        waiting.removeAllObjects()
-        // Reentrant changes request the next tick, never a recursive update.
-        for view in work { view.flushFrame() }
+    func remove(_ view: VaporSceneView) {
+        waiting.remove(view)
+    }
+
+    private func draw(from owner: VaporSceneView) {
+        // A tick can retire a peer or move a row to a different queue.
+        // Remove each entry before drawing so a new request survives.
+        for view in waiting.allObjects {
+            guard clock === owner else { return }
+            guard waiting.contains(view) else { continue }
+            waiting.remove(view)
+            view.flushFrame()
+        }
     }
 }
 
 struct MenuSceneClock: NSViewRepresentable {
     let frames: MenuSceneFrames
 
+    @MainActor
+    final class Coordinator {
+        private var queue: MenuSceneFrames?
+
+        func bind(_ view: VaporSceneView, to next: MenuSceneFrames?) {
+            guard queue !== next else { return }
+            queue?.detach(view)
+            queue = next
+            next?.attach(view)
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
     func makeNSView(context: Context) -> VaporSceneView {
         let view = VaporSceneView(frame: .zero)
         view.isDecoration = true
-        frames.attach(view)
+        context.coordinator.bind(view, to: frames)
         return view
     }
 
-    func updateNSView(_ view: VaporSceneView, context: Context) {}
+    func updateNSView(_ view: VaporSceneView, context: Context) {
+        context.coordinator.bind(view, to: frames)
+    }
 
-    static func dismantleNSView(_ view: VaporSceneView, coordinator: ()) {
-        view.onFrame = nil
-        view.reset()
+    static func dismantleNSView(_ view: VaporSceneView, coordinator: Coordinator) {
+        coordinator.bind(view, to: nil)
     }
 }
 
@@ -236,6 +271,7 @@ struct MenuSceneSurface: NSViewRepresentable {
     }
 
     func updateNSView(_ view: VaporSceneView, context: Context) {
+        context.coordinator.bind(to: frames)
         context.coordinator.offer(row, for: offer, scheme: scheme, contrast: contrast, enabled: isEnabled)
     }
 
@@ -246,6 +282,7 @@ struct MenuSceneSurface: NSViewRepresentable {
     @MainActor
     final class Driver {
         private weak var view: VaporSceneView?
+        private var queue: MenuSceneFrames?
         private var row: VaporScene.CompactRow?
         private var binding: MenuSessionOffer?
         private var enabled = true
@@ -264,8 +301,20 @@ struct MenuSceneSurface: NSViewRepresentable {
             self.view = view
             view.isDecoration = true
             view.passesWheelToViewport = true
-            if let frames { view.enqueueFrame = { [weak frames] in frames?.enqueue($0) } }
+            bind(to: frames)
             view.onFrame = { [weak self] in self?.draw() }
+        }
+
+        func bind(to next: MenuSceneFrames?) {
+            guard queue !== next, let view else { return }
+            queue?.remove(view)
+            view.enqueueFrame = nil
+            // A previously standalone row might already have its own running
+            // display link. Drop it and re-enqueue only on the new owner.
+            view.reset()
+            queue = next
+            if let next { view.enqueueFrame = { [weak next] in next?.enqueue($0) } }
+            if row != nil { view.requestFrame() }
         }
 
         func offer(_ next: VaporScene.CompactRow, for binding: MenuSessionOffer,
@@ -297,6 +346,8 @@ struct MenuSceneSurface: NSViewRepresentable {
         }
 
         func detach() {
+            if let view { queue?.remove(view) }
+            queue = nil
             view?.onFrame = nil
             view?.enqueueFrame = nil
             view?.reset()
