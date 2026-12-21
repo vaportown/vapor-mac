@@ -135,8 +135,51 @@ final class SessionReadingTests: XCTestCase {
             return try XCTUnwrap(SessionLinkReview.present(target, in: view, bindings: bindings,
                                                            overlays: menus, open: open))
         }
+        func key(_ code: UInt16, flags: NSEvent.ModifierFlags = [], repeated: Bool = false) throws -> Bool {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
+                                                      windowNumber: window.windowNumber, context: nil, characters: "",
+                                                      charactersIgnoringModifiers: "", isARepeat: repeated, keyCode: code))
+            return menus.handleKeyDown(event)
+        }
+        func mountReview() throws -> NSView {
+            let card = try XCTUnwrap(menus.hoverCard)
+            var appeared = false
+            let host = NSHostingView(rootView: card.content.onAppear { appeared = true })
+            host.frame = view.bounds
+            view.addSubview(host)
+            host.layoutSubtreeIfNeeded()
+            window.displayIfNeeded()
+            let deadline = ContinuousClock.now + .seconds(2)
+            while !appeared, ContinuousClock.now < deadline {
+                RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.01))
+            }
+            XCTAssertTrue(appeared)
+            return host
+        }
         store.summaries.installFixture([fixture.replies[0]], store: store)
         try paint()
+        XCTAssertTrue(window.makeFirstResponder(view))
+        let keyboard = try review()
+        XCTAssertTrue(try key(48))
+        XCTAssertTrue(try key(36))
+        XCTAssertTrue(keyboard.current)
+        let controls = try mountReview()
+        for code: UInt16 in [36, 76, 49] {
+            XCTAssertTrue(try key(code))
+            XCTAssertTrue(try key(code, repeated: true))
+        }
+        XCTAssertTrue(try key(48))
+        XCTAssertTrue(try key(36, flags: .command))
+        XCTAssertTrue(try key(36, repeated: true))
+        XCTAssertTrue(try key(49, repeated: true))
+        XCTAssertTrue(try key(48, flags: .shift))
+        XCTAssertTrue(keyboard.current)
+        XCTAssertTrue(try key(49))
+        XCTAssertFalse(keyboard.current)
+        XCTAssertNil(menus.hoverCard)
+        controls.removeFromSuperview()
+        XCTAssertTrue(window.firstResponder === view)
+        XCTAssertTrue(opened.isEmpty)
         let first = try review()
         let earlier = first.action(open)
         let chapter = try XCTUnwrap(engine.reader?.chapterText)
@@ -170,8 +213,13 @@ final class SessionReadingTests: XCTestCase {
         XCTAssertFalse(engine.reader?.responseText === reply)
         let second = try review()
         let confirmed = second.action(open)
-        confirmed(url)
+        let confirmation = try mountReview()
+        XCTAssertTrue(try key(48))
+        XCTAssertTrue(try key(36))
+        XCTAssertFalse(second.current)
         XCTAssertNil(menus.hoverCard)
+        confirmation.removeFromSuperview()
+        XCTAssertFalse(try key(36, repeated: true))
         confirmed(url)
         XCTAssertEqual(opened, [url])
 
@@ -224,8 +272,14 @@ final class SessionReadingTests: XCTestCase {
 
         let removed = try review()
         let held = removed.action(open)
+        let withdrawn = try mountReview()
+        XCTAssertTrue(try key(48))
         store.summaries.installFixture([], store: store)
         XCTAssertFalse(removed.current)
+        XCTAssertTrue(try key(49))
+        XCTAssertNil(menus.hoverCard)
+        withdrawn.removeFromSuperview()
+        XCTAssertEqual(opened, [url])
         held(url)
         removed.dismiss()
         try paint()

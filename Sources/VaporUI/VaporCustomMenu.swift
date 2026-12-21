@@ -118,6 +118,9 @@ public struct VaporHoverCardPresentation {
     public let prefersAbove: Bool
     public let interactive: Bool
     public let content: AnyView
+    #if os(macOS)
+    fileprivate var keyDown: (@MainActor (NSEvent) -> Bool)?
+    #endif
 }
 
 /// Root-level coordinator for custom floating selectors, action menus and hover cards on
@@ -284,6 +287,15 @@ public final class VaporOverlayCoordinator {
     }
 
     #if os(macOS)
+    /// The keyboard handler belongs to this presentation and retires with
+    /// it. A pinned card need not move the window's native text responder.
+    package func showInteractiveCard(id: String, anchorRect: CGRect, content: AnyView,
+                                     keyDown: @escaping @MainActor (NSEvent) -> Bool) {
+        guard !isMenuOpen else { return }
+        hoverCard = VaporHoverCardPresentation(id: id, anchorRect: anchorRect, prefersAbove: false,
+                                               interactive: true, content: content, keyDown: keyDown)
+    }
+
     /// Called by window monitors after menu handling and before any background shortcut.
     public func routesToControl(_ event: NSEvent) -> Bool {
         if isMenuOpen { return true }
@@ -294,6 +306,7 @@ public final class VaporOverlayCoordinator {
 
     public func handleKeyDown(_ event: NSEvent) -> Bool {
         guard isMenuOpen, (event.window?.firstResponder as? NSTextView)?.hasMarkedText() != true else { return false }
+        if hoverCard?.keyDown?(event) == true { return true }
         let flags = event.modifierFlags
         var modifiers: EventModifiers = []
         if flags.contains(.command) { modifiers.insert(.command) }

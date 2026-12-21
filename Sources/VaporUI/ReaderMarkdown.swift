@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 #if os(macOS)
+import AppKit
 import SwiftUI
 import VaporCoreBindings
 
@@ -22,16 +23,28 @@ package enum ReaderMarkdown {
     /// no hover or remote preview. The caller revalidates each intervention.
     // spec[impl markdown.link.target-shown] spec[impl markdown.link.person-opens]
     @MainActor package static func review(_ address: String, available: CGSize, open: OpenURLAction,
-                                          current: @escaping () -> Bool, dismiss: @escaping () -> Void) -> AnyView? {
+                                          current: @escaping () -> Bool, dismiss: @escaping () -> Void)
+        -> (content: AnyView, keyDown: @MainActor (NSEvent) -> Bool)? {
         guard let link = MarkdownWebLink(address), available.width > 80, available.height > 100 else { return nil }
-        return AnyView(MarkdownLinkActions(link: link, dismiss: dismiss,
-                                            addressHeight: max(48, available.height * 0.3), isCurrent: current)
+        let keyboard = MarkdownLinkActions.Keyboard()
+        let actions = MarkdownLinkActions(link: link, dismiss: dismiss, addressHeight: max(48, available.height * 0.3),
+                                          isCurrent: current, keyboard: keyboard)
+        let content = AnyView(actions
             .environment(\.openURL, open)
             .frame(width: min(350, available.width - 40), alignment: .leading)
             .background(VaporTheme.panelBg, in: RoundedRectangle(cornerRadius: 9))
             .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(VaporTheme.rule))
             .shadow(color: .black.opacity(0.15), radius: 8, y: 3)
-            .onDisappear(perform: dismiss))
+            // The window monitor can receive another key before SwiftUI
+            // mounts the address. Only this visible review can take focus.
+            .onAppear { keyboard.presented = true }
+            .onDisappear {
+                keyboard.presented = false
+                keyboard.focus = nil
+                dismiss()
+            }
+            .id(ObjectIdentifier(keyboard)))
+        return (content, { actions.handleKeyDown($0, open: open) })
     }
 
     /// A chapter is limited to 2,048 Unicode scalars. Keep the same run

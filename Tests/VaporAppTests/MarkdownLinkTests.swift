@@ -690,6 +690,43 @@ final class MarkdownLinkTests: XCTestCase {
 
     #endif
 
+    // spec[verify markdown.link.person-opens]
+    @MainActor func testReviewKeyboardCopiesOnlyTheFocusedCurrentAddressOrReference() throws {
+        let address = "https://github.com/vaportown/vapor-mac/releases/tag/v1.2.3"
+        let focus = MarkdownLinkActions.Keyboard()
+        var active = true, dismissed = false
+        var copies: [String] = []
+        let panel = MarkdownLinkActions(link: try XCTUnwrap(MarkdownWebLink(address)), dismiss: { dismissed = true },
+                                        isCurrent: { active }, keyboard: focus, copy: { copies.append($0) })
+        let open = OpenURLAction { _ in XCTFail("Copy cannot open a destination"); return .discarded }
+        func key(_ code: UInt16, shift: Bool = false) throws {
+            let event = try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                modifierFlags: shift ? .shift : [], timestamp: 0, windowNumber: 0, context: nil,
+                characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: code))
+            XCTAssertTrue(panel.handleKeyDown(event, open: open))
+        }
+        XCTAssertNil(focus.focus)
+        try key(48)
+        try key(36)
+        XCTAssertNil(focus.focus)
+        focus.presented = true
+        try key(48, shift: true)
+        XCTAssertEqual(focus.focus, .dismiss)
+        try key(48, shift: true)
+        XCTAssertEqual(focus.focus, .copy("v1.2.3"))
+        try key(49)
+        XCTAssertEqual(focus.copied, "v1.2.3")
+        try key(48, shift: true)
+        XCTAssertEqual(focus.focus, .copy(address))
+        try key(76)
+        XCTAssertEqual(focus.copied, address)
+        XCTAssertFalse(dismissed)
+        active = false
+        try key(36)
+        XCTAssertTrue(dismissed)
+        XCTAssertEqual(copies, ["v1.2.3", address])
+    }
+
     // spec[verify markdown.link.scheme-confirm] spec[verify markdown.link.person-opens]
     @MainActor func testOnlyWebLinksOfferCopyAndOpenActions() throws {
         _ = NSApplication.shared

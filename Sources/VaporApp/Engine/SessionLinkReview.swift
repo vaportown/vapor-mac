@@ -53,7 +53,7 @@ final class SessionLinkReview {
                                                open: review.action(open),
                                                current: { [weak review] in review?.current == true },
                                                dismiss: { [weak review] in review?.dismiss() }) else { return nil }
-        overlays.showHoverCard(id: review.id, anchorRect: anchor, prefersAbove: false, interactive: true, content: card)
+        overlays.showInteractiveCard(id: review.id, anchorRect: anchor, content: card.content, keyDown: card.keyDown)
         return review
     }
 
