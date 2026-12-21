@@ -1044,9 +1044,44 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('attachScreen("schedule-draft-missing")', source)
         self.assertIn('XCTAssertEqual(draft.value as? String, "Check every two hours.")', source)
 
+    def test_compact_editor_keeps_native_burst_and_single_key_receipts_separate(self):
+        flow = (ROOT / "ios/UITests/ComposerHistoryTests.swift").read_text()
+        self.assertIn("leavePrompt(compact: true, nativeBurst: true)", flow)
+        self.assertIn("leavePrompt(compact: true)", flow)
+        self.assertIn('let text = compact ? "Plan\\nNext"', flow)
+        self.assertIn('app.launchEnvironment["VAPOR_IOS_COMPACT_BURST"] = "1"', flow)
+        prompt = flow.split("private func leavePrompt(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(prompt.count("prompt.typeText("), 1)
+        self.assertEqual(prompt.count("enterText(text, in: prompt)"), 1)
+        self.assertIn('if !nativeBurst { capture("ios-prompt-large-text"', prompt)
+        self.assertIn('capture("failed-compact-input"', prompt)
+        self.assertIn('capture("failed-escape-text"', prompt)
+        checked = prompt.index('guard prompt.value as? String == text')
+        self.assertLess(prompt.index("prompt.typeText("), checked)
+        self.assertLess(checked, prompt.index('app.buttons["Move up one line"]'))
+        self.assertLess(prompt.index("hide.tap()"), prompt.index("XCTAssertEqual(prompt.value as? String, text)"))
+        self.assertLess(prompt.index('tapSheetTarget(app.buttons["Cancel"]'), prompt.rindex("XCTAssertEqual(prompt.value as? String, text)"))
+        helper = flow.split("private func enterCompactPrompt(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(helper.count("type("), 1)
+        self.assertIn("guard received(prefix) else { return false }", helper)
+        app = (ROOT / "Sources/VaporIOS/IOSPromptEditor.swift").read_text()
+        self.assertIn('#if DEBUG && targetEnvironment(simulator)\n        private static var compactBurstStarted', app)
+        insert = app.split("private func compactBurst(", 1)[1].split("\n        #endif", 1)[0]
+        fixture = (ROOT / "Sources/VaporIOS/IOSPreview.swift").read_text()
+        flag = fixture.split("#if targetEnvironment(simulator)\n    static var compactBurst: Bool {", 1)[1].split("#endif", 1)[0]
+        self.assertIn('current == .compactPrompt && draftTestID != nil', flag)
+        self.assertIn('&& ProcessInfo.processInfo.environment["VAPOR_IOS_COMPACT_BURST"] == "1"', flag)
+        for gate in ("IOSPreviewScenario.compactBurst", "!Self.compactBurstStarted",
+                     "textView.isFirstResponder", "textView.text.isEmpty", "parent.text.isEmpty",
+                     'for key in "Plan\\nNext"', "textView.text == prefix", "parent.text == prefix"):
+            self.assertIn(gate, insert)
+        self.assertLess(insert.index("Self.compactBurstStarted = true"), insert.index("textView.insertText("))
+        self.assertEqual(insert.count("textView.insertText("), 1)
+        self.assertNotRegex(insert, r"\.text\s*=(?!=)|\.edit\(|\.tap\(|\.sleep\(|\bawait\b")
+
     def test_escape_needs_the_focused_accessory_before_and_after_one_edit(self):
         source = (ROOT / "ios/UITests/ComposerHistoryTests.swift").read_text()
-        flow = source.split("private func leavePrompt(compact: Bool)", 1)[1].split("private func enterText(", 1)[0]
+        flow = source.split("private func leavePrompt(compact: Bool,", 1)[1].split("private func enterText(", 1)[0]
         self.assertEqual(flow.count("enterText(text, in: prompt)"), 1)
         self.assertNotRegex(flow, r"prompt\.(?:press|tap)\(")
         before, after = flow.split("enterText(text, in: prompt)")

@@ -57,6 +57,13 @@ enum IOSPreviewScenario: String, CaseIterable {
     case authExpired = "auth-expired"
     case deviceApproval = "device-approval"
 
+    #if targetEnvironment(simulator)
+    static var compactBurst: Bool {
+        current == .compactPrompt && draftTestID != nil
+            && ProcessInfo.processInfo.environment["VAPOR_IOS_COMPACT_BURST"] == "1"
+    }
+    #endif
+
     static var draftTestID: UUID? {
         ProcessInfo.processInfo.environment["VAPOR_IOS_DRAFT_TEST_ID"].flatMap(UUID.init(uuidString:))
     }
