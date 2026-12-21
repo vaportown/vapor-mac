@@ -87,7 +87,7 @@ final class SessionBindings {
         value.state = status.rawValue
         value.provider = row.provider.rawValue
         value.model = TaskModelResolver.resolve(task: row, leases: state.leases, accounts: state.accounts,
-                                                relay: store.connectionMode.isCloudRelay).shortLabel ?? ""
+                                                relay: store.connectionMode.isCloudRelay).shortLabel
         value.host = state.showsSessionHost ? state.hostName(for: row.hostId) ?? "" : ""
         let since = (row.needsYou ? row.attention?.sinceSecs : nil) ?? row.updatedAtSecs
         value.age = VaporTheme.relativeTime(since: since, nowSecs: activity?.displayTime(relativeTo: since) ?? store.nowSecs)
