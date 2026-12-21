@@ -313,6 +313,27 @@ class ReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "mixed grid document"):
             report([sample, legacy])
 
+    def test_window_host_costs_can_overlap_the_grid_but_must_fit_their_own_intervals(self):
+        sample = self.with_grid_document()
+        window = sample["sceneWindow"]
+        host = window["windowHost"] = dict(
+            mount=dict(constraints=dict(calls=1, cpuMs=.8), layout=dict(calls=0, cpuMs=0)),
+            narrow=dict(constraints=dict(calls=1, cpuMs=.8), layout=dict(calls=1, cpuMs=1.8)),
+            editor=dict(constraints=dict(calls=1, cpuMs=.8), layout=dict(calls=1, cpuMs=2.7)))
+        text = report([sample], isolated_release=True)
+        self.assertIn("| Isolated 1 | editor | 10.00 | 1 | 0.80 | 1 | 2.70 | 3.50 |", text)
+        with self.assertRaisesRegex(ValueError, "mixed window host"):
+            report([sample, self.with_grid_document()])
+        host["narrow"]["layout"]["cpuMs"] = 2.2
+        with self.assertRaisesRegex(ValueError, "window host interval"):
+            report([sample])
+        del host["narrow"]["constraints"]
+        with self.assertRaisesRegex(ValueError, "window host stages"):
+            report([sample])
+        del window["gridDocument"]
+        with self.assertRaisesRegex(ValueError, "window host without grid document"):
+            report([sample])
+
     def test_grid_cpu_must_fit_each_interval_even_when_total_cost_fits(self):
         for stamp, at in (("mountedMs", .1), ("gridNarrowedMs", 1.1)):
             sample = self.with_grid_document()
