@@ -236,6 +236,9 @@ public struct MissionPass: Decodable, Identifiable, Equatable, Sendable {
     public let retryAtSecs: UInt64?
     public let reservedMicrofuel: Int64
     public let launchClaimed: Bool
+    /// Only true records a request. The session may still be running, and
+    /// the host reports checkpoints and settlement independently.
+    public let fuelStopRequested: Bool?
     public let estimatedSettlement: Bool
     public let actualMicrofuel: Int64?
     public let priceBasis: String?
@@ -253,6 +256,7 @@ public struct MissionPass: Decodable, Identifiable, Equatable, Sendable {
             && lhs.workClass == rhs.workClass && lhs.startedAtSecs == rhs.startedAtSecs
             && lhs.state == rhs.state && lhs.retryAtSecs == rhs.retryAtSecs
             && lhs.reservedMicrofuel == rhs.reservedMicrofuel && lhs.launchClaimed == rhs.launchClaimed
+            && lhs.fuelStopRequested == rhs.fuelStopRequested
             && lhs.estimatedSettlement == rhs.estimatedSettlement && lhs.actualMicrofuel == rhs.actualMicrofuel
             && lhs.priceBasis == rhs.priceBasis && lhs.checkpoint == rhs.checkpoint && lhs.routes == rhs.routes
     }

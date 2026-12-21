@@ -430,6 +430,12 @@ enum SnapshotRenderer {
                             : scene == .longBrief ? NSSize(width: 486, height: 920) : NSSize(width: 420, height: 680))
             writtenPaths.append(url.path)
         }
+        for width in [320, 420] {
+            let url = dirURL.appendingPathComponent("mission-pass-stop-\(width).png")
+            try renderPNG(view: MissionJourneyView(.passStops).preferredColorScheme(.dark), to: url,
+                          size: NSSize(width: CGFloat(width), height: 680))
+            writtenPaths.append(url.path)
+        }
         #endif
         writtenPaths.append(contentsOf: try renderOnboarding(to: dirURL, baseNow: baseNow))
         writtenPaths.append(contentsOf: try renderMainWindowChrome(to: dirURL, baseNow: baseNow))

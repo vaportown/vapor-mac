@@ -836,6 +836,23 @@ struct MissionPassHistory: View {
     }
 }
 
+// A stop request is separate from a confirmed exit. A checkpoint can
+// contain either the session's result or the host's recovery instructions.
+extension MissionPass {
+    var historyStatus: String {
+        let status = state?.replacingOccurrences(of: "_", with: " ").capitalized
+            ?? (launchClaimed ? "Launch claimed" : "Reserved for launch")
+        return fuelStopRequested == true ? status + " · Fuel stop requested" : status
+    }
+
+    var fuelStopReview: String? {
+        guard fuelStopRequested == true else { return nil }
+        if let checkpoint, checkpoint.result.contains(where: { !$0.isWhitespace }) { return nil }
+        let missing = checkpoint == nil ? "No checkpoint yet." : "The checkpoint has no result."
+        return missing + " Check the session and fuel balance before waking this Mission."
+    }
+}
+
 // spec[impl mission.reader.latest]
 // A correction can change this pass and the fuel ranking of its peers.
 // Pass the current comparison into each row, and keep question reads local.
@@ -851,12 +868,16 @@ private struct MissionPassRow: View {
                 .accessibilityIdentifier("vapor.mission.pass-fuel." + pass.id)
             VStack(alignment: .leading, spacing: 4) {
                 Text(Date(timeIntervalSince1970: TimeInterval(pass.startedAtSecs)).formatted()).font(VaporFont.bold(13))
-                Text(pass.state?.replacingOccurrences(of: "_", with: " ").capitalized ?? (pass.launchClaimed ? "Launch claimed" : "Reserved for launch"))
+                Text(verbatim: pass.historyStatus)
+                    .accessibilityIdentifier("vapor.mission.pass-state." + pass.id)
                 if let time = pass.retryAtSecs, time > 0, pass.actualMicrofuel == nil {
                     Text("Next check  " + Date(timeIntervalSince1970: TimeInterval(time)).formatted())
                 }
-                if let result = pass.checkpoint?.result, !result.isEmpty {
-                    MissionResult(title: "Pass result", text: result).id(Data(result.utf8))
+                if let review = pass.fuelStopReview {
+                    Text(verbatim: review).fixedSize(horizontal: false, vertical: true)
+                } else if let result = pass.checkpoint?.result, !result.isEmpty {
+                    MissionResult(title: pass.fuelStopRequested == true ? "Checkpoint report" : "Pass result", text: result)
+                        .id(Data(result.utf8))
                 }
                 if let eligible = pass.workClass { Text("Work class  " + eligible.rawValue) }
                 if let checkpoint = pass.checkpoint {
