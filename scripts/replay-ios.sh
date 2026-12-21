@@ -200,33 +200,116 @@ fi
 # preview calls as well as the XCTest setup and the EXIT trap.
 preview_control() {
     python3 -IB - "$OUT_DIR/runner.json" "$@" <<'PY'
-import json, re, subprocess, sys
+import json, os, re, subprocess, sys, time
 from pathlib import Path
 receipt, timeout, *arguments = sys.argv[1:]
-command = ["xcrun", "simctl", *arguments]
 action = arguments[0]
 lookup = action == "get_app_container"
+stopping = action == "terminate" and len(arguments) == 5
+if stopping:
+    *arguments, checkpoint, pair = arguments
+command = ["xcrun", "simctl", *arguments]
 if lookup or action == "terminate":
-    record = json.loads(Path(receipt).read_bytes())
+    owner = Path(receipt).read_bytes()
+    record = json.loads(owner)
     device = record.get("ownedSimulator", "")
     expected = [action, device, "town.vapor.ios"] + (["data"] if lookup else [])
     if (record.get("previewBuild") != "Debug" or arguments != expected
             or not re.fullmatch(r"[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}", device)):
         sys.exit(f"{action} requires the task-owned preview simulator.")
+
+def running():
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+def unchanged():
+    if (Path(receipt).read_bytes() != owner or source.is_symlink() or saved.is_symlink()
+            or not os.path.samestat(source.lstat(), stamp) or source.stat().st_mtime_ns != stamp.st_mtime_ns
+            or source.read_bytes() != data or saved.read_bytes() != data):
+        sys.exit("The captured preview or simulator changed while stopping.")
+
+if stopping:
+    # Only the previous, verified frame can identify the process we are stopping.
+    if not re.fullmatch("[a-z0-9-]+:[a-z0-9-]+", pair):
+        sys.exit("Invalid previous preview.")
+    scenario, name = pair.split(":")
+    source = Path(checkpoint)
+    saved = Path(receipt).with_name(name + ".json")
+    stamp = source.lstat()
+    data = saved.read_bytes()
+    prior = json.loads(data)
+    pid = prior.get("processIdentifier")
+    unchanged()
+    if (prior.get("scenario") != scenario or prior.get("passed") is not True
+            or type(prior.get("networkAttempts")) is not int or prior["networkAttempts"] != 0
+            or prior.get("keychainLoaded") is not False or prior.get("pushRegistrationRequested") is not False
+            or type(pid) is not int or not 1 < pid <= 2**31 - 1 or not running()):
+        sys.exit("The captured preview must still be running before termination.")
+
+def remaining():
+    seconds = deadline - time.monotonic()
+    if seconds <= 0:
+        sys.exit("Simulator preview termination could not be verified within 60s.")
+    return seconds
+
+def confirm_stopped():
+    def query(*args):
+        return subprocess.run(["xcrun", "simctl", *args], text=True, capture_output=True,
+                              timeout=min(30, remaining()), check=True).stdout
+
+    devices = json.loads(query("list", "devices", "-j"))["devices"][record["runtime"]]
+    matches = [row for row in devices if row.get("udid") == device]
+    if len(matches) != 1 or matches[0].get("state") != "Booted" or matches[0].get("isAvailable") is not True:
+        sys.exit("Could not confirm the booted preview simulator.")
+    paths = query("get_app_container", device, "town.vapor.ios", "data").splitlines()
+    if (len(paths) != 1 or not Path(paths[0]).is_absolute()
+            or source.resolve() != Path(paths[0]).resolve() / "Documents/preview-checkpoint.json" or running()):
+        sys.exit("Could not verify termination of the captured preview.")
+    unchanged()
+    remaining()
+    print("::warning::Verified the captured preview stopped after a timeout.", file=sys.stderr, flush=True)
+
+def after_timeout(options):
+    # Never repeat an install or launch.
+    if not lookup and action != "terminate":
+        sys.exit(f"Simulator preview {action} timed out after {timeout}s.")
+    if stopping:
+        # simctl can lose its reply after terminating the app. Don't repeat
+        # the request if that exact process has already exited.
+        unchanged()
+        if not running():
+            confirm_stopped()
+            return
+        options = {"stderr": subprocess.PIPE, "text": True}
+    print(f"::warning::Simulator preview {action} timed out. Retrying once.", file=sys.stderr, flush=True)
+    try:
+        result = subprocess.run(command, timeout=remaining() if stopping else 60, check=True, **options)
+        if stopping:
+            remaining()
+        return result
+    except subprocess.TimeoutExpired:
+        sys.exit(f"Simulator preview {action} timed out again after 60s.")
+    except subprocess.CalledProcessError as error:
+        if not stopping:
+            raise
+        print(error.stderr, file=sys.stderr)
+        if (error.returncode != 3 or "domain=NSPOSIXErrorDomain, code=3)" not in error.stderr
+                or "Simulator device failed to terminate town.vapor.ios." not in error.stderr.splitlines()
+                or "found nothing to terminate" not in error.stderr.splitlines() or running()):
+            raise
+        confirm_stopped()
+
 # A timed-out client may have written part of the path. Only emit a
 # complete result from a successful query of the same installed app.
 options = {"stdout": subprocess.PIPE, "text": True} if lookup else {}
 try:
     result = subprocess.run(command, timeout=int(timeout), check=True, **options)
 except subprocess.TimeoutExpired:
-    # Never repeat an install or launch.
-    if not lookup and action != "terminate":
-        sys.exit(f"Simulator preview {action} timed out after {timeout}s.")
-    print(f"::warning::Simulator preview {action} timed out. Retrying once.", file=sys.stderr, flush=True)
-    try:
-        result = subprocess.run(command, timeout=60, check=True, **options)
-    except subprocess.TimeoutExpired:
-        sys.exit(f"Simulator preview {action} timed out again after 60s.")
+    deadline = time.monotonic() + 60
+    result = after_timeout(options)
 if lookup:
     paths = result.stdout.splitlines()
     if len(paths) != 1 or not Path(paths[0]).is_absolute() or "\0" in paths[0]:
@@ -275,7 +358,7 @@ for pair in \
     scenario="${pair%%:*}"
     checkpoint_name="${pair#*:}"
     if [[ "$scenario" != onboarding ]]; then
-        preview_control 30 terminate "$TASK_DEVICE" "$BUNDLE_ID"
+        preview_control 30 terminate "$TASK_DEVICE" "$BUNDLE_ID" "$CHECKPOINT" "$previous_pair"
         rm -f "$CHECKPOINT"
     fi
     # Let the SDK initialize a fresh replica and its companion file together.
@@ -583,6 +666,7 @@ with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
     else:
         sys.exit(f"Blank iPhone screenshot for {scenario} after eight captures")
 PY
+    previous_pair="$pair"
 done
 echo "iOS preview checkpoints verified; live push delivery remains unqualified."
 if [[ "${1:-}" == "ci" ]]; then

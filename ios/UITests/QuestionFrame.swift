@@ -4,8 +4,8 @@
 import CoreImage
 import Foundation
 
-/// The prebuilt iPhone replays pair each request with a fresh
-/// simulator screenshot. No UI action continues while the host captures it.
+/// Each prebuilt replay waits for its own screenshot or the one schedule
+/// switch receipt. The host never treats a switch as a captured frame.
 enum QuestionFrame {
     struct Failure: Error, CustomStringConvertible {
         let description: String
@@ -45,6 +45,10 @@ enum QuestionFrame {
 
     static func request(_ name: String) throws -> Data? {
         guard let root = try destination() else { return nil }
+        if name == "ios-interval-background",
+           !FileManager.default.fileExists(atPath: root.appendingPathComponent("schedule-switch").path) {
+            return nil
+        }
         return try capture(name, device: root.lastPathComponent, in: root, now: { ContinuousClock.now }) {
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
         }
@@ -55,7 +59,8 @@ enum QuestionFrame {
         let nonce = UUID().uuidString
         let request = root.appendingPathComponent("request")
         let accepted = root.appendingPathComponent(nonce + ".accepted")
-        let response = root.appendingPathComponent(nonce + ".png")
+        let switching = name == "ios-interval-background"
+        let response = root.appendingPathComponent(nonce + (switching ? ".activated" : ".png"))
         let failed = root.appendingPathComponent("failed")
         let fm = FileManager.default
         guard ![request, accepted, response, failed].contains(where: { fm.fileExists(atPath: $0.path) }) else {
@@ -87,6 +92,10 @@ enum QuestionFrame {
                 }
                 if ready {
                     let bytes = try Data(contentsOf: response)
+                    if switching {
+                        guard bytes == data else { throw Failure("Wrong simulator switch receipt.") }
+                        return bytes
+                    }
                     guard bytes.starts(with: [137, 80, 78, 71, 13, 10, 26, 10]) else {
                         throw Failure("Expected a PNG for \(name).")
                     }

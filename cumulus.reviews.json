@@ -73,9 +73,9 @@
   },
   "journeys.replay": {
     "assessment": "supported",
-    "date": "2026-12-20",
-    "evidence": "Reviewed the session-work-windows expectation against the pinned replay map and the 320-point Invoices checkpoint. The two offscreen prompt tests reproduce three failures on the prior layout and pass with the new view. A short plain request has one reading with an adjacent copy target and stays in place after copying. The formatted, folded, linked, multiline and whitespace cases retain the source text. The journey still opens another session and recovers the unsent draft.",
-    "fingerprint": "949f4ac65533bd0264e728eecf456891f32ecf6fed20c9e3efbc2766cd2a5ed6"
+    "date": "2026-12-21",
+    "evidence": "Compared the stop guard with the late Apps capture in job 156420730940. Job 156431864958 passed all 32 process checks and 31 images. I inspected the four Apps screens and all six interval and six Notes images in job 156431864943. The schedule moved to the background and back, then confirmed one save. The compact input trace stopped at Pl in job 156431864969. Separate Debug simulator checks now cover exact prefixes and rapid native edits. All 40 synthetic prefix cases passed. Verified the registered commands and VLINT_WALK_DIR paths. Session windows, compact composer and all 210 iPhone checkpoints matched on iOS 17 and 26. On map fc4e8b87ffa3, vlint 0.9.3 map and map --summary passed. Version 2 and a missing action failed. An extra step and a note worked. Visible and iPhone checks stay on dedicated runners.",
+    "fingerprint": "ba62b7f43a72b0b26f8cf110391a8be801993b35fd95db30f8e61248ec61a979"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -146,8 +146,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-20",
-    "evidence": "I compared the share extension staging and dismissal paths with the iPhone 16 captures from job 156270899023. The link appeared once beside the original writing after restart. With that excerpt present, Save becomes disabled only after staging succeeds. The test also requires one visible Cancel and no alert. Timer tests retained the 15, 40, 90 and 100 second boundaries and one Save. In job 156284533803 a cold Window tap missed New session before Share opened. The updated check presses its settled center once and captures the missing editor after the same 10 seconds. Both new input checks failed before the change. All 76 scope checks and Swift 6 simulator type checking passed.",
-    "fingerprint": "b7e8a4104ecb618a46e6b066caa5c93ab44b9b53e4499fccd62fce9dd4b66281"
+    "evidence": "Reviewed the extension and composer against all three link captures in job 156417810884. Save stages the selection. Review appears above the editor and Add restores the original writing with one copy after relaunch. All 38 Mac inbox and draft tests passed, including interrupted transfers, a failed write, replacement and a second pairing. After a Window tap stalled before Cancel in job 156417810840, the Swift 6 simulator tests now require one matching selection and stable named button. In 28 simulated cases a wrong selection, alert, movement or missing control stopped the press. Only staged Save can extend the wait. Both device paths run in CI.",
+    "fingerprint": "1184702e173a9351505c9fd79f87fd701ce5622e4a1d2e2565a41f16abc71e68"
   },
   "shortcut.notation": {
     "assessment": "supported",

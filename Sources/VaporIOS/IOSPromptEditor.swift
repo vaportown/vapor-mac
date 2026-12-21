@@ -38,7 +38,31 @@ struct IOSPromptEditor: UIViewRepresentable {
 
         func textViewDidBeginEditing(_ textView: UITextView) {
             observeHistory(in: textView)
+            #if DEBUG && targetEnvironment(simulator)
+            compactBurst(in: textView)
+            #endif
         }
+
+        #if DEBUG && targetEnvironment(simulator)
+        private static var compactBurstStarted = false
+
+        // Exercise the real editor in one main-actor turn, independent of how
+        // quickly XCTest can deliver keyboard events. Never refill a lost draft.
+        private func compactBurst(in textView: UITextView) {
+            guard IOSPreviewScenario.compactBurst, !Self.compactBurstStarted else { return }
+            Self.compactBurstStarted = true
+            Task { @MainActor [weak self, weak textView] in
+                guard let self, let textView, editor === textView, textView.isFirstResponder,
+                      textView.text.isEmpty, parent.text.isEmpty else { return }
+                var prefix = ""
+                for key in "Plan\nNext" {
+                    prefix.append(key)
+                    textView.insertText(String(key))
+                    guard textView.text == prefix, parent.text == prefix else { return }
+                }
+            }
+        }
+        #endif
 
         private func observeHistory(in editor: UITextView) {
             promptUndo.observeSystemManager(editor.undoManager) { [weak self, weak editor] displayed in
