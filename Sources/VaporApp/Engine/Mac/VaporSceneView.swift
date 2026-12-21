@@ -42,6 +42,13 @@ final class VaporSceneView: NSView {
     private var latest: UInt64?
     private var rejected: VaporScene.Target?
     private var reading: VaporSceneReading?
+    var drawsOnDisplay = false
+    private var preparing: Task<Void, Never>?
+    private var attemptedMetal = false
+    private(set) var display: SceneMetalDisplay?
+    var didPresent: (@Sendable (SceneMetalDisplay.Receipt) -> Void)? {
+        didSet { display?.presented = didPresent }
+    }
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -82,6 +89,23 @@ final class VaporSceneView: NSView {
 
     private func arm() {
         guard frameRequested, window != nil else { return }
+        if drawsOnDisplay, let host = window, host.isVisible, host.occlusionState.contains(.visible) {
+            if let display, display.request(on: host) {
+                clock?.isPaused = true
+                return
+            }
+            if !attemptedMetal {
+                attemptedMetal = true
+                preparing = Task { [weak self, weak host] in
+                    let program = await SceneMetalProgram.shared.value
+                    guard !Task.isCancelled, let self, let host, host === self.window, let program else { return }
+                    let driver = SceneMetalDisplay(owner: self, program: program)
+                    driver.presented = self.didPresent
+                    self.display = driver
+                    self.preparing = nil
+                }
+            }
+        }
         if clock == nil {
             let proxy = Tick()
             proxy.owner = self
@@ -147,6 +171,7 @@ final class VaporSceneView: NSView {
         super.viewDidChangeBackingProperties()
         clock?.invalidate()
         clock = nil
+        display?.invalidate()
         refresh()
         arm()
     }
@@ -161,6 +186,11 @@ final class VaporSceneView: NSView {
     }
 
     func reset() {
+        preparing?.cancel()
+        preparing = nil
+        attemptedMetal = false
+        display?.invalidate()
+        display = nil
         clock?.invalidate()
         clock = nil
         frameRequested = false
@@ -267,6 +297,7 @@ final class VaporSceneView: NSView {
             surface.sublayers = order.compactMap { slots[$0]?.clip }
             changedChildren = true
         }
+        display?.paint(order: order, revision: frame.revision)
         if let held = dragging ?? pressed, !isLive(held) { cancelCapture() }
         if let hoverTarget, !isLive(hoverTarget) || slots[hoverTarget.id]?.clip.frame != hoverRect { clearHover() }
         if editor?.target != input?.target {

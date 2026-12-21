@@ -38,7 +38,7 @@ struct VaporSceneArtwork {
 final class VaporSceneLayer {
     let clip = CALayer()
     private let face = CALayer()
-    private var lines = [Int: CATextLayer]()
+    private(set) var lines = [Int: CATextLayer]()
     private(set) var layout: VaporSceneText?
     private(set) var selectedRange: NSRange?
     private var highlight: CAShapeLayer?

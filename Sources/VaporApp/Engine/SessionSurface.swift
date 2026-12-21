@@ -57,6 +57,7 @@ class SessionSurfaceDriver {
     func attach(_ view: VaporSceneView) {
         precondition(self.view == nil)
         self.view = view
+        view.drawsOnDisplay = true
         view.onFrame = { [weak self] in self?.tick() }
         view.onInput = { [weak self] event in self?.receive(event) }
         view.requestFrame()
