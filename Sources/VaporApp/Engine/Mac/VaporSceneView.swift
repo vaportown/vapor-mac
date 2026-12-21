@@ -133,9 +133,8 @@ final class VaporSceneView: NSView {
             if didPresent != nil { requestedAt = CACurrentMediaTime() }
             if !entering { arm() }
         }
-        // An empty section has no prior paint to scroll into view. Let the
-        // native layers fill it after the bounds change, even if its display
-        // link is asleep. The driver reads the latest clip when it runs.
+        // Fill newly exposed rows after the bounds change even if the
+        // display link is asleep. Read the latest clip when the task runs.
         guard entering, entryFrame == nil else { return }
         entryFrame = Task { @MainActor [weak self] in
             guard let self, !Task.isCancelled else { return }

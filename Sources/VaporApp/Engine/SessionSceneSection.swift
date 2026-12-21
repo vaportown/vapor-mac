@@ -169,9 +169,13 @@ final class SessionSceneClip: NSView {
 
     @objc func scrolled() {
         viewport.clearHover()
-        let entering = viewport.frame.isEmpty
-        if entering && nextFrame.isEmpty { return }
-        viewport.requestFrame(entering: entering)
+        let current = viewport.frame
+        let next = nextFrame
+        guard next != current else { return }
+        // A section can grow from a sliver before its display link wakes.
+        // Fill the newly exposed area as one entry. Keep a moving viewport
+        // of the same height on the display clock.
+        viewport.requestFrame(entering: current.isEmpty || next.height > current.height)
     }
 
     /// Size the next drawable for the visible part of the document, even

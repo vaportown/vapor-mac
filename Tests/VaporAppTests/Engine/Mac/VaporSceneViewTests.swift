@@ -216,6 +216,46 @@ final class VaporSceneViewTests: XCTestCase {
         XCTAssertNil(view.window)
     }
 
+    func testGrowingSectionFillsTheLatestExposedAreaWithoutAnotherDisplayPulse() async {
+        let root = VaporSceneView(frame: bounds)
+        root.clipsToBounds = true
+        let section = SessionSceneClip(frame: bounds.offsetBy(dx: 0, dy: 265))
+        root.addSubview(section)
+        let view = section.viewport
+        var heights = [CGFloat]()
+        view.onFrame = { [weak section] in
+            if let section { heights.append(section.align().height) }
+        }
+        defer { view.reset() }
+        view.requestFrame()
+        view.flushFrame()
+        XCTAssertEqual(heights, [15])
+        section.scrolled()
+        XCTAssertFalse(view.frameRequested)
+
+        // A pending ordinary layout must be promoted even though some
+        // cards are already painted. Both bounds changes need one draw.
+        view.requestFrame()
+        for y: CGFloat in [250, 235] {
+            section.setFrameOrigin(.init(x: 0, y: y))
+            section.scrolled()
+        }
+        XCTAssertEqual(heights, [15])
+        let deadline = ContinuousClock.now + .seconds(1)
+        while heights.count < 2 && ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertEqual(heights, [15, 45])
+        XCTAssertEqual(view.frame, section.nextFrame)
+        XCTAssertFalse(view.frameRequested)
+        XCTAssertNil(view.window)
+
+        // A shrinking clip can use the existing paint until the next tick.
+        section.setFrameOrigin(.init(x: 0, y: 250))
+        section.scrolled()
+        XCTAssertTrue(view.frameRequested)
+        view.flushFrame()
+        XCTAssertEqual(heights, [15, 45, 30])
+    }
+
     func testRetiredOrAlreadyDrawnEntryCannotConsumeTheFollowingRequest() async {
         let views = (0..<3).map { _ in SessionSceneClip(frame: bounds) }
         var calls = [0, 0, 0]
