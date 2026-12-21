@@ -66,8 +66,8 @@ def series(view, key, count):
 
 def check_display(view, hz, name):
     require(isinstance(view, dict) and view.get("visibleThroughout") is True and
-            view.get("presentationMeasured") is False and view.get("targetHz") == 120 and
-            view.get("requestedHz") == hz and view.get("rows") == 100, f"visible {name}")
+            view.get("targetHz") == 120 and view.get("requestedHz") == hz and
+            view.get("rows") == 100, f"visible {name}")
     idle = series(view, "idleIntervalsMs", 24)
     rate = view.get("idleHz")
     require(min(idle) > 0 and type(rate) in (int, float) and math.isfinite(rate) and
@@ -78,6 +78,7 @@ def check_display(view, hz, name):
 
 def reader_passes(view, hz, n, retained=False):
     check_display(view, hz, "reader")
+    require(view.get("presentationMeasured") is False and "presentations" not in view, "visible reader")
     start = view.get("firstWheelIndex")
     require(type(start) is int and start >= 2, "first wheel")
     pairs = timings(view, start + n)
@@ -127,6 +128,51 @@ def window_rows(view, pairs):
             "Window live reply": pairs[draft:first], "Window grid burst": pairs[first:]}
 
 
+OUTCOMES = ("displayed", "dropped", "expired", "native")
+
+
+def check_presentations(view):
+    if "presentations" not in view:
+        require(view.get("presentationMeasured") is False, "missing presentation records")
+        return
+
+    def finite(t):
+        return type(t) in (int, float) and math.isfinite(t)
+
+    trace = view["presentations"]
+    end = sum(view["measuredIntervalsMs"])
+    require(isinstance(trace, dict) and type(trace.get("version")) is int and trace["version"] == 1 and
+            finite(trace.get("captureEndMs")) and trace["captureEndMs"] + .0001 >= end and
+            isinstance(trace.get("surfaces"), list), "presentation capture")
+    roles = set()
+    measured = False
+    for index, surface in enumerate(trace["surfaces"], 1):
+        require(isinstance(surface, dict) and type(surface.get("id")) is int and surface["id"] == index and
+                surface.get("role") in ("grid", "reader") and finite(surface.get("attachedAtMs")) and
+                surface["attachedAtMs"] <= end + .0001 and isinstance(surface.get("frames"), list),
+                "presentation surface")
+        roles.add(surface["role"])
+        seen = set()
+        for frame in surface["frames"]:
+            require(isinstance(frame, dict) and frame.get("outcome") in OUTCOMES and
+                    type(frame.get("revision")) is int and 0 <= frame["revision"] < 2**64, "presentation frame")
+            request, draw = frame.get("requestedAtMs"), frame.get("drawnAtMs")
+            require(finite(request) and finite(draw) and 0 <= request <= end + .0001 and
+                    request <= draw <= trace["captureEndMs"], "presentation interval")
+            key = (request, draw, frame["revision"])
+            require(key not in seen, "duplicate presentation outcome")
+            seen.add(key)
+            if frame["outcome"] != "native" or "targetAtMs" in frame:
+                require(finite(frame.get("targetAtMs")), "presentation target")
+            if frame["outcome"] == "displayed":
+                shown = frame.get("displayedAtMs")
+                require(finite(shown) and draw <= shown <= trace["captureEndMs"], "presentation time")
+                measured = True
+            else:
+                require("displayedAtMs" not in frame, "unexpected presentation time")
+    require(roles == {"reader", "grid"} and view.get("presentationMeasured") is measured, "presentation coverage")
+
+
 def window_passes(view, hz):
     check_display(view, hz, "sessions window")
     require(view.get("renderer") == "sessions-window" and type(view.get("hostReads")) is int and
@@ -145,6 +191,7 @@ def window_passes(view, hz):
             + ["reply"] + ["read"] * (first - draft - 1) + ["down"] * 12 + ["back"] * 12,
             "sessions window actions")
     pairs = timings(view, len(actions))
+    check_presentations(view)
     moves = targets(view)
     for key, index in (("selectionCostMs", 0), ("typingCostMs", ready), ("replyCostMs", draft)):
         cost = view.get(key)
@@ -306,11 +353,42 @@ def reader_summary(groups):
     return lines
 
 
+def presentation_summary(groups):
+    lines = ["", "### Sessions window drawable outcomes", "",
+             "Observation starts when the test finds each surface and can miss its first frame. "
+             "Only displayed Metal drawables contribute to latency. Native draws have no presentation time. "
+             "These samples cannot establish the whole window’s frame rate or click-to-visible latency.",
+             "", "| Process | Surface | Observing from ms | Revision range | Displayed | Dropped | Expired | Native | "
+             "Request to display p50 ms | p95 ms | Worst ms | Draw to display p95 ms |",
+             "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
+    for group, samples in groups:
+        for index, sample in enumerate(samples, 1):
+            for surface in sample["sceneWindow"]["presentations"]["surfaces"]:
+                frames = surface["frames"]
+                revisions = [f["revision"] for f in frames]
+                span = f"{min(revisions)}–{max(revisions)}" if revisions else "n/a"
+                counts = [sum(f["outcome"] == outcome for f in frames) for outcome in OUTCOMES]
+                shown = [f for f in frames if f["outcome"] == "displayed"]
+                times = ["n/a"] * 4
+                if shown:
+                    request = [f["displayedAtMs"] - f["requestedAtMs"] for f in shown]
+                    draw = [f["displayedAtMs"] - f["drawnAtMs"] for f in shown]
+                    times = [f"{t:.2f}" for t in (percentile(request, .5), percentile(request, .95),
+                                                  max(request), percentile(draw, .95))]
+                fields = [f"{group} {index}", f"{surface['role']} {surface['id']}",
+                          f"{surface['attachedAtMs']:.2f}", span, *map(str, counts), *times]
+                lines.append("| " + " | ".join(fields) + " |")
+    return lines
+
+
 def scene_summary(groups):
     runs = [run for _, samples in groups for run in samples]
     if not any("sceneVersion" in run for run in runs):
         return []
     require(all("sceneVersion" in run for run in runs), "mixed scene coverage")
+    observed = "presentations" in runs[0]["sceneWindow"]
+    require(all(("presentations" in run["sceneWindow"]) == observed for run in runs), "mixed presentation coverage")
+    coverage = "Drawable outcomes follow." if observed else "Presentation was not measured."
     lines = ["", "### Retained reader", "",
              "The isolated reader starts at the latest reply. It renders nine URLs as plain text, "
              "while the compatibility reader waits for nine interactive links. "
@@ -328,7 +406,7 @@ def scene_summary(groups):
               "A real card click opens the editor. Three edits enable Send, then a synthetic reply arrives. "
               "Times include callbacks until the mounted content changes. The grid moves down 12 times and back 12. "
               "Clip lag counts moves where the next callback saw a section awaiting its viewport update. "
-              "Presentation was not measured. Each pass requires its own 120 Hz idle cadence for an estimate.",
+              f"{coverage} Each pass requires its own 120 Hz idle cadence for an estimate.",
               "", "| Process | Idle Hz | Select to editor ms | Type to Send ms | Reply to text ms | "
               "First down ms | First reverse ms | Clip lag | Active pulses | Estimated misses at 120 Hz |",
               "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
@@ -342,6 +420,8 @@ def scene_summary(groups):
             lines.append("| " + " | ".join([f"{group} {index}", *(f"{v:.2f}" for v in values),
                                             f"{len(view['clipLagIndices'])}/24", str(view["activePulses"]),
                                             estimate(view)]) + " |")
+    if observed:
+        lines += presentation_summary(groups)
     return lines
 
 

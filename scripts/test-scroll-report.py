@@ -244,6 +244,79 @@ class ReportTests(unittest.TestCase):
         self.assertIn("1/242", text)
         self.assertIn("1/30", text)
         self.assertIn("Presentation was not measured", text)
+        self.assertNotIn("drawable outcomes", text)
+
+    def with_presentations(self):
+        sample = self.with_scenes(60)
+        # The same revision can be redrawn. Completion order can differ from request order.
+        frames = [dict(revision=revision, outcome="displayed", requestedAtMs=t, drawnAtMs=t + 3,
+                       targetAtMs=t + 10, displayedAtMs=t + cost)
+                  for revision, t, cost in ((3, 60, 18), (3, 30, 12), (8, 499, 30))]
+        frames.extend(dict(revision=rev, outcome=outcome, requestedAtMs=t, drawnAtMs=t + 4, targetAtMs=t + 9)
+                      for rev, outcome, t in ((4, "dropped", 100), (5, "expired", 200), (6, "native", 300)))
+        native = dict(revision=3, outcome="native", requestedAtMs=30, drawnAtMs=110)
+        surfaces = [dict(id=1, role="grid", attachedAtMs=-20, frames=frames),
+                    dict(id=2, role="reader", attachedAtMs=40, frames=[native])]
+        sample["sceneWindow"].update(presentationMeasured=True,
+                                     presentations=dict(version=1, captureEndMs=750, surfaces=surfaces))
+        return sample
+
+    def test_only_displayed_drawables_contribute_latency_even_on_a_slow_display(self):
+        sample = self.with_presentations()
+        sample["freshProcess"] = copy.deepcopy(sample)
+        text = report([sample], require_pair=True)
+        self.assertEqual(text.count("| Unscored |"), 6)
+        for group in ("Suite", "Fresh"):
+            self.assertIn(f"| {group} 1 | grid 1 | -20.00 | 3–8 | 3 | 1 | 1 | 1 | "
+                          "18.00 | 18.00 | 30.00 | 15.00 |", text)
+            self.assertIn(f"| {group} 1 | reader 2 | 40.00 | 3–3 | 0 | 0 | 0 | 1 | n/a | n/a | n/a | n/a |", text)
+        sample = self.with_presentations()
+        window = sample["sceneWindow"]
+        window["presentationMeasured"] = False
+        window["presentations"]["surfaces"][0]["frames"] = []
+        text = report([sample], isolated_release=True)
+        self.assertIn("| Isolated 1 | grid 1 | -20.00 | n/a | 0 | 0 | 0 | 0 | n/a |", text)
+
+    def test_window_presentation_evidence_requires_consistent_coverage(self):
+        sample = self.with_presentations()
+        for runs in ([self.with_scenes(60), sample], [dict(sample, freshProcess=self.with_scenes(60))]):
+            with self.assertRaisesRegex(ValueError, "mixed presentation"):
+                report(runs)
+        for key in ("reader", "sceneReader"):
+            altered = copy.deepcopy(sample)
+            altered[key]["presentations"] = sample["sceneWindow"]["presentations"]
+            with self.assertRaises(ValueError):
+                report([altered])
+        for field, value in (("version", True), ("version", 2), ("captureEndMs", 499),
+                             ("captureEndMs", 520), ("surfaces", [])):
+            altered = copy.deepcopy(sample)
+            altered["sceneWindow"]["presentations"][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "presentation"):
+                report([altered])
+        for field, value in (("id", 1), ("role", "grid"), ("attachedAtMs", 505), ("frames", None)):
+            altered = copy.deepcopy(sample)
+            altered["sceneWindow"]["presentations"]["surfaces"][1][field] = value
+            with self.subTest(field=field), self.assertRaisesRegex(ValueError, "presentation"):
+                report([altered])
+        sample["sceneWindow"]["presentationMeasured"] = False
+        with self.assertRaisesRegex(ValueError, "presentation coverage"):
+            report([sample])
+
+    def test_window_rejects_invalid_presentation_times_and_duplicate_outcomes(self):
+        for key, value in (("outcome", "unknown"), ("outcome", "expired"), ("outcome", "native"),
+                           ("outcome", "dropped"), ("revision", True), ("revision", 2**64),
+                           ("requestedAtMs", -1), ("requestedAtMs", 501), ("drawnAtMs", 59),
+                           ("targetAtMs", float("nan")), ("displayedAtMs", None),
+                           ("displayedAtMs", 62), ("displayedAtMs", 751)):
+            sample = self.with_presentations()
+            sample["sceneWindow"]["presentations"]["surfaces"][0]["frames"][0][key] = value
+            with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "presentation"):
+                report([sample])
+        sample = self.with_presentations()
+        frames = sample["sceneWindow"]["presentations"]["surfaces"][0]["frames"]
+        frames.append(frames[0].copy())
+        with self.assertRaisesRegex(ValueError, "duplicate presentation"):
+            report([sample])
 
     def test_each_scene_requires_its_own_idle_cadence_and_complete_pair(self):
         for sample in (self.with_scenes(60), self.with_scenes(120, idle=60)):

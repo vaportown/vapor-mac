@@ -8,6 +8,68 @@ import VaporMacCore
 import XCTest
 @testable import VaporApp
 
+/// Observe only the mounted surfaces the workload already visits. The reader
+/// may have drawn before its first visit. Record that boundary for each view.
+@MainActor
+private final class WindowPresentations {
+    @MainActor
+    private final class Surface {
+        weak var view: VaporSceneView?
+        let role: String
+        let attached = CACurrentMediaTime()
+        var frames = [SceneMetalDisplay.Receipt]()
+
+        init(_ view: VaporSceneView) {
+            self.view = view
+            role = view.superview is SessionSceneClip ? "grid" : "reader"
+            frames.reserveCapacity(32)
+            view.didPresent = { [weak self] frame in self?.frames.append(frame) }
+        }
+    }
+
+    private var surfaces = [Surface]()
+    var start: CFTimeInterval?
+    var end: CFTimeInterval?
+
+    func observe(_ view: VaporSceneView) {
+        guard view.drawsOnDisplay, view.didPresent == nil else { return }
+        surfaces.append(Surface(view))
+    }
+
+    func detach() {
+        for surface in surfaces { surface.view?.didPresent = nil }
+        surfaces.removeAll()
+    }
+
+    func add(to result: inout [String: Any], at cutoff: CFTimeInterval = CACurrentMediaTime()) {
+        guard let start, let end else { return XCTFail("Missing Sessions window observation interval") }
+        func milliseconds(_ time: CFTimeInterval) -> Double { (time - start) * 1_000 }
+        var measured = false
+        var observations = [[String: Any]]()
+        for (index, surface) in surfaces.enumerated() {
+            var frames = [[String: Any]]()
+            // Don't fold idle callbacks or requests from the drain into the sweep.
+            for frame in surface.frames where start <= frame.requested && frame.requested <= end {
+                var entry: [String: Any] = [
+                    "revision": frame.revision, "outcome": frame.outcome.rawValue,
+                    "requestedAtMs": milliseconds(frame.requested), "drawnAtMs": milliseconds(frame.drawn)
+                ]
+                if frame.target > 0 { entry["targetAtMs"] = milliseconds(frame.target) }
+                if frame.displayed > 0 {
+                    entry["displayedAtMs"] = milliseconds(frame.displayed)
+                    if frame.outcome == .displayed { measured = true }
+                }
+                frames.append(entry)
+            }
+            observations.append(["id": index + 1, "role": surface.role,
+                                 "attachedAtMs": milliseconds(surface.attached), "frames": frames])
+        }
+        result["presentationMeasured"] = measured
+        result["presentations"] = ["version": 1, "captureEndMs": milliseconds(cutoff),
+                                   "surfaces": observations] as [String: Any]
+    }
+}
+
 /// Exercise the application mount as well as the isolated frame cost probe.
 /// Only the existing opt-in display job supplies a visible window. Never
 /// force a layout or a frame inside a timed display callback.
@@ -46,6 +108,7 @@ final class VaporSceneWindowPass: NSObject {
     private var mountAt: Int?
     private var editedAt: Int?
     private var wheelAt: Int?
+    private var presentations: WindowPresentations?
 #if DEBUG
     private let counts = SessionGridMeasurement()
     private let opening = SessionOpenWork()
@@ -99,12 +162,16 @@ final class VaporSceneWindowPass: NSObject {
 #if DEBUG
         stopTracing()
 #endif
+        presentations?.detach()
         host.window?.contentView = nil
         fixture.close()
     }
 
     private func surfaces(in parent: NSView) -> [VaporSceneView] {
-        if let view = parent as? VaporSceneView { return [view] }
+        if let view = parent as? VaporSceneView {
+            presentations?.observe(view)
+            return [view]
+        }
         return parent.subviews.flatMap(surfaces)
     }
 
@@ -200,6 +267,7 @@ final class VaporSceneWindowPass: NSObject {
             }
             if !behind.isEmpty { clipLag.append(step) }
             if step == wheelEvents.count {
+                presentations?.end = now
                 finished = true
                 return
             }
@@ -208,6 +276,7 @@ final class VaporSceneWindowPass: NSObject {
         defer { targets.finish(move, at: CACurrentMediaTime()) }
         if index == 0 {
             guard let card, card.window === window else { throw Failure.selection }
+            presentations?.start = now
             action.append("select")
             let start = CACurrentMediaTime()
             card.mouseDown(with: events[0])
@@ -316,6 +385,7 @@ final class VaporSceneWindowPass: NSObject {
         ] as [String: Any]
 #endif
         targets.add(to: &result)
+        presentations?.add(to: &result)
         return result
     }
 
@@ -325,6 +395,7 @@ final class VaporSceneWindowPass: NSObject {
         defer { pass.detach() }
         guard window.occlusionState.contains(.visible), window.screen == display,
               pass.host.bounds.size == ReaderDisplayPass.size else { throw Failure.display }
+        pass.presentations = WindowPresentations()
         let link = pass.host.displayLink(target: pass, selector: #selector(tick))
         let hz = Float(cadence.hz)
         link.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
@@ -336,7 +407,16 @@ final class VaporSceneWindowPass: NSObject {
             try await Task.sleep(for: .milliseconds(15))
         }
         if let failure = pass.failure { throw failure }
-        guard pass.visible, window.screen == display,
+        guard pass.finished else { throw Failure.timeout }
+        // The display link has stopped. Let the last drawables report their
+        // outcomes without extending a measured interval or forcing a flush.
+        let drain = ContinuousClock.now + .milliseconds(250)
+        while ContinuousClock.now < drain {
+            deliver()
+            guard window.occlusionState.contains(.visible), window.screen == display else { throw Failure.display }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard pass.visible, window.occlusionState.contains(.visible), window.screen == display,
               pass.host.bounds.size == ReaderDisplayPass.size else { throw Failure.display }
         return try pass.receipt()
     }
@@ -358,6 +438,47 @@ final class VaporSceneWindowPass: NSObject {
 
 @MainActor
 final class VaporSceneWindowPassTests: XCTestCase {
+    func testWindowObservesRequestsDuringTheSweepIncludingLateOutcomes() throws {
+        let clip = SessionSceneClip(frame: .zero)
+        let reader = VaporSceneView(frame: .zero)
+        let recorder = WindowPresentations()
+        for view in [clip.viewport, reader] {
+            view.drawsOnDisplay = true
+            recorder.observe(view)
+            recorder.observe(view)
+        }
+        let start = CACurrentMediaTime() + 1
+        recorder.start = start
+        recorder.end = start + 0.5
+        for offset in [-0.1, 0.4, 0.6] {
+            clip.viewport.didPresent?(.init(requested: start + offset, drawn: start + offset + 0.01,
+                                            displayed: 0, target: 0, revision: 7, outcome: .native))
+        }
+        var receipt = [String: Any]()
+        recorder.add(to: &receipt, at: start + 0.75)
+        XCTAssertEqual(receipt["presentationMeasured"] as? Bool, false)
+        reader.didPresent?(.init(requested: start + 0.49, drawn: start + 0.51, displayed: start + 0.52,
+                                 target: start + 0.50, revision: 7, outcome: .displayed))
+        recorder.add(to: &receipt, at: start + 0.75)
+        recorder.detach()
+        XCTAssertNil(clip.viewport.didPresent)
+        XCTAssertNil(reader.didPresent)
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(receipt))
+        XCTAssertEqual(receipt["presentationMeasured"] as? Bool, true)
+        let trace = try XCTUnwrap(receipt["presentations"] as? [String: Any])
+        let surfaces = try XCTUnwrap(trace["surfaces"] as? [[String: Any]])
+        XCTAssertEqual(surfaces.compactMap { $0["role"] as? String }, ["grid", "reader"])
+        let frames = surfaces.flatMap { $0["frames"] as? [[String: Any]] ?? [] }
+        XCTAssertEqual(frames.compactMap { $0["outcome"] as? String }, ["native", "displayed"])
+        XCTAssertEqual(frames.compactMap { $0["revision"] as? UInt64 }, [7, 7])
+        let times = frames.compactMap { $0["displayedAtMs"] as? Double }
+        XCTAssertEqual(times.count, 1)
+        XCTAssertEqual(try XCTUnwrap(times.first), 520, accuracy: 0.001)
+        let targets = frames.compactMap { $0["targetAtMs"] as? Double }
+        XCTAssertEqual(targets.count, 1)
+        XCTAssertEqual(try XCTUnwrap(targets.first), 500, accuracy: 0.001)
+    }
+
 #if DEBUG
     func testNestedCardWorkIsChargedOnceAcrossTheDisplayBoundary() {
         let work = SessionOpenWork()
@@ -391,6 +512,8 @@ final class VaporSceneWindowPassTests: XCTestCase {
         defer { pass.detach() }
         let receipt = try await pass.hiddenRun()
         XCTAssertEqual(receipt["visibleThroughout"] as? Bool, false)
+        XCTAssertEqual(receipt["presentationMeasured"] as? Bool, false)
+        XCTAssertNil(receipt["presentations"])
         XCTAssertEqual(receipt["deadlineStatus"] as? String, "unscored")
         XCTAssertTrue(JSONSerialization.isValidJSONObject(receipt))
 #if DEBUG

@@ -36,6 +36,14 @@ After 12 warmup callbacks the runner records 24 idle intervals just before selec
 
 **Sessions window** clicks a card, waits for the reply editor, inserts three pieces of text and receives a synthetic update. It sends nothing. Compare the time until the editor mounts, Send becomes available and the new text reaches the reader. Then check the first move in each direction during 12 down and 12 back. **Clip lag** counts moves whose next callback saw a section still awaiting its viewport update. Each pass needs its own 120 Hz idle cadence for an estimate. An unscored run still shows delays. A callback cannot confirm when a frame reached the display.
 
+### Read the Sessions window drawable outcomes
+
+The visible window observes each grid or reader surface when the workload first finds it. The observer can miss the first frame, especially while mounting the reader. **Observing from** shows the attachment time relative to the selection callback. Negative values indicate an earlier attachment. The test filters received outcomes to requests from selection through the callback that closes the last grid move. It waits another 250 ms for outcomes without adding measured intervals. A renderer reset can withdraw a pending drawable before it reports an outcome. A surface with no observations has zero counts and unavailable latency. The hidden test drives frames manually and collects no presentation data.
+
+Each row covers one surface in one process. **Displayed** counts Metal drawables with a presentation timestamp. **Dropped** counts drawables reported without a display time. **Expired** counts drawables whose outcome was still unknown at the renderer’s timeout. **Native** counts draws using native layers, including fallback. Only displayed drawables contribute to the request-to-display and draw-to-display times. These measurements cover the observed drawable, so they cannot establish when the entire window became visible, how long a click took to reach the screen or whether the app sustained 120 Hz.
+
+In `sceneWindow.presentations`, `captureEndMs`, `attachedAtMs` and the frame times use milliseconds from the selection callback. Match `requestedAtMs`, `drawnAtMs`, the optional predicted `targetAtMs` and actual `displayedAtMs` by surface ID and frame. For a Metal drawable, the draw timestamp marks the point just before submission. Each frame carries a scene revision. Revisions can repeat or skip, and callbacks can arrive out of order. `presentationMeasured` is true only if at least one observed drawable had a presentation timestamp. Read older artifacts without this table separately.
+
 Run the continuity checks offscreen without starting a display measurement.
 
 ```sh
@@ -64,7 +72,7 @@ gh run download "$RUN_ID" --name release-scroll --dir "$RUN_ID"
 python3 -IB scripts/scroll-report.py --isolated-release "$RUN_ID"/run-{1,2,3}.json
 ```
 
-Each **Isolated** run starts a separate process with the same optimized test binary. Keep the first run. Check the source revision, runner and Xcode in `provenance.txt` before comparing results. The workflow requires complete visible grid, menu and reader traces. It has no speed cutoff. On a 60 Hz display the callback intervals remain useful and the 120 Hz estimate stays unscored. The traces cannot confirm when the compositor presented a frame.
+Each **Isolated** run starts a separate process with the same optimized test binary. Keep the first run. Check the source revision, runner and Xcode in `provenance.txt` before comparing results. The workflow requires complete visible grid, menu and reader traces. It has no speed cutoff. On a 60 Hz display the callback intervals remain useful and the 120 Hz estimate stays unscored. Only the Sessions window records Metal presentation times.
 
 ## Find where a move ran out of time
 
