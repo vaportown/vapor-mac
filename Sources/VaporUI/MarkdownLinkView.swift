@@ -20,6 +20,7 @@ final class MarkdownLinkView: NSTextView, @MainActor NSLayoutManagerDelegate {
         }
     }
     private var spans = [MarkdownParagraph.Span]()
+    private var revision: Int?
     private var style: MarkdownTextStyle?
     // Bounded by the combinations of role and four flags in one style.
     private struct Format {
@@ -39,11 +40,18 @@ final class MarkdownLinkView: NSTextView, @MainActor NSLayoutManagerDelegate {
     private var active: (index: Int, id: String)?
     private var previewed: String?
 
-    func install(_ spans: [MarkdownParagraph.Span], style: MarkdownTextStyle, enabled: Bool) {
+    func install(_ spans: [MarkdownParagraph.Span], style: MarkdownTextStyle, enabled: Bool, revision: Int? = nil) {
         if !enabled { stopTrackingLink() }
         self.enabled = enabled
-        guard self.spans != spans || self.style != style else { return }
+        let changed = self.revision != revision
+        guard changed || self.spans != spans || self.style != style else { return }
         stopTrackingLink()
+        // The source may have changed byte offsets even if Swift considers
+        // its strings equal. Never carry the old range into a replacement.
+        if changed {
+            self.revision = revision
+            setSelectedRange(NSRange(location: 0, length: 0))
+        }
         self.spans = spans
         if self.style != style {
             formats.removeAll(keepingCapacity: true)

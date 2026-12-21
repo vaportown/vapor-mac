@@ -40,6 +40,7 @@ struct MarkdownParagraph: View {
     var compact = false
     var selectable = false
     var ink: Color?
+    var revision: Int?
 
     /// Both a document and a line-limited row use this projection. The SDK
     /// owns Markdown syntax. Only eligible runs can become web destinations.
@@ -80,9 +81,10 @@ struct MarkdownParagraph: View {
     var body: some View {
         #if os(macOS)
         if spans.contains(where: { $0.link != nil }) {
-            MarkdownLinkText(spans: spans, size: size, title: title, open: open, compact: compact, selectable: !compact || selectable, ink: ink)
+            MarkdownLinkText(spans: spans, size: size, title: title, open: open, compact: compact,
+                             selectable: !compact || selectable, ink: ink, revision: revision)
                 .padding(.horizontal, -MarkdownLinkText.gutter)
-                .accessibilityRepresentation { accessibleLinks }
+                .accessibilityRepresentation { accessibleLinks.id(revision) }
         } else {
             Text(formatted)
         }

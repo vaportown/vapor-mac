@@ -1,0 +1,1 @@
+- If Vapor loses the reply while opening OpenCode, Welcome and General ask you to check Terminal before you try again. If setup opened, continue in that window.
