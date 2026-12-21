@@ -85,7 +85,7 @@ final class VaporSceneView: NSView {
     private final class Tick: NSObject {
         weak var owner: VaporSceneView?
         @MainActor @objc func fire(_ sender: CADisplayLink) {
-            guard let owner else { sender.invalidate(); return }
+            guard let owner, owner.clock === sender else { sender.invalidate(); return }
             owner.flushFrame()
         }
     }
@@ -143,7 +143,9 @@ final class VaporSceneView: NSView {
             NotificationCenter.default.addObserver(self, selector: #selector(lostCapture(_:)), name: name, object: window)
         }
         refresh()
-        requestFrame()
+        // An unattached view can already have a pending request. Arm the
+        // new window once regardless of whether layout came first.
+        frameRequested = true
         arm()
     }
 
@@ -293,7 +295,7 @@ final class VaporSceneView: NSView {
                         selection: frame.selection, palette: palette)
             children.insert(live.textView, at: editorIndex)
         }
-        if changedChildren {
+        if changedChildren, !isDecoration {
             setAccessibilityChildren(children)
             if window != nil { NSAccessibility.post(element: self, notification: .layoutChanged) }
         }

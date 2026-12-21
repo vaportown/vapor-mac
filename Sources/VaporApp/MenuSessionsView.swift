@@ -11,13 +11,13 @@ struct MenuSessionsView: View {
     let store: PoolStore
     let overlayCoordinator: VaporOverlayCoordinator
     let rows: [SessionListSection]
+    var sceneFrames: MenuSceneFrames?
 
     @Environment(\.sessionScroll) private var sessionScroll
     @State private var shownRecent = TaskPresentation.recentLimit
     @State private var foldedRecent = false
     @State private var selection: MenuSessionTarget?
     @State private var renderWindow = SessionRenderWindow()
-    @State private var sceneFrames = MenuSceneFrames()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// Rows moving between Needs you, Working and Ready fly to their new place.
     @Namespace private var rowSpace
@@ -200,11 +200,6 @@ struct MenuSessionsView: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background {
-            MenuSceneClock(frames: sceneFrames)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
-        }
         .summaryDocument(store, renderWindow: renderWindow)
         .modifier(MenuSessionKeys(store: store, menus: overlayCoordinator, rows: rows,
                                   recentLimit: $shownRecent, foldedRecent: $foldedRecent, selection: $selection))
@@ -770,7 +765,8 @@ private struct MenuSessionRow: View {
 
     private var permissionMenu: some View {
         Button {
-            overlayCoordinator.keyboardContextMenuID = "task." + task.hostIdentity
+            guard offer.current(in: store) != nil else { return }
+            overlayCoordinator.keyboardContextMenuID = offer.menuID
         } label: {
             VaporGlyphIcon(glyph: .ellipsis, size: 16)
                 .frame(width: 28, height: 28)

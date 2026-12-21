@@ -63,14 +63,16 @@ struct MenuSessionOffer: Hashable {
 final class MenuSceneFrames {
     private let waiting = NSHashTable<VaporSceneView>.weakObjects()
     private weak var clock: VaporSceneView?
+    private var generation: UInt64 = 0
 
     func attach(_ next: VaporSceneView) {
         guard clock !== next else { return }
         if let clock { detach(clock) }
         clock = next
-        next.onFrame = { [weak self, weak next] in
+        generation &+= 1
+        next.onFrame = { [weak self, weak next, generation] in
             guard let self, let next, self.clock === next else { return }
-            self.draw(from: next)
+            self.draw(from: next, generation: generation)
         }
         if waiting.count > 0 { next.requestFrame() }
     }
@@ -91,11 +93,11 @@ final class MenuSceneFrames {
         waiting.remove(view)
     }
 
-    private func draw(from owner: VaporSceneView) {
+    private func draw(from owner: VaporSceneView, generation: UInt64) {
         // A tick can retire a peer or move a row to a different queue.
         // Remove each entry before drawing so a new request survives.
         for view in waiting.allObjects {
-            guard clock === owner else { return }
+            guard clock === owner, self.generation == generation else { return }
             guard waiting.contains(view) else { continue }
             waiting.remove(view)
             view.flushFrame()

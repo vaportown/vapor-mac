@@ -44,6 +44,31 @@ final class MenuSceneTests: XCTestCase {
         try run(root)
     }
 
+    // spec[verify session.live.menu]
+    func testActiveAndClosedSectionsUseOneClockInTheSameMenu() throws {
+        try hidden { root in
+            let menu = MenuScrollFixture.host(closed: 2)
+            root.addSubview(menu)
+            let deadline = ContinuousClock.now + .seconds(3)
+            var surfaces = [VaporSceneView]()
+            repeat {
+                menu.layoutSubtreeIfNeeded()
+                surfaces = SnapshotRenderer.flushScenes(in: menu).filter { $0.isDecoration }
+                let names = Set(surfaces.compactMap { $0.slots["menu.title"]?.node.text })
+                if names.contains("Session 0"), names.contains("Session 10") {
+                    let clocks = surfaces.filter { $0.enqueueFrame == nil }
+                    XCTAssertEqual(clocks.count, 1)
+                    XCTAssertNil(clocks.first?.scene)
+                    XCTAssertNotNil(clocks.first?.onFrame)
+                    XCTAssertTrue(surfaces.allSatisfy { !$0.frameRequested })
+                    return
+                }
+                RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+            } while ContinuousClock.now < deadline
+            XCTFail("Expected both a working session and a closed session in the document.")
+        }
+    }
+
     // spec[verify session.menu-bar.summaries] spec[verify session.live.menu]
     func testTwoVisibleRowsShareOneTickAndOnlyTheEditedLabelReflows() throws {
         try hidden { root in
@@ -144,8 +169,15 @@ final class MenuSceneTests: XCTestCase {
             let offer = MenuSessionOffer(sample, in: store)
             driver.offer(try row(sample), for: offer, scheme: .dark, contrast: .standard)
             let stale = try XCTUnwrap(first.onFrame)
-            b.bind(second, to: shared)
+            a.bind(first, to: nil)
+            XCTAssertFalse(first.frameRequested)
+            a.bind(first, to: shared)
             stale()
+            XCTAssertNil(view.scene)
+            XCTAssertTrue(first.frameRequested)
+            let replaced = try XCTUnwrap(first.onFrame)
+            b.bind(second, to: shared)
+            replaced()
             first.flushFrame()
             XCTAssertNil(view.scene)
             a.bind(first, to: nil)
@@ -162,6 +194,35 @@ final class MenuSceneTests: XCTestCase {
             XCTAssertEqual(view.slots["menu.progress"]?.node.text, "Thinking")
             XCTAssertFalse(view.frameRequested || first.frameRequested || second.frameRequested)
         }
+    }
+
+    // spec[verify session.menu-bar.opens-app]
+    func testReturnFollowsActivityButRequiresOneCurrentSession() {
+        let original = task("Reading files")
+        let store = SnapshotRenderer.makeStore(nowSecs: 130, tasks: [original])
+        let target = MenuSessionTarget(.task(original, key: original.hostIdentity))
+        var opened = [String]()
+        store.onOpenMainWindow = { _, id in if let id { opened.append(id) } }
+        @MainActor func pressReturn() {
+            target.open(in: store, closed: false, recentLimit: TaskPresentation.recentLimit)
+        }
+        store.state.tasks = [task("Searching")]
+        pressReturn()
+        XCTAssertEqual(opened, [original.hostIdentity])
+        store.sessionsLoaded = false
+        pressReturn()
+        store.sessionsLoaded = true
+        store.state.subscriptionRequired = true
+        pressReturn()
+        store.state.subscriptionRequired = false
+        store.state.tasks = [original, original]
+        pressReturn()
+        store.state.tasks = [task(session: "replacement")]
+        pressReturn()
+        XCTAssertEqual(opened, [original.hostIdentity])
+        store.state.tasks = [original]
+        pressReturn()
+        XCTAssertEqual(opened, [original.hostIdentity, original.hostIdentity])
     }
 
     // spec[verify session.menu-bar.last-turn]
