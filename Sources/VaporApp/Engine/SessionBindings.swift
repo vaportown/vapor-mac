@@ -166,6 +166,13 @@ final class SessionBindings {
               let task = live(id, handoff: handoff), model.gridDocument(store)[id] != nil,
               let source = source(task), !task.needsYou, task.browserNeed == nil,
               store.sessionRequests[row: Data(task.id.utf8)].isEmpty, store.forumSource(for: task) == nil else { return nil }
+        // Older local hosts may serve chapters only through the full reader.
+        // A missing row in a supported batch is a withdrawal, never permission
+        // to resurrect that chapter from a separate history request.
+        if let features = store.daemonFeatures, !source.conversation.canReadBatch(on: features),
+           SessionChapterRequest(task: task, features: features, local: store.canReadLocalChapters) != nil {
+            return nil
+        }
         // A possible tab or an update notice belongs to the full panel. Avoid
         // the Browser ownership scan when projecting this read-only decision.
         let link = BrowserSessionLink(sessionId: task.sessionId, taskId: task.isTerminalSession ? nil : task.id)
@@ -206,7 +213,13 @@ final class SessionBindings {
                                       launchPrompt: SessionFacts.hasPrompt(task) ? task.prompt : "",
                                       chapter: outline.chapter?.summary ?? "")
         result.speaker = task.provider.displayName
-        if display.progress == nil, TaskPresentation.mark(for: task) == .ready {
+        result.canCheckSummaries = SessionSummaryReview.offered(task, store: store, summary: summary)
+        // spec[impl session.title.generated+2] spec[impl session.title.regenerated]
+        result.chapterTitle = outline.currentTitle(excluding: display.title)
+        if display.showingPreview, display.activity == nil {
+            // The preview names its own turn below the completed result.
+            result.status = ""
+        } else if display.progress == nil, TaskPresentation.mark(for: task) == .ready {
             result.status = ""
         }
         if let reply = summary?.replyTurn {
@@ -216,8 +229,8 @@ final class SessionBindings {
         } else if let turn = outline.latest {
             result.latest = turn.summary
             result.latestLabel = "Latest turn \(turn.turn)"
-            result.sourceLabel = "Summary"
-        } else if let text = SessionDisplay.authoredHeadline(task, status: display.status) {
+            result.sourceLabel = SessionChapters.isGenerated(turn.summary) ? "Summary" : result.latestLabel
+        } else if outline.preview == nil, let text = SessionDisplay.authoredHeadline(task, status: display.status) {
             result.latest = text.source
             result.latestLabel = "Last result"
             result.sourceLabel = "Last result"

@@ -68,7 +68,7 @@ final class ScenePaintTests: XCTestCase {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
-        let url = folder.appendingPathComponent("scene-reply.png")
+        let url = folder.appendingPathComponent("scene-live.png")
         let size = CGSize(width: 380, height: 260)
         let host = Color.white.overlay(alignment: .topLeading) {
             Reader().frame(width: 300, height: 70).padding(.leading, 24).padding(.top, 41)
@@ -99,6 +99,11 @@ final class ScenePaintTests: XCTestCase {
             }
             hideText(false)
             XCTAssertFalse(try XCTUnwrap(root.window).isVisible)
+            // A valid answer alone cannot stand in for the chapter above it.
+            let incomplete = folder.appendingPathComponent("scene-reply.png")
+            XCTAssertThrowsError(try SnapshotRenderer.writePNG(root, to: incomplete, size: size)) { error in
+                XCTAssertTrue(error.localizedDescription.contains("for chapter"))
+            }
         }
         XCTAssertTrue(FileManager.default.fileExists(atPath: url.path))
     }

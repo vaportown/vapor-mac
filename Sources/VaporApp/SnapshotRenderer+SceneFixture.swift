@@ -17,6 +17,7 @@ extension SnapshotRenderer {
         var reads: Int { host.reads }
         var submissions: [String] { host.submissions }
         var latest: String { host.latest }
+        var emptyReads: Int { host.emptyReads }
         var failRead: Bool {
             get { host.failRead }
             set { host.failRead = newValue }
@@ -95,8 +96,15 @@ extension SnapshotRenderer {
                 .environment(\.scenePhase, .inactive))
         }
 
-        func reply(_ turn: Int, withProof: Bool = false) throws {
+        func withholdSummary() {
+            host.withholding = true
+            store.summaries.update(store: store, force: true)
+        }
+
+        func reply(_ turn: Int, withProof: Bool = false, pending: Bool = false) throws {
             guard (0...1_000).contains(turn) else { throw URLError(.badServerResponse) }
+            host.withholding = false
+            host.pending = pending
             host.turn = turn
             host.withProof = withProof
             store.summaries.update(store: store, force: true)
@@ -215,6 +223,9 @@ private final class PressHost {
     let subject: SessionApprovalSubject
     var turn = 0
     var withProof = false
+    var withholding = false
+    var pending = false
+    var emptyReads = 0
     var reads = 0
     var available = false
     var failRead = false
@@ -246,13 +257,22 @@ private final class PressHost {
             let chapter = withProof
                 ? "We checked the **bird index** against the [printer’s proof](https://press.invalid/guide/cover#trim)."
                 : "We checked the page order and the bird index against the print layout."
-            rows.append([
+            var row: [String: Any] = [
                 "task_id": subject.taskID, "session_id": subject.sessionID, "trail_session_id": trail,
                 "source": "supplied_digests",
                 "chapter": ["first_turn": 1, "last_turn": number, "title": "Field guide proof",
                             "summary": chapter],
                 "latest_turn": ["turn": number, "exchange_id": "proof-\(number)", "summary": latest]
-            ])
+            ]
+            if pending {
+                row["pending_from"] = number + 1
+                row["pending_turn"] = [
+                    "turn": number + 1, "exchange_id": "proof-\(number + 1)",
+                    "request": "Can you extend the sky?",
+                    "response": "The new **cover** clears the trim."
+                ] as [String: Any]
+            }
+            if withholding { emptyReads += 1 } else { rows.append(row) }
         }
         return try JSONSerialization.data(withJSONObject: ["host_id": subject.hostID, "sessions": rows])
     }

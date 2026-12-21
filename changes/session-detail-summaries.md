@@ -1,0 +1,1 @@
+- An open session keeps its turn summaries when its title has little room or its card scrolls out of view.

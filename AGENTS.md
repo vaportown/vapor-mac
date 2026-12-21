@@ -276,8 +276,11 @@ bunx --package "$vlint_package" vlint walk share-session-question
 bunx --package "$vlint_package" vlint walk review-session-input
 
 # For edit-live-conversation, use macOS 14 or later with full Xcode and Metal.
-# Check the chapter above one labeled result, History, Reply inside the field, and the
-# correction below the prompt. The text and selection must survive a new answer.
+# Start with Last result and Check summaries. Verify the title and chapter appear
+# above a single labeled answer. Inspect both sides of turn 4 while it is being
+# summarized and check that the originals leave when the summary arrives.
+# Check History, Reply inside the field and the correction below the prompt.
+# The editor, draft and selection must survive the first chapter and the next answer.
 # Keep activation prohibited. Review the full address for the printer’s proof,
 # withdraw the link, and confirm it closes. Check the two-line draft, loss of
 # access, and one fresh reply. Compare the review card at 1,210 and 390 points.

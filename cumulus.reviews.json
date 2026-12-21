@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "vlint 0.9.3 maps 95 journeys and rejects the version 2 control. The Home runner passes VLINT_WALK_DIR to the renderer. All eight scene filenames match the map. The 9eb611ce CI artifacts stop after scene-withdrawn. I traced the stale target from the approval change to the delayed card refresh. The replay now waits for that fresh target, presses once and checks selection. Both iOS simulator target typechecks passed. All 35 keyboard controls caught the intended interruptions or accepted the full prefix. The complete Home and simulator replays run in CI.",
-    "fingerprint": "2d9c8d535c4e1fff88a47ead0f693342f376ca7880d018c507fd3cabbb4b9579"
+    "evidence": "vlint 0.9.3 mapped 95 journeys. The ten ordered edit-live-conversation images match the hidden-window renderer and the Home runner writes to VLINT_WALK_DIR. Its missing, pending, withdrawn and link-review image substitutions fail the ledger check. A changed action flags this review. All 641 cases, 46 iPhone probes and 27 journey document probes passed. The embedded host supplies synthetic requests. The full window and simulator replays run in CI.",
+    "fingerprint": "3840015f390f5ab2d8e85e6205a9a038f25d425b8fe6b2a14bb4059c8bde09ae"
   },
   "mac.minimum": {
     "assessment": "supported",

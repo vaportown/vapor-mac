@@ -1,0 +1,1 @@
+- Read the chapter title and latest result in a session. While Vapor summarizes the next turn, you can read the request and reply without leaving your draft. If there’s no summary, choose Check summaries to review this Mac’s settings.

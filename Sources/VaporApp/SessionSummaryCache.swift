@@ -44,6 +44,11 @@ final class SessionSummaryCache {
         func matches(_ task: TaskRecord) -> Bool {
             SessionSummaryRequest.Selection(task, host: host) == selection
         }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.selection == rhs.selection && SessionIdentity.same(lhs.host, rhs.host)
+                && SessionIdentity.same(lhs.text, rhs.text)
+        }
     }
 
     // Retain only identifiers between reads, including after preview expiry.
@@ -165,9 +170,13 @@ final class SessionSummaryCache {
         guard old == next else { return false }
         guard let old, let next else { return true }
         return SessionIdentity.same(old.hostID, next.hostID)
+            && SessionIdentity.same(old.chapter.title, next.chapter.title)
             && SessionIdentity.same(old.chapter.summary, next.chapter.summary)
             && SessionIdentity.same(old.latest.exchangeID, next.latest.exchangeID)
             && SessionIdentity.same(old.latest.summary, next.latest.summary)
+            && SessionIdentity.same(old.pendingTurn?.exchangeID, next.pendingTurn?.exchangeID)
+            && SessionIdentity.same(old.pendingTurn?.request, next.pendingTurn?.request)
+            && SessionIdentity.same(old.pendingTurn?.response, next.pendingTurn?.response)
             && SessionIdentity.same(old.replyTurn?.exchangeID, next.replyTurn?.exchangeID)
             && SessionIdentity.same(old.replyExcerpt, next.replyExcerpt)
     }

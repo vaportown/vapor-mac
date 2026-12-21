@@ -73,9 +73,9 @@ final class VaporSceneView: NSView {
     private var attemptedMetal = false
     private(set) var display: SceneMetalDisplay?
     var didPresent: (@MainActor (SceneMetalDisplay.Receipt) -> Void)?
-    // Keep at most one chapter and one response even if several updates
-    // affect only scrolled-out text and the engine skips publication.
-    private var typesetLines = [VaporScene.Style: (VaporScene.Passage, VaporSceneText)]()
+    // A completed result and a pending answer can share the same typeface.
+    // Keep one layout per passage, bounded even when publication is skipped.
+    private var typesetLines = [ObjectIdentifier: (VaporScene.Passage, VaporScene.Style, VaporSceneText)]()
 
     override var isFlipped: Bool { true }
     var isDecoration = false {
@@ -107,7 +107,6 @@ final class VaporSceneView: NSView {
     }
 
     /// Share shaped lines between measurement and paint in this transaction.
-    /// Only the two conversation paragraphs can reach this path.
     func typeset(_ passage: VaporScene.Passage, style: VaporScene.Style, width: CGFloat) -> VaporScene.Typeset {
         var measured: VaporSceneText?
         effectiveAppearance.performAsCurrentDrawingAppearance {
@@ -115,14 +114,16 @@ final class VaporSceneView: NSView {
                                       appearance: palette, passage: passage)
         }
         guard let value = measured else { return .init(height: 0) }
-        if style == .label || style == .body || style == .context { typesetLines[style] = (passage, value) }
+        let key = ObjectIdentifier(passage)
+        if typesetLines.count >= 4, typesetLines[key] == nil { typesetLines.removeAll(keepingCapacity: true) }
+        typesetLines[key] = (passage, style, value)
         return value.geometry(for: passage)
     }
 
     func prepared(_ node: VaporScene.Node) -> VaporSceneText? {
-        guard let passage = node.passage, let entry = typesetLines[node.style],
-              entry.0 === passage, entry.1.width == node.rect.width else { return nil }
-        return entry.1
+        guard let passage = node.passage, let entry = typesetLines[ObjectIdentifier(passage)],
+              entry.0 === passage, entry.1 == node.style, entry.2.width == node.rect.width else { return nil }
+        return entry.2
     }
 
     // A paused display link schedules no callbacks. Requests during a callback
@@ -492,6 +493,7 @@ final class VaporSceneView: NSView {
     }
 
     private func acceptsAction(_ target: VaporScene.Target) -> Bool {
+        if target.intent == .action("summaries"), editor?.textView.hasMarkedText() == true { return false }
         guard target.intent == .send else { return true }
         guard let editor, editor.target.epoch == target.epoch, editor.target.session == target.session,
               let field = slots[editor.target.id]?.node, field.target == editor.target else { return false }

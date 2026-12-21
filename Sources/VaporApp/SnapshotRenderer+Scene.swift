@@ -11,18 +11,15 @@ extension SnapshotRenderer {
     // spec[verify session.grid.identity] spec[verify session.live.freshness]
     // spec[verify session.grid.cell-content+3] spec[verify session.grid.layout]
     static func renderSessionScenes(to folder: URL) throws -> [String] {
-        let names = ["scene-sessions", "scene-reply", "scene-review", "scene-live", "scene-withdrawn",
-                     "scene-reopened", "scene-submitted", "scene-review-compact"]
-        let files = names.map { folder.appendingPathComponent($0 + ".png") }
-        try renderSessionScenes(files: files, size: CGSize(width: 1210, height: 790), reviewOnly: false)
-        try renderSessionScenes(files: files, size: CGSize(width: 390, height: 780), reviewOnly: true)
-        return files.map(\.path)
+        let wide = try renderSessionScenes(in: folder, size: CGSize(width: 1210, height: 790), reviewOnly: false)
+        let narrow = try renderSessionScenes(in: folder, size: CGSize(width: 390, height: 780), reviewOnly: true)
+        return wide + narrow
     }
 
-    private static func renderSessionScenes(files: [URL], size: CGSize, reviewOnly: Bool) throws {
+    private static func renderSessionScenes(in folder: URL, size: CGSize, reviewOnly: Bool) throws -> [String] {
         let fixture = try SceneFixture(count: 120)
         defer { fixture.close() }
-        try fixture.reply(0, withProof: true)
+        if reviewOnly { try fixture.reply(0, withProof: true) } else { fixture.withholdSummary() }
         var owner: MainWindowModel?
         var menus: VaporOverlayCoordinator?
         var opened: [URL] = []
@@ -41,9 +38,16 @@ extension SnapshotRenderer {
         .transaction { $0.disablesAnimations = true }
         .preferredColorScheme(snapshotAppearance == .aqua ? .light : .dark)
 
-        try renderPNG(view: view, to: files[reviewOnly ? 7 : 6], size: size) { root in
+        let last = folder.appendingPathComponent(reviewOnly ? "scene-review-compact.png" : "scene-submitted.png")
+        var paths = [String]()
+        try renderPNG(view: view, to: last, size: size) { root in
             guard let window = root.window, !window.isVisible, let model = owner else {
                 throw failure("Expected an offscreen session window.")
+            }
+            @MainActor func capture(_ name: String) throws {
+                let file = folder.appendingPathComponent(name + ".png")
+                try writePNG(root, to: file, size: size)
+                paths.append(file.path)
             }
             @MainActor func wait(_ label: String, for check: ([VaporSceneView]) -> Bool) throws {
                 let deadline = ContinuousClock.now + .seconds(6)
@@ -103,16 +107,45 @@ extension SnapshotRenderer {
             }
 
             try wait("the session grid") { $0.contains { $0.slots[id] != nil } }
-            if !reviewOnly { try writePNG(root, to: files[0], size: size) }
+            if !reviewOnly { try capture("scene-sessions") }
             try open()
+            var original: VaporSceneView?
+            var originalField: NSTextView?
+            let earlyDraft = "Check the cover before printing."
+            let earlySelection = (earlyDraft as NSString).range(of: "cover")
+            if !reviewOnly {
+                // A successful empty read is different from a host still loading.
+                // Keep the authored result usable until the private summary arrives.
+                try wait("the original result without a chapter") { surfaces in
+                    original = surfaces.first {
+                        $0.editor != nil && $0.slots["reader.summaries"] != nil &&
+                            $0.slots["response"]?.node.text == "The cover needs another 2 mm of bleed."
+                    }
+                    return fixture.emptyReads > 0 && original != nil
+                }
+                guard let original, let field = original.editor?.textView,
+                      original.slots["chapter.title"] == nil, original.slots["chapter"] == nil,
+                      original.slots["pending.status"] == nil, original.slots["reader.inspect"] != nil,
+                      original.slots["speaker"]?.node.text.contains("Last result") == true else {
+                    throw failure("The reader attributed a result to an absent summary.")
+                }
+                originalField = field
+                _ = try type(earlyDraft, in: original)
+                field.setSelectedRange(earlySelection)
+                try capture("scene-missing")
+                try fixture.reply(0, withProof: true)
+            }
             let first = try reader()
             guard let field = first.editor?.textView, let request = first.slots["prompt"]?.node,
                   let answer = first.slots["response"]?.node, request.rect.minX > answer.rect.minX,
                   let speaker = first.slots["speaker"]?.node, speaker.text.contains("Summary"),
+                  first.slots["reader.summaries"] == nil,
+                  let title = first.slots["chapter.title"]?.node, title.text == "Field guide proof",
                   let chapter = first.slots["chapter"]?.node, chapter.style == .context,
                   chapter.text == "We checked the bird index against the printer’s proof.",
                   chapter.passage?.runs.contains(where: { $0.strong }) == true,
                   first.slots.values.filter({ $0.node.text == answer.text }).count == 1,
+                  request.rect.maxY < title.rect.minY, title.rect.maxY < chapter.rect.minY,
                   chapter.rect.maxY < speaker.rect.minY, speaker.rect.maxY < answer.rect.minY,
                   first.slots["turn"] == nil,
                   first.slots["reader.inspect"] != nil,
@@ -121,7 +154,14 @@ extension SnapshotRenderer {
                   box.contains(sendBox), VaporScene.ReplyLayout.textBox(box).maxY < sendBox.minY else {
                 throw failure("The reader lost its speaker, reading order or integrated reply controls.")
             }
-            if !reviewOnly { try writePNG(root, to: files[1], size: size) }
+            if !reviewOnly {
+                guard first === original, field === originalField, field.string == earlyDraft,
+                      field.selectedRange() == earlySelection, window.firstResponder === field,
+                      fixture.submissions.isEmpty else {
+                    throw failure("Receiving the first chapter disturbed a reply in progress.")
+                }
+                try capture("scene-reply")
+            }
             // spec[verify markdown.link.target-shown] spec[verify markdown.link.person-opens]
             guard let menus, let link = first.slots.values.first(where: { $0.node.role == .link }),
                   link.node.label == "printer’s proof", let action = link.element,
@@ -132,7 +172,7 @@ extension SnapshotRenderer {
             _ = try element(in: root, text: "https://press.invalid/guide/cover#trim")
             guard opened.isEmpty else { throw failure("Review opened a destination.") }
             if reviewOnly { return }
-            try writePNG(root, to: files[2], size: size)
+            try capture("scene-review")
 
             // Revoke a caption without changing the chapter range or turn.
             try fixture.reply(0)
@@ -150,9 +190,27 @@ extension SnapshotRenderer {
             }
             let selection = (draft as NSString).range(of: "heron")
             field.setSelectedRange(selection)
+            try fixture.reply(0, pending: true)
+            try wait("turn four originals beside the completed chapter") { _ in
+                first.slots["pending.response"]?.node.text == "The new cover clears the trim."
+            }
+            guard first.slots["chapter.title"]?.node.text == title.text,
+                  first.slots["response"]?.node.text == answer.text,
+                  let question = first.slots["pending.request"]?.node, question.text == "Can you extend the sky?",
+                  let status = first.slots["pending.status"]?.node, status.text == "Summarizing turn 4",
+                  let preview = first.slots["pending.response"]?.node,
+                  preview.passage?.runs.contains(where: { $0.strong }) == true,
+                  question.rect.minX > preview.rect.minX, question.rect.maxY < status.rect.minY,
+                  status.rect.maxY < preview.rect.minY, first.slots["reader.summaries"] == nil,
+                  first.editor?.textView === field, field.string == draft, field.selectedRange() == selection,
+                  window.firstResponder === field, fixture.submissions.isEmpty else {
+                throw failure("A pending turn hid the completed result or disturbed the draft.")
+            }
+            try capture("scene-pending")
             try fixture.reply(1)
             let revised = try reader()
             guard revised === first, revised.editor?.textView === field, field.string == draft,
+                  revised.slots.keys.allSatisfy({ !$0.hasPrefix("pending.") }),
                   field.selectedRange() == selection, fixture.reads == reads,
                   let correction = revised.slots["composer.note"]?.node.rect,
                   let enclosing = revised.slots["composer.editor"]?.node.rect,
@@ -161,7 +219,7 @@ extension SnapshotRenderer {
                   window.firstResponder === field else {
                 throw failure("A live update replaced the editor, draft or selection.")
             }
-            try writePNG(root, to: files[3], size: size)
+            try capture("scene-live")
             let corrected = "Leave the heron where it is. Send a proof before printing."
             let stale = try type(corrected, in: first)
             guard !unavailable.accessibilityPerformPress(), fixture.submissions.isEmpty else {
@@ -176,7 +234,7 @@ extension SnapshotRenderer {
                 throw failure("Withdrawn input still accepted a reply.")
             }
             _ = try element(in: root, id: "vapor.panel")
-            try writePNG(root, to: files[4], size: size)
+            try capture("scene-withdrawn")
 
             model.request(.list(clearSelection: true), store: fixture.store)
             var withdrawn: UInt64?
@@ -196,13 +254,14 @@ extension SnapshotRenderer {
                   fixture.submissions.isEmpty else { throw failure("An earlier editor survived the new offer.") }
             let reply = "Send the proof to the printer."
             let current = try type(reply, in: second)
-            try writePNG(root, to: files[5], size: size)
+            try capture("scene-reopened")
             guard current.accessibilityPerformPress() else { throw failure("Reply did not reach the new offer.") }
             _ = current.accessibilityPerformPress()
             try wait("exactly one submitted reply") { _ in
                 fixture.submissions == [reply] && second.slots["outgoing"]?.node.text == reply
             }
         }
+        return paths + [last.path]
     }
 }
 #endif

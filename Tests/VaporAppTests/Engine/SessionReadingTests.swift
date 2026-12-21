@@ -10,6 +10,88 @@ import XCTest
 
 @MainActor
 final class SessionReadingTests: XCTestCase {
+    // spec[verify summary.pending.original] spec[verify session.title.regenerated]
+    // spec[verify session.live.revocation] spec[verify summary.final.fallback]
+    func testPendingOriginalsAreScopedToTheCurrentTurnAndWithdrawBeforeTheNextFrame() throws {
+        let fixture = try ReaderScrollFixture()
+        let store = fixture.store
+        let task = fixture.tasks[0]
+        store.isMainWindowOpen = true
+        defer { store.isMainWindowOpen = false }
+        let model = MainWindowModel(defaults: nil)
+        model.syncSelection(store)
+        let bindings = SessionBindings(store: store, model: model)
+        defer { bindings.detach() }
+        XCTAssertTrue(bindings.select(try XCTUnwrap(bindings.card(task))))
+        let features = DaemonFeatures(version: "fixture", features: ["history-session-summaries-v2"], host: "studio")
+        let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [task], features: features, local: true))
+        let trail = try XCTUnwrap(batch.tasks.first?.trailID)
+        func summary(activity: Bool = false, title: String = "Proof corrections", latest: String = "Press ready.",
+                     pending: String? = nil) throws -> SessionSummary {
+            var row: [String: Any] = [
+                "task_id": task.id, "session_id": try XCTUnwrap(task.sessionId), "trail_session_id": trail,
+                "source": activity ? "indexed_activity" : "supplied_digests",
+                "chapter": ["first_turn": 1, "last_turn": 1, "title": title, "summary": "The cover fits."],
+                "latest_turn": ["turn": 1, "exchange_id": "e1", "summary": latest]
+            ]
+            if let pending {
+                let number = activity ? 1 : 2
+                row["pending_from"] = number
+                row["pending_turn"] = ["turn": number, "exchange_id": "e\(number)",
+                                       "request": "Which proof?", "response": pending]
+            }
+            let data = try JSONSerialization.data(withJSONObject: ["host_id": batch.hostID, "sessions": [row]])
+            return try XCTUnwrap(batch.read(data).first)
+        }
+        let cache = store.summaries
+        let text = "See [the proof](https://press.invalid/first)."
+        cache.installFixture([try summary(activity: true, pending: text)], store: store)
+        let first = try XCTUnwrap(bindings.reader())
+        XCTAssertNil(first.chapterTitle)
+        XCTAssertFalse(first.canCheckSummaries)
+        XCTAssertTrue(first.chapter.isEmpty && first.latest.isEmpty)
+        XCTAssertEqual(first.preview?.turn, 1)
+        XCTAssertEqual(first.preview?.response?.text, "See the proof.")
+        let next = try summary(pending: text)
+        cache.installFixture([next], store: store)
+        XCTAssertFalse(bindings.permits(try XCTUnwrap(first.preview?.response)))
+        let second = try XCTUnwrap(bindings.reader())
+        XCTAssertEqual(second.epoch, first.epoch)
+        XCTAssertEqual(second.chapterTitle, "Proof corrections")
+        XCTAssertEqual(second.latest, "Press ready.")
+        let heading = try XCTUnwrap(second.titleText)
+        let context = try XCTUnwrap(second.chapterText)
+        let result = try XCTUnwrap(second.responseText)
+        XCTAssertEqual(heading.text, second.chapterTitle)
+        XCTAssertTrue([heading, context, result].allSatisfy { bindings.permits($0) })
+        let request = try XCTUnwrap(second.preview?.request)
+        let reply = try XCTUnwrap(second.preview?.response)
+        XCTAssertEqual(request.text, "Which proof?")
+        XCTAssertEqual(reply.runs.compactMap(\.address), ["https://press.invalid/first"])
+        XCTAssertTrue(bindings.permits(request))
+        XCTAssertTrue(bindings.permits(reply))
+        XCTAssertTrue(bindings.reader()?.preview?.response === reply)
+        cache.installFixture([next.withoutPreview()], store: store)
+        cache.installFixture([next], store: store)
+        XCTAssertFalse(bindings.permits(request))
+        XCTAssertFalse(bindings.permits(reply))
+        XCTAssertFalse(bindings.reader()?.preview?.response === reply)
+        cache.installFixture([try summary(title: first.title, latest: "Summary unavailable. Turn failed.")], store: store)
+        XCTAssertFalse(bindings.permits(heading))
+        XCTAssertFalse(bindings.permits(result))
+        XCTAssertTrue(bindings.permits(context))
+        let revised = try XCTUnwrap(bindings.reader())
+        XCTAssertNil(revised.preview)
+        XCTAssertNil(revised.chapterTitle)
+        XCTAssertNotEqual(revised.sourceLabel, "Summary")
+        cache.installFixture([], store: store)
+        XCTAssertFalse(bindings.permits(context))
+        let withdrawn = try XCTUnwrap(bindings.reader())
+        XCTAssertFalse(withdrawn.canCheckSummaries)
+        XCTAssertNil(withdrawn.chapterTitle)
+        XCTAssertTrue(withdrawn.chapter.isEmpty && withdrawn.latest.isEmpty)
+    }
+
     // spec[verify markdown.source.utf8] spec[verify markdown.link.target-shown]
     func testSameTurnCorrectionRevokesTheOldAddressBeforeTheNextFrame() throws {
         let fixture = try ReaderScrollFixture()

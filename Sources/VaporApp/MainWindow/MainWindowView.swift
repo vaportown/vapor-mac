@@ -399,8 +399,6 @@ struct MainWindowView: View {
                         .fixedSize(horizontal: true, vertical: false)
                         title
                     }
-                    .summaryRow(task)
-                    .summaryDocument(store, reading: true)
                     .privacySensitive()
                 } else {
                     stripTitle("Sessions")
@@ -593,6 +591,7 @@ struct MainWindowView: View {
                                  projects: store.workspaceProjects) {
                     SessionScenePanel(task: task, store: store, model: model)
                         .id(task.hostIdentity)
+                        .summaryReader(task, store: store)
                 }
                 .panelBrowser { target in
                     if let link = store.sessionBrowser.link(for: task) {

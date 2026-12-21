@@ -169,6 +169,50 @@ final class SessionEngineTests: XCTestCase {
         XCTAssertEqual(same.nodes.filter { $0.text == message.latest }.map(\.id), ["response"])
     }
 
+    func testCheckSummariesIsReachableBesideHistoryUntilAResultArrives() throws {
+        for width: CGFloat in [196, 320, 560] {
+            let engine = Scene.Engine()
+            engine.resize(CGSize(width: width, height: 670), surface: .reader)
+            var message = conversation
+            message.hasWindowHeader = true
+            message.chapter = ""
+            message.latest = ""
+            message.canCheckSummaries = true
+            let offer = message.composer
+            message.composer = nil
+            engine.show(message)
+            let frame = try draw(engine)
+            let check = try XCTUnwrap(frame.nodes.first { $0.id == "reader.summaries" })
+            let history = try XCTUnwrap(frame.nodes.first { $0.id == "reader.inspect" })
+            let action = try XCTUnwrap(check.target)
+            XCTAssertEqual(check.role, .button)
+            XCTAssertEqual(check.identifier, "vapor.reader.summaries")
+            XCTAssertEqual(check.label, "Check summaries on this Mac")
+            XCTAssertEqual(frame.hit(CGPoint(x: check.rect.midX, y: check.rect.midY)), action)
+            XCTAssertFalse(check.rect.intersects(history.rect))
+            XCTAssertEqual(check.rect.minY == history.rect.minY, width >= 320)
+            XCTAssertNil(engine.input(.key(.tab)))
+            XCTAssertEqual(try draw(engine).focus, history.id)
+            XCTAssertNil(engine.input(.key(.tab)))
+            XCTAssertEqual(try draw(engine).focus, check.id)
+            message.composer = offer
+            engine.show(message)
+            let ready = try draw(engine)
+            let editor = try XCTUnwrap(ready.nodes.first { $0.id == "composer.editor" })
+            let retained = try XCTUnwrap(ready.nodes.first { $0.id == check.id })
+            XCTAssertLessThan(retained.rect.maxY, editor.rect.minY)
+            XCTAssertEqual(ready.focus, check.id)
+            XCTAssertEqual(engine.input(.key(.enter)), .summaries(message))
+            message.canCheckSummaries = false
+            message.latest = "Proof sent."
+            engine.show(message)
+            XCTAssertNil(engine.input(.activate(action)))
+            let updated = try draw(engine)
+            XCTAssertTrue(updated.removed.contains(check.id))
+            XCTAssertEqual(updated.nodes.first { $0.id == editor.id }?.text, "Café")
+        }
+    }
+
     func testComposerIncludesItsActionAndNeverObstructsTheInputOrCorrection() throws {
         for width: CGFloat in [196, 220, 320, 400, 540, 816] {
             for height: CGFloat in [224, 308, 602, 920] {

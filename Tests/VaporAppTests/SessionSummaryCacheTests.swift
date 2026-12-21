@@ -566,6 +566,83 @@ final class SessionSummaryCacheTests: XCTestCase {
     }
     #endif
 
+    // spec[verify summary.reader.recovery] spec[verify session.grid.private]
+    func testOnlyTheVisibleReaderKeepsItsChaptersWithoutATitleOrGridCard() async throws {
+        let row = task("reader", session: "one")
+        let other = task("other", session: "two")
+        let viewport = UUID(), grid = UUID()
+        let host = DaemonFeatures(version: nil, features: ["history-chapters-v1", SessionSummaryRequest.boundFeature],
+                                  host: "studio")
+        var calls: [[String]] = []
+        let cache = SessionSummaryCache(read: { request in
+            calls.append(request.tasks.map(\.taskID))
+            return try self.data(request)
+        }, wait: { _ in })
+        let clip = CGRect(x: 0, y: 0, width: 320, height: 440)
+        let frames = [row.hostIdentity: CGRect.zero, other.hostIdentity: clip]
+        let cards = SessionFrames.visible(frames, reader: nil, in: clip)
+        XCTAssertEqual(cards, [other.hostIdentity])
+        cache.setVisible(cards, in: grid)
+        func show(_ reader: TaskRecord, in area: CGRect) {
+            let visible = SessionFrames.visible([:], reader: reader.hostIdentity, in: area)
+            cache.setVisible(visible, in: viewport, reading: true)
+            cache.update(local: true, features: host, tasks: [other, row])
+        }
+        show(row, in: clip)
+        await cache.refresh?.value
+        XCTAssertEqual(calls, [[row.id], [other.id]])
+        XCTAssertEqual(cache.summary(row)?.latest.summary, "The packages passed.")
+        XCTAssertTrue(cache.readerCheck(for: row.hostIdentity, active: true).eligible)
+        cache.setVisible([], in: grid)
+        show(row, in: clip)
+        await cache.refresh?.value
+        XCTAssertNil(cache.summary(other))
+        XCTAssertEqual(cache.summary(row)?.chapter.summary, "Tested the packages.")
+
+        show(other, in: clip)
+        XCTAssertNil(cache.summary(row))
+        await cache.refresh?.value
+        XCTAssertEqual(cache.chapterTitle(other), "Check build other")
+        show(other, in: .zero)
+        XCTAssertNil(cache.summary(other))
+        XCTAssertFalse(cache.readerCheck(for: other.hostIdentity, active: true).eligible)
+        XCTAssertNil(cache.refresh)
+    }
+
+    // spec[verify markdown.source.utf8] spec[verify summary.reader.recovery]
+    func testReaderPublishesEachByteCorrectionToTheTitleAndPendingTurn() throws {
+        let row = task("book", session: "one")
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_600, tasks: [row])
+        let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [row], features: features, local: true))
+        let original = String(decoding: try data(batch, pending: true, preview: true), as: UTF8.self)
+        let composed = "Caf\u{e9}", decomposed = "Cafe\u{301}"
+        XCTAssertEqual(composed, decomposed)
+        let fields: [(String, (SessionSummary) -> String?)] = [
+            ("Check build book", { $0.chapter.title }),
+            ("e4", { $0.pendingTurn?.exchangeID }),
+            ("Check signatures", { $0.pendingTurn?.request }),
+            ("One package", { $0.pendingTurn?.response })
+        ]
+        let cache = store.summaries
+        for (field, read) in fields {
+            func replace(with text: String) throws {
+                let reply = original.replacingOccurrences(of: "\"" + field + "\"", with: "\"" + text + "\"")
+                cache.installFixture(try batch.read(Data(reply.utf8)), store: store)
+                let summary = try XCTUnwrap(cache.summary(row))
+                XCTAssertTrue(SessionIdentity.same(read(summary), text), field)
+            }
+            try replace(with: composed)
+            let revision = cache.titleRevision
+            try replace(with: decomposed)
+            if field == "Check build book" {
+                XCTAssertTrue(SessionIdentity.same(cache.chapterTitle(row), decomposed))
+                XCTAssertNotEqual(cache.titleRevision, revision)
+            } else {
+                XCTAssertEqual(cache.titleRevision, revision)
+            }
+        }
+    }
+
     func testVisibleConversationCanLeadWithoutPullingTheScrollingGridForward() async throws {
         let start = ContinuousClock.now
         var now = start

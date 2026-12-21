@@ -636,6 +636,80 @@ final class VaporSceneViewTests: XCTestCase {
         }
     }
 
+    // spec[verify summary.pending.original] spec[verify summary.pending.accessible]
+    // spec[verify session.summary.generated+2] spec[verify ui.motion.reduced]
+    func testPendingTurnKeepsTheCompletedChapterAndTheNativeEditingClient() throws {
+        try render { view, window in
+            let engine = VaporScene.Engine()
+            let request = "Which **proof**?"
+            let question = VaporScene.Passage(revision: 8, text: "Which proof?", runs: [
+                .init(range: NSRange(location: 6, length: 5), strong: true)
+            ])
+            let answer = VaporScene.Passage(revision: 9, text: "Read the proof.", runs: [
+                .init(range: NSRange(location: 5, length: 9), address: "https://press.invalid/proof")
+            ])
+            var reader = VaporScene.Reader(id: "book", epoch: 4, title: "Cover", launchPrompt: request,
+                chapter: "The cover fits.", latest: "Send a proof.", latestLabel: "Latest turn 3",
+                composer: .init(epoch: 5, draft: "", canSubmit: false), hasWindowHeader: true,
+                outgoing: request, speaker: "Codex", sourceLabel: "Summary", chapterTitle: "Paper weight",
+                preview: .init(turn: 4, request: question, response: answer, originalRequest: request))
+            let size = CGSize(width: 320, height: 640)
+            window.setContentSize(size)
+            engine.resize(size, surface: .reader)
+            func paint() throws {
+                engine.show(reader)
+                view.apply(try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure)))
+            }
+            try paint()
+            let order = ["chapter.title", "chapter", "speaker", "response", "pending.request",
+                         "pending.status", "pending.response", "reader.inspect", "composer.editor"]
+            let rects = try order.map { try XCTUnwrap(view.slots[$0]?.node.rect) }
+            for (before, after) in zip(rects, rects.dropFirst()) { XCTAssertLessThan(before.maxY, after.minY) }
+            XCTAssertGreaterThan(rects[4].minX, rects[6].minX)
+            XCTAssertEqual(view.slots.values.filter { $0.node.text == question.text }.count, 1)
+            XCTAssertNil(view.slots["prompt"])
+            XCTAssertNil(view.slots["outgoing"])
+            reader.launchPrompt = question.text
+            reader.outgoing = ""
+            try paint()
+            XCTAssertEqual(view.slots["prompt"]?.node.text, question.text)
+            XCTAssertEqual(view.slots["pending.status"]?.node.text, "Summarizing turn 4")
+            XCTAssertNil(view.slots["pending.status"]?.artwork?.shimmer)
+            let original = try XCTUnwrap(view.slots["pending.response"]?.element)
+            XCTAssertEqual(original.accessibilityValue() as? String, answer.text)
+            let link = try XCTUnwrap(view.slots.values.first { $0.node.role == .link })
+            let address = try XCTUnwrap(link.node.target)
+            XCTAssertEqual(engine.input(.activate(address)), .review(address))
+            let editor = try XCTUnwrap(view.editor?.textView)
+            XCTAssertTrue(window.makeFirstResponder(editor))
+            editor.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0),
+                                 replacementRange: NSRange(location: NSNotFound, length: 0))
+            XCTAssertTrue(editor.hasMarkedText())
+            let selection = editor.selectedRange()
+            reader.preview = nil
+            reader.chapterTitle = "Printing"
+            reader.latest = reader.chapter
+            reader.latestLabel = "Latest turn 4"
+            try paint()
+            XCTAssertTrue(window.firstResponder === editor && view.editor?.textView === editor)
+            XCTAssertTrue(editor.hasMarkedText())
+            XCTAssertEqual(editor.selectedRange(), selection)
+            XCTAssertEqual(editor.string, "に")
+            XCTAssertEqual(view.slots["chapter.title"]?.node.text, "Printing")
+            XCTAssertEqual(view.slots.values.filter { $0.node.text == reader.latest }.count, 1)
+            XCTAssertFalse(view.slots.keys.contains { $0.hasPrefix("pending.") })
+            XCTAssertNil(original.accessibilityValue())
+            XCTAssertNil(engine.input(.activate(address)))
+            XCTAssertFalse(link.element?.accessibilityPerformPress() ?? false)
+        }
+        let mark = VaporSceneArtwork.summarizing(size: CGSize(width: 180, height: 19), ink: .labelColor)
+        let shimmer = try XCTUnwrap(mark.shimmer)
+        mark.setReducedMotion(false)
+        XCTAssertNotNil(shimmer.animation(forKey: "vapor.summarizing"))
+        mark.setReducedMotion(true)
+        XCTAssertNil(shimmer.animation(forKey: "vapor.summarizing"))
+    }
+
     // spec[verify session.summary.generated+2] spec[verify markdown.link.target-shown]
     func testWindowUsesTheSameWrapForChapterAndResponseHitsAfterEachWidthChange() throws {
         try render { view, window in

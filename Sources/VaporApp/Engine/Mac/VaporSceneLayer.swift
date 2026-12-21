@@ -11,10 +11,40 @@ struct VaporSceneArtwork {
     let layer: CALayer
     var chipInset: CGFloat?
     var pulse: CALayer?
+    var shimmer: CAGradientLayer?
+
+    // spec[impl summary.pending.original] spec[impl ui.motion.reduced]
+    // Move only a one-point underline. The words, selection, and link
+    // geometry stay stationary and never require a display callback.
+    static func summarizing(size: CGSize, ink: NSColor) -> Self {
+        let line = CAGradientLayer()
+        line.frame = CGRect(x: -size.width * 0.55, y: size.height - 1, width: size.width * 0.55, height: 1)
+        line.colors = [NSColor.clear.cgColor, ink.withAlphaComponent(0.38).cgColor, NSColor.clear.cgColor]
+        line.startPoint = CGPoint(x: 0, y: 0.5)
+        line.endPoint = CGPoint(x: 1, y: 0.5)
+        let root = CALayer()
+        root.frame = CGRect(origin: .zero, size: size)
+        root.addSublayer(line)
+        return Self(layer: root, shimmer: line)
+    }
 
     /// Mirror LaunchingMark on a compositor layer. Neither the icon nor its
     /// containing card needs a display callback while Rex is starting.
     func setReducedMotion(_ reduced: Bool) {
+        if let shimmer {
+            let key = "vapor.summarizing"
+            if reduced {
+                shimmer.removeAnimation(forKey: key)
+            } else if shimmer.animation(forKey: key) == nil {
+                let sweep = CABasicAnimation(keyPath: "position.x")
+                sweep.fromValue = -shimmer.bounds.width / 2
+                sweep.toValue = layer.bounds.width + shimmer.bounds.width / 2
+                sweep.duration = 2.8
+                sweep.repeatCount = .infinity
+                sweep.timingFunction = CAMediaTimingFunction(name: .linear)
+                shimmer.add(sweep, forKey: key)
+            }
+        }
         guard let pulse else { return }
         let key = "vapor.launching"
         if reduced {
@@ -88,7 +118,11 @@ final class VaporSceneLayer {
         if redraw {
             artwork?.setReducedMotion(true)
             artwork?.layer.removeFromSuperlayer()
-            artwork = node.ornament.flatMap { host.makeArtwork?($0, node.rect.size, scale, node.selected) }
+            if node.id == VaporScene.Conversation.pendingStatus, NSApp?.activationPolicy() != .prohibited {
+                artwork = .summarizing(size: node.rect.size, ink: theme.ink)
+            } else {
+                artwork = node.ornament.flatMap { host.makeArtwork?($0, node.rect.size, scale, node.selected) }
+            }
             if let artwork {
                 face.insertSublayer(artwork.layer, at: 0)
                 artwork.setReducedMotion(host.reducedMotion)

@@ -689,8 +689,6 @@ struct SessionHeaderView: View {
                 .accessibilityAddTraits(.isHeader)
                 .privacySensitive()
                 .accessibilityIdentifier("vapor.main.detail.title")
-                .summaryRow(task)
-                .summaryDocument(store, reading: true)
 
             OpenInRexButton(task: task, store: store)
                 .accessibilityIdentifier("vapor.panel.rex")

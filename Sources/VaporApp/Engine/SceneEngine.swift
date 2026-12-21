@@ -10,6 +10,7 @@ extension VaporScene {
         case menu(Card, CGPoint)
         case close(Reader)
         case inspect(Reader)
+        case summaries(Reader)
         case review(Target)
         case edit(Reader, String)
         case submit(Reader)
@@ -175,7 +176,12 @@ extension VaporScene {
             let editingChanged = switched || reader?.composer?.epoch != next?.composer?.epoch
             if switched { document = Conversation() }
             if editingChanged {
-                focus = nil
+                // A late editor offer does not retire the focused summary
+                // action. Keep Return on the button the person tabbed to.
+                if switched || next?.canCheckSummaries != true ||
+                    focus.flatMap({ paint[$0]?.target?.intent }) != .action("summaries") {
+                    focus = nil
+                }
                 selection = nil
                 sent = false
             } else if revised {
@@ -240,6 +246,7 @@ extension VaporScene {
                 case .send: return submit()
                 case .close: return reader.map(Command.close)
                 case .inspect: return reader.map(Command.inspect)
+                case .action("summaries"): return reader.map(Command.summaries)
                 case .action("review"): return .review(target)
                 case .action("menu"):
                     guard let key = target.session, let card = visible[key], let button = paint[target.id] else { return nil }
@@ -275,6 +282,8 @@ extension VaporScene {
             case let .select(id):
                 return visible[id]?.epoch == target.epoch && index[id] != nil
             case .close, .inspect: return reader?.id == target.session && reader?.epoch == target.epoch
+            case .action("summaries"):
+                return reader?.canCheckSummaries == true && reader?.id == target.session && reader?.epoch == target.epoch
             case .edit: return reader?.id == target.session && reader?.composer?.epoch == target.epoch
             case .send:
                 return reader?.id == target.session && reader?.composer?.epoch == target.epoch
