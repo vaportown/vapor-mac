@@ -125,7 +125,9 @@
         "Sources/VaporApp/Engine/MenuScene.swift",
         "Sources/VaporApp/Engine/VaporScene.swift",
         "Sources/VaporApp/SnapshotRenderer+MenuScene.swift",
+        "Sources/VaporApp/SnapshotRenderer+ScenePaint.swift",
         "Tests/VaporAppTests/Engine/MenuSceneTests.swift",
+        "Tests/VaporAppTests/Engine/ScenePaintTests.swift",
         "Sources/VaporApp/SnapshotRenderer.swift"
       ]
     },

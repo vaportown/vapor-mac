@@ -35,8 +35,9 @@ enum MenuScrollFixture {
     /// Observe the presented surfaces without forcing a frame during the display test.
     static func paintedRows(in view: NSView) -> [VaporSceneView] {
         if let surface = view as? VaporSceneView {
-            guard !surface.isHiddenOrHasHiddenAncestor, surface.slots["menu.title"]?.layout != nil,
-                  surface.slots["menu.mark"]?.artwork != nil else { return [] }
+            guard !surface.isHiddenOrHasHiddenAncestor, let title = surface.slots["menu.title"],
+                  title.layout != nil, surface.slots["menu.mark"]?.artwork != nil,
+                  !title.clip.frame.intersection(surface.visibleRect).intersection(surface.bounds).isEmpty else { return [] }
             return [surface]
         }
         return view.subviews.flatMap { paintedRows(in: $0) }

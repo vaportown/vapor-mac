@@ -13,10 +13,11 @@ final class MenuSceneTests: XCTestCase {
     private let size = CGSize(width: 320, height: VaporScene.CompactRow.height)
 
     private func task(_ label: String = "Working", title: String = "Check proofs",
-                      id: String = "proof", host: String = "studio", session: String = "one") -> TaskRecord {
+                      id: String = "proof", host: String = "studio", session: String = "one",
+                      attention: TaskAttention? = nil) -> TaskRecord {
         TaskRecord(id: id, prompt: "Compare the two covers", title: title, provider: .codex, cwd: "/fixture",
                    project: "Books", rexSession: session, state: .working, headline: label, createdAtSecs: 100,
-                   updatedAtSecs: 120, hostId: host)
+                   updatedAtSecs: 120, hostId: host, attention: attention)
     }
 
     private func row(_ task: TaskRecord, detail: String = "Books", plain: Bool = true) throws -> VaporScene.CompactRow {
@@ -162,6 +163,36 @@ final class MenuSceneTests: XCTestCase {
         XCTAssertEqual(last.nodes.map(\.id), ["menu.mark"])
         XCTAssertNil(last.hit(CGPoint(x: 6, y: 6)))
         XCTAssertTrue(last.nodes.allSatisfy { $0.text.isEmpty && $0.label.isEmpty && $0.role == nil })
+    }
+
+    func testAReplacedQuestionOrBrowserRequestCannotInheritAnActionOnTheSameRow() {
+        let prompt = TaskAttention(kind: .question, message: "Confirm the café proof", sinceSecs: 116)
+        let first = task(attention: prompt)
+        let store = SnapshotRenderer.makeStore(nowSecs: 130, tasks: [first])
+        let old = MenuSessionOffer(first, in: store)
+        XCTAssertNotNil(old.current(in: store))
+        store.state.tasks = [task(attention: .init(kind: .question, message: "Confirm the cafe\u{301} proof",
+                                                 sinceSecs: 116))]
+        XCTAssertNil(old.current(in: store))
+
+        @MainActor func picking(_ digit: String) -> TaskRecord {
+            var row = first
+            row.facets["vapor.browser"] = .object([
+                "kind": .string("pick"), "request_id": .string(String(repeating: digit, count: 64)),
+                "primary": .bool(true), "shared": .bool(false), "count": .int(1)
+            ])
+            return row
+        }
+        let original = picking("a")
+        store.state.tasks = [original]
+        let offer = MenuSessionOffer(original, in: store)
+        XCTAssertNotNil(offer.current(in: store)?.browserNeed)
+        store.state.tasks = [picking("b")]
+        XCTAssertNil(offer.current(in: store))
+        let current = MenuSessionOffer(picking("b"), in: store)
+        XCTAssertNotNil(current.current(in: store))
+        store.state.subscriptionRequired = true
+        XCTAssertNil(current.current(in: store))
     }
 
     // spec[verify session.menu-bar.opens-app] spec[verify ui.row.context-actions]

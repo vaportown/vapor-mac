@@ -1189,6 +1189,9 @@ enum SnapshotRenderer {
             )
         }
         try pngData.write(to: url, options: .atomic)
+        #if DEBUG
+        try verifyScenePaint(rep, in: hostingView, checkpoint: url.lastPathComponent)
+        #endif
     }
 
     // MARK: - Realistic Synthetic State
