@@ -255,6 +255,113 @@ class ReportTests(unittest.TestCase):
         self.assertIn("Presentation was not measured", text)
         self.assertNotIn("drawable outcomes", text)
 
+    def test_window_opening_is_optional_and_the_offer_can_precede_the_frame(self):
+        sample = self.with_scenes()
+        self.assertNotIn("Opening the reader", report([sample]))
+        trace = dict(mountedMs=1, frameAppliedMs=5, responseAppliedMs=6, offerReadMs=8, editorInstalledMs=10)
+        sample["sceneWindow"]["readerOpening"] = trace
+        self.assertIn("| Suite 1 | n/a | 1.00 | 5.00 | 6.00 | 8.00 | 10.00 |", report([sample]))
+        trace.update(gridNarrowedMs=.5, offerReadMs=3)
+        self.assertIn("| Suite 1 | 0.50 | 1.00 | 5.00 | 6.00 | 3.00 | 10.00 |", report([sample]))
+
+    def test_window_opening_rejects_incomplete_or_out_of_order_receipts(self):
+        sample = self.with_scenes()
+        trace = dict(mountedMs=1, frameAppliedMs=5, responseAppliedMs=6, offerReadMs=8, editorInstalledMs=10)
+        for key, value in (("gridNarrowedMs", -1), ("mountedMs", 7), ("offerReadMs", 11),
+                           ("responseAppliedMs", 4), ("editorInstalledMs", 20), ("frameAppliedMs", True),
+                           ("responseAppliedMs", float("nan"))):
+            sample["sceneWindow"]["readerOpening"] = {**trace, key: value}
+            with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "reader opening"):
+                report([sample])
+        sample["sceneWindow"]["readerOpening"] = trace
+        with self.assertRaisesRegex(ValueError, "mixed reader opening"):
+            report([sample, self.with_scenes()])
+        del trace["offerReadMs"]
+        with self.assertRaisesRegex(ValueError, "reader opening times"):
+            report([sample])
+
+    def with_grid_document(self):
+        sample = self.with_scenes()
+        window = sample["sceneWindow"]
+        window["readerOpening"] = dict(mountedMs=1, gridNarrowedMs=3, frameAppliedMs=5,
+                                       responseAppliedMs=6, offerReadMs=8, editorInstalledMs=10)
+        window["gridDocument"] = dict(
+            mount=dict(root=dict(calls=1, cpuMs=.2), fit=dict(calls=0, cpuMs=0), layout=dict(calls=0, cpuMs=0)),
+            narrow=dict(root=dict(calls=1, cpuMs=.3), fit=dict(calls=1, cpuMs=.4), layout=dict(calls=0, cpuMs=0)),
+            editor=dict(root=dict(calls=2, cpuMs=.6), fit=dict(calls=1, cpuMs=.5), layout=dict(calls=1, cpuMs=.7)))
+        return sample
+
+    def test_grid_costs_follow_the_reader_clock_and_stop_at_the_first_editable_frame(self):
+        sample = self.with_grid_document()
+        window = sample["sceneWindow"]
+        text = report([sample], isolated_release=True)
+        self.assertIn("| Isolated 1 | mount | 1.00 | 1 | 0.20 | 0 | 0.00 | 0 | 0.00 | 0.20 |", text)
+        self.assertIn("| Isolated 1 | narrow | 3.00 | 1 | 0.30 | 1 | 0.40 | 0 | 0.00 | 0.70 |", text)
+        self.assertIn("| Isolated 1 | editor | 10.00 | 2 | 0.60 | 1 | 0.50 | 1 | 0.70 | 1.80 |", text)
+        window["readerOpening"]["gridNarrowedMs"] = .5
+        work = window["gridDocument"]
+        work["narrow"], work["mount"] = work["mount"], work["narrow"]
+        text = report([sample])
+        self.assertLess(text.index("| Suite 1 | narrow |"), text.index("| Suite 1 | mount |"))
+        window["readerOpening"]["gridNarrowedMs"] = 11
+        del work["narrow"]
+        self.assertNotIn("| Suite 1 | narrow |", report([sample]))
+        del window["readerOpening"]["gridNarrowedMs"]
+        legacy = copy.deepcopy(sample)
+        del legacy["sceneWindow"]["gridDocument"]
+        self.assertNotIn("Grid document work", report([legacy]))
+        with self.assertRaisesRegex(ValueError, "mixed grid document"):
+            report([sample, legacy])
+
+    def test_window_host_costs_can_overlap_the_grid_but_must_fit_their_own_intervals(self):
+        sample = self.with_grid_document()
+        window = sample["sceneWindow"]
+        host = window["windowHost"] = dict(
+            mount=dict(constraints=dict(calls=1, cpuMs=.8), layout=dict(calls=0, cpuMs=0)),
+            narrow=dict(constraints=dict(calls=1, cpuMs=.8), layout=dict(calls=1, cpuMs=1.8)),
+            editor=dict(constraints=dict(calls=1, cpuMs=.8), layout=dict(calls=1, cpuMs=2.7)))
+        text = report([sample], isolated_release=True)
+        self.assertIn("| Isolated 1 | editor | 10.00 | 1 | 0.80 | 1 | 2.70 | 3.50 |", text)
+        with self.assertRaisesRegex(ValueError, "mixed window host"):
+            report([sample, self.with_grid_document()])
+        host["narrow"]["layout"]["cpuMs"] = 2.2
+        with self.assertRaisesRegex(ValueError, "window host interval"):
+            report([sample])
+        del host["narrow"]["constraints"]
+        with self.assertRaisesRegex(ValueError, "window host stages"):
+            report([sample])
+        del window["gridDocument"]
+        with self.assertRaisesRegex(ValueError, "window host without grid document"):
+            report([sample])
+
+    def test_grid_cpu_must_fit_each_interval_even_when_total_cost_fits(self):
+        for stamp, at in (("mountedMs", .1), ("gridNarrowedMs", 1.1)):
+            sample = self.with_grid_document()
+            sample["sceneWindow"]["readerOpening"][stamp] = at
+            with self.subTest(stamp=stamp), self.assertRaisesRegex(ValueError, "grid document interval"):
+                report([sample])
+
+    def test_grid_document_rejects_missing_events_and_inconsistent_costs(self):
+        for event, stage, key, value in [
+                ("mount", "root", "calls", -1), ("mount", "root", "calls", True),
+                ("mount", "fit", "cpuMs", .01), ("narrow", "root", "calls", 0),
+                ("narrow", "root", "cpuMs", .1), ("narrow", "fit", "cpuMs", float("nan")),
+                ("editor", "layout", "calls", 2), ("editor", "layout", "cpuMs", 3.1)]:
+            sample = self.with_grid_document()
+            sample["sceneWindow"]["gridDocument"][event][stage][key] = value
+            with self.subTest(event=event, stage=stage, key=key, value=value), \
+                    self.assertRaisesRegex(ValueError, "grid document"):
+                report([sample])
+        for path in (["readerOpening"], ["gridDocument", "narrow"], ["gridDocument", "editor", "fit"],
+                     ["gridDocument", "mount", "layout", "cpuMs"]):
+            sample = self.with_grid_document()
+            parent = sample["sceneWindow"]
+            for key in path[:-1]:
+                parent = parent[key]
+            del parent[path[-1]]
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "grid document"):
+                report([sample])
+
     def with_presentations(self):
         sample = self.with_scenes(60)
         # The same revision can be redrawn. Completion order can differ from request order.

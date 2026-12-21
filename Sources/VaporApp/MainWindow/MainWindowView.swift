@@ -149,7 +149,7 @@ struct MainWindowView: View {
                         .padding(.top, model.titlebarHeight)
                         .id(store.missionVisit)
                 } else {
-                    workspace(width: geo.size.width, compact: viewport == .compact)
+                    workspace(size: geo.size, compact: viewport == .compact)
                 }
 
                 VaporMenuOverlayHost(coordinator: overlayCoordinator)
@@ -256,7 +256,8 @@ struct MainWindowView: View {
     }
 
     // spec[impl session.panel.open]
-    private func workspace(width: CGFloat, compact: Bool) -> some View {
+    private func workspace(size: CGSize, compact: Bool) -> some View {
+        let width = size.width
         let panel = model.showsPanel(compact: compact, store: store)
         let key = model.splitKey
         let chosen = model.splitWidth(for: key)
@@ -265,6 +266,9 @@ struct MainWindowView: View {
         // knows it was a reader after the selection clears, so give it no
         // removal animation over the restored grid.
         let splitReader = !compact && model.pane == .sessions && model.panelSelection != nil
+        // The divider has already chosen both dimensions. Keep the outer
+        // stack's minimum and maximum probes out of the incoming reader.
+        let readerWidth = max(0, width - grid - PaneDivider.thickness)
         let reveal: AnyTransition = reduceMotion ? .opacity : .move(edge: .trailing).combined(with: .opacity)
         return HStack(spacing: 0) {
             if !compact || !panel {
@@ -276,7 +280,7 @@ struct MainWindowView: View {
                                     status: compact ? nil : .init(store: store, accounts: accounts),
                                     showsComposer: !model.showsArchive || keepsRecordingEditor)
                 }
-                .frame(width: grid)
+                .frame(width: grid, height: splitReader ? size.height : nil)
             }
 
             if panel && !compact {
@@ -314,6 +318,8 @@ struct MainWindowView: View {
                     .accessibilityIdentifier("vapor.panel")
                 }
             }
+            .frame(width: splitReader ? readerWidth : nil, height: splitReader ? size.height : nil,
+                   alignment: .topLeading)
             .animation(splitReader ? nil : VaporMotion.animation(VaporMotion.reveal, reduceMotion: reduceMotion),
                        value: panel)
         }
@@ -792,21 +798,60 @@ struct MainWindowView: View {
         let all = hints
         return VStack(spacing: 0) {
             VaporHairline(subtle: true)
-            ViewThatFits(in: .horizontal) {
-                ForEach((1...all.count).reversed(), id: \.self) { count in
-                    HStack(spacing: 14) {
-                        ForEach(Array(all.prefix(count).enumerated()), id: \.offset) { _, item in
-                            VaporShortcutHint(keys: item.keys, label: item.label)
-                        }
-                    }
+            WindowShortcutRow {
+                ForEach(Array(all.enumerated()), id: \.offset) { _, item in
+                    VaporShortcutHint(keys: item.keys, label: item.label)
                 }
             }
+            .clipped()
+            .allowsHitTesting(false)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16)
             .frame(height: 30)
             .background(VaporTheme.footerBg)
         }
         .accessibilityHidden(true)
+    }
+}
+
+/// Fit the longest prefix of whole shortcuts. Measure each hint once,
+/// even when changing the split moves several hints out of view.
+struct WindowShortcutRow: Layout {
+    struct Metrics {
+        let sizes: [CGSize]
+        let prefixes: [CGSize]
+
+        init(_ sizes: [CGSize]) {
+            self.sizes = sizes
+            var row = CGSize.zero
+            prefixes = sizes.enumerated().map { index, size in
+                row.width += size.width + (index == 0 ? 0 : 14)
+                row.height = max(row.height, size.height)
+                return row
+            }
+        }
+
+        func size(fitting width: CGFloat?) -> CGSize {
+            // Keep the first hint as the fallback at the smallest width.
+            prefixes.last { $0.width <= (width ?? .infinity) } ?? prefixes.first ?? .zero
+        }
+    }
+
+    func makeCache(subviews: Subviews) -> Metrics {
+        Metrics(subviews.map { $0.sizeThatFits(.unspecified) })
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Metrics) -> CGSize {
+        cache.size(fitting: proposal.width)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Metrics) {
+        // Clip at the last complete hint. The next one starts beyond the gap.
+        for (index, hint) in subviews.enumerated() {
+            let size = cache.sizes[index]
+            hint.place(at: CGPoint(x: bounds.minX + cache.prefixes[index].width - size.width, y: bounds.midY),
+                       anchor: .leading, proposal: ProposedViewSize(size))
+        }
     }
 }
 

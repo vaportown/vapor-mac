@@ -1,0 +1,1 @@
+- Scrolling between sections of the Sessions grid avoids requesting a second frame for the same card positions.

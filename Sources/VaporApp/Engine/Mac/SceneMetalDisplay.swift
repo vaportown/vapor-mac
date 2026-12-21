@@ -18,7 +18,6 @@ final class SceneMetalDisplay: NSObject, @preconcurrency CAMetalDisplayLinkDeleg
     private var clock: CAMetalDisplayLink?
     private var drawable: CAMetalDrawable?
     private var visible: [ObjectIdentifier: CATextLayer] = [:]
-    private var requested: CFTimeInterval?
     private var inTick: CFTimeInterval?
     private var rescue: DispatchSourceTimer?
     private var cooldown: CFTimeInterval = 0
@@ -48,7 +47,17 @@ final class SceneMetalDisplay: NSObject, @preconcurrency CAMetalDisplayLinkDeleg
         private var counter: UInt64 = 0
         private var last: UInt64?
         private var pending: [Frame] = []
+        private(set) var requested: CFTimeInterval?
         var deadline: CFTimeInterval? { pending.first.map { $0.drawn + Self.timeout } }
+
+        mutating func request(at time: CFTimeInterval) {
+            if requested == nil { requested = time }
+        }
+
+        mutating func takeRequest() -> CFTimeInterval? {
+            defer { requested = nil }
+            return requested
+        }
 
         mutating func begin(requested: CFTimeInterval, drawn: CFTimeInterval,
                             target: CFTimeInterval, revision: UInt64) -> UInt64? {
@@ -142,17 +151,24 @@ final class SceneMetalDisplay: NSObject, @preconcurrency CAMetalDisplayLinkDeleg
         if clock?.preferredFrameRateRange.maximum != fps {
             clock?.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, fps), maximum: fps, preferred: fps)
         }
-        if requested == nil { requested = CACurrentMediaTime() }
+        flights.request(at: CACurrentMediaTime())
         setDeadline()
         clock?.isPaused = false
         return true
     }
 
+    // A native first frame can satisfy the request before the Metal tick.
+    // Keep the deadlines for drawables that have already been submitted.
+    func cancelPendingRequest() {
+        guard flights.takeRequest() != nil else { return }
+        clock?.isPaused = true
+        setDeadline()
+    }
+
     func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
         guard link === clock, !link.isPaused else { return }
         link.isPaused = true
-        let start = requested
-        self.requested = nil
+        let start = flights.takeRequest()
         defer { setDeadline() }
         guard let owner, owner.frameRequested, let start else { return }
         drawable = update.drawable
@@ -164,7 +180,7 @@ final class SceneMetalDisplay: NSObject, @preconcurrency CAMetalDisplayLinkDeleg
     }
 
     private func setDeadline() {
-        let waiting = requested.map { $0 + Flights.timeout }
+        let waiting = flights.requested.map { $0 + Flights.timeout }
         let limit = min(waiting ?? .infinity, flights.deadline ?? .infinity)
         rescue?.schedule(deadline: limit.isFinite ? .now() + max(0, limit - CACurrentMediaTime()) : .distantFuture)
     }
@@ -175,7 +191,7 @@ final class SceneMetalDisplay: NSObject, @preconcurrency CAMetalDisplayLinkDeleg
             owner?.didPresent?(result.receipt)
             if result.recover { recover(); return }
         }
-        if let requested, now >= requested + Flights.timeout { recover() }
+        if let requested = flights.requested, now >= requested + Flights.timeout { recover() }
         else { setDeadline() }
     }
 
@@ -271,7 +287,7 @@ final class SceneMetalDisplay: NSObject, @preconcurrency CAMetalDisplayLinkDeleg
         clock = nil
         rescue?.cancel()
         rescue = nil
-        requested = nil
+        _ = flights.takeRequest()
         inTick = nil
         drawable = nil
         restore()

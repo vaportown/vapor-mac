@@ -378,6 +378,61 @@ final class SessionBindingTests: XCTestCase {
         }
     }
 
+    // spec[verify session.live.window] spec[verify ui.focus.navigation]
+    func testFirstAcceptedOfferInstallsTheEditorWithoutAnotherDisplayPulse() async throws {
+        let app = NSApplication.shared
+        let previous = app.activationPolicy()
+        if previous != .prohibited { _ = app.setActivationPolicy(.prohibited) }
+        defer { if previous != .prohibited { _ = app.setActivationPolicy(previous) } }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected a hidden test") }
+        for idle in [false, true] {
+            try await withPanel { bindings, store, model, host in
+                // A busy prompt on an idle row can still be waiting for a
+                // follow-up read. Queue must already be usable at that point.
+                host.idle = idle
+                let id = row().hostIdentity
+                model.select(id, store: store)
+                let bounds = CGRect(x: 0, y: 0, width: 480, height: 400)
+                let window = NSWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                let view = VaporSceneView(frame: bounds)
+                var scheduled = 0
+                view.enqueueFrame = { _ in scheduled += 1 }
+                window.contentView = view
+                let driver = SessionReaderDriver(store: store, model: model, bindings: bindings)
+                defer {
+                    XCTAssertFalse(window.isVisible || window.isKeyWindow)
+                    driver.detach()
+                    window.close()
+                }
+                driver.attach(view)
+                driver.show(id) { _ in XCTFail("Unexpected fallback") }
+                // Present the loading frame before yielding to the host.
+                // No more regular display callbacks will run.
+                view.flushFrame()
+                XCTAssertNotNil(view.scene)
+                XCTAssertNil(view.editor)
+                XCTAssertTrue(host.calls.isEmpty)
+                XCTAssertTrue(window.makeFirstResponder(view))
+                let limit = ContinuousClock.now + .seconds(3)
+                while view.editor == nil && ContinuousClock.now < limit {
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+                let editor = try XCTUnwrap(view.editor)
+                XCTAssertEqual(editor.target.session, id)
+                XCTAssertEqual(bindings.reader()?.composer?.action, idle ? "Reply" : "Queue")
+                XCTAssertTrue(window.firstResponder === view)
+                XCTAssertGreaterThan(scheduled, 0)
+                XCTAssertEqual(host.calls, ["read"])
+                XCTAssertNil(host.sent)
+                XCTAssertTrue(window.makeFirstResponder(editor.textView))
+                view.flushFrame()
+                XCTAssertTrue(window.firstResponder === editor.textView)
+                XCTAssertTrue(view.editor === editor)
+            }
+        }
+    }
+
     // spec[verify ui.focus.navigation]
     func testReturnWakesAnIdleConversationWithoutTakingFocusBackOnTheNextFrame() async throws {
         let app = NSApplication.shared

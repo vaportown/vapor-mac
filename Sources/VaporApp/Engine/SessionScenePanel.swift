@@ -84,6 +84,7 @@ final class SessionReaderDriver: SessionSurfaceDriver {
         guard session == nil || session == id else { return }
         if session == nil {
             session = id
+            model.observeReaderMount?(self, id)
             // The panel already has a destination at mount. Let the host
             // check it while the window lays out, so a fast response can
             // supply the first frame. The frame never waits on a slow host.
@@ -134,7 +135,17 @@ final class SessionReaderDriver: SessionSurfaceDriver {
                 view?.requestFrame()
                 return
             }
-            await bindings.refresh()
+            await bindings.refresh { [weak self] in
+                // Queue is usable even while the host checks for a newer
+                // prompt. Give the first editor the same entry frame as a
+                // newly visible row. Typing stays on the display clock.
+                guard let self, !Task.isCancelled, self.offer == key,
+                      let session = self.session, self.model.panelSelection == session,
+                      let view = self.view, view.editor == nil,
+                      view.window != nil, !view.bounds.isEmpty else { return }
+                self.dirty = true
+                view.requestFrame(entering: true)
+            }
             guard !Task.isCancelled, offer == key else { return }
             dirty = true
             view?.requestFrame()

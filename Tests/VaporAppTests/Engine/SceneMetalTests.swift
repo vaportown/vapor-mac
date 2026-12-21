@@ -7,6 +7,23 @@ import XCTest
 @testable import VaporApp
 
 final class SceneMetalTests: XCTestCase {
+    func testNativeEntryRetiresOnlyThePendingDisplayRequest() throws {
+        var frames = SceneMetalDisplay.Flights()
+        let submitted = try XCTUnwrap(frames.begin(requested: 0, drawn: 1, target: 1.01, revision: 1))
+        frames.request(at: 1.01)
+        frames.request(at: 1.02)
+        // The native entry frame takes the work before Metal calls back.
+        XCTAssertEqual(frames.takeRequest(), 1.01)
+        XCTAssertNil(frames.takeRequest())
+        XCTAssertEqual(frames.deadline, 1 + SceneMetalDisplay.Flights.timeout)
+        XCTAssertEqual(frames.finish(submitted, at: 1.03)?.receipt.outcome, .displayed)
+        XCTAssertNil(frames.deadline)
+
+        frames.request(at: 1.07)
+        XCTAssertEqual(frames.requested, 1.07)
+        XCTAssertEqual(frames.takeRequest(), 1.07)
+    }
+
     func testSettledRevisionSurvivesAnOlderDroppedOrExpiredDrawable() throws {
         var frames = SceneMetalDisplay.Flights()
         let first = try XCTUnwrap(frames.begin(requested: 0, drawn: 1, target: 2, revision: 4))

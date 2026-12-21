@@ -277,6 +277,7 @@ final class SessionInput {
     }
 
     func read(in state: TaskState? = nil,
+              onOffer: (() -> Void)? = nil,
               wait: @MainActor (Duration) async -> Void = { try? await Task.sleep(for: $0) },
               while current: () -> Bool) async {
         guard current(), !Task.isCancelled else { return }
@@ -322,6 +323,8 @@ final class SessionInput {
               Self.isID(reply.target.instance), Self.isID(reply.target.generation) else { return }
         offerID = id
         offer = reply
+        // This read won the handoff. A later refresh can change its timing.
+        onOffer?()
 
         // The working row can arrive before the wrapper sees a steerable
         // turn. Recheck once without taking Queue away or changing its target.

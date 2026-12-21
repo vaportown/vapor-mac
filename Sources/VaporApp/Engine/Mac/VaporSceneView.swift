@@ -47,6 +47,7 @@ final class VaporSceneView: NSView {
     private(set) var slots = [VaporScene.ID: VaporSceneLayer]()
     private(set) var editor: VaporSceneEditor?
     private(set) var frameRequested = false
+    private var entryFrame: Task<Void, Never>?
     private(set) var textLayouts = 0
     private(set) var reducedMotion = true
     private let surface = CALayer()
@@ -65,6 +66,7 @@ final class VaporSceneView: NSView {
     private var reading: VaporSceneReading?
     var drawsOnDisplay = false
     var pendingSize: (() -> CGSize?)?
+    private var placingSize: CGSize?
     private var requestedAt: CFTimeInterval?
     private var drawingAt: CFTimeInterval?
     private var preparing: Task<Void, Never>?
@@ -125,11 +127,21 @@ final class VaporSceneView: NSView {
 
     // A paused display link schedules no callbacks. Requests during a callback
     // belong to the next tick, including a second wheel or application edit.
-    func requestFrame() {
-        guard !frameRequested else { return }
-        frameRequested = true
-        if didPresent != nil { requestedAt = CACurrentMediaTime() }
-        arm()
+    func requestFrame(entering: Bool = false) {
+        if !frameRequested {
+            frameRequested = true
+            if didPresent != nil { requestedAt = CACurrentMediaTime() }
+            if !entering { arm() }
+        }
+        // An empty section has no prior paint to scroll into view. Let the
+        // native layers fill it after the bounds change, even if its display
+        // link is asleep. The driver reads the latest clip when it runs.
+        guard entering, entryFrame == nil else { return }
+        entryFrame = Task { @MainActor [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            self.entryFrame = nil
+            self.flushFrame()
+        }
     }
 
     private final class Tick: NSObject {
@@ -176,8 +188,11 @@ final class VaporSceneView: NSView {
     }
 
     func flushFrame() {
+        entryFrame?.cancel()
+        entryFrame = nil
         clock?.isPaused = true
         guard frameRequested else { return }
+        display?.cancelPendingRequest()
         frameRequested = false
         drawingAt = requestedAt
         requestedAt = nil
@@ -200,7 +215,16 @@ final class VaporSceneView: NSView {
     override func setFrameSize(_ newSize: NSSize) {
         let previous = frame.size
         super.setFrameSize(newSize)
-        if newSize != previous { requestFrame() }
+        if newSize != previous && newSize != placingSize { requestFrame() }
+    }
+
+    /// The grid draws this clip in the current tick. Requesting it again
+    /// would reserve a drawable at this size before the next wheel event.
+    func placeViewport(_ rect: CGRect) {
+        let previous = placingSize
+        placingSize = rect.size
+        defer { placingSize = previous }
+        frame = rect
     }
 
     override func viewDidMoveToWindow() {
@@ -249,6 +273,8 @@ final class VaporSceneView: NSView {
     }
 
     func reset() {
+        entryFrame?.cancel()
+        entryFrame = nil
         requestedAt = nil
         drawingAt = nil
         preparing?.cancel()
