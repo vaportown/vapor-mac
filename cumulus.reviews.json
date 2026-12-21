@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "Mapped 94 journeys and 420 sources at e0d3ae728989 with vlint 0.9.3. Checked the large text expectation against ComposerHistoryTests and matched the iPhone, session window and compact composer output names. Map version 2 and an action missing from step six failed validation. An added image or a missing action invalidated review. A new note left the review intact.",
-    "fingerprint": "2be15f04b060f6fbd9700904203045f7577b5ab85df7fa6cb9d370acdbe44813"
+    "evidence": "Mapped 94 journeys and 424 sources with vlint 0.9.3. Verified the Projects reorder and stale drag recovery in move-sessions against the hidden grid fixture. The new step inserts a fourth card after reconnection while the old three keep their order. Checked the Larger Text iPhone expectation against ComposerHistoryTests. A missing action failed mapping. An extra image and a removed action reopened review separately. A step note left the claim intact.",
+    "fingerprint": "19c82f08ef2ae7f57694de5d3089456435d9e5f95b8ff1d84e2ed5d487ce2b07"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -133,9 +133,9 @@
   },
   "session.archive": {
     "assessment": "supported",
-    "date": "2026-12-20",
-    "evidence": "Verified stop, working session visibility, host confirmation, menu and keyboard handling in 41 grid, 13 keyboard and 16 older-session cases. Checked the archive images, retry, continuation and Report 26 preview. The host, wrapper and capability checks precede the mark. At 864030d0 state/archive.rs requires pane ownership and confirmed closure or a missing closed task pane. Unarchive clears the mark without relaunch. Reviewed mark order, 24-row paging and host, filter and cursor retention.",
-    "fingerprint": "507aa64414e48ccc537d74d2ea8066562017e2b9bec380e85ce2e47a4bf7e18c"
+    "date": "2026-12-21",
+    "evidence": "Inspected MainWindowModel and SessionArchive on 9ec944fb. A move cannot run in Archive, and taking a snapshot only reads the managed connection and registered rows. Archiving still checks host identity and wrapper, offers to stop a working session, and waits for the host before changing its mark. Unarchive clears the mark without restarting a pane. The existing 24-row paging, filter retention and preview paths are unchanged.",
+    "fingerprint": "163ef20f0af80dee62e1af7d9c14ce03c4c49c6f6c0fab31411532d441c7a555"
   },
   "session.prompts": {
     "assessment": "supported",

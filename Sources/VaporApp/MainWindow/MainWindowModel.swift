@@ -447,7 +447,6 @@ final class MainWindowModel {
         @ObservationIgnored private var scrollingLatest = false
         @ObservationIgnored private var latestChanged = false
         private(set) var bindingRevision = 0
-        private(set) var rexRevision = 0
         @ObservationIgnored var hasMapRequest = false
         private(set) var requests: Set<String>
         private let positions: [String: (section: GridSection, offset: Int)]
@@ -670,11 +669,9 @@ final class MainWindowModel {
             // Observe public timestamps only in Latest. A new conversation
             // can take over a wrapper without moving that row or its neighbors.
             var activity = false, attention = false, binding = false
-            var samePanes = only != nil || self.layout.pinned.elementsEqual(layout.pinned, by: Self.samePane)
             let canEmbed = hasMapRequest || (3...SessionMap.embeddingLimit).contains(unplaced.count)
             let indices = only.map { $0..<($0 + 1) } ?? previous.indices
             for i in indices {
-                if samePanes, !Self.samePane(previous[i], next[i]) { samePanes = false }
                 if previous[i].updatedAtSecs != next[i].updatedAtSecs { activity = true }
                 if previous[i].needsYou != next[i].needsYou { attention = true }
                 if canEmbed, !binding,
@@ -697,7 +694,6 @@ final class MainWindowModel {
                 }
             }
             if binding { bindingRevision &+= 1 }
-            if !samePanes { rexRevision &+= 1 }
             if let only {
                 let task = next[only]
                 let key = task.hostIdentity
@@ -723,12 +719,6 @@ final class MainWindowModel {
                 activityWake = nil
             }
             withMutation(keyPath: \.[id]) { drawn[id] = nil }
-        }
-
-        private nonisolated static func samePane(_ a: TaskRecord, _ b: TaskRecord) -> Bool {
-            if a.rexBlock == nil, b.rexBlock == nil { return true }
-            return a.pid == b.pid && a.state.isActive == b.state.isActive
-                && SessionIdentity.same(a.rexBlock, b.rexBlock) && SessionIdentity.same(a.sessionId, b.sessionId)
         }
 
         // spec[impl session.grid.activity]
@@ -815,22 +805,30 @@ final class MainWindowModel {
     @ObservationIgnored private var projectOrder: (host: Data?, members: Set<String>, order: SessionMap)?
 
     private func projects(_ rows: [TaskRecord], members: Set<String>, host: Data?) -> SessionMap {
+        // A blank snapshot during reconnect has no ordering information.
+        // Retain only public identities, keyed to the previously selected host.
+        guard !members.isEmpty else { return SessionMap(order: []) }
         let prior = projectOrder.flatMap { $0.host == host ? $0 : nil }
         if let prior, prior.members == members { return prior.order }
         let order: SessionMap
         if let prior, !prior.members.isDisjoint(with: members) {
-            // Keep surviving sessions in reading order. Insert newcomers
-            // beside their project without re-ranking the other projects.
-            let existing = rows.filter { prior.members.contains($0.hostIdentity) }
+            let existing = prior.order.applying(to: rows.filter { prior.members.contains($0.hostIdentity) })
             let fresh = rows.filter { !prior.members.contains($0.hostIdentity) }
             let added = SessionMap(order: SessionMap.localOrder(fresh)).applying(to: fresh)
-            let all = prior.order.applying(to: existing) + added
-            let groups = Dictionary(grouping: all, by: \.project)
-            var seen: Set<String> = []
+            // A changed project can split a group. Never gather its old
+            // members again when another session arrives.
+            let last = Dictionary(existing.indices.map { (existing[$0].project, $0) },
+                                  uniquingKeysWith: { _, next in next })
+            var additions = Dictionary(grouping: added, by: \.project)
             var ids: [String] = []
-            for row in all where seen.insert(row.project).inserted {
-                ids.append(contentsOf: (groups[row.project] ?? []).map(\.hostIdentity))
+            ids.reserveCapacity(rows.count)
+            for (index, row) in existing.enumerated() {
+                ids.append(row.hostIdentity)
+                if last[row.project] == index, let new = additions.removeValue(forKey: row.project) {
+                    ids.append(contentsOf: new.map(\.hostIdentity))
+                }
             }
+            for row in added where additions[row.project] != nil { ids.append(row.hostIdentity) }
             order = SessionMap(order: ids)
         } else {
             order = SessionMap(order: SessionMap.localOrder(rows))
@@ -1302,7 +1300,15 @@ final class MainWindowModel {
 
     private func apply(_ change: GridChange?, _ store: PoolStore) {
         guard !showsArchive, let change else { return }
+        let before = RexGridRefresh.snapshot(store, model: self)
         store.marks.apply(change, tasks: store.state.tasks)
+        guard let before, let after = RexGridRefresh.snapshot(store, model: self) else { return }
+        Task { @MainActor [weak self, weak store] in
+            guard let self, let store else { return }
+            await RexGridRefresh.send(change.subject, from: before, to: after, current: {
+                RexGridRefresh.snapshot(store, model: self)
+            }, write: RexGridRefresh.write)
+        }
     }
 
     func archive(_ task: TaskRecord, store: PoolStore) {
