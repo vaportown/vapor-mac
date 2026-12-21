@@ -271,6 +271,10 @@ bunx --package "$vlint_package" vlint walk mac-turn-image
 bunx --package "$vlint_package" vlint walk mac-turn-reply
 bunx --package "$vlint_package" vlint walk session-grid session-work-windows panel-layout
 bunx --package "$vlint_package" vlint walk edit-live-conversation
+# Full Xcode and Metal on macOS 14 or newer. Keep activation prohibited.
+# Watch the unfinished character in the same reply as extension controls
+# appear, the reader shrinks to 240 points and the host withdraws the grant.
+bunx --package "$vlint_package" vlint walk session-extension-cards
 bunx --package "$vlint_package" vlint walk review-mission-answer compose-above-sessions meeting-notes panel-library panel-files read-sketch
 bunx --package "$vlint_package" vlint walk share-session-question
 bunx --package "$vlint_package" vlint walk review-session-input

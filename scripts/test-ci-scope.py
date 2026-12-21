@@ -1359,8 +1359,8 @@ class CIScopeTests(unittest.TestCase):
         cases = json.loads(script["CASES"].read_bytes())
         # Run image replacements separately to leave room for new journeys in
         # the shared JSON scan. The wording edit must reopen the review only.
-        self.assertEqual(len(cases), 46)
-        self.assertEqual(sum(edit["pointer"].endswith("/image") for edit in cases.values()), 45)
+        self.assertEqual(len(cases), 56)
+        self.assertEqual(sum(edit["pointer"].endswith("/image") for edit in cases.values()), 55)
         for edit in cases.values():
             self.assertEqual(edit["expect"], ["journeys.replay"])
             self.assertEqual(edit["expectBroken"], edit["expect"] if edit["pointer"].endswith("/image") else [])

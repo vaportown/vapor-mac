@@ -610,6 +610,20 @@
       "value": "Type a different prompt.",
       "expect": ["journeys.replay"]
     },
+    "replay.session-card-revoked": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-extension-cards/steps/3/image",
+      "value": "reader-card.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.session-card-run": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/session-extension-cards/run/2",
+      "value": "VaporAppTests.SessionReaderSlotsTests/testRetainedCardActionStopsAtReplacementAndGrantWithdrawal",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
     "replay.scene-image": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/edit-live-conversation/steps/6/image",
@@ -2048,76 +2062,6 @@
       "path": "vlint.journeys.json",
       "pointer": "/journeys/edit-mission/steps/7/image",
       "value": "mission-edit-result-320.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-activity-ready": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-session-activity/steps/5/image",
-      "value": "ios-activity-resumed.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-activity-switched": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-session-activity/steps/7/image",
-      "value": "ios-activity-thinking.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-input-steering": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-session-input/steps/2/image",
-      "value": "ios-input-queued.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-input-cancellation": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-session-input/steps/3/image",
-      "value": "ios-input-queued.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-permission-withdrawal": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-session-permission/steps/2/image",
-      "value": "ios-permission-received.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-permission-deadline": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-session-permission/steps/3/image",
-      "value": "ios-permission-withdrawn.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-panel-empty": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-panel-pins/steps/3/image",
-      "value": "ios-tabs-pins.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-panel-reading": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-session-panel/steps/2/image",
-      "value": "ios-panel-tabs.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-question-reopened": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-session-question/steps/2/image",
-      "value": "ios-question-check.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
-    "replay.ios-question-receipt": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-session-question/steps/3/image",
-      "value": "ios-question-reopened.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },

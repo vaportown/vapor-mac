@@ -8,6 +8,7 @@ extension VaporScene {
     /// Match the main prompt's field, text gutter and action row. The same
     /// geometry drives hit testing, native input and the visible scene.
     enum ReplyLayout {
+        static let minimumReaderHeight: CGFloat = 224
         static let leading: CGFloat = 29
         static let trailing: CGFloat = 11
         static let top: CGFloat = 10
@@ -120,7 +121,7 @@ extension VaporScene {
             var bottom = area.maxY
             var footer: [Node] = []
             defer { nodes.append(contentsOf: footer) }
-            if let draft = data.composer, width >= 196, area.height >= 224 {
+            if let draft = data.composer, width >= 196, area.height >= ReplyLayout.minimumReaderHeight {
                 let contentWidth = available - ReplyLayout.leading - ReplyLayout.trailing - 2 * ReplyLayout.padding
                 let natural = measured(Self.editorID, draft.draft, .editor, contentWidth, measure: measure)
                 let noteHeight: CGFloat

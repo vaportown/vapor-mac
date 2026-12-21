@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "vlint 0.9.3 mapped 95 journeys. The ten ordered edit-live-conversation images match the hidden-window renderer and the Home runner writes to VLINT_WALK_DIR. Its missing, pending, withdrawn and link-review image substitutions fail the ledger check. A changed action flags this review. All 641 cases, 46 iPhone probes and 27 journey document probes passed. The embedded host supplies synthetic requests. The full window and simulator replays run in CI.",
-    "fingerprint": "3840015f390f5ab2d8e85e6205a9a038f25d425b8fe6b2a14bb4059c8bde09ae"
+    "evidence": "Pinned vlint 0.9.3 listed 96 journeys and 702 steps. Version 2 of that map failed. The four session-extension-cards paths and order match the activation-prohibited SessionReaderSlotsTests replay with the real editor, publication changes, marked text and withdrawal. The runner writes into VLINT_WALK_DIR. The other 95 maps were unchanged. Cumulus 0.16.0 passed 633 cases, 56 image probes and 27 document probes, including action, screenshot and neighboring edits. Dedicated runners cover the full Apple app.",
+    "fingerprint": "c42c82ae91f8a74a4580c9aae6fd36533e1cb554610fbdd7c22cb955fa643c8c"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -115,9 +115,9 @@
   },
   "review.scope": {
     "assessment": "supported",
-    "date": "2026-12-20",
-    "evidence": "The minimum and CI pin are both Cumulus 0.16.0. Against a49f7c0b the pinned runner passed 628 cases and all 46 iPhone and 27 document probes, including the new Welcome recovery step. On the same review.scope inputs before the iPhone test merge, each of 0.16.0 and 0.18.0 passed 17 wording probes. Changing the minimum reopened only review.scope. Recording a proposed map preserved the original. An unchanged quote with a new shortcut qualifier reopened dispatch.diagram only in the full report. The shortcut default reopened dispatch.diagram and panel.controls. Heading edits stayed quiet. Coverage caught a split, exclusion and exact move, rejected a missing base and found added and removed unmarked text. Required rejected failed and skipped detection. The runner test rejected missing or incorrect findings.",
-    "fingerprint": "ef47cadb5ea95d64f54c1e40cec7f5747480b56e2efaec0e4722a241cc188d04"
+    "date": "2026-12-21",
+    "evidence": "Cumulus 0.16.0 matches both the minimum and CI pin. Moving ten intact map edits into the iPhone probe fixture preserved every combined case and outcome. All 633 shared cases, 56 iPhone probes and 27 document probes passed, including writing-action. The fixture test rejected the missing failure and checked the standard suite ran first. Full and changes-only reports since 76d5053 named just review.scope and journeys.replay. Both workflow checks passed for the independent Mac and iPhone jobs and the Required result. Writing the proposed review map left the source unchanged.",
+    "fingerprint": "c8493d25d75eacee2bc64e0b045058e580a6d03f70e43f8fd7c9bf4e2b073dfe"
   },
   "rex.requirements": {
     "assessment": "supported",

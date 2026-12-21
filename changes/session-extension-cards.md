@@ -1,0 +1,1 @@
+- Read extension cards and use their controls in chat while you write a reply.

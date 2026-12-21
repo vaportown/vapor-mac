@@ -71,6 +71,7 @@ struct SessionScenePanel: View {
             .privacySensitive()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .sessionRequestUpdates(store, visible: store.isMainWindowOpen)
+            .modifier(SessionReaderSlots(task: task, store: store, model: model))
         } else {
             VStack(alignment: .leading, spacing: 0) {
                 if (route == .history || route.review != nil) && !task.needsYou {
