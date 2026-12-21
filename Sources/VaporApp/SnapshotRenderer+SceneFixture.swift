@@ -83,7 +83,7 @@ extension SnapshotRenderer {
             }
             ProjectPalette.assign(&marks.projectColours, sightings: ProjectPalette.sightings(rows), nowMs: stamp)
             store.marks.replaceForJourney(marks, now: Date(timeIntervalSince1970: TimeInterval(now)))
-            store.summaries.setVisible([selected], in: surface)
+            store.summaries.setVisible([selected], in: surface, reading: true)
             restore()
         }
 
