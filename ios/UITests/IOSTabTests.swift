@@ -744,6 +744,32 @@ private final class IOSTabStub: URLProtocol {
         XCTAssertEqual(samples, 2)
     }
 
+    func testRotationSeparatesSystemDeliveryFromAppResponse() async throws {
+        let wide = CGRect(x: 0, y: 0, width: 852, height: 393)
+        for (delivery, response, accepted) in [(32.3, 0.1, true), (32.3, 20.0, false),
+                                              (59.0, 1.0, false), (60.0, 0.0, false)] {
+            var clock: TimeInterval = 0
+            var changes = 0
+            var frames = 0
+            var queries = 0
+            let ready = try await settledRotation(
+                landscape: true, seconds: 20, change: { changes += 1; clock += delivery },
+                now: { clock }, pause: { clock += $0 }, frame: {
+                    frames += 1
+                    return wide
+                }, content: {
+                    queries += 1
+                    clock += response
+                    return true
+                }
+            )
+            XCTAssertEqual(ready, accepted)
+            XCTAssertEqual(changes, 1)
+            XCTAssertEqual(frames, delivery == 60 ? 0 : 2)
+            XCTAssertEqual(queries, delivery == 60 ? 0 : 1)
+        }
+    }
+
     private func rotate(_ app: XCUIApplication, landscape: Bool, line: UInt = #line) async throws {
         // One loaded simulator took 50 seconds to deliver the change.
         if try await rotateWindow(app.windows.firstMatch, landscape: landscape, seconds: 60) { return }
