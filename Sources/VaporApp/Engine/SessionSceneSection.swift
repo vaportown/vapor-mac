@@ -6,6 +6,33 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
+#if DEBUG
+extension EnvironmentValues {
+    @Entry var sessionSceneSnapshot: SnapshotRenderer.SceneFixture?
+}
+#endif
+
+/// Keep the grid and reader on the same route. The hidden journey needs
+/// SwiftUI accessibility for the surrounding panel and link review while
+/// it exercises the retained views of its own synthetic store.
+struct SessionSceneSupport: DynamicProperty {
+    @Environment(\.layoutDirection) private var direction
+    @Environment(\.accessibilityEnabled) private var accessibility
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    #if DEBUG
+    @Environment(\.sessionSceneSnapshot) private var snapshot
+    #endif
+
+    @MainActor func permits(_ store: PoolStore) -> Bool {
+        guard direction == .leftToRight, !voiceOver, !switchControl else { return false }
+        #if DEBUG
+        if snapshot?.store === store { return true }
+        #endif
+        return !accessibility
+    }
+}
+
 /// Keep the existing scroll document, section headers and reveal coordinates.
 /// A section reserves its logical extent but owns only one viewport of artwork.
 struct SessionSceneSection: ViewModifier {
@@ -16,10 +43,7 @@ struct SessionSceneSection: ViewModifier {
     let model: MainWindowModel
     let overlay: VaporOverlayCoordinator
 
-    @Environment(\.layoutDirection) private var direction
-    @Environment(\.accessibilityEnabled) private var accessibility
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    var support = SessionSceneSupport()
     @Environment(\.vaporSessionSlotProjection) private var slots
     @State private var complete = false
 
@@ -27,8 +51,7 @@ struct SessionSceneSection: ViewModifier {
         // spec[impl session.grid.topics]
         // Mapped cells share their hover and outline with the named topic key.
         if let grid, !grid.ids.isEmpty, map == nil, !model.compatibilityFixture,
-           direction == .leftToRight, !accessibility, !voiceOver, !switchControl,
-           !complete, !model.sessionsCovered, store.isMainWindowOpen {
+           support.permits(store), !complete, !model.sessionsCovered, store.isMainWindowOpen {
             let index = Dictionary(grid.ids.enumerated().map { ($1, $0) }, uniquingKeysWith: { first, _ in first })
             Color.clear
                 .frame(width: grid.extent.width, height: grid.extent.height)

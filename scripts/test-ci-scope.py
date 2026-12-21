@@ -955,8 +955,7 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(checks.count("app.state == .runningForeground, showing()"), 2)
                     self.assertIn('attachScreen("ios-mission-check-failed")', checks)
                     preview = checks.split("func preview(_ code: String)", 1)[1].split("func closedPreview", 1)[0]
-                    self.assertEqual(preview.count('target("vapor.schedule.scan"'), 1)
-                    self.assertIn('"Scan Mac code", briefPress: true)', preview)
+                    self.assertEqual(preview.count("pressConfirmedButton(scan,"), 1)
                     self.assertIn('attachScreen("schedule-scanner-missing")', preview)
                     self.assertEqual(preview.count("tapSheetTarget(simulated,"), 1)
                     self.assertIn('name == "ios-interval-draft"',
@@ -1043,6 +1042,37 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("guard draft.waitForExistence(timeout: 8)", source)
         self.assertIn('attachScreen("schedule-draft-missing")', source)
         self.assertIn('XCTAssertEqual(draft.value as? String, "Check every two hours.")', source)
+
+    def test_schedule_scans_the_current_draft_once_after_capture(self):
+        source = (ROOT / "ios/UITests/MissionScheduleTests.swift").read_text()
+        preview = source.split("func preview(_ code: String)", 1)[1].split("func closedPreview", 1)[0]
+        self.assertNotRegex(preview, r"\.(?:tap|press)\(|\b(?:while|repeat)\b|sleep\(")
+        self.assertEqual(preview.count("pressConfirmedButton("), 1)
+        self.assertEqual(preview.count("tapSheetTarget("), 1)
+        position = 0
+        for step in ('let simulated = app.buttons["vapor.schedule.fixture"]',
+                     r"scan.wait(for: \.isHittable, toEqual: true, timeout: 10)",
+                     'guard pressConfirmedButton(scan, in: app, "Scan Mac code", current:',
+                     'draft.value as? String == "Check every two hours."', "!request.exists", "!simulated.exists",
+                     r"simulated.wait(for: \.isHittable, toEqual: true, timeout: 10)", "simulated.isEnabled",
+                     'attachScreen("schedule-scanner-missing")', "return XCTFail(", "tapSheetTarget(simulated,",
+                     'XCTAssertEqual(match.label, "Match " + code)'):
+            position = preview.index(step, position) + len(step)
+
+    def test_tab_name_survives_one_press_on_the_live_keyboard_control(self):
+        source = (ROOT / "ios/UITests/PhonePanelTests.swift").read_text()
+        edit = source.split('let name = "Scores"', 1)[1].split('tap(button("earlier")', 1)[0]
+        self.assertNotRegex(edit, r"\btap\(|\.press\(|tapSheetTarget\(|\b(?:while|repeat)\b|sleep\(")
+        self.assertEqual(edit.count("pressConfirmedButton("), 1)
+        position = 0
+        for step in ("field.typeText(name)", 'button("save").wait(',
+                     'let hide = app.buttons["vapor.form.hide-keyboard"]',
+                     r"hide.wait(for: \.isHittable, toEqual: true, timeout: 10)",
+                     'guard pressConfirmedButton(hide, in: app, "Hide keyboard", current:',
+                     "keyboard.exists", "field.value as? String == name",
+                     "keyboard.waitForNonExistence(timeout: 8)", 'capture("ios-panel-keyboard-open")',
+                     "return XCTFail(", "XCTAssertFalse(hide.exists)", "XCTAssertEqual(field.value as? String, name)"):
+            position = edit.index(step, position) + len(step)
 
     def test_compact_editor_keeps_native_burst_and_single_key_receipts_separate(self):
         flow = (ROOT / "ios/UITests/ComposerHistoryTests.swift").read_text()

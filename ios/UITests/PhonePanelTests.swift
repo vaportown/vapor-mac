@@ -92,7 +92,8 @@ final class PhonePanelTests: XCTestCase {
         let field = app.textFields["vapor.panel.name"]
         let intro = app.otherElements["UIContinuousPathIntroductionView"]
         if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
-        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8))
+        let keyboard = app.keyboards.firstMatch
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 8))
         XCTAssertFalse(button("save").isEnabled)
         // Save can enable after the first letter. Wait for the entire name from this one edit.
         let name = "Scores"
@@ -104,8 +105,17 @@ final class PhonePanelTests: XCTestCase {
         }
         XCTAssertEqual(field.value as? String, name)
         XCTAssertTrue(button("save").wait(for: \.isEnabled, toEqual: true, timeout: 6))
-        tap(app.buttons["vapor.form.hide-keyboard"], "Hide keyboard")
-        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        let hide = app.buttons["vapor.form.hide-keyboard"]
+        XCTAssertTrue(hide.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        guard pressConfirmedButton(hide, in: app, "Hide keyboard", current: {
+            keyboard.exists && field.exists && field.value as? String == name
+        }) else { return }
+        guard keyboard.waitForNonExistence(timeout: 8) else {
+            capture("ios-panel-keyboard-open")
+            return XCTFail("One press on Hide keyboard left the keyboard open.")
+        }
+        XCTAssertFalse(hide.exists)
+        XCTAssertEqual(field.value as? String, name)
         tap(button("earlier"), "Move earlier")
         XCTAssertTrue(app.staticTexts["vapor.panel.position"].wait(for: \.label, toEqual: "Tab 1 of 2", timeout: 6))
         XCTAssertFalse(button("earlier").isEnabled)

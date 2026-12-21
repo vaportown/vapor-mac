@@ -125,10 +125,14 @@ final class MissionScheduleTests: XCTestCase {
         let match = app.staticTexts["vapor.schedule.match"]
         let request = app.buttons["vapor.schedule.confirm"]
         func preview(_ code: String) {
-            // A short tap after a slow screen capture can leave the draft
-            // unchanged. Hold the settled control briefly, never rescan.
-            tapSheetTarget(target("vapor.schedule.scan", "Scan Mac code"), in: app, "Scan Mac code", briefPress: true)
+            // Capture can take tens of seconds. Confirm the draft again and
+            // keep the named button through the single press.
             let simulated = app.buttons["vapor.schedule.fixture"]
+            XCTAssertTrue(scan.wait(for: \.isHittable, toEqual: true, timeout: 10))
+            guard pressConfirmedButton(scan, in: app, "Scan Mac code", current: {
+                draft.exists && draft.value as? String == "Check every two hours."
+                    && !request.exists && !simulated.exists
+            }) else { return }
             guard simulated.wait(for: \.isHittable, toEqual: true, timeout: 10), simulated.isEnabled else {
                 attachScreen("schedule-scanner-missing")
                 return XCTFail("One press on Scan Mac code did not present the simulated scanner.")

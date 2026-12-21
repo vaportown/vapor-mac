@@ -16,16 +16,13 @@ struct SessionScenePanel: View {
 
     enum Route { case conversation, controls, history }
     @State private var route = Route.conversation
-    @Environment(\.layoutDirection) private var direction
-    @Environment(\.accessibilityEnabled) private var accessibility
-    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
-    @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    var support = SessionSceneSupport()
     @Environment(\.openURL) private var openURL
     @Environment(VaporOverlayCoordinator.self) private var overlays: VaporOverlayCoordinator?
 
     var body: some View {
         if route == .conversation, !task.needsYou, !model.sessionsCovered, !model.compatibilityFixture,
-           direction == .leftToRight, !accessibility, !voiceOver, !switchControl {
+           support.permits(store) {
             SessionSurface {
                 SessionReaderDriver(store: store, model: model)
             } update: { owner in

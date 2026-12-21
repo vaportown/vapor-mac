@@ -36,7 +36,8 @@ extension SnapshotRenderer {
             opened.append(url)
             return .handled
         })
-        .environment(\.accessibilityEnabled, false)
+        .environment(\.sessionSceneSnapshot, fixture)
+        .environment(\.accessibilityEnabled, true)
         .transaction { $0.disablesAnimations = true }
         .preferredColorScheme(snapshotAppearance == .aqua ? .light : .dark)
 
@@ -117,6 +118,7 @@ extension SnapshotRenderer {
                   action.accessibilityPerformPress() else { throw failure("Expected a selectable print proof.") }
             try wait("review without opening the proof") { _ in menus.hoverCard?.interactive == true }
             _ = try element(in: root, id: "vapor.markdown.open", enabled: true, timeout: .seconds(6))
+            _ = try element(in: root, id: "vapor.markdown.dismiss", enabled: true)
             _ = try element(in: root, text: "https://press.invalid/guide/cover#trim")
             guard opened.isEmpty else { throw failure("Review opened a destination.") }
             if reviewOnly { return }

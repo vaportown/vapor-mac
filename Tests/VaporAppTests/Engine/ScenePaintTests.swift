@@ -17,12 +17,54 @@ final class ScenePaintTests: XCTestCase {
         func updateNSView(_ view: VaporSceneView, context: Context) {}
     }
 
-    func testNestedLetteringMustPaintEvenWhenAccessibilityIsReady() throws {
+    private func withHiddenApp(_ run: () throws -> Void) throws {
         let app = NSApplication.shared
         let previous = app.activationPolicy()
         if previous != .prohibited { _ = app.setActivationPolicy(.prohibited) }
         defer { if previous != .prohibited { _ = app.setActivationPolicy(previous) } }
         guard app.activationPolicy() == .prohibited else { return XCTFail("Expected a hidden process.") }
+        try run()
+    }
+
+    private struct Route: View {
+        let store: PoolStore
+        var support = SessionSceneSupport()
+
+        var body: some View {
+            Text(verbatim: support.permits(store) ? "Scene" : "Full record")
+        }
+    }
+
+    func testOnlyTheMatchingSnapshotUsesTheSceneWithSwiftUIAccessibilityEnabled() throws {
+        try withHiddenApp {
+            let fixture = try SnapshotRenderer.SceneFixture(count: 1)
+            defer { fixture.close() }
+            let other = try SnapshotRenderer.SceneFixture(count: 1)
+            defer { other.close() }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+            defer { try? FileManager.default.removeItem(at: url) }
+            let host = VStack {
+                Route(store: fixture.store).accessibilityIdentifier("ordinary")
+                VStack {
+                    Route(store: fixture.store).accessibilityIdentifier("matching")
+                    Route(store: other.store).accessibilityIdentifier("unrelated")
+                    Route(store: fixture.store).environment(\.layoutDirection, .rightToLeft)
+                        .accessibilityIdentifier("mirrored")
+                }.environment(\.sessionSceneSnapshot, fixture)
+            }.environment(\.accessibilityEnabled, true)
+            try SnapshotRenderer.renderPNG(view: host, to: url, size: CGSize(width: 390, height: 300)) { root in
+                for id in ["ordinary", "matching", "unrelated", "mirrored"] {
+                    _ = try SnapshotRenderer.element(in: root, id: id, text: id == "matching" ? "Scene" : "Full record")
+                }
+            }
+        }
+    }
+
+    func testNestedLetteringMustPaintEvenWhenAccessibilityIsReady() throws {
+        try withHiddenApp { try checkNestedLettering() }
+    }
+
+    private func checkNestedLettering() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
         defer { try? FileManager.default.removeItem(at: folder) }
