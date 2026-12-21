@@ -1153,6 +1153,23 @@ enum SnapshotRenderer {
         return nil
     }
 
+    /// A non-ordered window has no reliable display cadence. Drive only the
+    /// requested frames. An idle view never redraws to satisfy a checkpoint.
+    @discardableResult
+    static func flushScenes(in host: NSView) -> [VaporSceneView] {
+        var scenes = [VaporSceneView]()
+        func visit(_ view: NSView) {
+            if let scene = view as? VaporSceneView {
+                scenes.append(scene)
+                return
+            }
+            for child in view.subviews { visit(child) }
+        }
+        visit(host)
+        for scene in scenes { scene.flushFrame() }
+        return scenes
+    }
+
     static func writePNG(_ hostingView: NSView, to url: URL, size: CGSize) throws {
         if hostingView.window?.isVisible == false { flushScenes(in: hostingView) }
         let width = size.width

@@ -1,29 +1,13 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+#if DEBUG
 import AppKit
 import SwiftUI
 import VaporMacCore
 import VaporUI
 
 extension SnapshotRenderer {
-    /// A non-ordered window has no reliable display cadence. Drive only the
-    /// requested frames. An idle view never redraws to satisfy a checkpoint.
-    @discardableResult
-    static func flushScenes(in host: NSView) -> [VaporSceneView] {
-        var scenes = [VaporSceneView]()
-        func visit(_ view: NSView) {
-            if let scene = view as? VaporSceneView {
-                scenes.append(scene)
-                return
-            }
-            for child in view.subviews { visit(child) }
-        }
-        visit(host)
-        for scene in scenes { scene.flushFrame() }
-        return scenes
-    }
-
     // spec[verify session.grid.identity] spec[verify session.live.freshness]
     // spec[verify session.grid.cell-content+3] spec[verify session.grid.layout]
     static func renderSessionScenes(to folder: URL) throws -> [String] {
@@ -203,3 +187,4 @@ extension SnapshotRenderer {
         }
     }
 }
+#endif

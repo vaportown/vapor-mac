@@ -10,6 +10,13 @@ import XCTest
 
 @MainActor
 final class ScenePaintTests: XCTestCase {
+    /// Mount through SwiftUI like the reader. A subview added directly to
+    /// NSHostingView can have an accessibility tree but no composited layer.
+    private struct Reader: NSViewRepresentable {
+        func makeNSView(context: Context) -> VaporSceneView { VaporSceneView(frame: .zero) }
+        func updateNSView(_ view: VaporSceneView, context: Context) {}
+    }
+
     func testNestedLetteringMustPaintEvenWhenAccessibilityIsReady() throws {
         let app = NSApplication.shared
         let previous = app.activationPolicy()
@@ -21,9 +28,12 @@ final class ScenePaintTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let url = folder.appendingPathComponent("scene-reply.png")
         let size = CGSize(width: 380, height: 260)
-        try SnapshotRenderer.renderPNG(view: Color.white, to: url, size: size) { root in
-            let view = VaporSceneView(frame: CGRect(x: 24, y: 41, width: 300, height: 70))
-            root.addSubview(view)
+        let host = Color.white.overlay(alignment: .topLeading) {
+            Reader().frame(width: 300, height: 70).padding(.leading, 24).padding(.top, 41)
+        }
+        try SnapshotRenderer.renderPNG(view: host, to: url, size: size) { root in
+            let view = try XCTUnwrap(SnapshotRenderer.flushScenes(in: root).first)
+            XCTAssertEqual(view.convert(view.bounds, to: root), CGRect(x: 24, y: 41, width: 300, height: 70))
             view.palette = VaporSceneAppearance(paper: .white, ink: .black)
             let box = view.bounds
             let base = VaporScene.Node(id: "paper", rect: box, clip: box, style: .background)

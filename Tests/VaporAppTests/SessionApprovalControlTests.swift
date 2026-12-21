@@ -8,6 +8,13 @@ import VaporMacCore
 import VaporUI
 @testable import VaporApp
 
+private final class NoMenuNetwork: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+    override func stopLoading() {}
+}
+
 @MainActor
 final class SessionApprovalControlTests: XCTestCase {
     @MainActor
@@ -80,14 +87,21 @@ final class SessionApprovalControlTests: XCTestCase {
         .init(hostId: id, name: id, online: online, lastSeenSecs: 18, projectCount: 1, activeTasks: 1)
     }
 
-    private func approvalDetail(inputs: SessionInputs = SessionInputs()) throws -> SessionDetailView {
+    private func approvalDetail(menuInputs: SessionInputs? = nil) throws -> SessionDetailView {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: false)
         addTeardownBlock { try FileManager.default.removeItem(at: root) }
-        let store = PoolStore(session: URLSession(configuration: .ephemeral),
+        let config = URLSessionConfiguration.ephemeral
+        if menuInputs != nil { config.protocolClasses = [NoMenuNetwork.self] }
+        let network = URLSession(configuration: config)
+        addTeardownBlock { network.invalidateAndCancel() }
+        let store = PoolStore(session: network,
             environment: ["VAPOR_DAEMON_URL": "http://127.0.0.1:1", "VAPOR_MAC_LOG_PATH": root.appendingPathComponent("log").path,
                           "VAPOR_MAC_STATE_PATH": root.appendingPathComponent("state").path],
-            connectionModeOverride: .local(.defaultLocal), locateRex: { nil }, sessionInputs: inputs)
+            findBrowserExecutable: { nil }, connectionModeOverride: .local(.defaultLocal), locateRex: { nil }, sessionInputs: menuInputs)
+        // Rows accept presses only during a menu visit. Open before installing
+        // the synthetic connection so the visibility refresh cannot replace it.
+        if menuInputs != nil { store.isPopoverOpen = true }
         let row = session()
         store.state.connection = .connected(hasInitialSnapshot: true)
         store.daemonFeatures = .init(version: "fixture", features: ["local-session-vapor-approve-v1"], host: "desk")
@@ -750,7 +764,8 @@ final class SessionApprovalControlTests: XCTestCase {
             XCTAssertEqual(sent.target, expected)
             return try JSONSerialization.data(withJSONObject: ["request_id": sent.request_id, "phase": "submitted"])
         }
-        let detail = try approvalDetail(inputs: inputs), store = detail.store
+        let detail = try approvalDetail(menuInputs: inputs), store = detail.store
+        defer { if store.isPopoverOpen { store.isPopoverOpen = false } }
         store.state.tasks = [detail.task]
         store.state.hosts = [host()]
         store.sessionsLoaded = true
@@ -771,6 +786,8 @@ final class SessionApprovalControlTests: XCTestCase {
         XCTAssertTrue(calls.isEmpty)
         XCTAssertTrue(expand.accessibilityPerformPress?() == true)
         _ = try await element("vapor.session.input.send", in: view)
+        XCTAssertEqual(inputs.expanded, mount)
+        XCTAssertFalse(window.isVisible || store.isMainWindowOpen)
         let field = try XCTUnwrap(SnapshotRenderer.visibleReply(in: view, placeholder: "Reply to this session"))
         XCTAssertEqual(attribute("accessibilityPlaceholderValue", of: field) as? String, "Reply to this session")
         XCTAssertTrue(window.makeFirstResponder(field))
@@ -788,6 +805,11 @@ final class SessionApprovalControlTests: XCTestCase {
         XCTAssertNil(store.lastDispatch)
         XCTAssertTrue(store.dispatchPrompt.isEmpty)
         XCTAssertEqual(calls, ["read"])
+        XCTAssertNotNil(MenuSessionOffer(detail.task, in: store).current(in: store))
+        store.isPopoverOpen = false
+        XCTAssertNil(inputs.expanded)
+        XCTAssertEqual(detail.inputMount, mount)
+        XCTAssertNil(MenuSessionOffer(detail.task, in: store).current(in: store))
         // A wide detail for this row sees the same draft. Do not mount unrelated
         // policy and health readers in this isolated test.
         let control = SessionInputControl(editor: editor, accepting: true, visible: true, state: .idle,
@@ -876,7 +898,8 @@ final class SessionApprovalControlTests: XCTestCase {
             sends.append(sent)
             return try JSONSerialization.data(withJSONObject: ["request_id": sent.request_id, "phase": "submitted"])
         }
-        let store = try approvalDetail(inputs: inputs).store
+        let store = try approvalDetail(menuInputs: inputs).store
+        defer { store.isPopoverOpen = false }
         let working = session(state: .working, headline: "Reading files")
         store.state.tasks = [working]
         store.state.hosts = [host()]
@@ -961,7 +984,8 @@ final class SessionApprovalControlTests: XCTestCase {
             }
             return try JSONSerialization.data(withJSONObject: ["request_id": key, "phase": cancelled.isEmpty ? "queued" : "cancelled"])
         }
-        let detail = try approvalDetail(inputs: inputs), store = detail.store
+        let store = try approvalDetail(menuInputs: inputs).store
+        defer { store.isPopoverOpen = false }
         let working = session(state: .working, headline: "Reading files")
         store.state.tasks = [working]
         store.state.hosts = [host()]

@@ -19,6 +19,15 @@ report = runpy.run_path(str(Path(__file__).with_name("scroll-report.py")))["repo
 
 
 class DisplayBuildTests(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "darwin", "Scene checkpoints use the Mac app.")
+    def test_release_excludes_the_debug_scene_checkpoints(self):
+        # Release timing builds the shared fixture and frame driver. The
+        # journey entry points require Debug-only accessibility helpers.
+        app = Path(__file__).resolve().parents[1] / "Sources" / "VaporApp"
+        sources = [app / f"SnapshotRenderer+{name}.swift" for name in ("Scene", "MenuScene", "ScenePaint")]
+        subprocess.run(["xcrun", "swiftc", "-parse-as-library", "-typecheck", *sources],
+                       check=True, timeout=60)
+
     def test_all_macos_test_routes_keep_the_session_boundary_without_caller_credentials(self):
         launcher = runpy.run_path(str(Path(__file__).with_name("run-xctest.py")))
         runner = Path(__file__).with_name("check-apple.sh").read_text()
