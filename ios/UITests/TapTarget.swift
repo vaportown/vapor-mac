@@ -249,6 +249,26 @@ func waitForSheetValue(_ expected: String, timeout: TimeInterval = 12,
     return false
 }
 
+// Never retry a key, append a missing suffix or refocus after an interruption.
+@MainActor
+func enterPromptKeys(_ text: String, type: (String) -> Void, received: (String) -> Bool) -> Bool {
+    var prefix = ""
+    for key in text {
+        prefix.append(key)
+        type(String(key))
+        guard received(prefix) else { return false }
+    }
+    return true
+}
+
+@MainActor
+func waitForPromptValue(_ expected: String, in prompt: XCUIElement) -> Bool {
+    waitForSheetValue(expected, timeout: 5,
+                      now: { ProcessInfo.processInfo.systemUptime },
+                      pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: $0)) },
+                      read: { prompt.value as? String })
+}
+
 // A slow simulator can finish the first touch while saving the setup
 // image. Check the switch once more in that case. Never tap it again.
 func confirmSheetSwitchOn(now: () -> TimeInterval, pause: (TimeInterval) -> Void,
