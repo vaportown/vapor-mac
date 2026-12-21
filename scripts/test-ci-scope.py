@@ -2356,6 +2356,30 @@ class CIScopeTests(unittest.TestCase):
         for screen in ("confirm", "image", "problem"):
             self.assertIn("guard " + screen + ".wait(", body)
 
+    def test_notification_card_requires_a_visible_snapshot_before_a_live_hit_query(self):
+        source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
+        find = source.split("private func sessionNotification(", 1)[1].split("    // spec[", 1)[0]
+        activate = source.split("func testOpeningNotificationReturnsToAskingSession()", 1)[1].split('let open = home.buttons', 1)[0]
+        self.assertIn("notificationFrame(item,", find)
+        self.assertIn("notificationFrame(alert,", activate)
+        self.assertNotIn("isHittable", activate)
+        self.assertNotIn("item.isHittable", find)
+        self.assertNotIn("item.wait(for:", find)
+        self.assertEqual(activate.count("alert.coordinate(withNormalizedOffset: settled.offset).tap()"), 1)
+        helper = source.split("private func notificationFrame(", 1)[1].split("    private func", 1)[0]
+        self.assertLess(helper.index("try? item.snapshot()"), helper.index("item.isHittable"))
+        self.assertIn("func testNotificationHitRequiresTwoVisibleFrames()", source)
+
+    def test_rotation_keeps_one_request_and_bounded_post_delivery_checks(self):
+        source = (ROOT / "ios/UITests/Rotation.swift").read_text()
+        self.assertEqual(source.count("XCUIDevice.shared.orientation ="), 1)
+        self.assertEqual(source.count("    change()"), 1)
+        self.assertLess(source.index("    change()"), source.index("min(limit, now() + seconds)"))
+        self.assertIn("let limit = now() + 60", source)
+        self.assertIn("previous == bounds, content() { return now() < end }", source)
+        self.assertIn("func testRotationSeparatesSystemDeliveryFromAppResponse()",
+                      (ROOT / "ios/UITests/IOSTabTests.swift").read_text())
+
     def test_turn_image_holds_the_screen_for_every_capture_and_keeps_the_rotation_diagnostic(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         body = source.split("func testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage()", 1)[1].split("\n    }", 1)[0]
