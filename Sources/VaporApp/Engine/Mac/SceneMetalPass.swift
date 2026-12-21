@@ -108,8 +108,16 @@ final class SceneMetalPass {
             if let instance = line.tile(cell, viewport: canvas, sheet: size) { tiles.append(instance) }
         }
         guard !tiles.isEmpty, let bytes = upload(plan, from: next, to: texture, using: commands) else { return nil }
-        let instances = tiles.withUnsafeBytes { raw in
-            raw.baseAddress.flatMap { program.device.makeBuffer(bytes: $0, length: raw.count, options: .storageModeShared) }
+        // Bind small draw lists directly. Metal copies the transient bytes
+        // before this array goes away. Larger lists own a submission buffer.
+        var instances: MTLBuffer?
+        if tiles.count * MemoryLayout<SceneTile>.stride >= 4096 {
+            instances = tiles.withUnsafeBytes { raw in
+                raw.baseAddress.flatMap {
+                    program.device.makeBuffer(bytes: $0, length: raw.count, options: .storageModeShared)
+                }
+            }
+            guard instances != nil else { return nil }
         }
         let pass = MTLRenderPassDescriptor()
         let color = pass.colorAttachments[0]!
@@ -117,10 +125,16 @@ final class SceneMetalPass {
         color.loadAction = .clear
         color.clearColor = MTLClearColorMake(0, 0, 0, 0)
         color.storeAction = .store
-        guard let instances, let drawing = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
+        guard let drawing = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
         var viewport = SIMD2(Float(target.width), Float(target.height))
         drawing.setRenderPipelineState(program.pipeline)
-        drawing.setVertexBuffer(instances, offset: 0, index: 0)
+        if let instances {
+            drawing.setVertexBuffer(instances, offset: 0, index: 0)
+        } else {
+            tiles.withUnsafeBytes { raw in
+                drawing.setVertexBytes(raw.baseAddress!, length: raw.count, index: 0)
+            }
+        }
         drawing.setVertexBytes(&viewport, length: MemoryLayout<SIMD2<Float>>.stride, index: 1)
         drawing.setFragmentTexture(texture, index: 0)
         drawing.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4, instanceCount: tiles.count)

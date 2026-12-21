@@ -140,5 +140,24 @@ final class SceneMetalTests: XCTestCase {
         let fresh = try await render(pass, [top, bottom], surface)
         XCTAssertTrue(fresh == original)
         XCTAssertEqual(pass.latest?.uploads, 2)
+
+        // Cross the 4 KiB binding boundary without changing the visible ink.
+        // The last transparent tile must not disturb either neighboring run.
+        XCTAssertEqual(MemoryLayout<SceneTile>.stride, 32)
+        let padding = try (0..<126).map { _ in
+            try XCTUnwrap(SceneMetalLine(line: label("", width: 4), origin: origin,
+                                         clip: all, scale: 2, opacity: 1))
+        }
+        let small = [top] + Array(padding.dropLast()) + [bottom]
+        let inline = try await render(pass, small, surface)
+        XCTAssertEqual(pass.latest?.lines, 127)
+        XCTAssertTrue(inline == original)
+        let buffered = try await render(pass, [top] + padding + [bottom], surface)
+        XCTAssertEqual(pass.latest?.lines, 128)
+        XCTAssertEqual(pass.latest?.uploads, 1)
+        XCTAssertTrue(buffered == inline)
+        let back = try await render(pass, small, surface)
+        XCTAssertEqual(pass.latest?.uploads, 0)
+        XCTAssertTrue(back == original)
     }
 }
