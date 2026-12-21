@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "On 45d411ae, vlint 0.9.3 mapped 95 journeys, 439 files, 45 commands, and 688 illustrated steps. Checked the six hidden conversation checkpoints against their renderer, including the chapter, live draft, correction, and revoked send. The Home replay keeps the prompt selection through a status update, opens its actions, and replaces the row. A stale action must fail before the new session can open. A missing action or extra image reopened review. A step note did not. The menu clock test grouped 15,000 updates across 100 hidden rows. Full app replay runs in Mac CI.",
-    "fingerprint": "8a7e122efa76db3840cb4481a1bab2bfac4f613c3b7505ce3a142bb1ddffdb21"
+    "evidence": "On b6e50de2, vlint 0.9.3 mapped 95 journeys, 446 files, 45 commands and 690 illustrated steps. Compared the eight conversation checkpoints with the hidden renderer, including compact and wide proof review, withdrawal, draft selection and one submission. The menu replay retains selection through a change of activity, opens actions and rejects a replaced session. The menu clock test grouped 15,000 requests across 100 hidden rows. A missing action or an extra image reopened review. A note left the claim unchanged. Full app replay runs in Mac CI.",
+    "fingerprint": "2d1224606367b06a25f444d5a9f4c95931cf0d71255af79d3c5eef5cd5d5e217"
   },
   "mac.minimum": {
     "assessment": "supported",
