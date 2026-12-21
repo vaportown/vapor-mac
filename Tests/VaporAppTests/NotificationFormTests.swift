@@ -14,12 +14,19 @@ private let requestID = "ntf_fixture1"
 private struct FormFixture {
     static func approval(generation: Int = 0, kind: String = "approval", path: String = "mailbox",
                          action: String = "allow_once", surface: String = "mac", body: String = "Read **logs**",
-                         session: String = "existing-session", resolved: Bool = false) throws -> NotificationFormRecord {
+                         session: String = "existing-session", resolved: Bool = false,
+                         expires: Date? = nil) throws -> NotificationFormRecord {
         var json: [String: Any] = ["id": requestID, "title": "Review build", "body": body,
             "updated": "2026-12-11T00:00:0\(generation).000Z", "session_id": session,
             "state": resolved ? "resolved" : "open",
             "request": ["answer_path": path, "answer": ["kind": kind],
                         "actions": [["id": action, "label": "Allow once", "surfaces": [surface]]]]]
+        if let expires, var request = json["request"] as? [String: Any] {
+            let formatter = ISO8601DateFormatter()
+            formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            request["expires"] = formatter.string(from: expires)
+            json["request"] = request
+        }
         if resolved { json["resolution"] = ["reason": "answered", "action": action] }
         return try JSONDecoder().decode(NotificationFormRecord.self, from: JSONSerialization.data(withJSONObject: json))
     }
@@ -144,14 +151,17 @@ final class NotificationFormTests: XCTestCase {
         _ = try await control("Check Requests in the Vapor menu.", in: hosting)
     }
 
-    private func sessionAccess(_ fixture: FormFixtureHost) throws -> NotificationFormAccess {
+    private func sessionAccess(_ fixture: FormFixtureHost, changes: NotificationFormAccess.Changes? = nil) throws -> NotificationFormAccess {
         let item = try JSONDecoder().decode(NotificationFormList.Item.self, from: Data(
             #"{"id":"ntf_fixture1","title":"Review build","session_id":"existing-session","updated":"2026-12-11T00:00:00.000Z"}"#.utf8))
         let owner = NotificationFormAccess(host: "desk", mountID: "local", surface: "mac",
             receiptKey: { _ in String(repeating: "a", count: 32) }, list: { _ in throw CocoaError(.userCancelled) },
             show: { try await fixture.show($0) }, answer: { try await fixture.answer($0, $1) })
         XCTAssertNil(fixture.access().sessionRequest(item, taskID: "existing-session") { true })
-        return try XCTUnwrap(owner.sessionRequest(item, taskID: "existing-session") { true })
+        let local = changes.map { owner.observing(UUID(), changes: $0) } ?? owner
+        let scoped = try XCTUnwrap(local.sessionRequest(item, taskID: "existing-session") { true })
+        XCTAssertNil(scoped.list)
+        return scoped
     }
 
     func testReceiptNamesOneTimeDecisionsWithoutRewritingAnswers() throws {
@@ -298,31 +308,32 @@ final class NotificationFormTests: XCTestCase {
         XCTAssertEqual((persisted.values.first as? Data)?.count, 32)
     }
 
-    private func control(_ identifier: String, in hosting: NSView) async throws -> NSObject {
-        func find(_ identifier: String) -> NSObject? {
-            var seen = Set<ObjectIdentifier>()
-            func visit(_ item: NSObject) -> NSObject? {
-                guard seen.count < 512, seen.insert(ObjectIdentifier(item)).inserted else { return nil }
-                if (item as AnyObject).accessibilityIdentifier?() == identifier ||
-                    (item as AnyObject).accessibilityLabel?() == identifier { return item }
-                if item.responds(to: NSSelectorFromString("accessibilityValue")),
-                   item.value(forKey: "accessibilityValue") as? String == identifier { return item }
-                for name in ["accessibilityChildrenInNavigationOrder", "accessibilityChildren"] {
-                    let selector = NSSelectorFromString(name)
-                    guard item.responds(to: selector), let children = item.perform(selector)?.takeUnretainedValue() as? NSArray else { continue }
-                    for case let child as NSObject in children { if let found = visit(child) { return found } }
-                }
-                return nil
+    private func find(_ identifier: String, in hosting: NSView) -> NSObject? {
+        var seen = Set<ObjectIdentifier>()
+        func visit(_ item: NSObject) -> NSObject? {
+            guard seen.count < 512, seen.insert(ObjectIdentifier(item)).inserted else { return nil }
+            if (item as AnyObject).accessibilityIdentifier?() == identifier ||
+                (item as AnyObject).accessibilityLabel?() == identifier { return item }
+            if item.responds(to: NSSelectorFromString("accessibilityValue")),
+               item.value(forKey: "accessibilityValue") as? String == identifier { return item }
+            for name in ["accessibilityChildrenInNavigationOrder", "accessibilityChildren"] {
+                let selector = NSSelectorFromString(name)
+                guard item.responds(to: selector), let children = item.perform(selector)?.takeUnretainedValue() as? NSArray else { continue }
+                for case let child as NSObject in children { if let found = visit(child) { return found } }
             }
-            return visit(hosting)
+            return nil
         }
+        return visit(hosting)
+    }
+
+    private func control(_ identifier: String, in hosting: NSView) async throws -> NSObject {
         let until = ContinuousClock.now + .seconds(4)
         while ContinuousClock.now < until {
             hosting.layoutSubtreeIfNeeded()
-            if let node = find(identifier) { return node }
+            if let node = find(identifier, in: hosting) { return node }
             try await Task.sleep(for: .milliseconds(20))
         }
-        return try XCTUnwrap(find(identifier), identifier)
+        return try XCTUnwrap(find(identifier, in: hosting), identifier)
     }
 
     // spec[verify markdown.rich.shared]
@@ -379,6 +390,157 @@ final class NotificationFormTests: XCTestCase {
         window.contentView = hosting
         hosting.frame = rect
         return (window, hosting)
+    }
+
+    func testDecodedDeadlinePreservesReceiptTextAndChecksTimeOnEachUse() throws {
+        func request(_ expires: Any?) throws -> NotificationFormRecord {
+            var fields: [String: Any] = ["answer_path": "mailbox",
+                "actions": [["id": "reject_once", "label": "Reject once"]]]
+            fields["expires"] = expires
+            let row: [String: Any] = ["id": requestID, "title": "Review", "state": "open",
+                                      "updated": "first", "request": fields]
+            return try JSONDecoder().decode(NotificationFormRecord.self, from: JSONSerialization.data(withJSONObject: row))
+        }
+        let raw = "2026-01-01T00:00:00.000+00:00"
+        let deadline = Date(timeIntervalSince1970: 1_767_225_600)
+        let timed = try request(raw)
+        XCTAssertEqual(timed.request?.expires, raw)
+        XCTAssertEqual(timed.answerDeadline, deadline)
+        for surface in ["mac", "ios"] {
+            XCTAssertEqual(timed.actions(for: surface, now: deadline.addingTimeInterval(-1)).count, 1)
+            XCTAssertTrue(timed.actions(for: surface, now: deadline).isEmpty)
+            XCTAssertTrue(timed.actions(for: surface, now: deadline.addingTimeInterval(1)).isEmpty)
+            XCTAssertEqual(try request(nil).actions(for: surface).count, 1)
+            XCTAssertEqual(try request(NSNull()).actions(for: surface).count, 1)
+            XCTAssertTrue(try request("invalid").actions(for: surface).isEmpty)
+        }
+        XCTAssertThrowsError(try request(1))
+    }
+
+    func testClockCorrectionReschedulesOnlyTheActiveReview() throws {
+        let deadline = Date(timeIntervalSince1970: 2_000_000_000)
+        var clock = NotificationFormClock()
+        XCTAssertNil(clock.wake(for: nil))
+        let first = try XCTUnwrap(clock.wake(for: deadline))
+        XCTAssertEqual(first, clock.wake(for: deadline))
+        clock.check(first, at: deadline.addingTimeInterval(-3_600))
+        let revised = try XCTUnwrap(clock.wake(for: deadline))
+        XCTAssertNotEqual(first, revised)
+        clock.check(first, at: deadline.addingTimeInterval(1))
+        XCTAssertNil(clock.elapsed)
+        XCTAssertEqual(revised, clock.wake(for: deadline))
+        clock.check(revised, at: deadline)
+        XCTAssertEqual(clock.elapsed, deadline)
+        XCTAssertNil(clock.wake(for: deadline))
+    }
+
+    func testForwardClockJumpRetiresReviewAndRollbackCannotReopenIt() throws {
+        let deadline = Date(timeIntervalSince1970: 2_000_000_000)
+        var clock = NotificationFormClock()
+        let initial = try XCTUnwrap(clock.wake(for: deadline))
+        clock.check(initial, at: deadline.addingTimeInterval(3_600))
+        clock.check(initial, at: deadline.addingTimeInterval(-3_600))
+        XCTAssertNil(clock.wake(for: deadline))
+        XCTAssertNotNil(clock.wake(for: deadline.addingTimeInterval(7_200)))
+    }
+
+    func testDeadlineRetiresReviewBeforeTheNextHostEvent() async throws {
+        let deadline = Date().addingTimeInterval(3)
+        let fixture = try FormFixtureHost(FormFixture.approval(expires: deadline))
+        let (changes, signal) = AsyncStream<Void>.makeStream()
+        defer { signal.finish() }
+        let scoped = try sessionAccess(fixture, changes: { id in
+            XCTAssertEqual(id, requestID)
+            signal.yield(())
+            return changes
+        })
+        let (window, hosting) = mountForm(fixture, width: 320, access: scoped)
+        defer { window.contentView = nil }
+        let choose = try await control("notification-form-allow_once", in: hosting)
+        XCTAssertTrue((choose as AnyObject).accessibilityPerformPress?() == true)
+        _ = try await control("notification-form-confirm", in: hosting)
+        XCTAssertLessThan(Date(), deadline)
+        let timeout = ContinuousClock.now + .seconds(6)
+        while find("notification-form-confirm", in: hosting) != nil && ContinuousClock.now < timeout {
+            hosting.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertNil(find("notification-form-confirm", in: hosting))
+        XCTAssertNotNil(find("notification-form-closed", in: hosting))
+        XCTAssertNil(find("notification-form-disposition", in: hosting))
+        let initial = await fixture.reads
+        XCTAssertEqual(initial, 1)
+        await fixture.update(try FormFixture.approval(action: "reject_once", resolved: true, expires: deadline))
+        signal.yield(())
+        _ = try await control("Rejected once", in: hosting)
+        let reads = await fixture.reads, writes = await fixture.writes
+        XCTAssertEqual(reads, 2)
+        XCTAssertTrue(writes.isEmpty)
+    }
+
+    func testBackgroundDetachesReaderAndForegroundChecksThePeerAnswer() async throws {
+        let fixture = try FormFixtureHost(FormFixture.approval())
+        let closed = OSAllocatedUnfairLock(initialState: 0)
+        let opened = OSAllocatedUnfairLock(initialState: 0)
+        let scoped = try sessionAccess(fixture, changes: { id in
+            XCTAssertEqual(id, requestID)
+            opened.withLock { $0 += 1 }
+            return AsyncStream { signal in
+                signal.onTermination = { _ in closed.withLock { $0 += 1 } }
+                signal.yield(())
+            }
+        })
+        func editor(_ phase: ScenePhase) -> some View {
+            NotificationFormView(access: scoped, notificationID: requestID)
+                .environment(\.accessibilityEnabled, true).environment(\.scenePhase, phase)
+        }
+        let rect = NSRect(x: 0, y: 0, width: 320, height: 570)
+        let window = NSWindow(contentRect: rect, styleMask: .borderless, backing: .buffered, defer: false)
+        let hosting = NSHostingView(rootView: editor(.active))
+        window.contentView = hosting
+        hosting.frame = rect
+        defer { window.contentView = nil }
+        let choose = try await control("notification-form-allow_once", in: hosting)
+        XCTAssertTrue((choose as AnyObject).accessibilityPerformPress?() == true)
+        _ = try await control("notification-form-confirm", in: hosting)
+        hosting.rootView = editor(.background)
+        let deadline = ContinuousClock.now + .seconds(3)
+        while closed.withLock({ $0 }) == 0 && ContinuousClock.now < deadline {
+            hosting.layoutSubtreeIfNeeded()
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        XCTAssertEqual(opened.withLock { $0 }, 1)
+        XCTAssertEqual(closed.withLock { $0 }, 1)
+        await fixture.update(try FormFixture.approval(generation: 1, action: "reject_once", resolved: true))
+        hosting.rootView = editor(.active)
+        _ = try await control("Rejected once", in: hosting)
+        XCTAssertEqual(opened.withLock { $0 }, 2)
+        let writes = await fixture.writes
+        XCTAssertTrue(writes.isEmpty)
+    }
+
+    // spec[verify notification.needs-you.declared]
+    func testPeerAnswerRetiresAnUnsentReviewWithoutSubmitting() async throws {
+        let fixture = try FormFixtureHost(FormFixture.approval())
+        let (changes, signal) = AsyncStream<Void>.makeStream()
+        defer { signal.finish() }
+        let scoped = try sessionAccess(fixture, changes: { id in
+            XCTAssertEqual(id, requestID)
+            signal.yield(())
+            return changes
+        })
+        let (window, hosting) = mountForm(fixture, width: 320, access: scoped)
+        defer { window.contentView = nil }
+        let choose = try await control("notification-form-allow_once", in: hosting)
+        XCTAssertTrue((choose as AnyObject).accessibilityPerformPress?() == true)
+        _ = try await control("notification-form-confirm", in: hosting)
+        await fixture.update(try FormFixture.approval(generation: 1, action: "reject_once", resolved: true))
+        signal.yield(())
+        _ = try await control("notification-form-disposition", in: hosting)
+        _ = try await control("Rejected once", in: hosting)
+        let reads = await fixture.reads, writes = await fixture.writes
+        XCTAssertEqual(reads, 2)
+        XCTAssertTrue(writes.isEmpty)
     }
 
     // spec[verify notification.needs-you.declared]

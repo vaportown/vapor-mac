@@ -190,6 +190,7 @@
         {"action": "Confirm the rejection.", "expect": "The host records one answer and the session shows Rejected once.", "image": "session-answer-320.png"},
         {"action": "Choose Allow once on a fresh request at window width.", "expect": "The recipient and the one-time scope are visible before sending.", "image": "session-review-560.png"},
         {"action": "Confirm the approval.", "expect": "The host records one answer and the session shows Allowed once.", "image": "session-answer-560.png"},
+        {"action": "Review Allow once on another request. Before you send it, reject the request on a different device.", "expect": "Rejected once replaces the pending review. Send answer disappears and this Mac sends nothing.", "image": "session-peer-answer-320.png"},
         {"action": "Follow the 320-point menu row as the session reads files, runs commands and thinks.", "expect": "Two recent tool icons appear beside Thinking. The completed turn stays below. The row names both tools for VoiceOver.", "image": "session-menu-tools-320.png"},
         {"action": "Send an unrecognized label, then wait for the client.", "expect": "The menu clears the old icons and keeps the last turn. No command text appears.", "image": "session-menu-paused-320.png"},
         {"action": "Follow the same three changes at 410 points.", "expect": "Thinking and the recent tools appear above the last turn.", "image": "session-menu-tools-410.png"},
@@ -215,6 +216,9 @@
         "Sources/VaporApp/MainWindow/SessionInput.swift",
         "Tests/VaporAppTests/SessionInputTests.swift",
         "Sources/VaporApp/SessionRequests.swift",
+        "Sources/VaporApp/NotificationChanges.swift",
+        "Sources/VaporMacCore/NotificationEventPage.swift",
+        "Tests/VaporAppTests/NotificationChangesTests.swift",
         "Sources/VaporUI/NotificationFormView.swift",
         "Tests/VaporAppTests/NotificationFormTests.swift",
         "Sources/VaporApp/SnapshotRenderer+Chapters.swift",
@@ -1671,7 +1675,8 @@
       "steps": [
         {"action": "Tap Scan request and Allow once.", "expect": "Review shows the Mac, session, exact decision and literal request text. Nothing has been sent.", "image": "ios-permission-review.png"},
         {"action": "Cancel, choose Reject once, confirm and check the receipt after the reply times out.", "expect": "Mac Studio confirms the rejection. The request and send button disappear.", "image": "ios-permission-received.png"},
-        {"action": "Close the request, scan a fresh one, select Allow once and withdraw the request on the Mac.", "expect": "The phone reports that the request is unavailable. Neither the content nor the confirmation remains.", "image": "ios-permission-withdrawn.png"}
+        {"action": "Close the request, scan a fresh one, select Allow once and withdraw the request on the Mac.", "expect": "The phone reports that the request is unavailable. Neither the content nor the confirmation remains.", "image": "ios-permission-withdrawn.png"},
+        {"action": "Close and scan again. Choose Allow once, then advance to the deadline while reviewing.", "expect": "Time to answer has passed. The request details, send button and receipt check disappear. Close request remains available.", "image": "ios-permission-expired.png"}
       ],
       "run": ["scripts/replay-ios.sh", "access"],
       "sources": ["Sources/VaporIOS/IOSPairedQuestion.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporMacCore/PairedQuestionDevice.swift", "Sources/VaporMacCore/PairedSessionQuestion.swift", "Sources/VaporMacCore/NotificationForm.swift", "Sources/VaporUI/NotificationFormView.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]

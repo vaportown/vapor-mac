@@ -819,6 +819,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        store.notificationChanges.shutdown()
+        store.sessionRequests.stop()
         for observer in recordingObservers { NSWorkspace.shared.notificationCenter.removeObserver(observer) }
         store.closeMicrophone(.ownerGone)
         if bridgeKeepAwakeOnTerminate {

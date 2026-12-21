@@ -18,7 +18,7 @@ private final class PhoneFixture {
     var form = #"{"id":"ntf_review","session_id":"build","title":"Continue?","state":"open","updated":"2026-12-17T10:00:00.000Z","request":{"answer_path":"mailbox","answer":{"kind":"choice","options":["Continue","Wait"]},"actions":[{"id":"choose","label":"Choose","surfaces":["ios"]}]}}"#
     var response = "applied"
     var wrongReceipt = false
-    var onShow: (() -> Void)?
+    var onShow: (@MainActor () async -> Void)?
     var onSend: (() -> Void)?
     var pending: PairedReceipt.Index?
 
@@ -38,7 +38,7 @@ private final class PhoneFixture {
         }
         return PairedSessionQuestion(locator: locator, session: session, channel: .init(
             subject: subject,
-            show: { self.shows += 1; self.onShow?(); return Data(self.form.utf8) },
+            show: { self.shows += 1; await self.onShow?(); return Data(self.form.utf8) },
             answer: { input in
                 self.requests.append(input)
                 self.onSend?()
@@ -155,6 +155,146 @@ final class PairedSessionQuestionTests: XCTestCase, @unchecked Sendable {
           {"id":"allow_once","label":"Allow once","surfaces":["ios"]},
           {"id":"reject_once","label":"Reject once","surfaces":["ios"]}]}}
         """#
+    }
+
+    @MainActor private func timedPermission() throws -> PhoneFixture {
+        let f = try PhoneFixture()
+        f.form = permission.replacingOccurrences(of: #""answer_path":"mailbox""#,
+            with: #""answer_path":"mailbox","expires":"2099-12-17T10:00:00.125Z""#)
+        return f
+    }
+
+    @MainActor func testPermissionClosesAtItsDeadlineEvenAfterAnUnchangedRefresh() async throws {
+        let f = try timedPermission()
+        let screen = f.open()
+        await screen.check()
+        let decision = try XCTUnwrap(NotificationFormSubmission(record: try XCTUnwrap(screen.form),
+            subject: screen.subject, action: "allow_once"))
+        let timer = try XCTUnwrap(screen.expiryID)
+        await screen.waitForExpiry { $0.addingTimeInterval(-0.001) }
+        XCTAssertEqual(screen.phase, .ready)
+        await screen.waitForExpiry { deadline in
+            await screen.check()
+            XCTAssertEqual(screen.expiryID, timer)
+            return deadline
+        }
+        XCTAssertEqual(screen.phase, .expired)
+        XCTAssertNil(screen.expiryID)
+        XCTAssertNil(screen.form)
+        await screen.submit(decision)
+        await screen.check()
+        XCTAssertEqual(f.shows, 2)
+        XCTAssertTrue(f.requests.isEmpty)
+        XCTAssertNil(f.remembered)
+        XCTAssertEqual(f.statusReads, 0)
+    }
+
+    @MainActor func testLateAuthorizedRefreshCannotReopenAnExpiredReview() async throws {
+        let f = try timedPermission()
+        let screen = f.open()
+        await screen.check()
+        f.onShow = { await screen.waitForExpiry { $0 } }
+        await screen.check()
+        f.onShow = nil
+        XCTAssertEqual(screen.phase, .expired)
+        XCTAssertNil(screen.form)
+        XCTAssertEqual(f.shows, 2)
+        XCTAssertTrue(f.requests.isEmpty)
+    }
+
+    @MainActor func testWallClockChangesRescheduleOrRetireWithoutNetworkTraffic() async throws {
+        let f = try timedPermission()
+        let screen = f.open()
+        await screen.check()
+        let deadline = try XCTUnwrap(screen.form?.answerDeadline)
+        let initial = try XCTUnwrap(screen.expiryID)
+        screen.clockDidChange(at: deadline.addingTimeInterval(-1))
+        let near = try XCTUnwrap(screen.expiryID)
+        XCTAssertNotEqual(near, initial)
+        await screen.waitForExpiry { deadline in
+            screen.clockDidChange(at: deadline.addingTimeInterval(-3600))
+            return deadline
+        }
+        XCTAssertEqual(screen.phase, .ready)
+        XCTAssertNotEqual(try XCTUnwrap(screen.expiryID), near)
+        screen.clockDidChange(at: deadline.addingTimeInterval(3600))
+        screen.clockDidChange(at: deadline.addingTimeInterval(-3600))
+        XCTAssertEqual(screen.phase, .expired)
+        XCTAssertNil(screen.form)
+        XCTAssertEqual(f.shows, 1)
+        XCTAssertEqual(f.statusReads, 0)
+        XCTAssertTrue(f.requests.isEmpty)
+    }
+
+    @MainActor func testOldTimerCannotDismissAnotherReviewOrAnUnconfirmedSend() async throws {
+        let f = try timedPermission()
+        let screen = f.open()
+        await screen.check()
+        let old = try XCTUnwrap(screen.expiryID)
+        let answer = try XCTUnwrap(NotificationFormSubmission(record: try XCTUnwrap(screen.form),
+            subject: screen.subject, action: "reject_once"))
+        f.response = "not_applied"
+        await screen.waitForExpiry { deadline in
+            await screen.submit(answer)
+            XCTAssertEqual(screen.phase, .notApplied)
+            await screen.check()
+            return deadline
+        }
+        XCTAssertNotEqual(try XCTUnwrap(screen.expiryID), old)
+        XCTAssertEqual(screen.phase, .ready)
+        XCTAssertTrue(screen.sameAnswerRequired)
+        f.response = "outcome_unknown"
+        f.onSend = { screen.clockDidChange(at: .distantFuture) }
+        await screen.waitForExpiry { deadline in
+            await screen.submit(answer)
+            return deadline
+        }
+        f.onSend = nil
+        XCTAssertEqual(screen.phase, .unconfirmed)
+        XCTAssertEqual(f.remembered, answer.request_id)
+        XCTAssertEqual(f.requests.count, 2)
+        XCTAssertEqual(f.statusReads, 1)
+    }
+
+    @MainActor func testTimerEndsWithVisitAndCannotAffectARescan() async throws {
+        let f = try timedPermission()
+        let old = f.open()
+        let fresh = f.open()
+        await old.check()
+        await old.waitForExpiry { deadline in
+            old.stop()
+            await fresh.check()
+            return deadline
+        }
+        XCTAssertEqual(old.phase, .unavailable)
+        XCTAssertNil(old.form)
+        XCTAssertEqual(fresh.phase, .ready)
+        await fresh.waitForExpiry { _ in throw CancellationError() }
+        XCTAssertEqual(fresh.phase, .ready)
+        await fresh.waitForExpiry { deadline in
+            f.active = false
+            return deadline
+        }
+        XCTAssertEqual(fresh.phase, .unavailable)
+        XCTAssertNil(fresh.form)
+        XCTAssertEqual(f.shows, 2)
+        XCTAssertTrue(f.requests.isEmpty)
+    }
+
+    @MainActor func testUntimedPermissionAndInvalidDeadlineNeverScheduleAnExpiry() async throws {
+        for invalid in [false, true] {
+            let f = try timedPermission()
+            f.form = invalid ? f.form.replacingOccurrences(of: "2099-12-17T10:00:00.125Z", with: "bad") : permission
+            let screen = f.open()
+            await screen.check()
+            await screen.waitForExpiry { deadline in
+                XCTFail("Unexpected timer")
+                return deadline
+            }
+            XCTAssertNil(screen.expiryID)
+            XCTAssertEqual(screen.phase, invalid ? .unavailable : .ready)
+            XCTAssertTrue(f.requests.isEmpty)
+        }
     }
 
     @MainActor func testOnlyTheReviewedPermissionCanBeSentOnce() async throws {

@@ -226,6 +226,21 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(title.exists)
         XCTAssertFalse(receipt.exists)
         capture("ios-permission-withdrawn")
+        tap("ios.question.close")
+        tap("ios.question.scan")
+        tap("notification-form-allow_once")
+        XCTAssertTrue(confirm.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.exists)
+        tap("ios.question.expire")
+        XCTAssertTrue(app.staticTexts["ios.question.expired"].waitForExistence(timeout: 6))
+        XCTAssertFalse(confirm.exists)
+        XCTAssertFalse(reject.exists)
+        XCTAssertFalse(allow.exists)
+        XCTAssertFalse(detail.exists)
+        XCTAssertFalse(title.exists)
+        XCTAssertFalse(receipt.exists)
+        XCTAssertTrue(app.buttons["ios.question.close"].exists)
+        capture("ios-permission-expired")
     }
 
     // spec[verify session.grid.layout]

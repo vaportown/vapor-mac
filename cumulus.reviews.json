@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "On map b4b719bd28e6, vlint 0.9.3 map and map --summary passed. Version 2 and a missing action failed. A note and an extra step worked. Compared documented runners and VLINT_WALK_DIR paths with the session windows, compact composer and 210 iPhone checkpoints in the iOS 17 and 26 test plans. Verified 36 offscreen images at 8d98fd01 and compared the same steps in b4ba98e4. All 31 Mission frames matched byte for byte. The five reader images kept the same request and actions with revised labels. Inspected the separate compact copy change and both new reply frames. Session review still requires a current, unique match with an unchanged pass and tab. No historical page access is granted. Simulator and visible tests stay on dedicated runners.",
-    "fingerprint": "d3e7e16afcb1b7c852b31c860d2b94d6c36d467c9d3a1b92a804a11839d00779"
+    "evidence": "On map d4caa8e7a3ca, vlint 0.9.3 map and map --summary passed. Version 2 and a missing action failed. A note and an extra step worked. Traced the documented commands, VLINT_WALK_DIR, session windows, compact composer and 211 iPhone checkpoints on the iOS 17 and 26 test plans. At 320 points, the offscreen Mac review showed a peer rejection and removed the send control. A submitted reply cleared when a new draft began. The phone permission journey covers approval review, the receipt and withdrawal, then checks expiry at the deadline while Review is visible. The integrated model passed 15 paired question tests and eight receipt tests. A private notification center simulated a clock jump and rollback. The review closed without another read, answer or receipt and stayed closed. The iPhone capture runs on a dedicated simulator.",
+    "fingerprint": "39449bc8b8f140c60a1dc83948cce04ab848e7e085b1acbc8fa366936289621c"
   },
   "mac.minimum": {
     "assessment": "supported",

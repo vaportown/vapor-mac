@@ -1,0 +1,1 @@
+- On iPhone, a timed question or permission request closes its answer form when time runs out, even while you’re reviewing a decision.

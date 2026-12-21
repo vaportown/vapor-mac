@@ -161,8 +161,12 @@ extension PairedReceipt {
 }
 
 extension PairedSessionQuestion {
+    public func advanceToSyntheticDeadline() {
+        if let deadline = form?.answerDeadline { clockDidChange(at: deadline) }
+    }
+
     /// Dedicated simulator journey. No camera, network, or Keychain access.
-    public static func synthetic(task: TaskRecord, id fixtureID: UUID?, permission: Bool = false,
+    public static func synthetic(task: TaskRecord, id fixtureID: UUID?, permission: Bool = false, timed: Bool = false,
                                  withdrawn: @escaping @MainActor () -> Bool = { false }) throws -> PairedSessionQuestion {
         guard let host = task.hostId else { throw PairedQuestionError.unavailable }
         let fixture = try AnswerFixture(task, id: fixtureID)
@@ -176,10 +180,11 @@ extension PairedSessionQuestion {
             show: {
                 guard !withdrawn() else { throw URLError(.resourceUnavailable) }
                 if permission {
+                    let timer = timed ? #""expires":"2099-12-17T10:00:00.125Z","# : ""
                     return Data(#"""
                     {"id":"ntf_review","session_id":"studio-build","state":"open","updated":"2026-12-17T10:00:00.000Z",
                      "title":"Edit **plan.md**?","body":"Update the [release](plan) section.","detail":"Write `plan.md`",
-                     "request":{"answer_path":"mailbox","answer":{"kind":"approval"},"actions":[
+                     "request":{\#(timer)"answer_path":"mailbox","answer":{"kind":"approval"},"actions":[
                        {"id":"allow_once","label":"Allow once","surfaces":["ios"]},
                        {"id":"reject_once","label":"Reject once","surfaces":["ios"]}]}}
                     """#.utf8)
