@@ -800,7 +800,10 @@ struct MainWindowView: View {
             VaporHairline(subtle: true)
             WindowShortcutRow {
                 ForEach(Array(all.enumerated()), id: \.offset) { _, item in
-                    VaporShortcutHint(keys: item.keys, label: item.label)
+                    ViewThatFits(in: .horizontal) {
+                        VaporShortcutHint(keys: item.keys, label: item.label).fixedSize()
+                        Color.clear.frame(width: 0, height: 0)
+                    }
                 }
             }
             .clipped()
@@ -835,6 +838,17 @@ struct WindowShortcutRow: Layout {
             // Keep the first hint as the fallback at the smallest width.
             prefixes.last { $0.width <= (width ?? .infinity) } ?? prefixes.first ?? .zero
         }
+
+        func frame(for index: Int, in bounds: CGRect) -> CGRect {
+            // Clipping leaves the omitted hint in the panel's accessibility
+            // frame. Select its empty variant and keep it inside the row.
+            guard prefixes[index].width <= bounds.width else {
+                return CGRect(origin: bounds.origin, size: .zero)
+            }
+            let size = sizes[index]
+            return CGRect(x: bounds.minX + prefixes[index].width - size.width,
+                          y: bounds.midY - size.height / 2, width: size.width, height: size.height)
+        }
     }
 
     func makeCache(subviews: Subviews) -> Metrics {
@@ -846,11 +860,9 @@ struct WindowShortcutRow: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Metrics) {
-        // Clip at the last complete hint. The next one starts beyond the gap.
         for (index, hint) in subviews.enumerated() {
-            let size = cache.sizes[index]
-            hint.place(at: CGPoint(x: bounds.minX + cache.prefixes[index].width - size.width, y: bounds.midY),
-                       anchor: .leading, proposal: ProposedViewSize(size))
+            let frame = cache.frame(for: index, in: bounds)
+            hint.place(at: frame.origin, anchor: .topLeading, proposal: ProposedViewSize(frame.size))
         }
     }
 }

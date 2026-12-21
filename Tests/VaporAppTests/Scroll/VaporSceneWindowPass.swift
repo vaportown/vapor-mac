@@ -683,6 +683,13 @@ final class VaporSceneWindowPassTests: XCTestCase {
         XCTAssertEqual(hints.size(fitting: 0), CGSize(width: 70, height: 14))
         XCTAssertEqual(hints.size(fitting: 183), CGSize(width: 183, height: 18))
         XCTAssertEqual(WindowShortcutRow.Metrics([]).size(fitting: 300), .zero)
+
+        let narrow = CGRect(origin: CGPoint(x: 16, y: 6), size: hints.size(fitting: 182.5))
+        XCTAssertEqual(hints.frame(for: 0, in: narrow), CGRect(x: 16, y: 8, width: 70, height: 14))
+        XCTAssertEqual(hints.frame(for: 1, in: narrow), CGRect(x: 100, y: 6, width: 45, height: 18))
+        XCTAssertEqual(hints.frame(for: 2, in: narrow), CGRect(origin: narrow.origin, size: .zero))
+        let wide = CGRect(origin: narrow.origin, size: hints.size(fitting: 183))
+        XCTAssertEqual(hints.frame(for: 2, in: wide), CGRect(x: 159, y: 7, width: 40, height: 16))
     }
 
     func testGridDocumentChargesNestedWorkOnceAndSplitsActiveCallsAtMount() throws {
