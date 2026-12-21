@@ -140,7 +140,8 @@ final class SessionSceneClip: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         observe()
-        moved()
+        viewport.clearHover()
+        viewport.requestFrame()
     }
 
     override func layout() {
@@ -156,7 +157,7 @@ final class SessionSceneClip: NSView {
         if let next {
             observed = next
             next.postsBoundsChangedNotifications = true
-            NotificationCenter.default.addObserver(self, selector: #selector(moved),
+            NotificationCenter.default.addObserver(self, selector: #selector(scrolled),
                                                    name: NSView.boundsDidChangeNotification, object: next)
         }
     }
@@ -166,9 +167,11 @@ final class SessionSceneClip: NSView {
         observed = nil
     }
 
-    @objc private func moved() {
+    @objc func scrolled() {
         viewport.clearHover()
-        viewport.requestFrame()
+        let entering = viewport.frame.isEmpty
+        if entering && nextFrame.isEmpty { return }
+        viewport.requestFrame(entering: entering)
     }
 
     /// Size the next drawable for the visible part of the document, even
@@ -184,7 +187,7 @@ final class SessionSceneClip: NSView {
         let next = nextFrame
         if viewport.frame != next {
             viewport.clearHover()
-            viewport.frame = next
+            viewport.placeViewport(next)
         }
         return next
     }

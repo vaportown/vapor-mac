@@ -184,6 +184,58 @@ final class VaporSceneViewTests: XCTestCase {
         }
     }
 
+    // spec[ref session.grid.scale]
+    func testSectionEntryAlignsTheLatestClipBeforeItsDisplayLinkWakes() async {
+        // No window can provide a display callback. A section can arrive
+        // with a request left from layout while it was outside the clip.
+        let root = VaporSceneView(frame: bounds)
+        root.clipsToBounds = true
+        let section = SessionSceneClip(frame: bounds.offsetBy(dx: 0, dy: bounds.height))
+        root.addSubview(section)
+        let view = section.viewport
+        var clips = [CGRect]()
+        view.onFrame = { [weak section] in
+            guard let section else { return }
+            let clip = section.align()
+            if !clip.isEmpty { clips.append(clip) }
+        }
+        defer { view.reset() }
+        view.flushFrame()
+        section.scrolled()
+        XCTAssertFalse(view.frameRequested)
+        view.requestFrame()
+        for y: CGFloat in [265, 250, 235, 250] {
+            section.setFrameOrigin(.init(x: 0, y: y))
+            section.scrolled()
+        }
+        XCTAssertTrue(clips.isEmpty)
+        let deadline = ContinuousClock.now + .seconds(1)
+        while clips.isEmpty && ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertEqual(clips, [CGRect(x: 0, y: 0, width: bounds.width, height: 30)])
+        XCTAssertEqual(view.frame, section.nextFrame)
+        XCTAssertNil(view.window)
+    }
+
+    func testRetiredOrAlreadyDrawnEntryCannotConsumeTheFollowingRequest() async {
+        let views = (0..<3).map { _ in SessionSceneClip(frame: bounds) }
+        var calls = [0, 0, 0]
+        defer { for section in views { section.viewport.reset() } }
+        for (index, section) in views.enumerated() {
+            let view = section.viewport
+            view.onFrame = { calls[index] += 1 }
+            section.scrolled()
+            if index == 0 { view.reset() }
+            if index == 1 { view.flushFrame() }
+            view.requestFrame()
+        }
+        let deadline = ContinuousClock.now + .seconds(1)
+        while calls[2] == 0 && ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertEqual(calls, [0, 1, 1])
+        XCTAssertTrue(views[0].viewport.frameRequested)
+        XCTAssertTrue(views[1].viewport.frameRequested)
+        XCTAssertFalse(views[2].viewport.frameRequested)
+    }
+
     func testChangingSectionClipRetainsLayoutAndFocusButNarrowerCardsReflow() throws {
         try render { view, _ in
             let row = card()
@@ -1062,6 +1114,59 @@ final class VaporSceneViewTests: XCTestCase {
             view.apply(frame(4, [row, picture], changed: [picture.id]))
             XCTAssertNil(view.slots[picture.id]?.artwork)
             XCTAssertEqual(view.textLayouts, 0)
+        }
+    }
+
+    // spec[ref session.grid.scale]
+    func testSectionAlignmentDoesNotQueueTheSameSizeAgain() throws {
+        try render { root, _ in
+            root.clipsToBounds = true
+            let section = SessionSceneClip(frame: bounds)
+            root.addSubview(section)
+            let view = section.viewport
+            var requested = [CGSize]()
+            view.enqueueFrame = { [weak section] _ in
+                if let section { requested.append(section.nextFrame.size) }
+            }
+            var followUp = false
+            view.onFrame = { [weak section] in
+                guard let section else { return }
+                _ = section.align()
+                if followUp { section.viewport.requestFrame() }
+            }
+            defer {
+                view.enqueueFrame = nil
+                view.onFrame = nil
+            }
+            view.requestFrame()
+            view.flushFrame()
+            XCTAssertEqual(view.frame, bounds)
+            XCTAssertFalse(view.frameRequested)
+            requested.removeAll()
+
+            for y: CGFloat in [15, 30, 45, 30, 15, 0] {
+                section.setFrameOrigin(.init(x: 0, y: y))
+                view.requestFrame()
+                let next = section.nextFrame
+                XCTAssertEqual(next.height, bounds.height - y)
+                XCTAssertEqual(requested, [next.size])
+                view.flushFrame()
+                XCTAssertEqual(view.frame, next)
+                XCTAssertFalse(view.frameRequested)
+                requested.removeAll()
+            }
+
+            // A separate update during the same tick must survive placement.
+            section.setFrameOrigin(.init(x: 0, y: 15))
+            followUp = true
+            view.requestFrame()
+            view.flushFrame()
+            XCTAssertTrue(view.frameRequested)
+            followUp = false
+            view.flushFrame()
+            XCTAssertFalse(view.frameRequested)
+            view.setFrameSize(.init(width: 300, height: 40))
+            XCTAssertTrue(view.frameRequested)
         }
     }
 
