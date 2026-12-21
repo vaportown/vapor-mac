@@ -1144,6 +1144,68 @@ final class DisplayScrollTests: XCTestCase {
         receipt["reader"] = result
         try JSONSerialization.data(withJSONObject: receipt, options: [.prettyPrinted, .sortedKeys])
             .write(to: output, options: .atomic)
+#if !DEBUG
+        // Temporary paired comparison on the existing isolated display.
+        // Keep the ordinary three receipts intact, including any failures.
+        let folder = output.deletingLastPathComponent()
+        let paths = ["run-1.json", "run-2.json", "run-3.json"]
+        guard folder.lastPathComponent == "release-scroll",
+              let process = paths.firstIndex(of: output.lastPathComponent) else { return }
+        func footprintMiB() -> Double {
+            var info = task_vm_info_data_t()
+            var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.stride / MemoryLayout<integer_t>.stride)
+            let status = withUnsafeMutablePointer(to: &info) { pointer in
+                pointer.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                    task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
+                }
+            }
+            XCTAssertEqual(status, KERN_SUCCESS)
+            return Double(info.phys_footprint) / 1_048_576
+        }
+        let end = ContinuousClock.now + .seconds(40)
+        let order = process == 1 ? [true, false, false, true] : [false, true, true, false]
+        for (index, project) in order.enumerated() {
+            window.contentView = nil
+            deliverAppEvents()
+            let probe = SessionGridWidthProbe(project: project)
+            XCTAssertNil(SessionGridWidthProbe.active)
+            SessionGridWidthProbe.active = probe
+            defer { SessionGridWidthProbe.active = nil }
+            let before = footprintMiB()
+            let trial = try ReaderDisplayPass(window: window, cadence: cadence)
+            guard window.occlusionState.contains(.visible), window.screen == display,
+                  trial.host.bounds.size == ReaderDisplayPass.size else {
+                return XCTFail("Expected the paired reader on the same display")
+            }
+            let initial = footprintMiB()
+            let link = trial.host.displayLink(target: trial, selector: #selector(ReaderDisplayPass.tick))
+            link.preferredFrameRateRange = CAFrameRateRange(minimum: hz, maximum: hz, preferred: hz)
+            link.add(to: .main, forMode: .common)
+            defer { link.invalidate() }
+            let stop = min(end, ContinuousClock.now + .seconds(12))
+            while !trial.finished, ContinuousClock.now < stop {
+                deliverAppEvents()
+                try await Task.sleep(for: .milliseconds(15))
+            }
+            guard trial.finished, window.screen == display, trial.host.bounds.size == ReaderDisplayPass.size else {
+                return XCTFail("The paired reader did not complete on the selected display")
+            }
+            let trace = try await trial.receipt()
+            XCTAssertEqual(trace["visibleThroughout"] as? Bool, true)
+            let study: [String: Any] = [
+                "process": process + 1, "trial": index + 1, "project": project,
+                "candidates": probe.candidates, "eligible": probe.eligible,
+                "oldCount": probe.oldCount, "nextCount": probe.nextCount,
+                "clipHeight": probe.clip, "viewportHeight": probe.proposed,
+                "intervalPlacementsBodies": probe.snapshots,
+                "placements": probe.placements, "bodies": probe.bodies,
+                "footprintMiB": [before, initial, footprintMiB()], "reader": trace
+            ]
+            let file = folder.appendingPathComponent("resize-\(process + 1)-\(index + 1).json")
+            try JSONSerialization.data(withJSONObject: study, options: [.sortedKeys]).write(to: file, options: .atomic)
+            XCTAssertEqual(probe.snapshots.map { $0[0] }, [0, 1, 2])
+        }
+#endif
     }
 }
 

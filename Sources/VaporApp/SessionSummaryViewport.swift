@@ -333,6 +333,29 @@ final class SessionGridMeasurement {
 }
 #endif
 
+#if !DEBUG
+// Draft diagnostic only. Remove this commit before shipping.
+@MainActor
+final class SessionGridWidthProbe {
+    static var active: SessionGridWidthProbe?
+    let project: Bool
+    var candidates = 0
+    var eligible = 0
+    var oldCount = 0
+    var nextCount = 0
+    var clip: CGFloat = 0
+    var proposed: CGFloat = 0
+    var placements = 0
+    var bodies = 0
+    var snapshots = [[Int]]()
+
+    init(project: Bool) { self.project = project }
+    func place() { placements += 1 }
+    func body() { bodies += 1 }
+    func record(_ interval: Int) { snapshots.append([interval, placements, bodies]) }
+}
+#endif
+
 /// Observe viewport changes without rebuilding the document itself. A session
 /// stays mounted during a drag, even if the list scrolls beyond it.
 @MainActor @Observable
@@ -433,6 +456,15 @@ final class SessionGridBand {
               !keyboard, held == nil, pageCapacity == nil, lastClip.minY <= 0,
               previous?.lowerBound == 0, next.ids == old.ids else { return nil }
         let count = next.capacity(height: lastClip.height).count
+#if !DEBUG
+        if let probe = SessionGridWidthProbe.active {
+            probe.candidates += 1
+            probe.oldCount = positions.count
+            probe.nextCount = count
+            probe.clip = lastClip.height
+            probe.proposed = viewportHeight
+        }
+#endif
         // The incoming viewport can grow before the next AppKit clip report.
         guard count < positions.count, next.capacity(height: viewportHeight).count <= count else { return nil }
         let prefix = Set(next.ids.prefix(count))
@@ -442,6 +474,14 @@ final class SessionGridBand {
             return retained.isEmpty ? nil : PositionGroup(id: group.id, positions: retained)
         }
         guard projected.reduce(0, { $0 + $1.positions.count }) == count else { return nil }
+#if !DEBUG
+        // Use the same real window and selection. Compare only the final
+        // decision to remove outgoing rows from this pass through layout.
+        if let probe = SessionGridWidthProbe.active {
+            probe.eligible += 1
+            if !probe.project { return nil }
+        }
+#endif
         return Narrowing(groups: projected, keys: prefix)
     }
 

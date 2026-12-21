@@ -913,6 +913,8 @@ struct SessionCell: View {
 #if DEBUG
         let _ = SessionGridMeasurement.active?.recordBody(identity)
         let _ = SessionGridMeasurement.active?.observeCard?(identity, isSelected)
+#else
+        let _ = SessionGridWidthProbe.active?.body()
 #endif
         let display = store.display(task)
         Group {
@@ -1728,6 +1730,8 @@ private struct SessionRowLayout {
     @ViewBuilder func row(_ key: String) -> some View {
 #if DEBUG
         let _ = SessionGridMeasurement.active?.recordPlacement()
+#else
+        let _ = SessionGridWidthProbe.active?.place()
 #endif
         if let position = index[key] {
             let origin = grid.rect(position, origin: .zero).origin

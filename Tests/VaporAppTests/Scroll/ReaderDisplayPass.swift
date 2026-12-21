@@ -112,6 +112,9 @@ final class ReaderDisplayPass: NSObject {
         }
         timings.sample(at: time, cpu: cpu)
         let index = timings.intervals.count
+#if !DEBUG
+        if index <= 2 { SessionGridWidthProbe.active?.record(index) }
+#endif
         if index > 0, model.selection != focusedSession || model.panelSelection != focusedSession {
             finished = true
             return XCTFail("The reader lost the selected session")
