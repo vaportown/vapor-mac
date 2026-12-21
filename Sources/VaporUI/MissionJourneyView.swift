@@ -9,10 +9,10 @@ import VaporMacCore
 /// Shared synthetic ledger projection for the real Mac and iPhone Mission detail views.
 public struct MissionJourneyView: View {
     public enum Scene {
-        case detail, recovery, poolUpdate, answerReceived, passFuel, longBrief, schedule, phoneQuestion, phoneUnconfirmed, phoneNextQuestion, phoneSchedule
+        case detail, recovery, poolUpdate, answerReceived, passFuel, passStops, longBrief, schedule, phoneQuestion, phoneUnconfirmed, phoneNextQuestion, phoneSchedule
 
         // The simulator window must also allow the gesture through to the page.
-        public var acceptsInput: Bool { self == .passFuel || self == .phoneUnconfirmed || self == .phoneSchedule }
+        public var acceptsInput: Bool { self == .passFuel || self == .phoneUnconfirmed || self == .phoneSchedule || self == .passStops }
     }
     let scene: Scene
     let localSummaries: Bool
@@ -90,10 +90,34 @@ public struct MissionJourneyView: View {
                 let passes = try Self.fuelPasses(for: mission.id)
                 model.recentPassFuel = RecentPassFuel(passes)
                 model.passes = [passes[5], passes[2], passes[0]] + Array(passes.suffix(3))
+            case .passStops:
+                model.passes = try Self.stopPasses(for: mission.id)
             case .answerReceived: break
             }
         } catch { preconditionFailure("Invalid Mission journey fixture: \(error)") }
         _model = State(initialValue: model)
+    }
+
+    /// The third record comes from the host when the wrapper exits before
+    /// saving its own result. Preserve the full manual recovery, once.
+    private static func stopPasses(for mission: String) throws -> [MissionPass] {
+        func pass(_ id: String, _ state: String, _ start: UInt64) -> [String: Any] {
+            ["id": id, "mission_id": mission, "started_at_secs": start, "state": state,
+             "reserved_microfuel": 2_000_000, "launch_claimed": true, "fuel_stop_requested": true,
+             "estimated_settlement": state == "estimated", "routes": []]
+        }
+        let running = pass("running", "running", 1_750_007_200)
+        var saved = pass("saved", "measured", 1_750_003_600)
+        saved["actual_microfuel"] = 4_800_000
+        saved["checkpoint"] = ["result": "The sign-in guide is ready to review.",
+                               "next_wake": ["kind": "question", "question_id": "q-23"]] as [String: Any]
+        var recovered = pass("recovered", "estimated", 1_750_000_000)
+        recovered["checkpoint"] = [
+            "result": "Vapor requested a stop when this pass exceeded the Mission’s fuel budget. The session exited before recording its checkpoint. Check the work and fuel before waking this Mission.",
+            "next_wake": ["kind": "manual"]
+        ] as [String: Any]
+        let data = try JSONSerialization.data(withJSONObject: [running, saved, recovered])
+        return try MissionWire.decode([MissionPass].self, from: data)
     }
 
     private static func fuelPasses(for mission: String) throws -> [MissionPass] {
@@ -118,7 +142,7 @@ public struct MissionJourneyView: View {
             HStack { Text("Missions").font(VaporFont.bold(15)); Spacer(); Text("Mac Studio").font(VaporFont.regular(12)) }
                 .vaporPageMargin().padding(.vertical, 10)
             #endif
-            if scene == .passFuel, let mission = model.current {
+            if scene == .passFuel || scene == .passStops, let mission = model.current {
                 VStack(alignment: .leading, spacing: 8) {
                     MissionPassHistory(model: model, mission: mission)
                 }.font(VaporFont.regular(13)).vaporPageMargin().padding(.vertical, 12)
@@ -167,6 +191,12 @@ public struct MissionJourneyView: View {
                 case .passFuel:
                     let ranks = model.passes.map { model.recentPassFuel.comparison(for: $0).percentile }
                     valid = ranks == [1, 0.3, 0, nil, nil, nil]
+                case .passStops:
+                    valid = model.passes.map(\.state) == ["running", "measured", "estimated"]
+                        && model.passes.allSatisfy { $0.fuelStopRequested == true }
+                        && model.passes.compactMap(\.fuelStopReview).count == 1
+                        && model.passes.compactMap { $0.checkpoint?.nextWake.kind } == [.question, .manual]
+                        && model.passes.last?.checkpoint.map { !MissionResult.folds($0.result) } == true
                 case .answerReceived:
                     valid = model.current.map { MissionWorkspaceModel.state($0, question: model.linkedQuestion) } == "Forum answer received"
                         && model.linkedQuestion?.answer == "Lantern" && model.current?.pendingWake == false

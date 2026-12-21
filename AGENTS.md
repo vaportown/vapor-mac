@@ -258,6 +258,7 @@ bunx --package "$vlint_package" vlint walk browser-open-and-recovery needs-you-b
 bunx --package "$vlint_package" vlint walk main-window-sessions inspect-local-health landing-pull-requests
 bunx --package "$vlint_package" vlint walk keyboard-sessions keyboard-missions system-settings-recovery
 # On a Mac with full Xcode and Metal, scroll and drop a session while the target changes.
+# Then check Projects after a reconnect and a new arrival. The original three keep their places.
 # The replay runs offscreen, prohibits activation, and uses no live host.
 bunx --package "$vlint_package" vlint walk move-sessions
 # On a Mac with full Xcode and Metal, check the order before and after a Mission disappears

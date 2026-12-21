@@ -14,9 +14,13 @@ func settledRotation(landscape: Bool, seconds: TimeInterval, change: () -> Void,
                      pause: (TimeInterval) async throws -> Void,
                      frame: () -> CGRect?, content: () -> Bool) async throws -> Bool {
     try Task.checkCancellation()
-    let end = now() + seconds
-    var poll = SheetTransitionPoll(deadline: end)
+    // The simulator can block inside the orientation request for 32 seconds.
+    // Keep the existing settlement budget after the request returns, bounded
+    // by the shared tab's one-minute limit for the whole transition.
+    let limit = now() + 60
     change()
+    let end = min(limit, now() + seconds)
+    var poll = SheetTransitionPoll(deadline: end)
     var previous: CGRect?
     while let delay = poll.nextDelay(at: now()) {
         try await pause(delay)

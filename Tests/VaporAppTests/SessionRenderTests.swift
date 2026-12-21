@@ -931,6 +931,33 @@ final class SessionRenderTests: XCTestCase {
             if attempt == 3 { try await waitForCell(41, at: drag.draggingLocation) }
         }
         try capture("moved")
+
+        // spec[verify session.grid.stable-order]
+        func desk(_ id: String, _ project: String, _ age: UInt64) -> TaskRecord {
+            TaskRecord(id: "desk-\(id)", prompt: "", title: "Review \(id)", provider: .codex, cwd: "/work",
+                       project: project, rexSession: "", rexBlock: "block:\(id)", sessionId: "wrapper-\(id)",
+                       pid: UInt32(age), state: .working, headline: "Reading files", createdAtSecs: now - age,
+                       updatedAtSecs: now - age, hostId: "demo")
+        }
+        let a = desk("pier", "Harbor", 10)
+        let b = desk("sky", "Weather", 20)
+        let c = desk("ferry", "Transit", 30)
+        model.chooseGrouping(.projects)
+        store.state.tasks = [a, b, c]
+        await layout()
+        XCTAssertEqual(order(), [a, b, c].map(\.hostIdentity))
+        try capture("projects")
+        store.state.tasks = []
+        XCTAssertTrue(order().isEmpty)
+        await layout()
+        let updated = desk("ferry", "Harbor", 30)
+        let d = desk("lights", "Harbor", 5)
+        store.state.tasks = [d, b, updated, a]
+        await layout()
+        XCTAssertEqual(order(), [a, b, updated, d].map(\.hostIdentity))
+        XCTAssertNil(RexGridRefresh.snapshot(store, model: model))
+        XCTAssertFalse(window.isVisible)
+        try capture("reconnected")
     }
 
     // spec[verify session.grid.reorder]
