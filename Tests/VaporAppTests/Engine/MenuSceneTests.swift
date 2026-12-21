@@ -119,6 +119,44 @@ final class MenuSceneTests: XCTestCase {
         }
     }
 
+    // spec[verify session.menu-bar.last-turn]
+    func testRealMenuTitleAndModelRetainTheirLayersWhenControlsAreDisabled() throws {
+        try hidden { root in
+            let sample = task("Reading files")
+            let store = SnapshotRenderer.makeStore(nowSecs: 130, tasks: [sample])
+            let parts = TaskPresentation.metaSegments(task: sample, modelLabel: "GPT-5.2")
+            let detail = parts.menuStatus("Reading files", hostName: nil)
+            let content = try row(sample, detail: detail)
+            let offer = MenuSessionOffer(sample, in: store)
+            let view = VaporSceneView(frame: CGRect(origin: .zero, size: size))
+            let driver = MenuSceneSurface.Driver()
+            driver.attach(view, frames: nil)
+            defer { driver.detach() }
+            root.addSubview(view)
+            var prior: [String: VaporSceneLayer] = [:]
+            for enabled in [true, false, true] {
+                driver.offer(content, for: offer, scheme: .dark, contrast: .standard, enabled: enabled)
+                XCTAssertTrue(view.frameRequested)
+                view.flushFrame()
+                let frame = try XCTUnwrap(view.scene)
+                XCTAssertEqual(view.slots["menu.title"]?.node.text, "Check proofs")
+                XCTAssertEqual(view.slots["menu.detail"]?.node.text, "Reading files · GPT-5.2 · Books")
+                XCTAssertEqual(view.slots["menu.provider"]?.node.ornament, .provider(sample.provider.rawValue))
+                XCTAssertEqual(frame.changed, Set(view.slots.keys))
+                XCTAssertTrue(frame.nodes.allSatisfy { $0.enabled == enabled && $0.target == nil })
+                XCTAssertNil(view.hitTest(CGPoint(x: 48, y: 14)))
+                XCTAssertFalse(view.isAccessibilityElement() || view.acceptsFirstResponder)
+                if !prior.isEmpty { XCTAssertEqual(view.textLayouts, 0) }
+                for (key, slot) in view.slots {
+                    if !prior.isEmpty { XCTAssertTrue(prior[key] === slot) }
+                    let face = try XCTUnwrap(slot.clip.sublayers?.first)
+                    XCTAssertEqual(face.opacity, enabled ? 1 : 0.52, accuracy: 0.001)
+                }
+                prior = view.slots
+            }
+        }
+    }
+
     func testNarrowMenusKeepAnIdentifyingTitleBeforeToolHistoryAndLongActivity() throws {
         let record = task("Waiting for client status", title: "Review print register before the final run")
         let row = try XCTUnwrap(VaporScene.CompactRow(

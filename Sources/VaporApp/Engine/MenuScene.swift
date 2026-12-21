@@ -218,6 +218,7 @@ struct MenuSceneSurface: NSViewRepresentable {
     let row: VaporScene.CompactRow
     let offer: MenuSessionOffer
     let frames: MenuSceneFrames?
+    @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
 
@@ -235,7 +236,7 @@ struct MenuSceneSurface: NSViewRepresentable {
     }
 
     func updateNSView(_ view: VaporSceneView, context: Context) {
-        context.coordinator.offer(row, for: offer, scheme: scheme, contrast: contrast)
+        context.coordinator.offer(row, for: offer, scheme: scheme, contrast: contrast, enabled: isEnabled)
     }
 
     static func dismantleNSView(_ view: VaporSceneView, coordinator: Driver) {
@@ -247,6 +248,7 @@ struct MenuSceneSurface: NSViewRepresentable {
         private weak var view: VaporSceneView?
         private var row: VaporScene.CompactRow?
         private var binding: MenuSessionOffer?
+        private var enabled = true
         private var palette: Palette?
         private var builder = VaporScene.FrameBuilder()
         private var widths = [VaporScene.Style: (String, CGFloat)]()
@@ -267,7 +269,7 @@ struct MenuSceneSurface: NSViewRepresentable {
         }
 
         func offer(_ next: VaporScene.CompactRow, for binding: MenuSessionOffer,
-                   scheme: ColorScheme, contrast: ColorSchemeContrast) {
+                   scheme: ColorScheme, contrast: ColorSchemeContrast, enabled: Bool = true) {
             guard let view else { return }
             if self.binding != binding {
                 // A recycled row can receive a second offer before its tick.
@@ -285,10 +287,11 @@ struct MenuSceneSurface: NSViewRepresentable {
                 palette = key
                 widths.removeAll(keepingCapacity: true)
                 view.useVaporAppearance(scheme: scheme, contrast: contrast)
-            } else if row?.matches(next) == true, view.scene != nil {
+            } else if self.enabled == enabled, row?.matches(next) == true, view.scene != nil {
                 return
             }
             if next.progress == nil { widths.removeAll(keepingCapacity: true) }
+            self.enabled = enabled
             row = next
             view.requestFrame()
         }
@@ -308,12 +311,15 @@ struct MenuSceneSurface: NSViewRepresentable {
         private func draw() {
             guard let view, let row else { return }
             let size = view.bounds.size
-            let nodes = row.nodes(size: size) { text, style in
+            var nodes = row.nodes(size: size) { text, style in
                 if let (old, width) = widths[style], old.utf8.elementsEqual(text.utf8) { return width }
                 let font = view.palette.type(style).font
                 let width = ceil((text as NSString).size(withAttributes: [.font: font]).width)
                 widths[style] = (text, width)
                 return width
+            }
+            if !enabled {
+                for index in nodes.indices { nodes[index].enabled = false }
             }
             if let frame = builder.publish(nodes, size: size) ?? builder.last { view.apply(frame) }
         }
