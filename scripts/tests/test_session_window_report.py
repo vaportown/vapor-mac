@@ -5,16 +5,21 @@
 """Check the offline comparison using the same file names as the Mac replay."""
 
 from base64 import b64decode
+import contextlib
 from html.parser import HTMLParser
+import io
 import json
 from pathlib import Path
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "session-window-report.py"
+report_main = runpy.run_path(str(SCRIPT))["main"]
 CANARY = "unexpected-private-content"
 PNG = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=")
 
@@ -54,12 +59,25 @@ class WindowReportTests(unittest.TestCase):
         self.data = self.folder / "comparison.json"
         self.index = self.folder / "index.html"
 
-    def generate(self, data=None, success=True, model=False):
+    def generate(self, data=None, success=True, model=False, *, cli=False):
         if data is not None:
             self.data.write_text(data if isinstance(data, str) else json.dumps(data))
         options = ["--model"] if model else []
-        result = subprocess.run([sys.executable, "-B", str(SCRIPT), *options, str(self.folder)],
-                                capture_output=True, timeout=5)
+        argv = [str(SCRIPT), *options, str(self.folder)]
+        # Launch each mode once for success and once for failure. Exercise the
+        # same parser and file operations in process for the rest of the matrix.
+        if cli:
+            result = subprocess.run([sys.executable, "-B", *argv], capture_output=True, timeout=5)
+        else:
+            out, err = io.StringIO(), io.StringIO()
+            with patch.object(sys, "argv", argv), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                try:
+                    report_main()
+                except SystemExit as error:
+                    code = error.code
+                else:
+                    code = 0
+            result = subprocess.CompletedProcess(argv, code, out.getvalue().encode(), err.getvalue().encode())
         self.assertEqual(result.stdout, b"")
         self.assertNotIn(CANARY.encode(), result.stderr)
         self.assertNotIn(str(self.folder).encode(), result.stderr)
@@ -86,7 +104,7 @@ class WindowReportTests(unittest.TestCase):
                               for phase in ("question", "zoom", "finished")}
         for key in names:
             (self.folder / (key + ".png")).touch()
-        html = self.generate(cases)
+        html = self.generate(cases, cli=True)
         report = Report(html)
         self.assertEqual(set(report.images), {key + ".png" for key in names})
         self.assertEqual(report.images["sessions-75-narrow.png"]["width"], "390")
@@ -154,7 +172,7 @@ class WindowReportTests(unittest.TestCase):
         other = self.folder / "sample.json"
         other.write_text(json.dumps({"sessions-sample": counts()}))
         self.data.symlink_to(other)
-        self.generate(success=False)
+        self.generate(success=False, cli=True)
         self.assertFalse(self.index.exists())
 
     def model_cases(self):
@@ -173,7 +191,7 @@ class WindowReportTests(unittest.TestCase):
         data = self.model_cases()
         for unrelated in ("positions.json", "comparison.json", "sample.json"):
             (self.folder / unrelated).write_text(CANARY)
-        html = self.generate(data, model=True)
+        html = self.generate(data, model=True, cli=True)
         report = Report(html)
         self.assertEqual(report.controls, {
             "size": {"12": False, "75": True, "158": False},
@@ -231,7 +249,7 @@ class WindowReportTests(unittest.TestCase):
         target = self.folder / "other.json"
         self.data.rename(target)
         self.data.symlink_to(target)
-        self.generate(success=False, model=True)
+        self.generate(success=False, model=True, cli=True)
         self.assertFalse(self.index.exists())
 
 
