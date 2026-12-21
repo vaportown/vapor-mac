@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "Mapped 94 journeys with 420 sources. Replayed 19 focused tests with synthetic state and inspected 16 native frames for the summary timing change. Checked the first turn cutoff, the paused allowance, the identity of the local backup and the three choices in order. A missing action failed the map. An extra step with a new image or a removed action invalidated review. Adding a note did not.",
-    "fingerprint": "868106642973e2fbb1af956e411a70c03eb53ee546362d2ca99f06d279a93cf3"
+    "evidence": "Mapped 94 journeys and 420 sources at e0d3ae728989 with vlint 0.9.3. Checked the large text expectation against ComposerHistoryTests and matched the iPhone, session window and compact composer output names. Map version 2 and an action missing from step six failed validation. An added image or a missing action invalidated review. A new note left the review intact.",
+    "fingerprint": "2be15f04b060f6fbd9700904203045f7577b5ab85df7fa6cb9d370acdbe44813"
   },
   "mac.minimum": {
     "assessment": "supported",

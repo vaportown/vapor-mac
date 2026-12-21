@@ -257,6 +257,12 @@ final class ComposerHistoryTests: XCTestCase {
             }
             XCTAssertLessThanOrEqual(cancel.frame.maxX, send.frame.minX)
             if !nativeBurst { capture("ios-prompt-large-text", in: app) }
+            let hold = app.buttons["vapor.prompt.hold"]
+            XCTAssertEqual(hold.label, "Hold to dictate")
+            assertTapTarget(hold)
+            XCTAssertLessThanOrEqual(hold.frame.width, 320)
+            XCTAssertLessThanOrEqual(hold.frame.maxY, keyboard.frame.minY)
+            XCTAssertTrue(hold.isHittable)
         }
         // The software keyboard simulator can log typeKey without delivering a
         // key press. The accessory dispatches the editor's registered Escape
