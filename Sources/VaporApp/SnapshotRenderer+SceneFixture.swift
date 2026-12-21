@@ -70,6 +70,10 @@ extension SnapshotRenderer {
             store.state.hosts = [.init(hostId: "studio", name: "Studio", online: true, lastSeenSecs: now,
                                        projectCount: Set(rows.map(\.project)).count,
                                        activeTasks: rows.filter { $0.state.isActive }.count)]
+            store.state.accounts = [
+                AccountRecord(id: "codex:studio", label: "Studio", provider: .codex, hostId: "studio", readiness: .ready),
+                AccountRecord(id: "claude:studio", label: "Print", provider: .claude, hostId: "studio", readiness: .ready)
+            ]
             store.state.tasks = rows
             store.sessionsLoaded = true
             var marks = SessionMarks()
@@ -147,10 +151,22 @@ extension SnapshotRenderer {
                 ("route-book", "Export the bike loop", .exited, "Saved a printable map of the loop.")
             ]
             var rows = [press]
+            let mix = [
+                ("Master the live set", "Matching the encore to the first side."),
+                ("Find the missing verse", "Comparing the two rehearsal tapes."),
+                ("Cut a radio edit", "The station needs a three-minute mix."),
+                ("Sync the drum mics", "Checking the snare against the overheads."),
+                ("Restore the ocean tape", "Removing the wind from the pier recording."),
+                ("Tune the pump organ", "Measuring the lowest octave."),
+                ("Choose a cover take", "Lining up three versions of the coda."),
+                ("Press a test record", "Checking the gap before the final song.")
+            ]
             for index in 1..<count {
-                let (project, title, state, update) = jobs[(index - 1) % jobs.count]
+                let (project, title, state, headline) = jobs[(index - 1) % jobs.count]
                 let issue = (index - 1) / jobs.count
-                let name = issue == 0 ? title : "\(title) · \(issue + 1)"
+                let take = title == mix[0].0 && issue < mix.count ? mix[issue] : nil
+                let name = take?.0 ?? (issue == 0 ? title : "\(title) · \(issue + 1)")
+                let update = take?.1 ?? headline
                 let attention = state == .waiting
                     ? TaskAttention(kind: project == "bookshop" ? .permission : .question,
                                     message: update, sinceSecs: now - 95) : nil
@@ -170,7 +186,19 @@ extension SnapshotRenderer {
 private final class NoSceneNetwork: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func startLoading() { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)) }
+    override func startLoading() {
+        // Render a connected workspace with no Missions. Every request ends
+        // here, including the periodic refresh in the mounted display test.
+        guard let url = request.url, url.path == "/v1/missions", request.httpMethod == "GET",
+              let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil,
+                                             headerFields: ["Content-Type": "application/json"]) else {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(#"{"host":"studio","missions":[]}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
     override func stopLoading() {}
 }
 

@@ -141,6 +141,30 @@ final class SessionBindingTests: XCTestCase {
         }
     }
 
+    func testTwoLineDraftStaysEditableWithoutAuthorizingASend() async throws {
+        try await withPanel { bindings, _, _, host in
+            let card = try XCTUnwrap(bindings.card(row()))
+            XCTAssertTrue(bindings.select(card))
+            await bindings.refresh()
+            let original = try XCTUnwrap(bindings.reader())
+            let draft = "Keep the heron.\nSend a proof."
+            XCTAssertTrue(bindings.edit(original, text: draft))
+            let invalid = try XCTUnwrap(bindings.reader())
+            XCTAssertEqual(invalid.composer?.draft, draft)
+            XCTAssertEqual(invalid.composer?.note, "Keep the reply on one line.")
+            XCTAssertEqual(invalid.composer?.canSubmit, false)
+            XCTAssertFalse(bindings.submit(invalid))
+            XCTAssertTrue(bindings.edit(invalid, text: "Keep the heron. Send a proof."))
+            let corrected = try XCTUnwrap(bindings.reader())
+            XCTAssertEqual(corrected.composer?.canSubmit, true)
+            XCTAssertEqual(corrected.composer?.note, "")
+            XCTAssertEqual(corrected.composer?.epoch, invalid.composer?.epoch)
+            XCTAssertNotEqual(corrected.composer?.edit, invalid.composer?.edit)
+            XCTAssertFalse(bindings.submit(invalid))
+            XCTAssertEqual(host.calls, ["read"])
+        }
+    }
+
     func testSharedComposerInvalidatesExternalEditsAndKeepsOneUncertainSend() async throws {
         try await withPanel { bindings, store, _, host in
             let card = try XCTUnwrap(bindings.card(row()))

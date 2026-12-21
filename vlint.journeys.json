@@ -525,8 +525,8 @@
       "steps": [
         {"action": "Open the main window with 120 recent and running sessions.", "expect": "The pinned field guide appears beside the other projects. Only visible cards have drawing layers.", "image": "scene-sessions.png"},
         {"action": "Open the field guide proof.", "expect": "The opening question sits on the right, the answer on the left. The reply field is available below the conversation.", "image": "scene-reply.png"},
-        {"action": "Write a two-line reply and select heron while the agent revises the cover.", "expect": "The new answer appears in place. The same editor keeps focus, both lines and the selection without another input lookup.", "image": "scene-live.png"},
-        {"action": "Withdraw permission to reply as the person presses Reply.", "expect": "The editor retires, the earlier button stops working and the complete session record remains available. Nothing is sent.", "image": "scene-withdrawn.png"},
+        {"action": "Write a two-line reply and select heron while the agent revises the cover.", "expect": "Reply stays disabled with a one-line correction. The new answer appears in place. The same editor keeps focus, both lines and the selection without another input lookup.", "image": "scene-live.png"},
+        {"action": "Replace the line break with a space. Withdraw permission as the person presses Reply.", "expect": "The editor retires, the earlier button stops working and the complete session record remains available. Nothing is sent.", "image": "scene-withdrawn.png"},
         {"action": "Close the panel, restore access, reopen the same card and type a fresh reply.", "expect": "The new prompt accepts text. An action from the previous prompt cannot send it.", "image": "scene-reopened.png"},
         {"action": "Press Reply twice in succession.", "expect": "The conversation contains the new outgoing message. The simulated printer receives exactly one copy.", "image": "scene-submitted.png"}
       ],
