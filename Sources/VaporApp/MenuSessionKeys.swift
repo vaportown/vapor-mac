@@ -73,9 +73,13 @@ enum MenuSessionTarget: Equatable {
         guard store.isConnected, !store.browsingPromptHistory else { return }
         let rows = MenuSessionsView.sections(in: store)
         let current = Self.visible(closed ? rows.closed : rows.active, recentLimit: recentLimit)
-        guard current.contains(self) else { return }
-        switch self {
-        case .task(let target): store.openMainWindow(pane: .sessions, selecting: target.task.hostIdentity)
+        guard let selected = current.first(where: { $0 == self }) else { return }
+        switch selected {
+        case .task(let target):
+            // Selection follows the conversation through activity changes.
+            // Return requires the same unambiguous, live row as a click.
+            guard let task = MenuSessionOffer(target.task, in: store).current(in: store) else { return }
+            store.openMainWindow(pane: .sessions, selecting: task.hostIdentity)
         case .pending(let id): store.openMainWindow(selecting: id)
         }
     }
@@ -119,7 +123,9 @@ struct MenuSessionKeys: ViewModifier {
     private var targets: [MenuSessionTarget] { MenuSessionTarget.visible(rows, recentLimit: recentLimit) }
 
     func body(content: Content) -> some View {
-        content
+        let visit = store.menuToolVisit
+        let access = store.sessionApprovalRevision
+        return content
             .focusable(!rows.isEmpty)
             .focused($focused)
             .focusEffectDisabled()
@@ -132,11 +138,12 @@ struct MenuSessionKeys: ViewModifier {
                 if gained { selection = selection ?? targets.first }
                 else { selection = nil }
             }
-            .onChange(of: store.isPopoverOpen) { _, visible in
-                if !visible { selection = nil; focused = false }
-            }
+            // AppKit can close and reopen this panel in one SwiftUI update.
+            .onChange(of: visit) { _, _ in selection = nil; focused = false }
+            .onChange(of: access) { _, _ in selection = nil; focused = false }
             .onKeyPress { press in
                 guard focused, !menus.isMenuOpen,
+                      store.menuToolVisit == visit, store.sessionApprovalRevision == access,
                       press.modifiers.intersection([.command, .shift, .option, .control]).isEmpty,
                       (NSApp.keyWindow?.firstResponder as? NSTextView)?.isEditable != true else { return .ignored }
                 switch press.key {

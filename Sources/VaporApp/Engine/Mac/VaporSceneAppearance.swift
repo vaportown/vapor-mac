@@ -19,7 +19,8 @@ extension VaporSceneView {
             paper: VaporTheme.panelNSColor, card: NSColor(VaporTheme.calloutBg),
             field: NSColor(VaporTheme.fieldBg), selection: NSColor(VaporTheme.tabActiveBg),
             ink: VaporTheme.inkNSColor, muted: NSColor(VaporTheme.inkMuted),
-            accent: NSColor(VaporTheme.accent), accentInk: NSColor(VaporTheme.accentInk)
+            accent: NSColor(VaporTheme.accent), accentInk: NSColor(VaporTheme.accentInk),
+            activity: NSColor(VaporTheme.rexBlue), symbols: VaporFontRegistry.regularPostScriptName
         )
     }
 }

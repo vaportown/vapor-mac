@@ -153,6 +153,11 @@ public struct VaporMarkdownPreview: View {
     /// when shorter than the host limit. Only append an ellipsis for a known cut.
     public enum SourceEnd: Sendable { case complete, truncated, unverified }
 
+    /// Retained labels must defer the same titles to the rich, interactive renderer.
+    package static func literalTitle(_ source: String) -> String? {
+        MarkdownPreview.Input(source).plainText
+    }
+
     public enum Role: Sendable {
         case prose, title, heading
 
