@@ -58,9 +58,9 @@ struct ReaderScrollFixture {
     let replies: [SessionSummary]
     let store: PoolStore
 
-    init(linkedReply: Bool = false) throws {
+    init(linkedReply: Bool = false, firstCaption: String? = nil) throws {
         tasks = (0..<100).map { Self.row($0, "Reading files") }
-        replies = try Self.readerReplies(tasks[0], linked: linkedReply)
+        replies = try Self.readerReplies(tasks[0], linked: linkedReply, firstCaption: firstCaption)
         store = SnapshotRenderer.makeStore(nowSecs: Self.now, tasks: tasks)
     }
 
@@ -76,16 +76,18 @@ struct ReaderScrollFixture {
                           ])] : [:])
     }
 
-    private static func readerReplies(_ task: TaskRecord, linked: Bool) throws -> [SessionSummary] {
+    private static func readerReplies(_ task: TaskRecord, linked: Bool, firstCaption: String?) throws -> [SessionSummary] {
         let features = DaemonFeatures(version: "fixture",
             features: ["history-session-summaries-v2", "history-reply-excerpt-v1"], host: "studio")
         let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task], features: features, local: true))
         let trail = try XCTUnwrap(request.tasks.first?.trailID)
         let session = try XCTUnwrap(task.sessionId)
         let chapter = (1...8).map { step in
-            """
+            let address = "https://example.invalid/build/\(step)"
+            let link = step == 1 ? firstCaption.map { "[\($0)](\(address))" } ?? address : address
+            return """
             Checked build \(step) against the previous release on the test phone.
-            Opened https://example.invalid/build/\(step) and verified both controls.
+            Opened \(link) and verified both controls.
             Recorded each difference and checked the saved record after the device came back online.
             """
         }.joined(separator: "\n\n")

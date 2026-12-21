@@ -11,7 +11,8 @@ import XCTest
 
 /// One display tick owns both simulation and layer submission. The fixture,
 /// cadence and edit indices match ReaderDisplayPass. The conversation opens
-/// at the live end, so the outbound leg goes up. This pass draws URLs as text.
+/// at the live end, so the outbound leg goes up. A separate traversal after
+/// the timed moves presses each verified link through the native AX target.
 @MainActor
 final class VaporSceneDisplayPass: NSObject {
     private let scene: ReaderScrollFixture
@@ -42,6 +43,10 @@ final class VaporSceneDisplayPass: NSObject {
     private var edits = [Int]()
     private var chapter: VaporSceneLayer?
     private var selectedLayer: VaporSceneLayer?
+    private var chapterProjections: Set<UInt64> = []
+    private var replyProjections: Set<UInt64> = []
+    private var firstAction: VaporSceneElement?
+    private var reviewed: Set<String> = []
     private var tail: CGFloat = 0
     private var failure: Error?
 
@@ -69,10 +74,18 @@ final class VaporSceneDisplayPass: NSObject {
         window.contentView = view
         view.onInput = { [weak self] input in
             guard let self else { return }
-            if case .select(let card)? = self.engine.input(input) {
+            switch self.engine.input(input) {
+            case .select(let card)?:
                 guard self.bindings.select(card) else { return XCTFail("The live session card could not open") }
                 self.engine.select(card.id)
                 self.engine.show(self.bindings.reader())
+            case .review(let target)?:
+                guard let link = self.view.slots[target.id]?.node.link,
+                      self.bindings.permits(link.passage, target: target),
+                      let address = link.address else { return XCTFail("Retired link reached live dispatch") }
+                // Observe the requested disclosure. Never open an external destination.
+                self.reviewed.insert(address)
+            default: break
             }
         }
         view.onFrame = { [weak self] in self?.paint() }
@@ -93,7 +106,7 @@ final class VaporSceneDisplayPass: NSObject {
         if let frame = engine.draw(card: { id in
             guard let row = tasks[id] else { return nil }
             return bindings.decoratedCard(row, slots: slots, map: nil, activity: nil)
-        }, measure: view.measure) {
+        }, typeset: view.typeset, measure: view.measure) {
             view.apply(frame)
             bindings.trim(to: Set(engine.visible.keys))
         }
@@ -109,6 +122,8 @@ final class VaporSceneDisplayPass: NSObject {
         XCTAssertEqual(scene.store.summaries.summary(scene.tasks[0])?.replyExcerpt, row.replyExcerpt)
         let reader = try XCTUnwrap(engine.reader)
         XCTAssertTrue(reader.latest.contains("Passed step \(100 + index)."))
+        chapterProjections.insert(try XCTUnwrap(reader.chapterText?.revision))
+        replyProjections.insert(try XCTUnwrap(reader.responseText?.revision))
     }
 
     @objc private func tick(_ link: CADisplayLink) {
@@ -123,7 +138,9 @@ final class VaporSceneDisplayPass: NSObject {
     private func verifyReply(_ turn: Int) throws {
         let response = try XCTUnwrap(view.slots["response"])
         let text = try XCTUnwrap(response.element?.accessibilityValue() as? String)
-        XCTAssertEqual(text, engine.reader?.latest)
+        let passage = try XCTUnwrap(engine.reader?.responseText)
+        XCTAssertEqual(text, passage.text)
+        XCTAssertEqual(passage.copy(NSRange(location: 0, length: text.utf16.count)), engine.reader?.latest)
         XCTAssertTrue(text.contains("Passed step \(turn)."))
         let lines = try XCTUnwrap(response.clip.sublayers?.first?.sublayers?.compactMap { $0 as? CATextLayer })
         XCTAssertTrue(lines.contains { ($0.string as? NSAttributedString)?.string.contains("Passed step \(turn).") == true })
@@ -154,6 +171,7 @@ final class VaporSceneDisplayPass: NSObject {
             let current = try XCTUnwrap(view.slots["chapter"])
             if index == 2 {
                 try verifyReply(100)
+                firstAction = try XCTUnwrap(view.slots.values.first { $0.node.id.hasPrefix("response.link.") }?.element)
                 tail = current.node.rect.minY
                 chapter = current
                 selectedLayer = try XCTUnwrap(view.slots[key])
@@ -202,6 +220,23 @@ final class VaporSceneDisplayPass: NSObject {
         }
     }
 
+    private func checkLinks() throws {
+        for slot in view.slots.values where slot.node.role == .link {
+            let link = try XCTUnwrap(slot.node.link)
+            let address = try XCTUnwrap(link.address)
+            let target = try XCTUnwrap(slot.node.target)
+            let element = try XCTUnwrap(slot.element)
+            XCTAssertEqual(element.accessibilityRole(), .link)
+            XCTAssertFalse(link.fragments.isEmpty)
+            for rect in link.fragments {
+                XCTAssertEqual(view.scene?.hit(CGPoint(x: rect.midX, y: rect.midY)), target)
+            }
+            guard !reviewed.contains(address) else { continue }
+            XCTAssertTrue(element.accessibilityPerformPress())
+            XCTAssertTrue(reviewed.contains(address))
+        }
+    }
+
     fileprivate func receipt() throws -> [String: Any] {
         let count = cadence.framesPerPass
         let selectionCost = try XCTUnwrap(selectionCost)
@@ -228,19 +263,36 @@ final class VaporSceneDisplayPass: NSObject {
         view.onInput?(.scroll(location, -1_000_000))
         paint()
         let caption = try XCTUnwrap(view.slots["chapter"]?.element?.accessibilityValue() as? String)
-        XCTAssertEqual(caption, reader.chapter)
+        let projected = try XCTUnwrap(reader.chapterText)
+        XCTAssertEqual(caption, projected.text)
         XCTAssertTrue(caption.hasPrefix("Checked build 1"))
         XCTAssertNotNil(view.slots["prompt"])
+        XCTAssertTrue(reviewed.isEmpty)
+        XCTAssertEqual(chapterProjections.count, 1)
+        XCTAssertEqual(replyProjections.count, 17)
+        let expected = Set((1...8).map { "https://example.invalid/build/\($0)" } + ["https://example.invalid/status"])
+        for _ in 0..<24 {
+            try checkLinks()
+            if reviewed == expected { break }
+            view.onInput?(.scroll(location, 180))
+            paint()
+        }
+        XCTAssertEqual(reviewed, expected)
         view.onInput?(.scroll(location, 1_000_000))
         paint()
         try verifyReply(116)
+        let retired = try XCTUnwrap(firstAction)
+        let rejected = !retired.accessibilityPerformPress()
+        XCTAssertTrue(rejected)
         let idleHz = 1_000 * Double(ReaderDisplayPass.idleCount) / idle.intervals.reduce(0, +)
         let eligible = visible && cadence.hz == 120 && idleHz.rounded() == 120
         var result: [String: Any] = [
             "idleHz": idleHz, "deadlineStatus": eligible ? "estimate" : "unscored",
             "visibleThroughout": visible, "presentationMeasured": false,
             "requestedHz": cadence.hz, "targetHz": 120, "idleIntervalsMs": idle.intervals,
-            "rows": scene.tasks.count, "links": 0, "sourceLinks": urls, "firstWheelIndex": 2,
+            "rows": scene.tasks.count, "links": reviewed.count, "sourceLinks": urls, "firstWheelIndex": 2,
+            "chapterProjections": chapterProjections.count, "replyProjections": replyProjections.count,
+            "actionsVerified": reviewed.count, "staleActionRejected": rejected,
             "renderer": "retained", "origin": "tail", "chapterStartVerified": true, "latestReplyVerified": true,
             "measuredIntervalsMs": timings.intervals, "mainThreadMs": timings.mainThreadMs,
             "selectionCostMs": selectionCost, "replyCostMs": replyCosts,
@@ -305,6 +357,10 @@ final class VaporSceneDisplayPassTests: XCTestCase {
         XCTAssertEqual(result["visibleThroughout"] as? Bool, false)
         XCTAssertEqual(result["deadlineStatus"] as? String, "unscored")
         XCTAssertEqual(result["scrollPointsTraversed"] as? CGFloat, 720)
+        XCTAssertEqual(result["actionsVerified"] as? Int, 9)
+        XCTAssertEqual(result["staleActionRejected"] as? Bool, true)
+        XCTAssertEqual(result["chapterProjections"] as? Int, 1)
+        XCTAssertEqual(result["replyProjections"] as? Int, 17)
         XCTAssertTrue(JSONSerialization.isValidJSONObject(result))
         XCTAssertFalse(window.isVisible || window.isKeyWindow)
     }

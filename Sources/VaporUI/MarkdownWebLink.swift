@@ -151,6 +151,7 @@ struct MarkdownLinkActions: View {
     let link: MarkdownWebLink
     let dismiss: () -> Void
     var addressHeight: CGFloat? = nil
+    var isCurrent: (() -> Bool)? = nil
     var copy: (String) -> Void = { value in
         #if os(macOS)
         NSPasteboard.general.clearContents()
@@ -171,10 +172,17 @@ struct MarkdownLinkActions: View {
         }
     }
 
-    private var address: some View {
-        Text(verbatim: link.url.absoluteString)
-            .font(VaporFont.code(12)).textSelection(.enabled)
+    @ViewBuilder private var address: some View {
+        let value = Text(verbatim: link.url.absoluteString)
+            .font(VaporFont.code(12))
             .lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+        if isCurrent == nil {
+            value.textSelection(.enabled)
+        } else {
+            // Native Copy would bypass the live check before the next frame.
+            // A guarded review always copies through the buttons below.
+            value.textSelection(.disabled)
+        }
     }
 
     var body: some View {
@@ -190,11 +198,16 @@ struct MarkdownLinkActions: View {
                 address
             }
             #if os(macOS)
-            SavedLinkAction(url: link.url, dismiss: dismiss)
-                .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+            // A live scene can lose permission while a lookup is pending.
+            // Keep its review entirely local, even when the library is connected.
+            if isCurrent == nil {
+                SavedLinkAction(url: link.url, dismiss: dismiss)
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+            }
             #endif
             VaporActionRow {
                 Button(link.reference?.open ?? "Open link") {
+                    guard isCurrent?() != false else { dismiss(); return }
                     openURL(link.url)
                     dismiss()
                 }
@@ -217,6 +230,7 @@ struct MarkdownLinkActions: View {
 
     private func copyButton(_ label: String, value: String) -> some View {
         Button(copied == value ? "Copied" : label) {
+            guard isCurrent?() != false else { dismiss(); return }
             copy(value)
             copied = value
         }

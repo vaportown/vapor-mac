@@ -50,7 +50,7 @@ enum VaporScene {
     }
 
     enum Role: Equatable, Sendable {
-        case button, text, editor
+        case button, text, editor, link
     }
 
     enum Ornament: Equatable, Sendable {
@@ -75,8 +75,15 @@ enum VaporScene {
         var selected: Bool = false
         var enabled: Bool = true
         var ornament: Ornament?
+        var passage: Passage?
+        var link: WebTarget?
 
         var visibleRect: CGRect { rect.intersection(clip) }
+
+        func contains(_ point: CGPoint) -> Bool {
+            guard visibleRect.contains(point) else { return false }
+            return role != .link || link?.fragments.contains(where: { $0.contains(point) }) == true
+        }
 
         // The native input adapter addresses selections in UTF-16. Equivalent
         // Unicode spellings can have different lengths and selection offsets.
@@ -132,9 +139,9 @@ enum VaporScene {
         /// Disabled controls consume hits. Never send a click through to a
         /// different target behind a disabled button or the reader.
         func hit(_ point: CGPoint) -> Target? {
-            for node in nodes.reversed() where node.visibleRect.contains(point) {
+            for node in nodes.reversed() where node.contains(point) {
                 if node.style == .panel { return nil }
-                if node.role == .button || node.role == .editor {
+                if node.role == .button || node.role == .editor || node.role == .link {
                     return node.enabled ? node.target : nil
                 }
             }

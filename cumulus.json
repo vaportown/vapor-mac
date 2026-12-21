@@ -396,7 +396,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/edit-live-conversation/run", "equals": ["scripts/replay-home.sh"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/edit-live-conversation/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/edit-live-conversation/steps", "each": "/expect"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/edit-live-conversation/steps", "each": "/image", "equals": ["scene-sessions.png", "scene-reply.png", "scene-live.png", "scene-withdrawn.png", "scene-reopened.png", "scene-submitted.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/edit-live-conversation/steps", "each": "/image", "equals": ["scene-sessions.png", "scene-reply.png", "scene-review.png", "scene-live.png", "scene-withdrawn.png", "scene-reopened.png", "scene-submitted.png", "scene-review-compact.png"]},
         {"path": "Sources/VaporApp/SnapshotRenderer.swift", "line": "writtenPaths.append(contentsOf: try renderSessionScenes(to: dirURL))"},
         {"path": "Sources/VaporApp/SnapshotRenderer+Scene.swift"},
         {"path": "Sources/VaporApp/SnapshotRenderer+SceneFixture.swift"},

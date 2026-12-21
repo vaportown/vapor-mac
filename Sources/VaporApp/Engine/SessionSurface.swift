@@ -105,7 +105,7 @@ class SessionSurfaceDriver {
         let grid = self is SessionGridDriver
         let parent = meter?.begin(grid ? .gridBuild : .readerBuild)
 #endif
-        let frame = engine.draw(card: card, measure: view.measure) ?? engine.last
+        let frame = engine.draw(card: card, typeset: view.typeset, measure: view.measure) ?? engine.last
 #if DEBUG
         meter?.end(parent)
 #endif

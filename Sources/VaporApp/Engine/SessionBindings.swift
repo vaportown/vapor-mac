@@ -13,6 +13,7 @@ final class SessionBindings {
     private let model: MainWindowModel
     private static var serial: UInt64 = 0
     private var cards: [String: (visit: Visit, target: GridMenu.Target)] = [:]
+    private let passages = SessionPassages()
     private var previousSubmission: String?
     private var observed: TaskState?
     private var panel: Visit?
@@ -191,6 +192,7 @@ final class SessionBindings {
         }
         let visit = bind(current)
         guard !needsRecovery(current, visit) else {
+            passages.clear()
             field = nil
             return nil
         }
@@ -219,6 +221,7 @@ final class SessionBindings {
             result.latestLabel = "Last result"
             result.sourceLabel = "Last result"
         }
+        passages.update(&result, from: summary, in: store.summaries, next: next)
         if let editor = current.editor {
             if editor.sending != nil {
                 result.status = "Sending reply…"
@@ -353,7 +356,21 @@ final class SessionBindings {
         }
     }
 
+    /// Re-read through the live handoff path even when a pending display
+    /// callback has not yet retired the old paragraph or its disclosure.
+    func permits(_ passage: VaporScene.Passage, target: VaporScene.Target? = nil) -> Bool {
+        guard let panel else { return false }
+        if let target {
+            guard target.intent == .action("review"), target.edit == passage.revision,
+                  panel.epoch == target.epoch, panel.source.id == target.session else { return false }
+        }
+        guard let current = current(handoff: true), current.source == panel.source,
+              !needsRecovery(current, panel), store.canReadLocalChapters || !store.allowConnections else { return false }
+        return passages.permits(passage, owner: panel.epoch, summary: store.summaries.summary(current.task))
+    }
+
     private func retirePanel() {
+        passages.clear()
         panel = nil
         previousSubmission = nil
         observed = nil

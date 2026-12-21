@@ -893,7 +893,7 @@ final class DisplayScrollTests: XCTestCase {
         receipt["maximumDisplayHz"] = display.maximumFramesPerSecond
         receipt["requestedHz"] = cadence.hz
         receipt["readerVersion"] = 1
-        receipt["sceneVersion"] = 1
+        receipt["sceneVersion"] = 2
         receipt["gridRenderer"] = "compatibility"
         receipt["measuredIntervalsMs"] = samples
         receipt["mainThreadMs"] = probe.mainThreadMs

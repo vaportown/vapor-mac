@@ -76,7 +76,7 @@ def check_display(view, hz, name):
     require(view.get("deadlineStatus") == ("estimate" if estimate else "unscored"), f"{name} deadline status")
 
 
-def reader_passes(view, hz, n, retained=False):
+def reader_passes(view, hz, n, retained=0):
     check_display(view, hz, "reader")
     require(view.get("presentationMeasured") is False and "presentations" not in view, "visible reader")
     start = view.get("firstWheelIndex")
@@ -86,8 +86,13 @@ def reader_passes(view, hz, n, retained=False):
     if retained:
         require(view.get("renderer") == "retained" and view.get("origin") == "tail" and
                 view.get("chapterStartVerified") is True and view.get("latestReplyVerified") is True and
-                start == 2 and type(view.get("links")) is int and view["links"] == 0 and
-                view.get("sourceLinks") == 9, "retained reader content")
+                start == 2, "retained reader content")
+        counts = {"sourceLinks": 9, "links": 0}
+        if retained == 2:
+            counts.update(links=9, actionsVerified=9, chapterProjections=1, replyProjections=17)
+            require(view.get("staleActionRejected") is True, "retired link action")
+        require(all(type(view.get(key)) is int and view[key] == count for key, count in counts.items()),
+                "retained reader links and projections")
         frames = series(view, "frameCostMs", n + start)
         reflows = series(view, "layerReflows", n + start)
         require(all(type(x) is int for x in reflows), "retained text layout counts")
@@ -228,10 +233,10 @@ def passes(sample, hz):
         result.update(reader_passes(reader, hz, n))
     if (any(key in sample for key in ("sceneVersion", "sceneReader", "sceneWindow", "gridRenderer")) or
             isinstance(reader, dict) and "renderer" in reader):
-        require(type(sample.get("sceneVersion")) is int and sample["sceneVersion"] == 1 and
+        require(type(sample.get("sceneVersion")) is int and sample["sceneVersion"] in (1, 2) and
                 sample.get("gridRenderer") == "compatibility" and isinstance(reader, dict) and
                 reader.get("renderer") == "compatibility", "scene version and compatibility workload")
-        result.update(reader_passes(sample.get("sceneReader"), hz, n, retained=True))
+        result.update(reader_passes(sample.get("sceneReader"), hz, n, retained=sample["sceneVersion"]))
         result.update(window_passes(sample.get("sceneWindow"), hz))
     for key, label in MENUS:
         view = sample.get(key)
@@ -389,9 +394,12 @@ def scene_summary(groups):
     observed = "presentations" in runs[0]["sceneWindow"]
     require(all(("presentations" in run["sceneWindow"]) == observed for run in runs), "mixed presentation coverage")
     coverage = "Drawable outcomes follow." if observed else "Presentation was not measured."
+    require(all(run["sceneVersion"] == runs[0]["sceneVersion"] for run in runs), "mixed scene versions")
+    content = ("The reader retained one chapter through 17 replies. A separate pass after timing verified "
+               "nine interactive links and rejected an old action. " if runs[0]["sceneVersion"] == 2 else
+               "It renders nine URLs as plain text, while the compatibility reader waits for nine interactive links. ")
     lines = ["", "### Retained reader", "",
-             "The isolated reader starts at the latest reply. It renders nine URLs as plain text, "
-             "while the compatibility reader waits for nine interactive links. "
+             "The isolated reader starts at the latest reply. " + content +
              "Frame work includes applying the scene to layers. Reflows count text layouts during the wheel pass.",
              "", "| Process | Idle Hz | Select frame ms | Reply frame ms | Wheel frame p95 ms | "
              "Wheel reflows | Estimated misses at 120 Hz |", "|---|---:|---:|---:|---:|---:|---:|"]

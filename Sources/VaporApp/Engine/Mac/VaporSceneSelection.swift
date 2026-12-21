@@ -68,7 +68,11 @@ final class VaporSceneSelection {
     @discardableResult
     func copy(_ write: (String) -> Void) -> Bool {
         guard let value else { return false }
-        write(value)
+        if let passage = slot?.node.passage, let range = slot?.selectedRange {
+            write(passage.copy(range))
+        } else {
+            write(value)
+        }
         return true
     }
 }

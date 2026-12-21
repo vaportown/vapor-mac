@@ -42,6 +42,7 @@ final class VaporSceneLayer {
     private(set) var layout: VaporSceneText?
     private(set) var selectedRange: NSRange?
     private var highlight: CAShapeLayer?
+    private var linkFocus: CAShapeLayer?
     private(set) var artwork: VaporSceneArtwork?
     private(set) var node: VaporScene.Node
     private(set) var element: VaporSceneElement?
@@ -60,14 +61,14 @@ final class VaporSceneLayer {
     func update(_ next: VaporScene.Node, visible: CGRect, host: VaporSceneView, reading: VaporSceneReading?,
                 scale: CGFloat, force: Bool, focused: Bool) -> Bool {
         let theme = host.palette
-        let changedText = !node.text.utf8.elementsEqual(next.text.utf8)
+        let changedText = node.passage !== next.passage || !node.text.utf8.elementsEqual(next.text.utf8)
         var changedArt = node.ornament != next.ornament
         if case .avatar(let id, _, _, _) = node.ornament, case .avatar(let newID, _, _, _) = next.ornament {
             changedArt = changedArt || !id.utf8.elementsEqual(newID.utf8)
         }
         let redraw = force || node.rect.size != next.rect.size || changedArt || node.selected != next.selected
         let repaint = redraw || node.style != next.style || node.role != next.role
-            || node.enabled != next.enabled || showsFocus != focused
+            || node.enabled != next.enabled || showsFocus != focused || (focused && node.link != next.link)
         let reflow = force || node.style != next.style || node.role != next.role || node.rect.size != next.rect.size
             || node.maxLines != next.maxLines || changedText || changedArt
         let replaced = node.target != next.target || node.role != next.role || node.enabled != next.enabled || self.reading !== reading
@@ -98,8 +99,9 @@ final class VaporSceneLayer {
             for line in lines.values { line.removeFromSuperlayer() }
             lines.removeAll(keepingCapacity: true)
             layout = node.text.isEmpty || node.role == .editor ? nil :
-                VaporSceneText(node.text, style: node.style, width: node.rect.width,
-                               limit: node.maxLines, appearance: theme, chipInset: artwork?.chipInset)
+                host.prepared(node) ?? VaporSceneText(node.text, style: node.style, width: node.rect.width,
+                                                      limit: node.maxLines, appearance: theme,
+                                                      chipInset: artwork?.chipInset, passage: node.passage)
         }
         let local = visible.offsetBy(dx: -node.rect.minX, dy: -node.rect.minY)
         // Whole tiles translate as a unit. Only a moving clip edge can
@@ -137,9 +139,25 @@ final class VaporSceneLayer {
         let rounded = control || node.style == .requestBubble || node.style == .selectedCard || node.style == .card
         face.backgroundColor = artwork == nil ? fill.cgColor : nil
         face.cornerRadius = rounded ? 8 : 0
-        face.borderWidth = focused ? (node.style == .editor ? 1 : 2) : (control && artwork == nil ? 1 / scale : 0)
+        face.borderWidth = focused && node.link == nil
+            ? (node.style == .editor ? 1 : 2) : (control && artwork == nil ? 1 / scale : 0)
         face.borderColor = (focused ? theme.accent : theme.ink.withAlphaComponent(0.16)).cgColor
         face.opacity = node.enabled ? 1 : 0.52
+        if focused, let link = node.link {
+            // The union of a wrapped caption includes unrelated prose.
+            let path = CGMutablePath()
+            for piece in link.fragments {
+                path.addRect(piece.offsetBy(dx: -node.rect.minX, dy: -node.rect.minY))
+            }
+            let mark = linkFocus ?? CAShapeLayer()
+            mark.frame = face.bounds
+            mark.path = path
+            mark.fillColor = theme.accent.withAlphaComponent(0.16).cgColor
+            if linkFocus == nil { face.addSublayer(mark); linkFocus = mark }
+        } else if let linkFocus {
+            linkFocus.removeFromSuperlayer()
+            self.linkFocus = nil
+        }
     }
 
     func position(at point: CGPoint) -> Int? {
@@ -216,7 +234,8 @@ final class VaporSceneElement: NSAccessibilityElement {
         setAccessibilityElement(true)
         setAccessibilityParent(host)
         setAccessibilityIdentifier(node.identifier)
-        setAccessibilityRole(node.role == .text ? .staticText : .button)
+        setAccessibilityRole(node.role == .text ? .staticText : (node.role == .link ? .link : .button))
+        if node.role == .link { setAccessibilityHelp("Review the full address before opening") }
         setAccessibilityLabel(node.label.isEmpty ? node.text : node.label)
         setAccessibilityValue(node.role == .text ? node.text : nil)
         if node.role == .text { setAccessibilityNumberOfCharacters(node.text.utf16.count) }
@@ -234,6 +253,7 @@ final class VaporSceneElement: NSAccessibilityElement {
         setAccessibilityFocused(false)
         setAccessibilitySelected(false)
         setAccessibilityLabel(nil)
+        setAccessibilityHelp(nil)
         setAccessibilityValue(nil)
         setAccessibilityNumberOfCharacters(0)
         setAccessibilitySelectedText(nil)

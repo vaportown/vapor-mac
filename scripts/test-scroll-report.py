@@ -318,6 +318,44 @@ class ReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "duplicate presentation"):
             report([sample])
 
+    def with_live_links(self, hz=120):
+        sample = self.with_scenes(hz)
+        sample["sceneVersion"] = 2
+        sample["sceneReader"].update(links=9, actionsVerified=9, staleActionRejected=True,
+                                     chapterProjections=1, replyProjections=17)
+        return sample
+
+    def test_retained_reader_checks_nine_live_links_and_bounds_reprojection(self):
+        sample = self.with_live_links()
+        sample["freshProcess"] = copy.deepcopy(sample)
+        text = report([sample], require_pair=True)
+        self.assertIn("nine interactive links", text)
+        self.assertIn("17 replies", text)
+        self.assertNotIn("URLs as plain text", text)
+        self.assertEqual(report([self.with_live_links(60)]).count("| Unscored |"), 3)
+        invalid = (("links", 0), ("actionsVerified", 8), ("sourceLinks", 9.0),
+                   ("staleActionRejected", 1), ("chapterProjections", 2), ("chapterProjections", True),
+                   ("replyProjections", 16))
+        for key, value in invalid:
+            with self.subTest(key=key, value=value), self.assertRaises(ValueError):
+                sample = self.with_live_links()
+                sample["sceneReader"][key] = value
+                report([sample])
+            with self.subTest(missing=key), self.assertRaises(ValueError):
+                sample = self.with_live_links()
+                del sample["sceneReader"][key]
+                report([sample])
+
+    def test_mixed_retained_versions_are_never_pooled(self):
+        for runs in ([self.with_scenes(), self.with_live_links()],
+                     [dict(self.with_live_links(), freshProcess=self.with_scenes())]):
+            with self.assertRaisesRegex(ValueError, "mixed scene"):
+                report(runs)
+        sample = self.with_live_links()
+        sample["sceneVersion"] = 1
+        with self.assertRaises(ValueError):
+            report([sample])
+
     def test_each_scene_requires_its_own_idle_cadence_and_complete_pair(self):
         for sample in (self.with_scenes(60), self.with_scenes(120, idle=60)):
             text = report([sample], isolated_release=True)

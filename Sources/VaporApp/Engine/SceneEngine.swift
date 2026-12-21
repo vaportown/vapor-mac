@@ -10,6 +10,7 @@ extension VaporScene {
         case menu(Card, CGPoint)
         case close(Reader)
         case inspect(Reader)
+        case review(Target)
         case edit(Reader, String)
         case submit(Reader)
         case moveOutside(backwards: Bool)
@@ -239,6 +240,7 @@ extension VaporScene {
                 case .send: return submit()
                 case .close: return reader.map(Command.close)
                 case .inspect: return reader.map(Command.inspect)
+                case .action("review"): return .review(target)
                 case .action("menu"):
                     guard let key = target.session, let card = visible[key], let button = paint[target.id] else { return nil }
                     let area = button.visibleRect
@@ -277,6 +279,11 @@ extension VaporScene {
             case .send:
                 return reader?.id == target.session && reader?.composer?.epoch == target.epoch
                     && reader?.composer?.edit == target.edit
+            case .action("review"):
+                guard let reader, reader.id == target.session, reader.epoch == target.epoch,
+                      let link = drawn.link, link.passage.revision == target.edit,
+                      reader.contains(link.passage) else { return false }
+                return drawn.role == .link && link.address != nil && !link.fragments.isEmpty
             case .action("menu"):
                 guard let id = target.session else { return false }
                 return hovered == id && visible[id]?.epoch == target.epoch
@@ -328,7 +335,7 @@ extension VaporScene {
 
         /// The host supplies only visible rows. Editing the reply never
         /// resolves another card or traverses the list of sessions.
-        func draw(card: (ID) -> Card?, measure: Measure) -> Frame? {
+        func draw(card: (ID) -> Card?, typeset: SetPassage? = nil, measure: Measure) -> Frame? {
             guard needsFrame else { return nil }
             needsFrame = false
             if pendingReveal, let selected, let idx = index[selected], !layout.grid.isEmpty {
@@ -338,7 +345,7 @@ extension VaporScene {
             if gridDirty { buildGrid(card) }
             var next = gridNodes
             if let reader, !layout.reader.isEmpty {
-                document.place(reader, in: layout.reader, submitted: sent, measure: measure, into: &next)
+                document.place(reader, in: layout.reader, submitted: sent, typeset: typeset, measure: measure, into: &next)
             }
             let frame = frames.publish(next, size: layout.size, focus: focus, selection: selection, repaint: repaint)
             repaint = false

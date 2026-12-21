@@ -41,6 +41,12 @@ extension VaporScene {
         var outgoing: String = ""
         var speaker: String = ""
         var sourceLabel: String = ""
+        var chapterText: Passage?
+        var responseText: Passage?
+
+        func contains(_ passage: Passage) -> Bool {
+            chapterText === passage || responseText === passage
+        }
 
         func sameBytes(as other: Reader?) -> Bool {
             guard let other else { return false }

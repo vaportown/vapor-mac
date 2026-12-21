@@ -32,11 +32,20 @@ extension VaporScene {
     /// change destroys it immediately. Wheel ticks reuse the measured heights.
     struct Conversation {
         static let editorID = "composer.editor"
+        private struct Caption {
+            let id: ID
+            let index: Int
+            let label: String
+            let fragments: [CGRect]
+        }
+
         private struct Line {
             let text: String
             let width: CGFloat
             let style: Style
+            let passage: Passage?
             let height: CGFloat
+            let captions: [Caption]
         }
         private var lines: [ID: Line] = [:]
         private var offset: CGFloat = 0
@@ -51,20 +60,33 @@ extension VaporScene {
 
         mutating func clearMeasurements() { lines.removeAll(keepingCapacity: true) }
 
-        private mutating func measured(_ id: ID, _ text: String, _ style: Style, _ width: CGFloat,
+        @MainActor private mutating func measured(_ id: ID, _ text: String, _ style: Style, _ width: CGFloat,
+                                       passage: Passage? = nil, typeset: SetPassage? = nil,
                                        measure: Measure) -> CGFloat {
             if let known = lines[id], known.width == width, known.style == style,
-               known.text.utf8.elementsEqual(text.utf8) {
+               known.passage === passage, known.text.utf8.elementsEqual(text.utf8) {
                 return known.height
             }
-            let value = measure(text, style, width)
+            let set = passage.flatMap { typeset?($0, style, width) }
+            let value = set?.height ?? measure(text, style, width)
             let height = max(19, min(1_000_000, value.isFinite ? value.rounded(.up) : 19))
-            lines[id] = Line(text: text, width: width, style: style, height: height)
+            var captions: [Caption] = []
+            if let passage, let set {
+                let source = passage.text as NSString
+                for index in set.links.keys.sorted() where passage.runs.indices.contains(index) {
+                    let run = passage.runs[index]
+                    guard run.address != nil, let fragments = set.links[index] else { continue }
+                    captions.append(Caption(id: "\(id).link.\(passage.revision).\(index)", index: index,
+                                            label: source.substring(with: run.range), fragments: fragments))
+                }
+            }
+            lines[id] = Line(text: text, width: width, style: style, passage: passage,
+                             height: height, captions: captions)
             return height
         }
 
-        mutating func place(_ data: Reader, in area: CGRect, submitted: Bool,
-                            measure: Measure, into nodes: inout [Node]) {
+        @MainActor mutating func place(_ data: Reader, in area: CGRect, submitted: Bool,
+                            typeset: SetPassage? = nil, measure: Measure, into nodes: inout [Node]) {
             let x = area.minX
             let width = area.width
             let inset = min(18, width / 10)
@@ -167,7 +189,7 @@ extension VaporScene {
             // response once, even when both summaries use the same words.
             let labeled = data.hasWindowHeader && !data.speaker.isEmpty
             let hasAnswer = !data.latest.isEmpty
-            let chapter = data.chapter != data.latest ? data.chapter : ""
+            let chapter = data.chapter.utf8.elementsEqual(data.latest.utf8) ? "" : data.chapter
             let source = hasAnswer ? data.sourceLabel : "Summary"
             let speaker = source.isEmpty ? data.speaker : data.speaker + "  ·  " + source
             var messages: [(ID, String, Style, String)] = []
@@ -189,10 +211,12 @@ extension VaporScene {
             }
             for (id, value, style, label) in messages {
                 guard !value.isEmpty else { lines[id] = nil; continue }
-                let h = measured(id, value, style, body.width, measure: measure)
+                let passage = id == "chapter" ? data.chapterText : (id == "response" ? data.responseText : nil)
+                let text = passage?.text ?? value
+                let h = measured(id, text, style, body.width, passage: passage, typeset: typeset, measure: measure)
                 flow.append(.init(id: id, rect: .init(x: body.minX, y: y, width: body.width, height: h),
-                                  clip: body, style: style, text: value, maxLines: 0, role: .text,
-                                  label: label, identifier: "vapor.reader." + id))
+                                  clip: body, style: style, text: text, maxLines: 0, role: .text,
+                                  label: label, identifier: "vapor.reader." + id, passage: passage))
                 y += h + (id == "turn" || id == "speaker" ? 3 : 12)
             }
             if !data.outgoing.isEmpty {
@@ -216,7 +240,22 @@ extension VaporScene {
             offset = followsTail ? limit : min(offset, limit)
             for var node in flow {
                 node.rect.origin.y -= offset
-                if node.rect.intersects(body) { nodes.append(node) }
+                guard node.rect.intersects(body) else { continue }
+                nodes.append(node)
+                guard let passage = node.passage, let line = lines[node.id] else { continue }
+                for caption in line.captions {
+                    let visible = caption.fragments.compactMap { local -> CGRect? in
+                        let part = local.offsetBy(dx: node.rect.minX, dy: node.rect.minY).intersection(node.visibleRect)
+                        return part.isEmpty || part.isInfinite ? nil : part
+                    }
+                    guard !visible.isEmpty else { continue }
+                    let rect = visible.reduce(CGRect.null) { $0.union($1) }
+                    let target = Target(id: caption.id, epoch: data.epoch, intent: .action("review"),
+                                        edit: passage.revision, session: data.id)
+                    nodes.append(.init(id: caption.id, rect: rect, clip: node.clip, style: .label, role: .link,
+                                       label: caption.label, identifier: "vapor.markdown.link", target: target,
+                                       link: .init(passage: passage, run: caption.index, fragments: visible)))
+                }
             }
         }
     }

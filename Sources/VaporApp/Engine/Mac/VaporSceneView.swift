@@ -12,6 +12,8 @@ final class VaporSceneView: NSView {
     var onFrame: (() -> Void)?
     /// A compact list can tick all its row surfaces from the same display link.
     var enqueueFrame: ((VaporSceneView) -> Void)?
+    var permitsCopy: ((VaporScene.Passage) -> Bool)?
+    var cancelReview: (() -> Void)?
     var passesWheelToViewport = false
     var onHover: ((VaporScene.Target?) -> Void)? {
         didSet { updateTrackingAreas() }
@@ -23,7 +25,19 @@ final class VaporSceneView: NSView {
     var onCancelDrag: (() -> Void)?
     var makeArtwork: ((VaporScene.Ornament, CGSize, CGFloat, Bool) -> VaporSceneArtwork?)?
     var palette = VaporSceneAppearance() {
-        didSet { refresh() }
+        didSet {
+            // Keep the last measured ink and its hit regions together until
+            // the driver publishes the new font metrics in the next frame.
+            if scene?.nodes.contains(where: { $0.link != nil }) == true,
+               oldValue.reading != palette.reading || oldValue.interface != palette.interface ||
+               oldValue.source != palette.source {
+                cancelCapture()
+                cancelReview?()
+                requestFrame()
+            } else {
+                refresh()
+            }
+        }
     }
     let selection = VaporSceneSelection()
     private(set) var scene: VaporScene.Frame?
@@ -39,6 +53,8 @@ final class VaporSceneView: NSView {
     private var hoverRect: CGRect?
     private var pressed: VaporScene.Target?
     private var pressPoint = NSPoint.zero
+    private var pressedFragment: CGRect?
+    private(set) var activatedFragment: CGRect?
     private var dragging: VaporScene.Target?
     private var clock: CADisplayLink?
     private var latest: UInt64?
@@ -52,6 +68,9 @@ final class VaporSceneView: NSView {
     private var attemptedMetal = false
     private(set) var display: SceneMetalDisplay?
     var didPresent: (@MainActor (SceneMetalDisplay.Receipt) -> Void)?
+    // Keep at most one chapter and one response even if several updates
+    // affect only scrolled-out text and the engine skips publication.
+    private var typesetLines = [VaporScene.Style: (VaporScene.Passage, VaporSceneText)]()
 
     override var isFlipped: Bool { true }
     var isDecoration = false {
@@ -80,6 +99,25 @@ final class VaporSceneView: NSView {
     func measure(_ text: String, style: VaporScene.Style, width: CGFloat) -> CGFloat {
         guard width.isFinite, width > 0 else { return 0 }
         return VaporSceneText(text, style: style, width: width, limit: 0, appearance: palette).height
+    }
+
+    /// Share shaped lines between measurement and paint in this transaction.
+    /// Only the two conversation paragraphs can reach this path.
+    func typeset(_ passage: VaporScene.Passage, style: VaporScene.Style, width: CGFloat) -> VaporScene.Typeset {
+        var measured: VaporSceneText?
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            measured = VaporSceneText(passage.text, style: style, width: width, limit: 0,
+                                      appearance: palette, passage: passage)
+        }
+        guard let value = measured else { return .init(height: 0) }
+        if style == .label || style == .body || style == .context { typesetLines[style] = (passage, value) }
+        return value.geometry(for: passage)
+    }
+
+    func prepared(_ node: VaporScene.Node) -> VaporSceneText? {
+        guard let passage = node.passage, let entry = typesetLines[node.style],
+              entry.0 === passage, entry.1.width == node.rect.width else { return nil }
+        return entry.1
     }
 
     // A paused display link schedules no callbacks. Requests during a callback
@@ -217,7 +255,10 @@ final class VaporSceneView: NSView {
         frameRequested = false
         latest = nil
         rejected = nil
+        cancelReview?()
+        let hadReader = reading != nil
         reading = nil
+        typesetLines.removeAll()
         setAccessibilityCustomActions(nil)
         scene = nil
         selection.clear()
@@ -227,6 +268,7 @@ final class VaporSceneView: NSView {
         editor = nil
         slots.values.forEach { $0.retire() }
         slots.removeAll()
+        if hadReader { window?.invalidateCursorRects(for: self) }
         order.removeAll()
         setAccessibilityChildren([])
     }
@@ -245,6 +287,7 @@ final class VaporSceneView: NSView {
     // Every frame is complete. A skipped revision needs the full snapshot
     // because its predecessor's changed IDs may never have been presented.
     func apply(_ frame: VaporScene.Frame) {
+        defer { typesetLines.removeAll(keepingCapacity: true) }
         if rejected != nil, frame.revision == latest, let scene {
             rejected = nil
             present(scene, rebuild: false)
@@ -286,6 +329,7 @@ final class VaporSceneView: NSView {
         var input: VaporScene.Node?
         var editorIndex = 0
         var changedChildren = false
+        var movedLinks = false
         let panel = frame.nodes.first { $0.style == .panel && $0.target?.intent == .action("read") }
         let switched = reading?.target != panel?.target
         if switched {
@@ -306,6 +350,7 @@ final class VaporSceneView: NSView {
                 let focusChanged = priorFocus != frame.focus && (priorFocus == node.id || frame.focus == node.id)
                 let force = rebuild || old == nil
                 if force || switched && node.role == .text || frame.changed.contains(node.id) || focusChanged || slot.clip.frame != visible {
+                    if node.role == .link { movedLinks = true }
                     let element = slot.element
                     let readerText = node.role == .text && panel?.visibleRect.intersects(visible) == true
                     if slot.update(node, visible: visible, host: self, reading: readerText ? reading : nil, scale: scale,
@@ -323,7 +368,10 @@ final class VaporSceneView: NSView {
         if incoming != order {
             let visible = Set(incoming)
             if let id = selection.slot?.node.id, !visible.contains(id) { selection.clear() }
-            for key in order where !visible.contains(key) { slots.removeValue(forKey: key)?.retire() }
+            for key in order where !visible.contains(key) {
+                if slots[key]?.node.role == .link { movedLinks = true }
+                slots.removeValue(forKey: key)?.retire()
+            }
             order = incoming
             surface.sublayers = order.compactMap { slots[$0]?.clip }
             changedChildren = true
@@ -333,6 +381,11 @@ final class VaporSceneView: NSView {
         } else if let didPresent, let drawingAt {
             didPresent(.init(requested: drawingAt, drawn: CACurrentMediaTime(), displayed: 0,
                              target: 0, revision: frame.revision, outcome: .native))
+        }
+        if movedLinks {
+            window?.invalidateCursorRects(for: self)
+            if let pressedFragment, let pressed,
+               slots[pressed.id]?.node.link?.fragments.contains(pressedFragment) != true { cancelCapture() }
         }
         if let held = dragging ?? pressed, !isLive(held) { cancelCapture() }
         if let hoverTarget, !isLive(hoverTarget) || slots[hoverTarget.id]?.clip.frame != hoverRect { clearHover() }
@@ -369,13 +422,37 @@ final class VaporSceneView: NSView {
     }
 
     func press(_ element: VaporSceneElement, id: VaporScene.ID, target: VaporScene.Target) -> Bool {
-        guard window != nil, let slot = slots[id], slot.element === element, slot.node.role == .button,
+        guard window != nil, let slot = slots[id], slot.element === element,
+              slot.node.role == .button || slot.node.role == .link,
               slot.node.enabled, slot.node.target == target, let onInput else { return false }
-        let rect = slot.clip.frame
+        let rect = slot.node.role == .link ? linkFragment(in: slot) ?? .zero : slot.clip.frame
         let center = CGPoint(x: rect.midX, y: rect.midY)
-        guard acceptsScenePoint(center), scene?.hit(center) == target, acceptsAction(target) else { return false }
+        guard !rect.isEmpty, acceptsScenePoint(center), scene?.hit(center) == target,
+              acceptsAction(target) else { return false }
         onInput(.activate(target))
         return true
+    }
+
+    /// The accessibility action takes the first visible piece. A pointer
+    /// action belongs to the exact piece the person pressed, even after wrap.
+    func linkFragment(in slot: VaporSceneLayer, at point: CGPoint? = nil) -> CGRect? {
+        guard let link = slot.node.link, let target = slot.node.target, isLive(target) else { return nil }
+        let visible = visibleRect.intersection(bounds).intersection(slot.clip.frame)
+        for fragment in link.fragments {
+            let part = fragment.intersection(visible)
+            guard !part.isEmpty, point.map(part.contains) ?? true,
+                  scene?.hit(CGPoint(x: part.midX, y: part.midY)) == target else { continue }
+            return part
+        }
+        return nil
+    }
+
+    private func activateLink(_ target: VaporScene.Target, at point: CGPoint) {
+        guard acceptsScenePoint(point), let slot = slots[target.id],
+              let part = linkFragment(in: slot, at: point) else { return }
+        activatedFragment = part
+        defer { activatedFragment = nil }
+        onInput?(.activate(target))
     }
 
     private func acceptsAction(_ target: VaporScene.Target) -> Bool {
@@ -400,6 +477,7 @@ final class VaporSceneView: NSView {
     }
 
     @objc private func lostCapture(_ note: Notification) {
+        cancelReview?()
         clearHover()
         cancelCapture()
     }
@@ -443,7 +521,17 @@ final class VaporSceneView: NSView {
     override func mouseEntered(with event: NSEvent) { mouseMoved(with: event) }
     override func mouseExited(with event: NSEvent) { clearHover() }
 
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        guard reading != nil else { return }
+        for id in order {
+            guard let fragments = slots[id]?.node.link?.fragments else { continue }
+            for fragment in fragments { addCursorRect(fragment, cursor: .pointingHand) }
+        }
+    }
+
     private func cancelCapture() {
+        pressedFragment = nil
         selection.stop()
         pressed = nil
         if dragging != nil {
@@ -457,10 +545,17 @@ final class VaporSceneView: NSView {
         if event.modifierFlags.contains(.control) { rightMouseDown(with: event); return }
         let at = point(event)
         if acceptsScenePoint(at), let front = scene?.nodes.last(where: {
-            ($0.role != nil || $0.style == .panel) && $0.visibleRect.contains(at)
+            $0.role != .link && ($0.role != nil || $0.style == .panel) && $0.visibleRect.contains(at)
         }), front.role == .text, front.enabled, let layer = slots[front.id], layer.layout != nil {
             guard window?.makeFirstResponder(self) == true else { return }
             selection.begin(layer, at: at, count: event.clickCount, shift: event.modifierFlags.contains(.shift))
+            if event.clickCount == 1, event.modifierFlags.intersection([.shift, .option, .command]).isEmpty,
+               let target = scene?.hit(at), let link = slots[target.id]?.node.link,
+               link.passage === layer.node.passage, let fragment = link.fragments.first(where: { $0.contains(at) }) {
+                pressPoint = at
+                pressed = target
+                pressedFragment = fragment
+            }
             return
         }
         selection.clear()
@@ -477,7 +572,14 @@ final class VaporSceneView: NSView {
     // can keep a session identity alive after access is lost.
     override func mouseDragged(with event: NSEvent) {
         let at = point(event)
-        if selection.extending { selection.drag(to: at); return }
+        if selection.extending {
+            if let fragment = pressedFragment, fragment.contains(at),
+               hypot(at.x - pressPoint.x, at.y - pressPoint.y) <= 3 { return }
+            pressed = nil
+            pressedFragment = nil
+            selection.drag(to: at)
+            return
+        }
         if let source = pressed, case .select = source.intent {
             guard hypot(at.x - pressPoint.x, at.y - pressPoint.y) >= 4 else { return }
             pressed = nil
@@ -530,7 +632,18 @@ final class VaporSceneView: NSView {
     }
 
     override func mouseUp(with event: NSEvent) {
-        if selection.extending { selection.stop(); return }
+        if selection.extending {
+            let target = pressed, fragment = pressedFragment
+            cancelCapture()
+            let at = point(event)
+            guard let target, let fragment, fragment.contains(at), acceptsScenePoint(at),
+                  hypot(at.x - pressPoint.x, at.y - pressPoint.y) <= 3, scene?.hit(at) == target,
+                  let link = slots[target.id]?.node.link, link.passage === selection.slot?.node.passage,
+                  selection.slot?.selectedRange?.length == 0 else { return }
+            activateLink(target, at: at)
+            return
+        }
+        if pressedFragment != nil { cancelCapture(); return }
         if dragging != nil {
             let at = point(event)
             guard let destination = hover(at) else { cancelCapture(); return }
@@ -552,11 +665,16 @@ final class VaporSceneView: NSView {
     override func rightMouseDown(with event: NSEvent) {
         cancelCapture()
         let at = point(event)
+        if let target = scene?.hit(at), slots[target.id]?.node.role == .link {
+            activateLink(target, at: at)
+            return
+        }
         guard let target = contextTarget(at: at) else { return }
         onInput?(.context(target, at))
     }
 
     override func scrollWheel(with event: NSEvent) {
+        if pressedFragment != nil { cancelCapture() }
         clearHover()
         if passesWheelToViewport {
             if let enclosingScrollView { enclosingScrollView.scrollWheel(with: event) }
@@ -571,7 +689,10 @@ final class VaporSceneView: NSView {
 
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
-        if resigned { selection.clear() }
+        if resigned {
+            if pressedFragment != nil { cancelCapture() }
+            selection.clear()
+        }
         return resigned
     }
 
@@ -582,11 +703,20 @@ final class VaporSceneView: NSView {
 
     @objc func copy(_ sender: Any?) {
         guard window?.firstResponder === self else { return }
-        selection.copy { text in
+        copySelection { text in
             let board = NSPasteboard.general
             board.clearContents()
             board.setString(text, forType: .string)
         }
+    }
+
+    @discardableResult
+    func copySelection(_ write: (String) -> Void) -> Bool {
+        if let passage = selection.slot?.node.passage, permitsCopy?(passage) != true {
+            selection.clear()
+            return false
+        }
+        return selection.copy(write)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -601,10 +731,10 @@ final class VaporSceneView: NSView {
         return super.performKeyEquivalent(with: event)
     }
 
-    /// The window's grid shortcuts must not consume a focused button's key.
+    /// The window's grid shortcuts must leave focused controls and links alone.
     func handlesActivation(_ event: NSEvent) -> Bool {
         guard window?.firstResponder === self, let id = scene?.focus,
-              slots[id]?.node.role == .button,
+              let role = slots[id]?.node.role, role == .button || role == .link,
               event.modifierFlags.intersection([.shift, .control, .command, .option]).isEmpty else { return false }
         return event.keyCode == 36 || event.keyCode == 76 || event.keyCode == 49
     }
@@ -631,7 +761,7 @@ final class VaporSceneView: NSView {
             }
             return
         }
-        if event.keyCode == 53, selection.slot != nil { selection.clear(); return }
+        if event.keyCode == 53, selection.slot != nil { cancelCapture(); selection.clear(); return }
         if event.keyCode == 53, dragging != nil || pressed != nil { cancelCapture(); return }
         guard event.modifierFlags.intersection([.control, .command, .option]).isEmpty else {
             return super.keyDown(with: event)

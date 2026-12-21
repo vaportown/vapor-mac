@@ -95,9 +95,10 @@ extension SnapshotRenderer {
                 .environment(\.scenePhase, .inactive))
         }
 
-        func reply(_ turn: Int) throws {
+        func reply(_ turn: Int, withProof: Bool = false) throws {
             guard (0...1_000).contains(turn) else { throw URLError(.badServerResponse) }
             host.turn = turn
+            host.withProof = withProof
             store.summaries.update(store: store, force: true)
         }
 
@@ -213,6 +214,7 @@ private final class NoSceneAlerts: SessionNotificationDelivering {
 private final class PressHost {
     let subject: SessionApprovalSubject
     var turn = 0
+    var withProof = false
     var reads = 0
     var available = false
     var failRead = false
@@ -241,11 +243,14 @@ private final class PressHost {
         if let selection = request.tasks.first(where: { $0.taskID == subject.taskID }),
            let trail = selection.trailID, selection.sessionID == subject.sessionID {
             let number = turn + 3
+            let chapter = withProof
+                ? "We checked the **bird index** against the [printer’s proof](https://press.invalid/guide/cover#trim)."
+                : "We checked the page order and the bird index against the print layout."
             rows.append([
                 "task_id": subject.taskID, "session_id": subject.sessionID, "trail_session_id": trail,
                 "source": "supplied_digests",
                 "chapter": ["first_turn": 1, "last_turn": number, "title": "Field guide proof",
-                            "summary": "We checked the page order and the bird index against the print layout."],
+                            "summary": chapter],
                 "latest_turn": ["turn": number, "exchange_id": "proof-\(number)", "summary": latest]
             ])
         }

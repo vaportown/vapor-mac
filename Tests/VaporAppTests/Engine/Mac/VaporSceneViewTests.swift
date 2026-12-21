@@ -435,6 +435,223 @@ final class VaporSceneViewTests: XCTestCase {
         }
     }
 
+    func testWrappedLinkHitsOnlyPaintedFragmentsAndSelectionCopiesTheFullDestination() throws {
+        try render { view, window in
+            let prefix = "Check 📰 "
+            let label = "the new proof for the blue cover and each page of the illustrated field guide"
+            let text = prefix + label + "."
+            let address = "https://press.invalid/field-guide/cover#ink"
+            let run = NSRange(location: prefix.utf16.count, length: label.utf16.count)
+            let passage = VaporScene.Passage(revision: 12, text: text, runs: [
+                .init(range: run, strong: true, address: address)
+            ])
+            var reader = VaporScene.Reader(id: "proof", epoch: 7, title: "Proofs", latest: text)
+            reader.responseText = passage
+            let engine = VaporScene.Engine()
+            engine.resize(CGSize(width: 250, height: bounds.height), surface: .reader)
+            engine.show(reader)
+            let first = try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure))
+            view.apply(first)
+            let node = try XCTUnwrap(first.nodes.first { $0.role == .link })
+            let target = try XCTUnwrap(node.target)
+            let link = try XCTUnwrap(node.link)
+            let element = try XCTUnwrap(view.slots[node.id]?.element)
+            XCTAssertEqual(element.accessibilityRole(), .link)
+            XCTAssertEqual(element.accessibilityLabel(), label)
+            XCTAssertEqual(link.address, address)
+            XCTAssertGreaterThan(Set(link.fragments.map(\.minY)).count, 1)
+            for part in link.fragments {
+                XCTAssertTrue(node.clip.contains(part))
+                XCTAssertEqual(first.hit(CGPoint(x: part.midX, y: part.midY)), target)
+            }
+            let start = try XCTUnwrap(link.fragments.first)
+            let at = CGPoint(x: start.midX, y: start.midY)
+            let firstGutter = CGPoint(x: start.minX - 6, y: start.midY)
+            XCTAssertTrue(node.rect.contains(firstGutter))
+            XCTAssertNil(first.hit(firstGutter))
+            @MainActor func mouse(_ type: NSEvent.EventType, _ p: CGPoint) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.mouseEvent(with: type, location: view.convert(p, to: nil),
+                                                 modifierFlags: [], timestamp: 1, windowNumber: window.windowNumber,
+                                                 context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+            }
+            var events = [VaporScene.Input]()
+            view.onInput = { events.append($0) }
+            view.mouseDown(with: try mouse(.leftMouseDown, at))
+            view.mouseUp(with: try mouse(.leftMouseUp, at))
+            XCTAssertTrue(element.accessibilityPerformPress())
+            XCTAssertEqual(events, [.activate(target), .activate(target)])
+            XCTAssertNil(engine.input(.focus(target)))
+            XCTAssertEqual(engine.input(.key(.enter)), .review(target))
+            view.apply(try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure)))
+            for code: UInt16 in [36, 76, 49] {
+                let activation = try key(code)
+                XCTAssertTrue(view.handlesActivation(activation))
+                view.keyDown(with: activation)
+            }
+            XCTAssertEqual(events, Array(repeating: .activate(target), count: 5))
+            let end = try XCTUnwrap(link.fragments.last)
+            let endPoint = CGPoint(x: end.midX, y: end.midY)
+            view.onInput = { [weak view] event in
+                XCTAssertEqual(view?.activatedFragment, end)
+                events.append(event)
+            }
+            view.mouseDown(with: try mouse(.leftMouseDown, endPoint))
+            view.mouseUp(with: try mouse(.leftMouseUp, endPoint))
+            view.rightMouseDown(with: try mouse(.rightMouseDown, endPoint))
+            XCTAssertNil(view.activatedFragment)
+            XCTAssertEqual(events, Array(repeating: .activate(target), count: 7))
+            view.onInput = { events.append($0) }
+            events.removeAll()
+            view.mouseDown(with: try mouse(.leftMouseDown, at))
+            view.mouseDragged(with: try mouse(.leftMouseDragged, firstGutter))
+            view.mouseUp(with: try mouse(.leftMouseUp, at))
+            XCTAssertTrue(events.isEmpty)
+            let partial = try XCTUnwrap(view.selection.value)
+            XCTAssertFalse(partial.isEmpty)
+            view.permitsCopy = { $0 === passage }
+            XCTAssertTrue(view.copySelection { XCTAssertEqual($0, partial) })
+            view.selectAll(nil)
+            XCTAssertEqual(view.selection.value, text)
+            XCTAssertTrue(view.copySelection { XCTAssertEqual($0, prefix + address + ".") })
+            view.permitsCopy = nil
+            XCTAssertFalse(view.copySelection { _ in XCTFail("Missing access must deny a copy") })
+            view.mouseDown(with: try mouse(.leftMouseDown, at))
+            view.mouseUp(with: try mouse(.leftMouseUp, at))
+            events.removeAll()
+            view.selectAll(nil)
+            XCTAssertEqual(view.selection.value, text)
+            view.permitsCopy = { _ in false }
+            XCTAssertFalse(view.copySelection { _ in XCTFail("Private text left the retired visit") })
+            XCTAssertNil(view.selection.value)
+
+            view.mouseDown(with: try mouse(.leftMouseDown, at))
+            reader.responseText = .init(revision: 13, text: text, runs: [
+                .init(range: run, address: "https://press.invalid/next")
+            ])
+            engine.show(reader)
+            XCTAssertNil(engine.input(.activate(target)))
+            view.apply(try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure)))
+            view.mouseUp(with: try mouse(.leftMouseUp, at))
+            XCTAssertTrue(events.isEmpty)
+            XCTAssertFalse(element.accessibilityPerformPress())
+            XCTAssertNil(element.accessibilityLabel())
+            XCTAssertTrue(element.accessibilityFrame().isEmpty)
+            let replacement = try XCTUnwrap(view.slots.values.first { $0.node.role == .link })
+            XCTAssertEqual(replacement.node.label, label)
+            XCTAssertFalse(replacement.element === element)
+            XCTAssertEqual(replacement.node.link?.address, "https://press.invalid/next")
+            XCTAssertEqual(view.scene?.focus, nil)
+        }
+    }
+
+    // spec[verify session.summary.generated] spec[verify markdown.link.target-shown]
+    func testWindowUsesTheSameWrapForChapterAndResponseHitsAfterEachWidthChange() throws {
+        try render { view, window in
+            let chapter = "Check the printer’s proof before printing the blue cover and the illustrations."
+            let response = "Read the revised proof for the front and back cover, then send it to print."
+            let engine = VaporScene.Engine()
+            var reader = VaporScene.Reader(id: "book", epoch: 4, title: "Cover", chapter: chapter, latest: response,
+                                           latestLabel: "Latest reply", hasWindowHeader: true,
+                                           speaker: "Codex", sourceLabel: "Reply preview")
+            reader.chapterText = .init(revision: 5, text: chapter, runs: [
+                .init(range: (chapter as NSString).range(of: "printer’s proof before printing the blue cover"),
+                      strong: true, address: "https://press.invalid/prior")
+            ])
+            reader.responseText = .init(revision: 6, text: response, runs: [
+                .init(range: (response as NSString).range(of: "revised proof for the front and back cover"),
+                      address: "https://press.invalid/latest")
+            ])
+            engine.show(reader)
+            for width: CGFloat in [196, 320, 390, 560, 820, 320] {
+                let size = CGSize(width: width, height: 550)
+                window.setContentSize(size)
+                engine.resize(size, surface: .reader)
+                let frame = try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure))
+                view.apply(frame)
+                XCTAssertEqual(frame.nodes.filter { $0.role == .link }.count, 2)
+                XCTAssertEqual(frame.nodes.filter { $0.text == response }.map(\.id), ["response"])
+                let speaker = try XCTUnwrap(view.slots["speaker"]?.node)
+                XCTAssertNil(view.slots["turn"])
+                XCTAssertEqual(view.slots["chapter"]?.node.style, .context)
+                XCTAssertLessThan(try XCTUnwrap(view.slots["chapter"]?.node.rect.maxY), speaker.rect.minY)
+                XCTAssertLessThan(speaker.rect.maxY, try XCTUnwrap(view.slots["response"]?.node.rect.minY))
+                for id in ["chapter", "response"] {
+                    let paragraph = try XCTUnwrap(view.slots[id])
+                    let source = try XCTUnwrap(paragraph.node.passage)
+                    let measured = try XCTUnwrap(paragraph.layout).geometry(for: source)
+                    let link = try XCTUnwrap(frame.nodes.first { $0.link?.passage === source })
+                    let parts = try XCTUnwrap(measured.links[0]).map {
+                        $0.offsetBy(dx: paragraph.node.rect.minX, dy: paragraph.node.rect.minY)
+                    }
+                    XCTAssertEqual(link.link?.fragments, parts)
+                    if width == 196 { XCTAssertGreaterThan(Set(parts.map(\.minY)).count, 1) }
+                    for fragment in parts {
+                        XCTAssertEqual(frame.hit(.init(x: fragment.midX, y: fragment.midY)), link.target)
+                    }
+                    let ink = try XCTUnwrap(paragraph.clip.sublayers?.first?.sublayers?.compactMap { $0 as? CATextLayer })
+                    XCTAssertFalse(ink.isEmpty)
+                    XCTAssertTrue(ink.allSatisfy { $0.alignmentMode == .left && $0.truncationMode == .none })
+                    XCTAssertEqual(ink.sorted { $0.frame.minY < $1.frame.minY }.compactMap {
+                        ($0.string as? NSAttributedString)?.string
+                    }.joined(), source.text)
+                }
+            }
+        }
+    }
+
+    func testOneTypesetSurvivesScrollingAndClippingButNotNarrowingOrAChangedReply() throws {
+        try render { view, _ in
+            let text = String(repeating: "Here is the field guide.\n", count: 30) + "Blue cover"
+            let range = (text as NSString).range(of: "Blue cover")
+            let run = VaporScene.Passage.Run(range: range, address: "https://press.invalid/cover")
+            var reader = VaporScene.Reader(id: "proof", epoch: 7, title: "Proofs", latest: text)
+            reader.responseText = .init(revision: 4, text: text, runs: [run])
+            let engine = VaporScene.Engine()
+            engine.resize(bounds.size, surface: .reader)
+            engine.show(reader)
+            var layouts = 0
+            @MainActor func paint() throws {
+                let frame = try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: { passage, style, width in
+                    layouts += 1
+                    return view.typeset(passage, style: style, width: width)
+                }, measure: view.measure))
+                view.apply(frame)
+            }
+            try paint()
+            let link = try XCTUnwrap(view.slots.values.first { $0.node.role == .link }?.element)
+            let response = try XCTUnwrap(view.slots["response"])
+            var actions = 0
+            view.onInput = { _ in actions += 1 }
+            XCTAssertTrue(link.accessibilityPerformPress())
+            XCTAssertEqual(layouts, 1)
+            for step in [-160, -160, 160, 160] {
+                let hadHistory = view.slots["reader.inspect"] != nil
+                XCTAssertNil(engine.input(.scroll(.init(x: 50, y: 150), CGFloat(step))))
+                try paint()
+                XCTAssertEqual(layouts, 1)
+                XCTAssertTrue(view.slots["response"] === response)
+                // History leaves the clip on the first upward scroll. Its
+                // button label is the only text remounted on the way back.
+                let addedHistory = !hadHistory && view.slots["reader.inspect"] != nil
+                XCTAssertEqual(view.textLayouts, addedHistory ? 1 : 0)
+                XCTAssertFalse(link.accessibilityPerformPress())
+                if step < 0 { XCTAssertFalse(view.slots.values.contains { $0.node.role == .link }) }
+            }
+            XCTAssertEqual(actions, 1)
+            XCTAssertTrue(view.slots.values.contains { $0.node.role == .link })
+            engine.resize(CGSize(width: 218, height: bounds.height), surface: .reader)
+            try paint()
+            XCTAssertEqual(layouts, 2)
+            reader.responseText = .init(revision: 5, text: text, runs: [run])
+            engine.show(reader)
+            try paint()
+            XCTAssertEqual(layouts, 3)
+            engine.show(nil)
+            try paint()
+            XCTAssertFalse(view.slots.values.contains { $0.node.role == .link || $0.node.passage != nil })
+        }
+    }
+
     func testReadOnlySelectionFollowsTheClipAndExpiresOnCorrectionOrReaderReplacement() throws {
         try render { view, window in
             let address = VaporScene.Target(id: "reader", epoch: 5, intent: .action("read"), session: "one")

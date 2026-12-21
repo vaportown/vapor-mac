@@ -20,6 +20,8 @@ struct SessionScenePanel: View {
     @Environment(\.accessibilityEnabled) private var accessibility
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     @Environment(\.accessibilitySwitchControlEnabled) private var switchControl
+    @Environment(\.openURL) private var openURL
+    @Environment(VaporOverlayCoordinator.self) private var overlays: VaporOverlayCoordinator?
 
     var body: some View {
         if route == .conversation, !task.needsYou, !model.sessionsCovered, !model.compatibilityFixture,
@@ -27,6 +29,7 @@ struct SessionScenePanel: View {
             SessionSurface {
                 SessionReaderDriver(store: store, model: model)
             } update: { owner in
+                owner.links(overlays, openURL: openURL)
                 owner.show(task.hostIdentity) { destination in
                     guard model.panelSelection == task.hostIdentity else { return }
                     route = destination
@@ -59,6 +62,26 @@ final class SessionReaderDriver: SessionSurfaceDriver {
     private var read: Task<Void, Never>?
     private var dirty = true
     private var generation: UInt64 = 0
+    private weak var overlays: VaporOverlayCoordinator?
+    private var openURL: OpenURLAction?
+    private var review: SessionLinkReview?
+
+    func links(_ overlays: VaporOverlayCoordinator?, openURL: OpenURLAction) {
+        if self.overlays !== overlays { dismissReview() }
+        self.overlays = overlays
+        self.openURL = openURL
+    }
+
+    private func dismissReview() {
+        review?.dismiss()
+        review = nil
+    }
+
+    override func attach(_ view: VaporSceneView) {
+        super.attach(view)
+        view.permitsCopy = { [weak self] passage in self?.bindings.permits(passage) == true }
+        view.cancelReview = { [weak self] in self?.dismissReview() }
+    }
 
     func show(_ id: String, route: @escaping (SessionScenePanel.Route) -> Void) {
         guard session == nil || session == id else { return }
@@ -76,6 +99,11 @@ final class SessionReaderDriver: SessionSurfaceDriver {
     }
 
     override func detach() {
+        dismissReview()
+        overlays = nil
+        openURL = nil
+        view?.permitsCopy = nil
+        view?.cancelReview = nil
         generation &+= 1
         read?.cancel()
         read = nil
@@ -151,6 +179,7 @@ final class SessionReaderDriver: SessionSurfaceDriver {
         }
         engine.resize(view.bounds.size, surface: .reader)
         paint()
+        if review?.current == false { dismissReview() }
         if model.panelFocusRequest == .session(session), let window = view.window,
            window.makeFirstResponder(view) {
             model.panelFocusRequest = nil
@@ -158,11 +187,15 @@ final class SessionReaderDriver: SessionSurfaceDriver {
     }
 
     override func receive(_ event: VaporScene.Input) {
-        guard let view, route != nil else { return }
+        guard let view, route != nil, review?.intercepts(event) != true else { return }
         let command = engine.input(event)
         switch command {
         case .moveOutside(let backwards):
             view.moveOutside(backwards: backwards)
+        case .review(let target):
+            guard let overlays, let openURL, review?.current != true else { return }
+            dismissReview()
+            review = SessionLinkReview.present(target, in: view, bindings: bindings, overlays: overlays, open: openURL)
         case .edit(let reader, let text):
             if !bindings.edit(reader, text: text), case .draft(let target, _, _) = event {
                 view.rejectDraft(target)

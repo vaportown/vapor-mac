@@ -278,8 +278,9 @@ bunx --package "$vlint_package" vlint walk review-session-input
 # For edit-live-conversation, use macOS 14 or later with full Xcode and Metal.
 # Check the chapter above one labeled result, History, Reply inside the field, and the
 # correction below the prompt. The text and selection must survive a new answer.
-# Keep activation prohibited. Check the pinned proof, two-line draft, live update,
-# loss of access and one fresh reply. The clip and editor use synthetic data.
+# Keep activation prohibited. Review the full address for the printer’s proof,
+# withdraw the link, and confirm it closes. Check the two-line draft, loss of
+# access, and one fresh reply. Compare the review card at 1,210 and 390 points.
 # Display timing needs the dedicated Mac display runner. This walk only checks frames.
 
 # For mac-turn-image, use full Xcode on macOS. Check the offscreen review, cancellation and lost access at 320 and 480 points. Verify the first-page and first-frame disclosures at 320 points. Check the smaller preview requires fresh approval after exceeding 256 KiB. This replay runs without a phone or sign-in.

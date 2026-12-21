@@ -72,15 +72,18 @@ struct VaporSceneText {
     let centered: Bool
     private let chip: Bool
     private let single: Bool
+    private let linked: Bool
+    private static let addressKey = NSAttributedString.Key("town.vapor.scene.address")
     private let text: NSAttributedString
     private let lines: [NSRange]
     var height: CGFloat { CGFloat(lines.count) * step }
 
     init(_ string: String, style: VaporScene.Style, width: CGFloat, limit: Int,
-         appearance: VaporSceneAppearance, chipInset: CGFloat? = nil) {
+         appearance: VaporSceneAppearance, chipInset: CGFloat? = nil, passage: VaporScene.Passage? = nil) {
         let type = appearance.type(style)
         chip = chipInset != nil
         single = limit == 1
+        linked = passage?.runs.contains(where: { $0.address != nil }) == true
         step = chip ? 14 : type.step
         centered = style == .button || style == .primaryButton
         inset = chipInset ?? (centered ? 6 : 0)
@@ -92,7 +95,27 @@ struct VaporSceneText {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font, .foregroundColor: NSColor(cgColor: ink.cgColor) ?? ink
         ]
-        let text = NSAttributedString(string: string, attributes: attributes)
+        let text: NSAttributedString
+        if let passage, passage.text.utf8.elementsEqual(string.utf8) {
+            let rich = NSMutableAttributedString(string: string, attributes: attributes)
+            for (index, run) in passage.runs.enumerated() {
+                let base = run.code ? appearance.type(.editor).font : font
+                var traits: NSFontTraitMask = []
+                if run.strong { traits.insert(.boldFontMask) }
+                if run.emphasis { traits.insert(.italicFontMask) }
+                let face = traits.isEmpty ? base : NSFontManager.shared.convert(base, toHaveTrait: traits)
+                rich.addAttribute(.font, value: face, range: run.range)
+                if run.strike { rich.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: run.range) }
+                if run.address != nil {
+                    rich.addAttributes([Self.addressKey: index,
+                                        .foregroundColor: NSColor(cgColor: appearance.accent.cgColor) ?? appearance.accent,
+                                        .underlineStyle: NSUnderlineStyle.single.rawValue], range: run.range)
+                }
+            }
+            text = rich
+        } else {
+            text = NSAttributedString(string: string, attributes: attributes)
+        }
         self.text = text
         if text.length == 0 {
             lines = []
@@ -119,6 +142,45 @@ struct VaporSceneText {
             }
             lines = ranges
         }
+    }
+
+    /// Resolve each visible glyph run once, before scrolling. Using an
+    /// insertion point here would give the entire blank line end to a URL.
+    func geometry(for passage: VaporScene.Passage) -> VaporScene.Typeset {
+        var result = VaporScene.Typeset(height: height)
+        guard passage.runs.contains(where: { $0.address != nil }) else { return result }
+        for (row, span) in lines.enumerated() where span.length > 0 {
+            var hasLink = false
+            text.enumerateAttribute(Self.addressKey, in: span) { value, _, stop in
+                if value != nil { hasLink = true; stop.pointee = true }
+            }
+            guard hasLink else { continue }
+            let line = CTLineCreateWithAttributedString(text.attributedSubstring(from: span))
+            guard let runs = CTLineGetGlyphRuns(line) as? [CTRun] else { continue }
+            for glyphs in runs {
+                let attrs = CTRunGetAttributes(glyphs) as NSDictionary
+                guard let index = attrs[Self.addressKey.rawValue] as? Int,
+                      CTRunGetGlyphCount(glyphs) > 0 else { continue }
+                let count = CTRunGetGlyphCount(glyphs)
+                var positions = [CGPoint](repeating: .zero, count: count)
+                var advances = [CGSize](repeating: .zero, count: count)
+                CTRunGetPositions(glyphs, CFRange(location: 0, length: count), &positions)
+                CTRunGetAdvances(glyphs, CFRange(location: 0, length: count), &advances)
+                var left = width, right: CGFloat = 0
+                for i in 0..<count {
+                    let start = positions[i].x
+                    let end = start + advances[i].width
+                    left = min(left, start, end)
+                    right = max(right, start, end)
+                }
+                left = max(0, left)
+                right = min(right, width)
+                guard right > left else { continue }
+                result.links[index, default: []].append(.init(x: inset + left, y: CGFloat(row) * step,
+                                                               width: right - left, height: step))
+            }
+        }
+        return result
     }
 
     private func topInset(height: CGFloat, scale: CGFloat) -> CGFloat {
@@ -178,8 +240,11 @@ struct VaporSceneText {
             let line = CATextLayer()
             line.contentsScale = scale
             line.frame = CGRect(x: inset, y: top + CGFloat(index) * step, width: width, height: step)
-            line.truncationMode = chip ? .middle : .end
-            line.alignmentMode = centered ? .center : .natural
+            // Link geometry and selection use the shaped line at x = 0.
+            // A second alignment or truncation could move a caption to
+            // the opposite edge of a line with right-to-left text.
+            line.truncationMode = linked ? .none : (chip ? .middle : .end)
+            line.alignmentMode = linked ? .left : (centered ? .center : .natural)
             line.string = text.attributedSubstring(from: lines[index])
             parent.addSublayer(line)
             layers[index] = line

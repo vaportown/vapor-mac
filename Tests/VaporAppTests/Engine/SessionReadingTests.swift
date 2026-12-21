@@ -1,0 +1,212 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import AppKit
+import SwiftUI
+import VaporUI
+import XCTest
+@testable import VaporApp
+
+@MainActor
+final class SessionReadingTests: XCTestCase {
+    // spec[verify markdown.core.one] spec[verify markdown.source.utf8]
+    // spec[verify markdown.link.scheme-confirm] spec[verify markdown.budget.degrade]
+    func testOnlySupportedProseRunsCanRequestReview() throws {
+        let address = "https://press.invalid:8443/guide//cover?mark=%2F#trim"
+        let source = "📰 Check **Cafe\u{301}** against the [printer’s proof](\(address)).\n\n" +
+            "Compare \u{60}https://private.invalid\u{60} with https://press.invalid/ink."
+        let projected = try XCTUnwrap(ReaderMarkdown.read(source))
+        let labels = projected.filter { $0.address != nil }
+        XCTAssertEqual(labels.map(\.text), ["printer’s proof", "press.invalid/ink"])
+        XCTAssertEqual(labels.compactMap(\.address), [address, "https://press.invalid/ink"])
+        XCTAssertTrue(projected.contains { $0.code && $0.address == nil && $0.text.contains("private.invalid") })
+        XCTAssertTrue(projected.contains { $0.strong && $0.text.utf8.elementsEqual("Cafe\u{301}".utf8) })
+        XCTAssertTrue(projected.map(\.text).joined().contains("\n\n"))
+        for unsafe in ["[local](file:///Users/test/proof)", "custom://press.invalid",
+                       "https://person@press.invalid/page", "http://press.invalid:65536",
+                       "\u{60}https://press.invalid/code\u{60}", "    https://press.invalid/indented",
+                       "<a href=\"https://press.invalid/raw\">", "https://press.invalid/\u{202e}abc"] {
+            XCTAssertTrue(ReaderMarkdown.read(unsafe)?.compactMap(\.address).isEmpty ?? true)
+        }
+        XCTAssertNil(ReaderMarkdown.read("Just a plain reply."))
+        XCTAssertNil(ReaderMarkdown.read(address + String(repeating: "📰", count: 2_048)))
+        XCTAssertNil(ReaderMarkdown.read(String(repeating: "**heavy** plain ", count: 100)))
+    }
+
+    // spec[verify markdown.link.person-opens] spec[verify markdown.link.target-shown]
+    // spec[verify markdown.remote.no-fetch] spec[ref session.live.revocation]
+    func testReviewIsLocalAndBoundToOneDisplayedReplyEvenBeforeTheNextFrame() throws {
+        let app = NSApplication.shared
+        let previous = app.activationPolicy()
+        if previous != .prohibited { _ = app.setActivationPolicy(.prohibited) }
+        defer { if previous != .prohibited { _ = app.setActivationPolicy(previous) } }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected an offscreen test") }
+        let caption = "the complete list of differences between the test phone and the previous release on the desktop"
+        let fixture = try ReaderScrollFixture(linkedReply: true, firstCaption: caption)
+        let store = fixture.store
+        XCTAssertFalse(store.allowConnections)
+        store.isMainWindowOpen = true
+        defer { store.isMainWindowOpen = false }
+        let model = MainWindowModel(defaults: nil)
+        model.syncSelection(store)
+        let bindings = SessionBindings(store: store, model: model)
+        defer { bindings.detach() }
+        XCTAssertTrue(bindings.select(try XCTUnwrap(bindings.card(fixture.tasks[0]))))
+        let engine = VaporScene.Engine()
+        let box = CGRect(x: 0, y: 0, width: 320, height: 410)
+        let window = NSWindow(contentRect: box, styleMask: .borderless, backing: .buffered, defer: false)
+        let view = VaporSceneView(frame: box)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        let menus = VaporOverlayCoordinator()
+        menus.hostHandle.view = view
+        defer {
+            menus.dismiss()
+            view.reset()
+            XCTAssertFalse(window.isVisible || window.isKeyWindow)
+            window.close()
+        }
+        engine.resize(box.size, surface: .reader)
+        var opened = [URL]()
+        let open = OpenURLAction { url in opened.append(url); return .handled }
+        let url = try XCTUnwrap(URL(string: "https://example.invalid/status"))
+        func paint() throws {
+            engine.show(try XCTUnwrap(bindings.reader()))
+            view.apply(try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure)))
+        }
+        func review() throws -> SessionLinkReview {
+            let item = try XCTUnwrap(view.slots.values.first { $0.node.id.hasPrefix("response.link.") })
+            let target = try XCTUnwrap(item.node.target)
+            XCTAssertEqual(engine.input(.activate(target)), .review(target))
+            return try XCTUnwrap(SessionLinkReview.present(target, in: view, bindings: bindings,
+                                                           overlays: menus, open: open))
+        }
+        store.summaries.installFixture([fixture.replies[0]], store: store)
+        try paint()
+        let first = try review()
+        let earlier = first.action(open)
+        let chapter = try XCTUnwrap(engine.reader?.chapterText)
+        let reply = try XCTUnwrap(engine.reader?.responseText)
+        XCTAssertTrue(first.current)
+        XCTAssertEqual(menus.hoverCard?.interactive, true)
+        let editor = VaporScene.Target(id: "composer.editor", epoch: 47, intent: .edit)
+        let submit = VaporScene.Input.submit(editor)
+        XCTAssertFalse(first.intercepts(.draft(editor, "我", NSRange(location: 1, length: 0))))
+        XCTAssertTrue(first.intercepts(submit))
+        XCTAssertTrue(first.intercepts(.key(.enter)))
+        XCTAssertTrue(first.intercepts(.activate(.init(id: "composer.send", epoch: 47, intent: .send))))
+        earlier(try XCTUnwrap(URL(string: "https://other.invalid/")))
+        XCTAssertTrue(opened.isEmpty)
+        XCTAssertTrue(first.current)
+
+        // The next turn repeats the exact destination. There has been no
+        // refresh, frame, menu dismissal or intervening pointer movement.
+        store.summaries.installFixture([fixture.replies[1]], store: store)
+        XCTAssertFalse(first.current)
+        XCTAssertFalse(bindings.permits(reply))
+        XCTAssertTrue(bindings.permits(chapter))
+        earlier(url)
+        XCTAssertTrue(opened.isEmpty)
+        XCTAssertTrue(first.intercepts(submit))
+        XCTAssertTrue(first.intercepts(.key(.escape)))
+        XCTAssertNil(menus.hoverCard)
+        XCTAssertFalse(first.intercepts(submit))
+        try paint()
+        XCTAssertTrue(engine.reader?.chapterText === chapter)
+        XCTAssertFalse(engine.reader?.responseText === reply)
+        let second = try review()
+        let confirmed = second.action(open)
+        confirmed(url)
+        XCTAssertNil(menus.hoverCard)
+        confirmed(url)
+        XCTAssertEqual(opened, [url])
+
+        let scrolled = try review()
+        XCTAssertFalse(scrolled.intercepts(.scroll(.zero, 14)))
+        XCTAssertNil(menus.hoverCard)
+
+        // At the very top of the viewport only the last portion of the
+        // wrapped caption survives. Both AX and the menu must move with it.
+        let point = CGPoint(x: box.midX, y: box.midY)
+        _ = engine.input(.scroll(point, -100_000))
+        try paint()
+        let original = try XCTUnwrap(view.slots.values.first { $0.node.role == .link && $0.node.label == caption })
+        let target = try XCTUnwrap(original.node.target)
+        let parts = try XCTUnwrap(original.node.link?.fragments)
+        let clip = original.node.clip
+        let lastY = try XCTUnwrap(parts.map(\.minY).max())
+        let last = try XCTUnwrap(parts.first { $0.minY == lastY })
+        XCTAssertGreaterThan(Set(parts.map(\.minY)).count, 1)
+        XCTAssertLessThan(last.maxY, clip.maxY)
+        let delta = last.minY - clip.minY + floor(last.height / 2)
+        _ = engine.input(.scroll(point, delta))
+        try paint()
+        let surviving = try XCTUnwrap(view.slots[target.id])
+        let fragments = try XCTUnwrap(surviving.node.link?.fragments)
+        let expected = last.offsetBy(dx: 0, dy: -delta).intersection(clip)
+        XCTAssertFalse(expected.isEmpty)
+        XCTAssertLessThan(expected.height, last.height)
+        XCTAssertEqual(fragments.first, expected)
+        XCTAssertTrue(fragments.allSatisfy { $0.minY == clip.minY })
+        var reviewAtEdge: SessionLinkReview?
+        view.onInput = { [weak view] input in
+            guard let view, case let .review(live)? = engine.input(input) else { return XCTFail("Expected a live link") }
+            reviewAtEdge = SessionLinkReview.present(live, in: view, bindings: bindings, overlays: menus, open: open)
+        }
+        let edgeAction = try XCTUnwrap(surviving.element)
+        XCTAssertTrue(edgeAction.accessibilityPerformPress())
+        XCTAssertEqual(reviewAtEdge?.current, true)
+        XCTAssertEqual(menus.hoverCard?.anchorRect, expected)
+        _ = engine.input(.scroll(point, last.height))
+        try paint()
+        XCTAssertNil(view.slots[target.id])
+        XCTAssertFalse(edgeAction.accessibilityPerformPress())
+        XCTAssertEqual(reviewAtEdge?.current, false)
+        reviewAtEdge?.dismiss()
+        view.onInput = nil
+        _ = engine.input(.scroll(point, 100_000))
+        try paint()
+        XCTAssertEqual(opened, [url])
+
+        let removed = try review()
+        let held = removed.action(open)
+        store.summaries.installFixture([], store: store)
+        XCTAssertFalse(removed.current)
+        held(url)
+        removed.dismiss()
+        try paint()
+        XCTAssertFalse(view.slots.values.contains { $0.node.role == .link })
+        store.summaries.installFixture([fixture.replies[1]], store: store)
+        try paint()
+        let restored = try review()
+        held(url)
+        XCTAssertTrue(restored.current)
+        let oldOwner = restored.action(open)
+        // A withdrawal and a byte-identical republication can share a tick.
+        // The earlier review, selection, and target must remain retired.
+        let was = try XCTUnwrap(engine.reader?.responseText)
+        let expired = try XCTUnwrap(view.slots.values.first { $0.node.id.hasPrefix("response.link.") }?.element)
+        store.summaries.installFixture([], store: store)
+        store.summaries.installFixture([fixture.replies[1]], store: store)
+        XCTAssertFalse(restored.current)
+        XCTAssertFalse(bindings.permits(was))
+        oldOwner(url)
+        restored.dismiss()
+        try paint()
+        XCTAssertFalse(engine.reader?.responseText === was)
+        XCTAssertFalse(expired.accessibilityPerformPress())
+        let current = try review()
+        let currentOpen = current.action(open)
+        oldOwner(url)
+        XCTAssertTrue(current.current)
+        model.filter = "a different project"
+        XCTAssertFalse(current.current)
+        currentOpen(url)
+        bindings.detach()
+        view.reset()
+        earlier(url)
+        oldOwner(url)
+        currentOpen(url)
+        XCTAssertEqual(opened, [url])
+    }
+}

@@ -145,6 +145,14 @@ final class SessionSummaryCache {
     // Each row observes its own slot, including an empty one. A publication,
     // withdrawal, or preview expiry elsewhere must leave this row alone.
     @ObservationIgnored private var values: [String: SessionSummary] = [:]
+    // A row can be withdrawn and republished between display callbacks.
+    // Revoke any retired address synchronously, before publishing the row.
+    @ObservationIgnored private let readers = NSHashTable<SessionPassages>.weakObjects()
+
+    func trackPassages(_ passages: SessionPassages) {
+        readers.add(passages)
+    }
+
     private subscript(row id: String) -> SessionSummary? {
         access(keyPath: \.[row: id])
         return values[id]
@@ -153,7 +161,11 @@ final class SessionSummaryCache {
     private var rows: [String: SessionSummary] {
         get { values }
         set {
+            let readers = readers.allObjects
             for id in Set(values.keys).union(newValue.keys) where values[id] != newValue[id] {
+                for reader in readers where reader.taskID == id {
+                    reader.replacing(values[id], with: newValue[id])
+                }
                 withMutation(keyPath: \.[row: id]) { values[id] = newValue[id] }
             }
         }
