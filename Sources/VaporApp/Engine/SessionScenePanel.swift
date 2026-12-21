@@ -123,6 +123,9 @@ final class SessionReaderDriver: SessionSurfaceDriver {
         generation &+= 1
         let stamp = generation
         let (reader, key) = withObservationTracking {
+            // Return can target the conversation that is already open.
+            // A paused clock must wake even when the content is unchanged.
+            _ = model.panelFocusRequest
             let reader = project()
             return (reader, reader == nil ? nil : bindings.refreshKey())
         } onChange: { [weak self] in

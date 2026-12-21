@@ -345,6 +345,64 @@ final class SessionBindingTests: XCTestCase {
         }
     }
 
+    // spec[verify ui.focus.navigation]
+    func testReturnWakesAnIdleConversationWithoutTakingFocusBackOnTheNextFrame() async throws {
+        let app = NSApplication.shared
+        let previous = app.activationPolicy()
+        if previous != .prohibited { _ = app.setActivationPolicy(.prohibited) }
+        defer { if previous != .prohibited { _ = app.setActivationPolicy(previous) } }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected a hidden test") }
+        try await withPanel { bindings, store, model, host in
+            let id = row().hostIdentity
+            model.select(id, store: store)
+            let bounds = CGRect(x: 0, y: 0, width: 480, height: 400)
+            let window = NSWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let view = VaporSceneView(frame: bounds)
+            window.contentView = view
+            let driver = SessionReaderDriver(store: store, model: model, bindings: bindings)
+            defer {
+                XCTAssertFalse(window.isVisible || window.isKeyWindow)
+                driver.detach()
+                window.close()
+            }
+            driver.attach(view)
+            driver.show(id) { _ in XCTFail("Unexpected fallback") }
+            let input = store.sessionInputs.editor(try XCTUnwrap(store.inputMount(row())))
+            let ready = ContinuousClock.now + .seconds(3)
+            while input.timing == nil && ContinuousClock.now < ready {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            XCTAssertEqual(input.timing, .reply)
+            view.flushFrame()
+            let field = try XCTUnwrap(view.editor?.textView)
+            XCTAssertTrue(window.makeFirstResponder(field))
+            // Let the initial read and focus callbacks settle, then request
+            // focus directly without changing the selection or draft.
+            view.flushFrame()
+            await Task.yield()
+            view.flushFrame()
+            XCTAssertNil(model.panelFocusRequest)
+            XCTAssertFalse(view.frameRequested)
+            let revision = view.scene?.revision
+            model.panelFocusRequest = .session(id)
+            let limit = ContinuousClock.now + .seconds(2)
+            while model.panelFocusRequest != nil, ContinuousClock.now < limit {
+                try await Task.sleep(for: .milliseconds(5))
+                view.flushFrame()
+            }
+            XCTAssertNil(model.panelFocusRequest)
+            XCTAssertTrue(window.firstResponder === view)
+            XCTAssertEqual(view.scene?.revision, revision)
+            XCTAssertTrue(window.makeFirstResponder(field))
+            await Task.yield()
+            view.requestFrame()
+            view.flushFrame()
+            XCTAssertTrue(window.firstResponder === field)
+            XCTAssertEqual(host.calls, ["read"])
+        }
+    }
+
     func testARejectedOfferHandsOffToTheFullPanelWithoutRetrying() async throws {
         try await withPanel { bindings, store, model, host in
             model.select(row().hostIdentity, store: store)
