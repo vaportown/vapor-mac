@@ -599,6 +599,69 @@ final class VaporSceneViewTests: XCTestCase {
         }
     }
 
+    func testReadingFontAndLinkHitsChangeTogetherEvenWhenTheParagraphStaysOneLine() throws {
+        try render { view, window in
+            let caption = "iiiiiiiiiiiiiii"
+            let passage = VaporScene.Passage(revision: 5, text: caption, runs: [
+                .init(range: NSRange(location: 0, length: caption.utf16.count), address: "https://press.invalid/proof")
+            ])
+            var reader = VaporScene.Reader(id: "proof", epoch: 4, title: "Proof", latest: caption)
+            reader.responseText = passage
+            let engine = VaporScene.Engine()
+            engine.resize(bounds.size, surface: .reader)
+            engine.show(reader)
+            @MainActor func paint() throws -> VaporScene.Frame {
+                let next = try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure))
+                view.apply(next)
+                return next
+            }
+            @MainActor func paintedFont() throws -> NSFont {
+                let paragraph = try XCTUnwrap(view.slots["response"])
+                let layers = try XCTUnwrap(paragraph.clip.sublayers?.first?.sublayers?.compactMap { $0 as? CATextLayer })
+                XCTAssertEqual(layers.count, 1)
+                let line = try XCTUnwrap(layers.first)
+                XCTAssertEqual(line.contentsScale, window.backingScaleFactor)
+                let ink = try XCTUnwrap(line.string as? NSAttributedString)
+                XCTAssertEqual(ink.string, caption)
+                return try XCTUnwrap(ink.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)
+            }
+            let before = try paint()
+            let old = try XCTUnwrap(before.nodes.first { $0.role == .link })
+            let paragraph = try XCTUnwrap(view.slots["response"]?.node.rect)
+            let original = try paintedFont()
+            let wider = try XCTUnwrap(NSFont(name: "Menlo-Regular", size: original.pointSize))
+            view.palette.reading = wider.fontName
+            engine.appearanceChanged()
+            // A repeated frame, a second palette update and a display change
+            // must all leave the previous ink paired with its original target.
+            view.apply(before)
+            view.palette.accent = .systemBlue
+            view.viewDidChangeBackingProperties()
+            view.viewDidChangeEffectiveAppearance()
+            XCTAssertEqual(try paintedFont().fontName, original.fontName)
+            XCTAssertEqual(view.slots[old.id]?.node.rect, old.rect)
+            let after = try paint()
+            let current = try XCTUnwrap(view.slots[old.id]?.node)
+            XCTAssertEqual(after.revision, before.revision + 1)
+            XCTAssertEqual(view.slots["response"]?.node.rect, paragraph)
+            XCTAssertGreaterThan(current.rect.maxX, old.rect.maxX)
+            let point = CGPoint(x: (old.rect.maxX + current.rect.maxX) / 2, y: current.rect.midY)
+            XCTAssertNil(before.hit(point))
+            XCTAssertEqual(after.hit(point), current.target)
+            XCTAssertEqual(try paintedFont().fontName, wider.fontName)
+            let layout = try XCTUnwrap(view.slots["response"]?.layout)
+            let pieces = try XCTUnwrap(layout.geometry(for: passage).links[0])
+            XCTAssertEqual(current.link?.fragments, pieces.map { $0.offsetBy(dx: paragraph.minX, dy: paragraph.minY) })
+            view.viewDidChangeBackingProperties()
+            XCTAssertEqual(try paintedFont().fontName, wider.fontName)
+            view.palette.reading = nil
+            engine.appearanceChanged()
+            let restored = try paint()
+            XCTAssertNil(restored.hit(point))
+            XCTAssertEqual(try paintedFont().fontName, original.fontName)
+        }
+    }
+
     func testOneTypesetSurvivesScrollingAndClippingButNotNarrowingOrAChangedReply() throws {
         try render { view, _ in
             let text = String(repeating: "Here is the field guide.\n", count: 30) + "Blue cover"

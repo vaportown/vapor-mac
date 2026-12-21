@@ -24,13 +24,16 @@ final class VaporSceneView: NSView {
     var onExternalDrag: ((CGPoint, Bool) -> Bool)?
     var onCancelDrag: (() -> Void)?
     var makeArtwork: ((VaporScene.Ornament, CGSize, CGFloat, Bool) -> VaporSceneArtwork?)?
+    private var awaitingFontMetrics = false
     var palette = VaporSceneAppearance() {
         didSet {
-            // Keep the last measured ink and its hit regions together until
-            // the driver publishes the new font metrics in the next frame.
-            if scene?.nodes.contains(where: { $0.link != nil }) == true,
+            typesetLines.removeAll(keepingCapacity: true)
+            // A font change can wrap a clipped caption back into view.
+            // Keep its paragraph and hit regions together until layout.
+            if scene?.nodes.contains(where: { $0.passage != nil || $0.link != nil }) == true,
                oldValue.reading != palette.reading || oldValue.interface != palette.interface ||
                oldValue.source != palette.source {
+                awaitingFontMetrics = true
                 cancelCapture()
                 cancelReview?()
                 requestFrame()
@@ -239,6 +242,9 @@ final class VaporSceneView: NSView {
     }
 
     private func refresh() {
+        // Scale and color changes can arrive between font selection and
+        // layout. Never redraw the previous link positions with new glyphs.
+        guard !awaitingFontMetrics else { return }
         if let scene { present(scene, rebuild: true) }
     }
 
@@ -253,6 +259,7 @@ final class VaporSceneView: NSView {
         clock?.invalidate()
         clock = nil
         frameRequested = false
+        awaitingFontMetrics = false
         latest = nil
         rejected = nil
         cancelReview?()
@@ -288,7 +295,7 @@ final class VaporSceneView: NSView {
     // because its predecessor's changed IDs may never have been presented.
     func apply(_ frame: VaporScene.Frame) {
         defer { typesetLines.removeAll(keepingCapacity: true) }
-        if rejected != nil, frame.revision == latest, let scene {
+        if !awaitingFontMetrics, rejected != nil, frame.revision == latest, let scene {
             rejected = nil
             present(scene, rebuild: false)
             return
@@ -315,7 +322,11 @@ final class VaporSceneView: NSView {
         latest = frame.revision
         // A scrolling section can gain or lose visible height every step.
         // The node's own size controls wrapping. Update clips independently.
-        present(frame, rebuild: !consecutive)
+        // Changing a face can move a caption without changing the height
+        // or text of its paragraph. Replace the painted runs as well.
+        let rebuild = !consecutive || awaitingFontMetrics
+        awaitingFontMetrics = false
+        present(frame, rebuild: rebuild)
     }
 
     private func present(_ frame: VaporScene.Frame, rebuild: Bool) {
