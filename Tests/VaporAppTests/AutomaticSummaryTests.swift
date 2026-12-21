@@ -130,14 +130,44 @@ final class AutomaticSummaryTests: XCTestCase {
     func testSessionExplainsSourceAndRemainingAllowanceWithoutGuessingTurnState() throws {
         let decoder = JSONDecoder()
         let disabled = try decoder.decode(AutomaticSummaries.Policy.self, from: off)
-        XCTAssertTrue(disabled.guidance(for: .codex).contains("Off on this Mac"))
+        let notice = try XCTUnwrap(disabled.sourceNotice(for: .codex))
+        XCTAssertTrue(notice.contains("Off on this Mac"))
+        XCTAssertTrue(notice.contains("wait one second"))
+        XCTAssertNil(disabled.pauseNotice)
+        XCTAssertNil(disabled.firstTurnTip(for: nil))
         let onlyClaude = try decoder.decode(AutomaticSummaries.Policy.self, from: on)
-        XCTAssertTrue(onlyClaude.guidance(for: .codex).contains("Claude Code only"))
-        XCTAssertTrue(onlyClaude.guidance(for: .antigravity).contains("Antigravity"))
-        XCTAssertTrue(onlyClaude.guidance(for: .claude).contains("new conversations"))
+        XCTAssertTrue(try XCTUnwrap(onlyClaude.sourceNotice(for: .codex)).contains("Claude Code only"))
+        XCTAssertTrue(try XCTUnwrap(onlyClaude.sourceNotice(for: .antigravity)).contains("Antigravity"))
+        XCTAssertNil(onlyClaude.sourceNotice(for: .claude))
         let empty = AutomaticSummaries.Policy(enabled: true, source: "all", daily: 2_000_000,
                                               perTurn: 2_000_000, used: 1, since: 1)
-        XCTAssertTrue(empty.guidance(for: .codex).contains("Waiting for fuel"))
+        XCTAssertNil(empty.sourceNotice(for: .codex))
+        XCTAssertTrue(try XCTUnwrap(empty.pauseNotice).contains("Another turn needs more fuel"))
+    }
+
+    func testFirstTurnAdviceIsLimitedToEligibleIdleSources() throws {
+        let ready = AutomaticSummaries.Policy(enabled: true, source: "claude", daily: 2_000_000,
+                                              perTurn: 2_000_000, used: 0, since: 1,
+                                              reserved: 0, lastGenerated: 0, lastIssue: "")
+        XCTAssertEqual(ready.firstTurnTip(for: nil), ready.firstTurnTip(for: .claude))
+        XCTAssertTrue(try XCTUnwrap(ready.firstTurnTip(for: .claude)).contains("new Claude Code conversation"))
+        XCTAssertNil(ready.firstTurnTip(for: .codex))
+        XCTAssertNil(ready.firstTurnTip(for: .antigravity))
+        for issue in ["capacity", "model", "unavailable"] {
+            var waiting = ready
+            waiting.lastIssue = issue
+            XCTAssertNil(waiting.firstTurnTip(for: .claude))
+            XCTAssertNotNil(waiting.lastCheckNotice)
+        }
+        var active = ready
+        active.reserved = 1
+        XCTAssertNil(active.firstTurnTip(for: nil))
+        active.reserved = 0
+        active.lastGenerated = 10
+        XCTAssertNil(active.firstTurnTip(for: nil))
+        let invalidTime = AutomaticSummaries.Policy(enabled: true, source: "all", daily: 2_000_000,
+                                                    perTurn: 2_000_000, used: 0, since: .max)
+        XCTAssertFalse(invalidTime.valid)
     }
 
     func testReadingNeverOptsInAndWritesRequireAReviewedPolicy() async throws {

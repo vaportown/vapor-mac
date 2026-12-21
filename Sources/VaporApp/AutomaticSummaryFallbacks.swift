@@ -14,7 +14,7 @@ extension AutomaticSummaries {
             switch self {
             case .codex: "Codex · Terra"
             case .agy: "Antigravity · Hydrogen"
-            case .opencode: "OpenCode · Local Ollama"
+            case .opencode: "Local Ollama"
             }
         }
         var usesSubscription: Bool { self != .opencode }
@@ -56,7 +56,7 @@ private struct BackupNotice: View {
             Text("A cloud backup requires a verified personal subscription. Vapor estimates fuel first and records actual use. A turn over its limit pauses summaries until midnight UTC.")
         }
         if backups.contains(.opencode) {
-            Text("OpenCode uses a local Ollama model on this Mac. It never calls OpenRouter.")
+            Text("For the last backup, Vapor calls Ollama directly on this host without opening OpenCode or using OpenRouter.")
         }
     }
 }

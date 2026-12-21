@@ -478,13 +478,15 @@ enum SnapshotRenderer {
         }
         let form = AutomaticSummaryForm { arguments in
             guard arguments == ["history", "auto-summaries", "status"] else { throw CocoaError(.userCancelled) }
-            return Data(#"{"enabled":true,"source":"claude","daily_microfuel":20000000,"per_turn_microfuel":2000000,"used_microfuel":19000000,"since":1799222400}"#.utf8)
+            return Data(#"{"enabled":true,"source":"claude","daily_microfuel":20000000,"per_turn_microfuel":2000000,"used_microfuel":19000000,"since":1799222427}"#.utf8)
         }
         .padding(16)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(VaporTheme.panelBg)
         .environment(\.accessibilityEnabled, true)
         try renderPNG(view: form, to: allowance, size: CGSize(width: 394, height: 364)) { host in
+            let start = Date(timeIntervalSince1970: 1_799_222_427).formatted(date: .abbreviated, time: .standard)
+            _ = try element(in: host, text: "The first turn must start after \(start).")
             _ = try element(in: host, id: "vapor.summaries.edit", enabled: true)
             _ = try element(in: host, id: "vapor.settings.summaries.fuel")
             _ = try element(in: host, text: "Turn off summaries", enabled: true)
@@ -505,6 +507,8 @@ enum SnapshotRenderer {
             let toggle = try element(in: host, id: "vapor.session.summaries.setup")
             guard reads == 0, toggle.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
             _ = try element(in: host, text: "Send to Claude Sonnet", enabled: true)
+            _ = try element(in: host, text: "Off on this Mac. After turning summaries on, wait one second and start a new conversation.")
+            try rejectChapterText(["Summaries recommended", "Last summary on this Mac"], in: host)
             guard reads == 1 else { throw CocoaError(.userCancelled) }
         }
         return [before.path, after.path, staged.path, allowance.path, session.path]
@@ -548,7 +552,7 @@ enum SnapshotRenderer {
                     guard toggle.accessibilityPerformPress?() == true else { throw failure("Cannot select " + control) }
                 }
                 _ = try element(in: host, text: "Allow Sonnet and selected backups", enabled: true)
-                _ = try element(in: host, text: "OpenCode uses a local Ollama model on this Mac. It never calls OpenRouter.")
+                _ = try element(in: host, text: "For the last backup, Vapor calls Ollama directly on this host without opening OpenCode or using OpenRouter.")
             }
         }
         guard !wrote else { throw failure("Reviewing backups must never grant access") }
