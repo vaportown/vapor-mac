@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "On 925ef514, vlint 0.9.3 mapped 95 journeys, 446 files, 45 commands and 690 illustrated steps. The eight conversation and three menu captures remain on the Debug replay path. Both builds still flush the hidden scene. All 44 focused offscreen tests passed. The nested reader kept its accessibility element when the letters were hidden. The capture rejected that blank image and accepted the visible sentence. A missing action and an extra image reopened review, while a change to a note did not. Full app replay runs in Mac CI.",
-    "fingerprint": "8223dae8b7c0bade9784e12ba1691f8e01dadf620e796644b96c8a8e5762a7d5"
+    "evidence": "On 5de8a38b, vlint 0.9.3 mapped the eight conversation checkpoints. I traced the hidden window from the grid to the link review, withdrawal and fresh reply. Disabling accessibility hid Open link at both 390 and 1,210 points. An isolated SwiftUI run exposed the enabled button and full address at both widths with the Debug fixture selected. The ordinary, unrelated and mirrored readers kept the full record. The Release probe kept the full record for every accessible reader. Mac CI runs the complete app replay. These checks do not measure display presentation.",
+    "fingerprint": "c3b0660ed2294ed99a8f3af0aeac1ef80e9dbdc4a5fc2f5abc6faf4e6c7690fd"
   },
   "mac.minimum": {
     "assessment": "supported",
