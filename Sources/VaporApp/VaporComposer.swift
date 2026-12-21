@@ -129,7 +129,7 @@ enum ComposerAttachmentStore {
         guard includingText, let raw = pasteboard.string(forType: .string), !raw.isEmpty else {
             return result
         }
-        let text = normalizedLineEndings(raw)
+        let text = NSTextView.promptLineEndings(raw)
         guard ComposerPrompt.shouldCollapsePastedText(text) else {
             result.text = text
             return result
@@ -181,10 +181,6 @@ enum ComposerAttachmentStore {
                 && (types.contains(.html) || types.contains(.rtf) || types.contains(.rtfd))
             return !isText
         }
-    }
-
-    static func normalizedLineEndings(_ text: String) -> String {
-        text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
     }
 
     // MARK: Images
@@ -562,27 +558,7 @@ final class VaporComposerTextView: NSTextView {
         selectedTextAttributes = [.backgroundColor: accent.withAlphaComponent(0.34)]
         typingAttributes = [.font: font, .foregroundColor: ink]
 
-        isAutomaticQuoteSubstitutionEnabled = false
-        isAutomaticDashSubstitutionEnabled = false
-        isAutomaticTextReplacementEnabled = false
-        isAutomaticSpellingCorrectionEnabled = false
-        isContinuousSpellCheckingEnabled = false
-        isGrammarCheckingEnabled = false
-        isAutomaticLinkDetectionEnabled = false
-        isAutomaticDataDetectionEnabled = false
-        isAutomaticTextCompletionEnabled = false
-        smartInsertDeleteEnabled = false
-        displaysLinkToolTips = false
-        usesFindBar = false
-        isIncrementalSearchingEnabled = false
-        usesFontPanel = false
-        usesRuler = false
-        usesInspectorBar = false
-        allowsDocumentBackgroundColorChange = false
-        inlinePredictionType = .no
-        if #available(macOS 15.0, *) {
-            writingToolsBehavior = .none
-        }
+        configurePromptEditing()
 
         setAccessibilityIdentifier("vapor.dispatch.input")
         setAccessibilityLabel("Prompt")
@@ -627,26 +603,7 @@ final class VaporComposerTextView: NSTextView {
             if isEditable { onSubmit?() }
             return true
         }
-        guard flags == [.command] || flags == [.command, .shift] else { return false }
-        // `characters` follows layouts that switch to Latin letters while ⌘ is held.
-        let typed = event.characters.flatMap { $0.isEmpty ? nil : $0 } ?? event.charactersIgnoringModifiers
-        switch (typed?.lowercased(), flags.contains(.shift)) {
-        case ("v", false):
-            paste(nil)
-        case ("c", false):
-            copy(nil)
-        case ("x", false):
-            if isEditable { cut(nil) }
-        case ("a", false):
-            selectAll(nil)
-        case ("z", false):
-            if isEditable { undoManager?.undo() }
-        case ("z", true):
-            if isEditable { undoManager?.redo() }
-        default:
-            return false
-        }
-        return true
+        return handlePromptShortcut(event)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
@@ -746,7 +703,7 @@ final class VaporComposerTextView: NSTextView {
 
     func pasteTextOnly(from pasteboard: NSPasteboard) {
         guard isEditable, !hasMarkedText(), isTextOnly else { return }
-        if let text = pasteboard.string(forType: .string) { insertPlainText(text) }
+        if let text = pasteboard.string(forType: .string) { insertPromptText(text) }
         else { onNotice?("Paste text into this chat. Files and images stay out of the prompt.") }
     }
 
@@ -767,17 +724,11 @@ final class VaporComposerTextView: NSTextView {
             onAttach?(contents.attachments)
         }
         if let text = contents.text {
-            insertPlainText(text)
+            insertPromptText(text)
         }
         if let notice = contents.notices.first {
             onNotice?(notice)
         }
-    }
-
-    private func insertPlainText(_ text: String) {
-        guard isEditable, !hasMarkedText(), !text.isEmpty else { return }
-        // The text input entry point keeps undo, the delegate and caret scrolling in step.
-        insertText(ComposerAttachmentStore.normalizedLineEndings(text), replacementRange: selectedRange())
     }
 
     // MARK: Drag and drop

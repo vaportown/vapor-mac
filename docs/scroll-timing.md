@@ -32,10 +32,16 @@ Compare the synchronous selection, reply and wheel costs with the corresponding 
 
 After 12 warmup callbacks the runner records 24 idle intervals just before selection. **Estimated misses at 120 Hz** counts operations returning at or after the display link’s predicted target, including operations that started late. Runs are **Unscored** unless the display requested 120 Hz and the mean idle rate rounded to 120 Hz. You can still inspect every call and interval on a slower display. Only a presentation trace can confirm which frames reached the screen.
 
+**Retained reader** isolates the new renderer. It starts at the latest reply, moves up 360 points and back, then verifies the chapter start and latest text. Frame costs cover applying a requested frame to layers. Reflows count text layouts during scrolling. The nine URLs appear as plain text here. The compatibility reader above waits for nine active links, so their selection times cover different work.
+
+**Sessions window** clicks a card, waits for the reply editor, inserts three pieces of text and receives a synthetic update. It sends nothing. Compare the time until the editor mounts, Send becomes available and the new text reaches the reader. Then check the first move in each direction during 12 down and 12 back. **Clip lag** counts moves whose next callback saw a section still awaiting its viewport update. Each pass needs its own 120 Hz idle cadence for an estimate. An unscored run still shows delays. A callback cannot confirm when a frame reached the display.
+
 Run the continuity checks offscreen without starting a display measurement.
 
 ```sh
 bash scripts/check-apple.sh debug VaporAppTests.ReaderDisplayPassTests
+bash scripts/check-apple.sh debug VaporAppTests.VaporSceneDisplayPassTests
+bash scripts/check-apple.sh debug VaporAppTests.VaporSceneWindowPassTests
 bash scripts/check-apple.sh release VaporAppTests.ReaderDisplayPassTests
 VAPOR_READER_WORK=1 bash scripts/check-apple.sh debug VaporAppTests.SessionScrollWorkTests/testOffscreenReaderWork
 ```

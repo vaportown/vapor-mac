@@ -212,6 +212,47 @@ final class VaporSceneViewTests: XCTestCase {
         }
     }
 
+    func testReplyKeepsPlainTextEditingAndUndoWithNoWindowMenu() throws {
+        try render { view, window in
+            let target = VaporScene.Target(id: "input", epoch: 32, intent: .edit)
+            let field = VaporScene.Node(id: target.id, rect: CGRect(x: 24, y: 145, width: 366, height: 76),
+                                        clip: bounds, style: .editor, role: .editor, label: "Reply",
+                                        identifier: "vapor.session.input.editor", target: target)
+            view.apply(frame(1, [field], focus: field.id))
+            let editor = try XCTUnwrap(view.editor?.textView)
+            XCTAssertTrue(window.firstResponder === editor)
+            XCTAssertEqual(editor.inlinePredictionType, .no)
+            if #available(macOS 15.0, *) { XCTAssertEqual(editor.writingToolsBehavior, .none) }
+            XCTAssertEqual(editor.acceptableDragTypes, [.string])
+            XCTAssertEqual(editor.readablePasteboardTypes, [.string])
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            board.setString("Cafe\u{301}\r\n/command\rlast", forType: .string)
+            XCTAssertFalse(editor.readSelection(from: board, type: .rtf))
+            XCTAssertNil(editor.menu(for: try key(0)))
+            XCTAssertTrue(editor.readSelection(from: board, type: .string))
+            let draft = "Cafe\u{301}\n/command\nlast"
+            XCTAssertTrue(editor.string.utf8.elementsEqual(draft.utf8))
+
+            func command(_ letter: String, shift: Bool = false) throws -> NSEvent {
+                try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero,
+                    modifierFlags: shift ? [.command, .shift] : .command,
+                    timestamp: 0, windowNumber: 0, context: nil, characters: letter,
+                    charactersIgnoringModifiers: letter, isARepeat: false, keyCode: letter == "a" ? 0 : 6))
+            }
+            XCTAssertTrue(editor.performKeyEquivalent(with: try command("a")))
+            XCTAssertEqual(editor.selectedRange(), NSRange(location: 0, length: draft.utf16.count))
+            XCTAssertTrue(editor.performKeyEquivalent(with: try command("z")))
+            XCTAssertEqual(editor.string, "")
+            editor.keyDown(with: try command("Z", shift: true))
+            XCTAssertTrue(editor.string.utf8.elementsEqual(draft.utf8))
+            editor.isEditable = false
+            XCTAssertFalse(editor.readSelection(from: board, type: .string))
+            editor.keyDown(with: try command("z"))
+            XCTAssertEqual(editor.string, draft)
+        }
+    }
+
     func testMarkedTextSurvivesAFrameAndOnlyCommitsToItsOwnReply() throws {
         try render { view, window in
             let box = CGRect(x: 24, y: 145, width: 366, height: 76)
@@ -226,6 +267,11 @@ final class VaporSceneViewTests: XCTestCase {
             let replacement = NSRange(location: NSNotFound, length: 0)
             editor.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0), replacementRange: replacement)
             XCTAssertTrue(editor.hasMarkedText())
+            let board = NSPasteboard.withUniqueName()
+            defer { board.releaseGlobally() }
+            board.setString("stay out", forType: .string)
+            XCTAssertFalse(editor.readSelection(from: board, type: .string))
+            XCTAssertFalse(editor.handlePromptShortcut(try key(36, flags: .command)))
             view.apply(frame(2, [field, card()], changed: ["one"], focus: field.id))
             XCTAssertTrue(editor.hasMarkedText())
             XCTAssertEqual(editor.string, "に")

@@ -42,12 +42,8 @@ final class VaporSceneEditor: NSView, NSTextViewDelegate {
         textView.drawsBackground = false
         textView.focusRingType = .none
         textView.allowsUndo = true
-        textView.isAutomaticQuoteSubstitutionEnabled = false
-        textView.isAutomaticDashSubstitutionEnabled = false
-        textView.isAutomaticSpellingCorrectionEnabled = false
-        textView.isAutomaticTextReplacementEnabled = false
-        textView.isAutomaticTextCompletionEnabled = false
-        textView.isAutomaticLinkDetectionEnabled = false
+        textView.configurePromptEditing()
+        textView.registerForDraggedTypes(textView.acceptableDragTypes)
         textView.isHorizontallyResizable = false
         textView.isVerticallyResizable = true
         textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -223,24 +219,42 @@ final class VaporSceneField: NSTextView {
 
     override func rightMouseDown(with event: NSEvent) { client?.context(event) }
 
+    override func menu(for event: NSEvent) -> NSMenu? { nil }
+
+    override var readablePasteboardTypes: [NSPasteboard.PasteboardType] { [.string] }
+    override var acceptableDragTypes: [NSPasteboard.PasteboardType] { [.string] }
+
+    override func paste(_ sender: Any?) { _ = readSelection(from: .general, type: .string) }
+    override func pasteAsPlainText(_ sender: Any?) { paste(sender) }
+    override func pasteAsRichText(_ sender: Any?) { paste(sender) }
+
+    override func readSelection(from pasteboard: NSPasteboard, type: NSPasteboard.PasteboardType) -> Bool {
+        guard type == .string, isEditable, !inputInFlight, !hasMarkedText(),
+              let text = pasteboard.string(forType: .string), !text.isEmpty else { return false }
+        insertPromptText(text)
+        return true
+    }
+
     private func sendReturn(_ event: NSEvent) -> Bool {
         guard event.keyCode == 36 || event.keyCode == 76, !hasMarkedText(), !inputInFlight else { return false }
         let flags = event.modifierFlags.intersection([.command, .shift, .control, .option])
         guard flags.isEmpty || flags == .command else { return false }
-        if !event.isARepeat { client?.submit() }
+        if isEditable, !event.isARepeat { client?.submit() }
         return true
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        if window?.firstResponder === self, event.modifierFlags.contains(.command), sendReturn(event) { return true }
+        if window?.firstResponder === self, !inputInFlight, event.modifierFlags.contains(.command),
+           sendReturn(event) || handlePromptShortcut(event) { return true }
         return super.performKeyEquivalent(with: event)
     }
 
     override func keyDown(with event: NSEvent) {
         if sendReturn(event) { return }
+        if window?.firstResponder === self, !inputInFlight, handlePromptShortcut(event) { return }
         if !hasMarkedText(), event.modifierFlags.intersection([.command, .control, .option]).isEmpty {
             switch event.keyCode {
-            case 36, 76: insertNewline(nil); return
+            case 36, 76: if isEditable { insertNewline(nil) }; return
             case 53: client?.key(.escape); return
             case 48: client?.key(event.modifierFlags.contains(.shift) ? .backTab : .tab); return
             default: break
