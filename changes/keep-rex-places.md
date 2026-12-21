@@ -1,1 +1,0 @@
-- Sessions keep their places when a project changes or a Mac reconnects. With a compatible host, moving a card in Projects can move its pane and the neighbors it crossed. Starting a Mission leaves your Rex layout alone.

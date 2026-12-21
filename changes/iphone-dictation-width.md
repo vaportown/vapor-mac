@@ -1,1 +1,0 @@
-- On iPhone, the dictation button makes room for the full instruction when you use Larger Text.

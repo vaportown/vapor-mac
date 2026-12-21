@@ -1,1 +1,0 @@
-- When you answer a request on another device, the Mac replaces your open review with the recorded answer as soon as it hears from the host. For timed requests, the Mac hides Send answer at the deadline while it waits for the host’s result.
