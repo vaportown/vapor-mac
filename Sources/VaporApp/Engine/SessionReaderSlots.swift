@@ -36,13 +36,15 @@ struct SessionReaderSlots: ViewModifier {
     func slot(_ id: VaporSlotId, in projection: VaporSessionSlotProjection) -> VaporSessionSlot<EmptyView>? {
         let node = projection.node(id, task: task)
         guard node != .defaultSlot else { return nil }
+        let revision = projection.actionRevision(id, task: task)
         let visit = store.windowToolVisit
         let connection = store.connectionGeneration
         let access = store.sessionApprovalRevision
         let handle = SessionActions.slotHandler(for: task, store: store)
         return VaporSessionSlot(id, task: task, onAction: { action in
             guard current, visit == store.windowToolVisit, connection == store.connectionGeneration,
-                  access == store.sessionApprovalRevision, projection.node(id, task: task) == node else { return }
+                  access == store.sessionApprovalRevision, projection.actionRevision(id, task: task) == revision,
+                  projection.node(id, task: task) == node else { return }
             handle(action)
         })
     }

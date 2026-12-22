@@ -11,11 +11,12 @@ import XCTest
 
 @MainActor
 final class SessionReaderSlotsTests: XCTestCase {
-    private func reply(for task: TaskRecord, card: String?) async -> VaporSessionSlotProjection {
+    private func reply(for task: TaskRecord, card: String?,
+                       footer: (id: String, label: String) = ("session.copy_prompt", "Copy request")) async -> VaporSessionSlotProjection {
         await VaporSessionSlotProjection.resolve(tasks: [task], hostId: task.hostId, remote: true,
                                                  runtime: VaporAppCoreBridge()) { _, _, _ in
             var nodes = [VaporSlotId.sessionDetailFooter.rawValue: JSONValue.object([
-                "kind": .string("action_button"), "id": .string("session.copy_prompt"), "label": .string("Copy request")
+                "kind": .string("action_button"), "id": .string(footer.id), "label": .string(footer.label)
             ])]
             if let card {
                 nodes[VaporSlotId.sessionDetailBodyCards.rawValue] = .object([
@@ -49,10 +50,13 @@ final class SessionReaderSlotsTests: XCTestCase {
         let live = publication.presented(request)
         XCTAssertNil(reader.slot(.sessionDetailBodyCards, in: live))
 
-        let first = await reply(for: task, card: "View proof")
-        let second = await reply(for: task, card: "View revised proof")
+        // Exercise both actions through the synthetic window, without using the clipboard.
+        let first = await reply(for: task, card: "View proof", footer: ("session.open", "View request"))
+        let second = await reply(for: task, card: "View revised proof", footer: ("session.open", "View request"))
         publication.publish(first, ticket: ticket)
         let original = try XCTUnwrap(reader.slot(.sessionDetailBodyCards, in: live)?.action)
+        let footer = try XCTUnwrap(reader.slot(.sessionDetailFooter, in: live)?.action)
+        publication.publish(first, ticket: ticket)
         original("session.open")
         XCTAssertEqual(opened, [task.hostIdentity])
 
@@ -64,11 +68,36 @@ final class SessionReaderSlotsTests: XCTestCase {
         replacement("session.open")
         XCTAssertEqual(opened, [task.hostIdentity, task.hostIdentity])
 
+        // Even an identical restoration cannot revive the first card.
+        // The footer remained present through both card changes.
+        publication.publish(first, ticket: ticket)
+        original("session.open")
+        XCTAssertEqual(opened.count, 2)
+        footer("session.open")
+        XCTAssertEqual(opened.count, 3)
+
+        let restored = try XCTUnwrap(reader.slot(.sessionDetailBodyCards, in: live)?.action)
+        publication.publish(.init(), ticket: ticket)
+        XCTAssertNil(reader.slot(.sessionDetailBodyCards, in: live))
+        XCTAssertNil(reader.slot(.sessionDetailFooter, in: live))
+        publication.publish(first, ticket: ticket)
+        restored("session.open")
+        footer("session.open")
+        XCTAssertEqual(opened.count, 3)
+        let freshCard = try XCTUnwrap(reader.slot(.sessionDetailBodyCards, in: live)?.action)
+        let freshFooter = try XCTUnwrap(reader.slot(.sessionDetailFooter, in: live)?.action)
+        freshCard("session.open")
+        freshFooter("session.open")
+        XCTAssertEqual(opened, Array(repeating: task.hostIdentity, count: 5))
+
         _ = publication.begin(publication.request(request.input, grants: 1))
         publication.publish(second, ticket: ticket)
         XCTAssertNil(reader.slot(.sessionDetailBodyCards, in: live))
+        XCTAssertNil(reader.slot(.sessionDetailFooter, in: live))
         replacement("session.open")
-        XCTAssertEqual(opened, [task.hostIdentity, task.hostIdentity])
+        freshCard("session.open")
+        freshFooter("session.open")
+        XCTAssertEqual(opened, Array(repeating: task.hostIdentity, count: 5))
     }
 
     // spec[verify plugin.region.compose-data] spec[verify session.timeline.composer]
@@ -110,14 +139,15 @@ final class SessionReaderSlotsTests: XCTestCase {
             XCTAssertFalse(window.isVisible || window.isKeyWindow)
             window.close()
         }
-        @MainActor func wait(_ condition: (VaporSceneView) -> Bool) async throws -> VaporSceneView {
+        @MainActor func wait(for state: String = "its expected size and input state",
+                             _ condition: (VaporSceneView) -> Bool) async throws -> VaporSceneView {
             let deadline = ContinuousClock.now + .seconds(3)
             repeat {
                 host.layoutSubtreeIfNeeded()
                 if let view = SnapshotRenderer.flushScenes(in: host).first, condition(view) { return view }
                 try await Task.sleep(for: .milliseconds(10))
             } while ContinuousClock.now < deadline
-            throw SnapshotRenderer.failure("The reader did not reach its expected size and input state")
+            throw SnapshotRenderer.failure("The reader did not reach " + state)
         }
         let reader = try await wait { $0.editor != nil && $0.bounds.height == box.height && fixture.reads > 0 }
         @MainActor func capture(_ name: String) throws {
@@ -153,16 +183,32 @@ final class SessionReaderSlotsTests: XCTestCase {
         }
         checkEditor()
 
+        @MainActor func expectControls(_ labels: [String]) async throws {
+            // The scroll document delivers its new height on the main actor.
+            // Yield between checks so the second row can grow into view.
+            _ = try await wait(for: labels.joined(separator: " and ")) { _ in
+                labels.allSatisfy { label in
+                    (try? SnapshotRenderer.element(in: host, text: label, inScroll: true,
+                                                   enabled: true, timeout: .zero)) != nil
+                }
+            }
+        }
+        @MainActor func checkNoControls() {
+            for label in ["View proof", "Copy request"] {
+                XCTAssertNil(try? SnapshotRenderer.element(in: host, text: label, timeout: .zero), label)
+            }
+        }
+
         let footer = await reply(for: task, card: nil)
         let both = await reply(for: task, card: "View proof")
         publication.publish(footer, ticket: ticket)
-        _ = try SnapshotRenderer.element(in: host, text: "Copy request", inScroll: true, enabled: true)
+        try await expectControls(["Copy request"])
+        XCTAssertNil(try? SnapshotRenderer.element(in: host, text: "View proof", timeout: .zero))
         XCTAssertLessThan(reader.bounds.height, box.height)
         try capture("reader-footer")
         checkEditor()
         publication.publish(both, ticket: ticket)
-        _ = try SnapshotRenderer.element(in: host, text: "View proof", inScroll: true, enabled: true)
-        _ = try SnapshotRenderer.element(in: host, text: "Copy request", inScroll: true, enabled: true)
+        try await expectControls(["View proof", "Copy request"])
         try capture("reader-card")
         checkEditor()
 
@@ -170,16 +216,18 @@ final class SessionReaderSlotsTests: XCTestCase {
         // space for another control. Enlarging it restores both controls.
         window.setContentSize(CGSize(width: box.width, height: 240))
         _ = try await wait { $0.bounds.height == 240 }
+        checkNoControls()
         try capture("reader-short")
         checkEditor()
         window.setContentSize(box.size)
-        _ = try SnapshotRenderer.element(in: host, text: "View proof", inScroll: true, enabled: true)
+        try await expectControls(["View proof", "Copy request"])
         checkEditor()
 
         // A changed grant withdraws both controls before a new host reply.
         _ = publication.begin(publication.request(request.input, grants: 1))
         publication.publish(both, ticket: ticket)
         _ = try await wait { $0.bounds.height == box.height }
+        checkNoControls()
         XCTAssertEqual(projection.node(.sessionDetailFooter, task: task), .defaultSlot)
         XCTAssertEqual(projection.node(.sessionDetailBodyCards, task: task), .defaultSlot)
         try capture("reader-revoked")
