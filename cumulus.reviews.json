@@ -146,8 +146,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-22",
-    "evidence": "I checked extension, review and relaunch captures from simulator artifact 17515470811 on cef48194. Save stages the link, Add to draft is offered with the original writing still intact and the new prompt shows the same writing and exactly one link after reopening. The preceding job 157378466625 stalled between measuring a window coordinate and pressing it. The new test uses one press on the current, enabled New session button while the editor is absent. It retains the original deadlines, exact destination and draft checks, microphone notice and duplicate protection. All 11 targeted checks passed and both Swift files parsed. The updated simulator journey runs in CI.",
-    "fingerprint": "619887cb968b45cbf5856845203ae3e6c827413146138308d62e1f2dd1d9c231"
+    "evidence": "The three captures in artifact 17515470811 on cef48194 show review before adding and the exact original draft with one link after relaunch. The app and extension paths are unchanged. In job 157417597819 the sheet was still blank when Save was due. The new fixture spends only unused sheet time on a read of that same foreground sheet. It cannot select the activity a third time. All six clock cases, 12 focused checks and the Swift parse passed. The same draft, save, cancel and duplicate assertions remain in the simulator journey for CI.",
+    "fingerprint": "b3e9728e79b7c0e36b6c7623d3ae6add19117224eb614e7321b66f79ee107a27"
   },
   "shortcut.notation": {
     "assessment": "supported",

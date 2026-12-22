@@ -1581,6 +1581,28 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(restored.count("waitForExistence("), 1)
         self.assertNotRegex(restored, r"\.(?:tap|press|launch)\(|\b(?:while|repeat|openComposer|pressConfirmedButton)\b")
 
+    def test_blank_share_extension_uses_only_time_left_after_the_sheet_and_no_further_input(self):
+        source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
+        helper = source.split("private func waitForColdShare(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("guard now() < deadline, sameSheet()", helper)
+        self.assertLess(helper.index("sameSheet()"), helper.index("let remaining = deadline - now()"))
+        self.assertIn("remaining > 0 && waitForSave(remaining) && now() <= deadline", helper)
+        launch = source.split("private func chooseVapor(", 1)[1].split("\n    }", 1)[0]
+        steps = ["let launchTimeout: TimeInterval = 40", "sourcePoint.tap()",
+                 "let deadline = ProcessInfo.processInfo.systemUptime + 100 + launchTimeout",
+                 "waitForActivityChoices(", "let found = waitForExtension(", "|| waitForColdShare(",
+                 "until: deadline", "guard found else", "XCTFail(failure)", "save.wait(for:"]
+        positions = [launch.index(step, launch.index("guard found else") if step == "XCTFail(failure)" else 0)
+                     for step in steps]
+        self.assertEqual(positions, sorted(positions))
+        tail = launch.split("|| waitForColdShare(", 1)[1].split("guard found else", 1)[0]
+        for check in ("app.state == .runningForeground", "window.exists", "window.frame == bounds",
+                      "!app.alerts.firstMatch.exists", "remote.exists || save.exists",
+                      "save.waitForExistence(timeout: $0)"):
+            self.assertIn(check, tail)
+        self.assertNotRegex(helper + tail, r"\.(?:tap|press|launch)\(|\b(?:while|repeat|select|resolveRow)\b")
+        self.assertIn("checkColdShare()", source.split("func testOnlyAnUnchangedActivityRowGetsOneMoreSelection()", 1)[1].split("\n    }", 1)[0])
+
     def test_share_cold_source_and_acknowledged_save_are_read_only(self):
         source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
         production = (ROOT / "ios/Share/ShareViewController.swift").read_text()
@@ -1864,15 +1886,16 @@ class CIScopeTests(unittest.TestCase):
         self.assertNotIn("while ", helper)
         self.assertNotIn("typeLetter(", helper)
         self.assertNotIn(".typeKey(", helper)
-        self.assertEqual(helper.count("tapLetter("), 2)
+        self.assertNotIn("tapLetter(", helper)
+        self.assertEqual(helper.count("pressTabLetter("), 2)
         self.assertEqual(helper.count("enterPromptKeys("), 1)
         self.assertEqual(helper.count("received("), 4)
         actions = ["UIContinuousPathIntroductionView", "keyboard.waitForExistence",
                    'NSPredicate(format: "value == %@", expected)', "XCTWaiter.wait(",
-                   "field.value as? String == expected", "toEqual: false", "tapLetter(first, on: keyboard)",
+                   "field.value as? String == expected", "toEqual: false", "pressTabLetter(first, on: keyboard, in: app)",
                    "guard received(first)", "toEqual: true", "keyboard.exists", "hide.isHittable",
                    "field.value as? String == first", "enterPromptKeys(String(text.dropFirst())",
-                   "tapLetter($0, on: keyboard)",
+                   "pressTabLetter($0, on: keyboard, in: app)",
                    "received(first + tail) && keyboard.exists && hide.exists && hide.isHittable && field.isHittable",
                    "field.typeText(text)", "complete = received(text)", "guard complete else",
                    "XCTAssertEqual(field.value as? String, text"]
@@ -1895,17 +1918,37 @@ class CIScopeTests(unittest.TestCase):
 
     def test_tab_name_presses_only_the_settled_software_key_once(self):
         source = (ROOT / "ios/UITests/TapTarget.swift").read_text()
-        self.assertIn("func tapLetter(", source)
-        tap = source.split("func tapLetter(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("func settledLetter(", source)
+        settled = source.split("func settledLetter(", 1)[1].split("\n}", 1)[0]
         steps = ["let key = keyboard.keys[letter]", "measureSheetTarget(", "try? key.snapshot()",
                  "snapshot.isEnabled", "!snapshot.frame.isEmpty", "!snapshot.frame.isInfinite",
-                 "key.isHittable", "return snapshot.frame", "guard target.stable else",
-                 "return XCTFail(", "key.press(forDuration: 0.2)"]
-        positions = [tap.index(step) for step in steps]
+                 "key.isHittable", "return snapshot.frame", "guard target.stable, let frame = target.frame",
+                 "XCTFail(", "return nil", "return (key, frame)"]
+        position = 0
+        for step in steps:
+            position = settled.index(step, position) + len(step)
+        tap = source.split("func tapLetter(", 1)[1].split("\n}", 1)[0]
+        self.assertIn("settledLetter(letter, on: keyboard)", tap)
+        self.assertIn("key.press(forDuration: 0.2)", tap)
+        press = source.split("func pressTabLetter(", 1)[1].split("\n}", 1)[0]
+        steps = ["settledLetter(letter, on: keyboard)", "app.state == .runningForeground", "app.frame.contains(frame)",
+                 "try? key.snapshot()", "snapshot.isEnabled", "key.isHittable",
+                 "tabLetterCenter(frame, in: keyboard.frame, confirming: snapshot.frame)", "return XCTFail(",
+                 "keyboard.coordinate(withNormalizedOffset: center).press(forDuration: 0.2)"]
+        positions = [press.index(step) for step in steps]
         self.assertEqual(positions, sorted(positions))
-        self.assertEqual(tap.count(".press("), 1)
-        for fallback in (".tap(", ".typeKey(", ".typeText(", "coordinate(", "while ", "for "):
-            self.assertNotIn(fallback, tap)
+        self.assertEqual(press.count(".coordinate("), 1)
+        center = source.split("func tabLetterCenter(", 1)[1].split("\n}", 1)[0]
+        for check in ("current == frame", "keyboard.contains(frame)", "(frame.midX - keyboard.minX) / keyboard.width",
+                      "(frame.midY - keyboard.minY) / keyboard.height"):
+            self.assertIn(check, center)
+        self.assertNotIn("tapLetter(", press)
+        self.assertNotIn(".press(", settled)
+        self.assertNotIn("coordinate(", tap + settled)
+        for action in (tap, press):
+            self.assertEqual(action.count(".press("), 1)
+        for fallback in (".tap(", ".typeKey(", ".typeText(", "while ", "for "):
+            self.assertNotIn(fallback, settled + tap + press)
 
     def test_debug_device_preview_does_not_use_simulator_only_helpers(self):
         # The simulator job compiles both the fixture and its caller. On a

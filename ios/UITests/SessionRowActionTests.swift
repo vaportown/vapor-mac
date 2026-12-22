@@ -2078,7 +2078,7 @@ final class SessionRowActionTests: XCTestCase {
                 return XCTFail("Expected name guidance and disabled Save after Clear.", file: file, line: line)
             }
             let height = guidance.frame.height
-            tapLetter(first, on: keyboard)
+            pressTabLetter(first, on: keyboard, in: app)
             guard received(first) else {
                 checkpoint("ios-layout-name-start", in: app)
                 return XCTFail("Expected only the first letter of the tab name.", file: file, line: line)
@@ -2095,7 +2095,7 @@ final class SessionRowActionTests: XCTestCase {
                 checkpoint("ios-layout-name-guidance", in: app)
                 return XCTFail("Expected the tab name guidance to stay in place during editing.", file: file, line: line)
             }
-            complete = enterPromptKeys(String(text.dropFirst()), type: { tapLetter($0, on: keyboard) }) { tail in
+            complete = enterPromptKeys(String(text.dropFirst()), type: { pressTabLetter($0, on: keyboard, in: app) }) { tail in
                 received(first + tail) && keyboard.exists && hide.exists && hide.isHittable && field.isHittable
             }
         } else {

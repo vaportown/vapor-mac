@@ -267,7 +267,7 @@ func typeLetter(_ letter: String, in field: XCUIElement) {
 // XCTest can finish a tap on a visible key without entering anything.
 // Press the settled key once. The caller checks each exact prefix.
 @MainActor
-func tapLetter(_ letter: String, on keyboard: XCUIElement) {
+private func settledLetter(_ letter: String, on keyboard: XCUIElement) -> (XCUIElement, CGRect)? {
     let key = keyboard.keys[letter]
     let target = measureSheetTarget(
         now: { ProcessInfo.processInfo.systemUptime },
@@ -278,10 +278,37 @@ func tapLetter(_ letter: String, on keyboard: XCUIElement) {
             return snapshot.frame
         }
     )
-    guard target.stable else {
-        return XCTFail("Expected the \(letter) key to settle on the visible keyboard.")
+    guard target.stable, let frame = target.frame else {
+        XCTFail("Expected the \(letter) key to settle on the visible keyboard.")
+        return nil
     }
+    return (key, frame)
+}
+
+@MainActor
+func tapLetter(_ letter: String, on keyboard: XCUIElement) {
+    guard let (key, _) = settledLetter(letter, on: keyboard) else { return }
     key.press(forDuration: 0.2)
+}
+
+// XCTest completed both a tap and a press on P with the tab name still
+// empty. Use the measured center on the software keyboard exactly once.
+@MainActor
+func pressTabLetter(_ letter: String, on keyboard: XCUIElement, in app: XCUIApplication) {
+    guard let (key, frame) = settledLetter(letter, on: keyboard) else { return }
+    guard app.state == .runningForeground, app.frame.contains(frame),
+          let snapshot = try? key.snapshot(), snapshot.isEnabled, key.isHittable,
+          let center = tabLetterCenter(frame, in: keyboard.frame, confirming: snapshot.frame) else {
+        return XCTFail("The \(letter) key moved or became unavailable in the tab editor.")
+    }
+    keyboard.coordinate(withNormalizedOffset: center).press(forDuration: 0.2)
+}
+
+func tabLetterCenter(_ frame: CGRect, in keyboard: CGRect, confirming current: CGRect) -> CGVector? {
+    guard current == frame, !frame.isEmpty, !frame.isInfinite, !keyboard.isEmpty,
+          !keyboard.isInfinite, keyboard.contains(frame) else { return nil }
+    return CGVector(dx: (frame.midX - keyboard.minX) / keyboard.width,
+                    dy: (frame.midY - keyboard.minY) / keyboard.height)
 }
 
 // Never retry a key, append a missing suffix or refocus after an interruption.
