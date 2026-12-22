@@ -28,6 +28,19 @@ extension VaporScene {
     }
 
     struct Reader: Equatable, Sendable, Identifiable {
+        struct CompletedTurn: Equatable, Sendable {
+            let number: Int
+            let generated: Bool
+            let passage: Passage
+        }
+
+        struct Preview: Equatable, Sendable {
+            let turn: Int
+            let request: Passage?
+            let response: Passage?
+            var originalRequest: String?
+        }
+
         let id: String
         let epoch: UInt64
         var title: String
@@ -42,15 +55,22 @@ extension VaporScene {
         var speaker: String = ""
         var sourceLabel: String = ""
         var chapterText: Passage?
+        var completed: CompletedTurn?
         var responseText: Passage?
+        var chapterTitle: String?
+        var titleText: Passage?
+        var preview: Preview?
+        var canCheckSummaries = false
 
         func contains(_ passage: Passage) -> Bool {
-            chapterText === passage || responseText === passage
+            titleText === passage || chapterText === passage || completed?.passage === passage || responseText === passage ||
+                preview?.request === passage || preview?.response === passage
         }
 
         func sameBytes(as other: Reader?) -> Bool {
             guard let other else { return false }
             return id.utf8.elementsEqual(other.id.utf8) && title.utf8.elementsEqual(other.title.utf8)
+                && (chapterTitle ?? "").utf8.elementsEqual((other.chapterTitle ?? "").utf8)
                 && status.utf8.elementsEqual(other.status.utf8) && chapter.utf8.elementsEqual(other.chapter.utf8)
                 && launchPrompt.utf8.elementsEqual(other.launchPrompt.utf8) && latest.utf8.elementsEqual(other.latest.utf8)
                 && outgoing.utf8.elementsEqual(other.outgoing.utf8)

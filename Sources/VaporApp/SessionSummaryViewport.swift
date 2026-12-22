@@ -144,9 +144,28 @@ struct SessionFrames: PreferenceKey {
     static func reduce(value: inout [String: CGRect], nextValue: () -> [String: CGRect]) {
         value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
+
+    // spec[impl summary.reader.recovery] spec[impl session.grid.private]
+    static func visible(_ frames: [String: CGRect], reader: String?, in clip: CGRect) -> Set<String> {
+        guard !clip.isEmpty else { return [] }
+        if let reader { return [reader] }
+        return Set(frames.compactMap { id, rect in rect.intersection(clip).isEmpty ? nil : id })
+    }
 }
 
 extension View {
+    /// Track the conversation itself. Its title can collapse between the
+    /// window controls, and its grid card can scroll out of view.
+    func summaryReader(_ task: TaskRecord, store: PoolStore) -> some View {
+        background {
+            if store.allowConnections && store.isMainWindowOpen {
+                SessionSummaryViewport(store: store, frames: [:], grid: nil, renderWindow: nil,
+                                       reader: task.hostIdentity)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+    }
+
     func summaryRow(_ task: TaskRecord) -> some View {
         background {
             GeometryReader { geometry in
@@ -157,14 +176,14 @@ extension View {
     }
 
     func summaryDocument(_ store: PoolStore, grid: SessionSummaryCache.Grid? = nil,
-                         renderWindow: SessionRenderWindow? = nil, reading: Bool = false) -> some View {
+                         renderWindow: SessionRenderWindow? = nil) -> some View {
         coordinateSpace(name: "summaryDocument")
             .backgroundPreferenceValue(SessionFrames.self) { frames in
                 // Offline displays and the synthetic scroll runner use the same
                 // rendering window. Only live stores can request summaries.
                 if store.allowConnections || renderWindow != nil {
                     SessionSummaryViewport(store: store, frames: frames, grid: grid, renderWindow: renderWindow,
-                                           reading: reading && grid == nil && renderWindow == nil)
+                                           reader: nil)
                         .allowsHitTesting(false).accessibilityHidden(true)
                 }
             }
@@ -176,15 +195,15 @@ private struct SessionSummaryViewport: NSViewRepresentable {
     let frames: [String: CGRect]
     let grid: SessionSummaryCache.Grid?
     let renderWindow: SessionRenderWindow?
-    let reading: Bool
+    let reader: String?
 
     func makeNSView(context: Context) -> Probe { Probe() }
     func updateNSView(_ view: Probe, context: Context) {
         view.store = store
-        if view.frames != frames || view.grid != grid || view.renderWindow !== renderWindow || view.reading != reading {
+        if view.frames != frames || view.grid != grid || view.renderWindow !== renderWindow || view.reader != reader {
             let updateMonitor = view.renderWindow !== renderWindow || (view.grid == nil) != (grid == nil)
             view.renderWindow = renderWindow
-            view.reading = reading
+            view.reader = reader
             view.changedGeometry = true
             view.grid = grid
             if updateMonitor { view.observeDrags() }
@@ -202,8 +221,7 @@ private struct SessionSummaryViewport: NSViewRepresentable {
         var frames: [String: CGRect] = [:]
         var grid: SessionSummaryCache.Grid?
         weak var renderWindow: SessionRenderWindow?
-        var reading = false
-        private var lastReading = false
+        var reader: String?
         var changedGeometry = true
         private var lastGrid: SessionSummaryCache.Grid?
         private let surface = UUID()
@@ -212,6 +230,22 @@ private struct SessionSummaryViewport: NSViewRepresentable {
         private var force = false
         private var mouseMonitor: Any?
         override var isFlipped: Bool { true }
+
+        override func setFrameSize(_ newSize: NSSize) {
+            let resized = frame.size != newSize
+            super.setFrameSize(newSize)
+            if resized && reader != nil { schedule() }
+        }
+
+        override func viewDidHide() {
+            super.viewDidHide()
+            schedule()
+        }
+
+        override func viewDidUnhide() {
+            super.viewDidUnhide()
+            schedule()
+        }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
@@ -243,7 +277,7 @@ private struct SessionSummaryViewport: NSViewRepresentable {
         private func report() {
             scheduled = false
             guard let store else { return }
-            let clip = window?.occlusionState.contains(.visible) == true ? visibleRect : .zero
+            let clip = window?.occlusionState.contains(.visible) == true && !isHiddenOrHasHiddenAncestor ? visibleRect : .zero
             // Only the actual clip below can request summaries.
             if grid != nil {
                 renderWindow?.updateGrid(frames: frames, clip: clip, revision: store.state.sessionListRevision)
@@ -254,15 +288,12 @@ private struct SessionSummaryViewport: NSViewRepresentable {
             }
             if !clip.isEmpty { changedGeometry = false }
             guard store.allowConnections else { return }
-            let ids: Set<String> = clip.isEmpty ? [] : Set(frames.compactMap { id, rect in
-                rect.intersection(clip).isEmpty ? nil : id
-            })
+            let ids = SessionFrames.visible(frames, reader: reader, in: clip)
             let active = clip.isEmpty ? nil : grid
-            guard last != ids || lastGrid != active || lastReading != reading || force else { return }
+            guard last != ids || lastGrid != active || force else { return }
             last = ids
             lastGrid = active
-            lastReading = reading
-            store.summaries.setVisible(ids, in: surface, grid: active, reading: reading)
+            store.summaries.setVisible(ids, in: surface, grid: active, reading: reader != nil)
             store.summaries.update(store: store, force: force)
             force = false
         }

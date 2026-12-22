@@ -9,6 +9,7 @@ final class SessionTimelineTests: XCTestCase {
     private typealias Object = [String: Any]
     private let current = "codex:be091036101ef54cb90cfb22"
     private let previous = "claude:82ad9c90e8efc1122ff0194a"
+    private var fixtures: [String: Object] = [:]
 
     private func request(supported: Bool = true, wrapper: String? = "wrapper") throws -> SessionChapterRequest {
         var task = TaskRecord(id: "task", prompt: "Check the sample", title: "", provider: .codex, cwd: "",
@@ -25,10 +26,13 @@ final class SessionTimelineTests: XCTestCase {
 
     /// Shared with vapor-proto. The two sources both start at turn one.
     private func entry(_ name: String, in sample: String = "session-timeline-v1") throws -> Object {
-        let file = try XCTUnwrap(Bundle.module.url(forResource: sample, withExtension: "json",
-                                                   subdirectory: "Fixtures/SessionChapters"))
-        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? Object)
-        return try XCTUnwrap(fixture[name] as? Object)
+        // Read each document once per test. Mutations work on dictionary copies.
+        if fixtures[sample] == nil {
+            let file = try XCTUnwrap(Bundle.module.url(forResource: sample, withExtension: "json",
+                                                       subdirectory: "Fixtures/SessionChapters"))
+            fixtures[sample] = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? Object)
+        }
+        return try XCTUnwrap(fixtures[sample]?[name] as? Object)
     }
 
     private func data(_ object: Object, sorted: Bool = false) throws -> Data {

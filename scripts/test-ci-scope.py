@@ -1043,6 +1043,16 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('attachScreen("schedule-draft-missing")', source)
         self.assertIn('XCTAssertEqual(draft.value as? String, "Check every two hours.")', source)
 
+    def test_checked_schedule_closes_once_before_testing_the_visible_edit_button(self):
+        source = (ROOT / "ios/UITests/MissionScheduleTests.swift").read_text()
+        closed = source.split('capture("ios-interval-checked")', 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(closed.count("tapSheetTarget("), 1)
+        self.assertNotRegex(closed, r"start\.isHittable|start\.wait\(|\.(tap|press)\(|openSchedule\(")
+        position = 0
+        for step in ('tapSheetTarget(target("vapor.schedule.close", "Close"), in: app, "Close")',
+                     "XCTAssertTrue(waitForToolbarButton(start, in: app, timeout: 8))", "XCTAssertFalse(check.exists)"):
+            position = closed.index(step, position) + len(step)
+
     def test_schedule_scans_the_current_draft_once_after_capture(self):
         source = (ROOT / "ios/UITests/MissionScheduleTests.swift").read_text()
         preview = source.split("func preview(_ code: String)", 1)[1].split("func closedPreview", 1)[0]
@@ -1323,6 +1333,21 @@ class CIScopeTests(unittest.TestCase):
                                  'let library = app.buttons["vapor.notes.library"]'), strict=True):
             self.assertLess(part.index("dismissDraftKeyboard(in: app, retaining: draft)"), part.index(action))
 
+    def test_draft_launch_checks_the_toolbar_before_one_new_session_tap(self):
+        source = (ROOT / "ios/UITests/PromptDraftRecoveryTests.swift").read_text()
+        launch = source.split("private func openDraftAfterLaunch(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(launch.count("tapSheetTarget("), 1)
+        self.assertNotRegex(launch, r"\.isHittable|\.(tap|press)\(|\b(?:while|repeat)\b|sleep\(")
+        position = 0
+        for step in ('let button = app.buttons["New session"]', "guard waitForToolbarButton(button, in: app, timeout: 10)",
+                     'capture("ios-draft-missing-button"', "XCTFail(", "return prompt",
+                     'tapSheetTarget(button, in: app, "New session")', "if !prompt.waitForExistence(timeout: 10)",
+                     'capture("ios-draft-missing-prompt"', "XCTFail("):
+            position = launch.index(step, position) + len(step)
+        for method in ("newSession(", "testEditingUndoRedoRefusedSendAndOrdinaryRelaunch("):
+            body = source.split("func " + method, 1)[1].split("\n    }", 1)[0]
+            self.assertRegex(body, r"app\.launch\(\)\s+(?:let prompt = )?openDraftAfterLaunch\(in: app\)")
+
     def test_draft_recovery_sends_once_to_a_settled_enabled_button(self):
         source = (ROOT / "ios/UITests/PromptDraftRecoveryTests.swift").read_text()
         self.assertNotIn('app.buttons["ios.prompt.send"].tap()', source)
@@ -1363,8 +1388,8 @@ class CIScopeTests(unittest.TestCase):
         cases = json.loads(script["CASES"].read_bytes())
         # Run image replacements separately to leave room for new journeys in
         # the shared JSON scan. The wording edit must reopen the review only.
-        self.assertEqual(len(cases), 46)
-        self.assertEqual(sum(edit["pointer"].endswith("/image") for edit in cases.values()), 45)
+        self.assertEqual(len(cases), 68)
+        self.assertEqual(sum(edit["pointer"].endswith("/image") for edit in cases.values()), 67)
         for edit in cases.values():
             self.assertEqual(edit["expect"], ["journeys.replay"])
             self.assertEqual(edit["expectBroken"], edit["expect"] if edit["pointer"].endswith("/image") else [])
@@ -1577,6 +1602,25 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('phase: "Cancel note", excerpt: text', source)
         self.assertIn('phase: "Cancel link", excerpt: address', source)
         self.assertIn("checkShareTiming()", source.split("func testOnlyAnUnchangedActivityRowGetsOneMoreSelection()", 1)[1].split("\n    }", 1)[0])
+
+    def test_late_share_dismissal_requires_a_confirmed_save_and_an_immediate_live_editor(self):
+        source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
+        wait = source.split("private func waitForShareReturn(", 1)[1].split("\n    }", 1)[0]
+        checks = ["guard action == .save, now() < limit, staged()", "let remaining = limit - now()",
+                  "guard remaining > 0, waitForDismissal(remaining)", "deadline = limit",
+                  "let cutoff = deadline == limit ? limit + 8 : deadline", "guard now() <= cutoff",
+                  "guard bothGone()", "guard observed <= cutoff", "guard action == .save else",
+                  "if deadline == limit, observed >= limit", "guard editorReady(), now() <= cutoff",
+                  "waitForEditor(remaining), now() <= deadline"]
+        positions = [wait.index(check) for check in checks]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(wait.count("waitForDismissal("), 2)
+        self.assertEqual(wait.count("editorReady()"), 1)
+        self.assertEqual(wait.count("waitForEditor("), 1)
+        finish = source.split("private func finishShare(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("editorReady: { app.state == .runningForeground && prompt.exists && prompt.isHittable }", finish)
+        self.assertEqual(finish.count(".waitForNonExistence("), 1)
+        self.assertIn(r"waitForEditor: { prompt.wait(for: \.isHittable, toEqual: true, timeout: $0) }", finish)
 
     def test_share_link_supplies_one_url_and_separate_local_metadata(self):
         fixture = (ROOT / "Sources/VaporIOS/IOSSessionsView.swift").read_text()
@@ -1828,15 +1872,18 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('checkpoint("ios-layout-name-focus"', checks)
         self.assertNotIn(".tap()", first.split("let keyboard =")[1] + remaining)
 
-    def test_tab_name_taps_only_the_named_software_key_once(self):
+    def test_tab_name_presses_only_the_settled_software_key_once(self):
         source = (ROOT / "ios/UITests/TapTarget.swift").read_text()
         self.assertIn("func tapLetter(", source)
         tap = source.split("func tapLetter(", 1)[1].split("\n}", 1)[0]
-        self.assertIn("let key = keyboard.keys[letter]", tap)
-        self.assertIn(r"guard key.wait(for: \.isHittable, toEqual: true, timeout: 5) else", tap)
-        self.assertEqual(tap.count(".tap()"), 1)
-        self.assertLess(tap.index("guard key.wait("), tap.index("key.tap()"))
-        for fallback in (".typeKey(", ".typeText(", "coordinate(", "while ", "for "):
+        steps = ["let key = keyboard.keys[letter]", "measureSheetTarget(", "try? key.snapshot()",
+                 "snapshot.isEnabled", "!snapshot.frame.isEmpty", "!snapshot.frame.isInfinite",
+                 "key.isHittable", "return snapshot.frame", "guard target.stable else",
+                 "return XCTFail(", "key.press(forDuration: 0.2)"]
+        positions = [tap.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(tap.count(".press("), 1)
+        for fallback in (".tap(", ".typeKey(", ".typeText(", "coordinate(", "while ", "for "):
             self.assertNotIn(fallback, tap)
 
     def test_debug_device_preview_does_not_use_simulator_only_helpers(self):
@@ -2387,8 +2434,9 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(body.count('pressConfirmedButton('), 1)
         review = body.split('checkpoint("ios-question-review", in: app)', 1)[1]
         position = 0
-        for token in ('guard pressConfirmedButton(confirm, in: app, "Send answer", current:',
-                      "app.state == .runningForeground", 'app.staticTexts["Now"].exists',
+        for token in ('guard pressConfirmedButton(confirm, in: app, "Send answer", duration: 0.25, current:',
+                      "app.state == .runningForeground", 'confirm.label == "Send answer"',
+                      'app.staticTexts["Now"].exists',
                       '"Answer to session studio-build"', '!app.buttons["ios.question.receipt"].exists',
                       'if !current { checkpoint("ios-question-changed-answer", in: app) }',
                       "return current", "}) else { return }"):
@@ -2401,6 +2449,7 @@ class CIScopeTests(unittest.TestCase):
         self.assertNotIn("tap(", sent)
         self.assertNotIn("press(", sent)
         self.assertIn("XCTAssertFalse(confirm.exists)", sent)
+        self.assertIn("XCTAssertFalse(option.exists)", sent)
         self.assertNotIn('tap("ios.question.resume")', body)
         resumed = body.split('checkpoint("ios-question-reopened", in: app)', 1)[1]
         self.assertEqual(resumed.count(".tap()"), 1)
@@ -2420,6 +2469,31 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("XCTAttachment(screenshot: XCUIScreen.main.screenshot())", capture)
         self.assertLess(capture.index("app.state == .runningForeground"), capture.index("QuestionFrame.request(name)"))
         self.assertLess(capture.index("add(image)"), capture.rindex("app.state == .runningForeground"))
+
+    def test_pending_phone_history_shows_the_last_summary_without_claiming_work(self):
+        source = (ROOT / "Sources/VaporIOS/IOSChapterHistory.swift").read_text()
+        card = source.split("struct IOSChapterHistoryCard: View", 1)[1]
+        self.assertIn(r'page.pending ? "Turn \(current.last)" : "Latest turn \(current.last)"', card)
+        self.assertIn(r'page.pending ? "\(title) and turn \(item.last)" : "\(title) and latest turn \(item.last)"', card)
+        self.assertIn('Text("No newer summary yet.")', card)
+        self.assertIn("SummaryShimmer(active: true, repeats: false)", card)
+        self.assertNotIn("Summarizing", card)
+        shimmer = (ROOT / "Sources/VaporUI/SummaryShimmer.swift").read_text()
+        self.assertIn("repeats: Bool = true", shimmer)
+        self.assertIn("active && !reduceMotion && interactive", shimmer)
+        self.assertIn("Highlight(repeats: repeats)", shimmer)
+        self.assertIn("repeats ? pass.repeatForever(autoreverses: false) : pass", shimmer)
+        text = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        body = text.split("func testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect()", 1)[1].split("\n    }", 1)[0]
+        position = 0
+        for check in ('latest.label, "Latest turn 4 summary"', "reveal(pending)",
+                      'pending.label, "No newer summary yet."', 'latest.label, "Turn 4 summary"',
+                      "XCTAssertTrue(signature.exists)", "XCTAssertLessThan(latest.frame.midY, pending.frame.midY)",
+                      'capture("ios-history-pending")',
+                      "XCTAssertFalse(pending.exists)", 'latest.label, "Latest turn 5 summary"',
+                      'capture("ios-history-rollover")', "XCTAssertFalse(latest.exists)",
+                      'capture("ios-history-reconnect")'):
+            position = body.index(check, position) + len(check)
 
     def test_reconnected_history_advances_once_before_checking_idle(self):
         text = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()

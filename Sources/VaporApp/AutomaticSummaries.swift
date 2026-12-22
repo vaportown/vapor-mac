@@ -349,6 +349,9 @@ struct AutomaticSummarySettings: View {
     let store: PoolStore
     var sessionProvider: ProviderKind?
     var advance: (() -> Void)?
+    /// A person who chose Check summaries already opened the disclosure.
+    /// Check the original conversation again before each host operation.
+    var reviewingSession: (@MainActor () -> Bool)?
 
     /// Remount on a reconnect, even if the host has the same name. The local
     /// client must see a single online host before or after a settings call.
@@ -381,15 +384,16 @@ struct AutomaticSummarySettings: View {
     }
 
     var body: some View {
-        if let connection = Connection.current(store, onboarding: advance != nil) {
-            if let sessionProvider {
+        if let connection = Connection.current(store, onboarding: advance != nil), reviewingSession?() != false {
+            if let sessionProvider, reviewingSession == nil {
                 SessionSummarySetup(provider: sessionProvider, supported: supported, capabilities: store.daemonCapabilities,
                                     host: connection.name, catalog: catalog, openLogins: logins) { arguments in
                     try await call(arguments, on: connection)
                 }
                 .id(connection)
             } else if supported {
-                AutomaticSummaryForm(host: connection.name, catalog: catalog, advance: advance, openLogins: logins) { arguments in
+                AutomaticSummaryForm(sessionProvider: sessionProvider, host: connection.name, catalog: catalog,
+                                     advance: advance, openLogins: logins) { arguments in
                     try await call(arguments, on: connection)
                 }
                 .id(connection)
@@ -419,9 +423,9 @@ struct AutomaticSummarySettings: View {
     private func logins() { store.openMainWindow(pane: .pool) }
 
     private func call(_ arguments: [String], on connection: Connection) async throws -> Data {
-        guard supported else { throw CancellationError() }
+        guard supported, reviewingSession?() != false else { throw CancellationError() }
         let data = try await connection.run(arguments, on: store, onboarding: advance != nil)
-        guard supported else { throw CancellationError() }
+        guard supported, reviewingSession?() != false else { throw CancellationError() }
         return data
     }
 
@@ -445,11 +449,15 @@ struct SessionSummarySetup: View {
     let run: AutomaticSummaries.Run
     @State private var expanded = false
 
+    // spec[impl summary.turn.automatic] spec[impl summary.final.fallback]
     static func offered(provider: ProviderKind, host: String?, localHost: String?, summary: SessionSummary?) -> Bool {
         guard let host, let localHost, !localHost.isEmpty, SessionIdentity.same(host, localHost),
-              summary?.hasDigest != true, summary?.pendingTurn == nil else { return false }
+              summary?.pendingTurn == nil else { return false }
         if case .unknown = provider { return false }
-        return true
+        // A chapter can end before the latest reply or record an excerpt
+        // or status in place of a generated result.
+        guard let summary, summary.hasDigest else { return true }
+        return summary.pendingFrom != nil || !SessionChapters.isGenerated(summary.latest.summary)
     }
 
     var body: some View {

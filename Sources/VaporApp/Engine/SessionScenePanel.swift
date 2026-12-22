@@ -7,6 +7,34 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
+/// The settings form can outlive the scene that opened it. A wrapper may
+/// reattach to another conversation without changing the selected row.
+struct SessionSummaryReview: Equatable {
+    private let connection: AutomaticSummarySettings.Connection
+    private let selection: SessionSummaryRequest.Selection
+    private let access: UInt64
+    private let window: UInt64
+
+    @MainActor static func offered(_ task: TaskRecord, store: PoolStore, summary: SessionSummary?) -> Bool {
+        store.isMainWindowOpen && SessionSummarySetup.offered(provider: task.provider, host: task.hostId,
+            localHost: store.confirmedApprovalHost, summary: summary) &&
+            CompanionMacChoices(store.gridPresentation).permitsMissionSession(task.hostId)
+    }
+
+    @MainActor static func current(_ store: PoolStore, _ model: MainWindowModel) -> Self? {
+        guard model.pane == .sessions, !model.sessionsCovered, model.workspaceConnected(store),
+              !store.gridPresentation.subscriptionRequired, store.wakeHosts == nil,
+              let id = model.panelSelection, model.selection == id, model.gridDocument(store)[id] != nil,
+              let connection = AutomaticSummarySettings.Connection.current(store) else { return nil }
+        var rows = store.gridPresentation.tasks.lazy.filter { $0.hostIdentity == id }.makeIterator()
+        guard let task = rows.next(), rows.next() == nil, !task.needsYou, !store.pendingDispatches.hides(task),
+              let selection = SessionSummaryRequest.Selection(task, host: connection.name),
+              offered(task, store: store, summary: store.summaries.summary(task)) else { return nil }
+        return Self(connection: connection, selection: selection,
+                    access: store.sessionApprovalRevision, window: store.windowToolVisit)
+    }
+}
+
 /// The ordinary session is a live scene. Rich history, corrective controls,
 /// pending decisions and embedded apps still use the complete record.
 struct SessionScenePanel: View {
@@ -14,8 +42,16 @@ struct SessionScenePanel: View {
     let store: PoolStore
     let model: MainWindowModel
 
-    enum Route { case conversation, controls, history }
+    enum Route: Equatable {
+        case conversation, controls, history, summaries(SessionSummaryReview)
+
+        var review: SessionSummaryReview? {
+            if case let .summaries(value) = self { return value }
+            return nil
+        }
+    }
     @State private var route = Route.conversation
+    @FocusState private var reviewFocused: Bool
     var support = SessionSceneSupport()
     @Environment(\.openURL) private var openURL
     @Environment(VaporOverlayCoordinator.self) private var overlays: VaporOverlayCoordinator?
@@ -35,9 +71,10 @@ struct SessionScenePanel: View {
             .privacySensitive()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .sessionRequestUpdates(store, visible: store.isMainWindowOpen)
+            .modifier(SessionReaderSlots(task: task, store: store, model: model))
         } else {
             VStack(alignment: .leading, spacing: 0) {
-                if route == .history && !task.needsYou {
+                if (route == .history || route.review != nil) && !task.needsYou {
                     Button("Back to chat") { route = .conversation }
                         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
                         .accessibilityIdentifier("vapor.reader.back")
@@ -45,7 +82,33 @@ struct SessionScenePanel: View {
                         .padding(.vertical, 8)
                     VaporHairline(subtle: true)
                 }
-                SessionDetailView(task: task, store: store, model: model, showDetails: route == .history)
+                if let review = route.review, !task.needsYou {
+                    VaporSmoothScrollView(keepsTopVisible: true) {
+                        AutomaticSummarySettings(store: store, sessionProvider: task.provider, reviewingSession: {
+                            route.review == review && SessionSummaryReview.current(store, model) == review
+                        })
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(MainWindowMetrics.detailPadding)
+                    }
+                    // spec[impl ui.focus.navigation]
+                    // Return targets the open panel. A request left here
+                    // would take focus when a summary restores the chat.
+                    .focusable()
+                    .focusEffectDisabled()
+                    .focused($reviewFocused)
+                    .onChange(of: model.panelFocusRequest, initial: true) { _, request in
+                        guard request == .session(task.hostIdentity),
+                              SessionSummaryReview.current(store, model) == review else { return }
+                        reviewFocused = true
+                        model.panelFocusRequest = nil
+                    }
+                } else {
+                    SessionDetailView(task: task, store: store, model: model, showDetails: route == .history)
+                }
+            }
+            .onChange(of: route.review.map { $0 == SessionSummaryReview.current(store, model) } ?? true,
+                      initial: true) { _, valid in
+                if !valid { route = .conversation }
             }
         }
     }
@@ -78,12 +141,24 @@ final class SessionReaderDriver: SessionSurfaceDriver {
         super.attach(view)
         view.permitsCopy = { [weak self] passage in self?.bindings.permits(passage) == true }
         view.cancelReview = { [weak self] in self?.dismissReview() }
+        // spec[impl ui.focus.navigation]
+        // Text and buttons share one responder. Retire the button's focus
+        // before Return or Space can act on the previous frame.
+        view.onTextFocus = { [weak self] in
+            guard let self, let surface = self.view else { return }
+            engine.releaseFocus()
+            if engine.needsFrame {
+                surface.requestFrame()
+                surface.flushFrame()
+            }
+        }
     }
 
     func show(_ id: String, route: @escaping (SessionScenePanel.Route) -> Void) {
         guard session == nil || session == id else { return }
         if session == nil {
             session = id
+            model.observeReaderMount?(self, id)
             // The panel already has a destination at mount. Let the host
             // check it while the window lays out, so a fast response can
             // supply the first frame. The frame never waits on a slow host.
@@ -101,6 +176,7 @@ final class SessionReaderDriver: SessionSurfaceDriver {
         openURL = nil
         view?.permitsCopy = nil
         view?.cancelReview = nil
+        view?.onTextFocus = nil
         generation &+= 1
         read?.cancel()
         read = nil
@@ -134,7 +210,17 @@ final class SessionReaderDriver: SessionSurfaceDriver {
                 view?.requestFrame()
                 return
             }
-            await bindings.refresh()
+            await bindings.refresh { [weak self] in
+                // Queue is usable even while the host checks for a newer
+                // prompt. Give the first editor the same entry frame as a
+                // newly visible row. Typing stays on the display clock.
+                guard let self, !Task.isCancelled, self.offer == key,
+                      let session = self.session, self.model.panelSelection == session,
+                      let view = self.view, view.editor == nil,
+                      view.window != nil, !view.bounds.isEmpty else { return }
+                self.dirty = true
+                view.requestFrame(entering: true)
+            }
             guard !Task.isCancelled, offer == key else { return }
             dirty = true
             view?.requestFrame()
@@ -210,6 +296,15 @@ final class SessionReaderDriver: SessionSurfaceDriver {
                 engine.refused(reader)
             }
             dirty = true
+        case .summaries(let reader):
+            guard view.editor?.textView.hasMarkedText() != true,
+                  let current = project(), reader.id == current.id, reader.epoch == current.epoch,
+                  current.canCheckSummaries, let visit = SessionSummaryReview.current(store, model) else {
+                dirty = true
+                view.requestFrame()
+                return
+            }
+            route?(.summaries(visit))
         case .inspect(let reader), .close(let reader):
             guard let current = project(), reader.id == current.id, reader.epoch == current.epoch else {
                 dirty = true

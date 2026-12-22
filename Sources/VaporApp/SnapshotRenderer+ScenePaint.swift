@@ -8,13 +8,20 @@ extension SnapshotRenderer {
     /// AppKit can populate accessibility and layout before a child layer paints.
     /// Read the same 2x pixels written to the artifact, never a second render.
     static func verifyScenePaint(_ image: NSBitmapImageRep, in root: NSView, checkpoint: String) throws {
-        let key: String
-        let minimum: Int
+        let required: [(String, Int)]
         switch checkpoint {
-        case "scene-sessions.png": (key, minimum) = ("title.card.", 2)
-        case "scene-reply.png", "scene-live.png", "scene-reopened.png": (key, minimum) = ("response", 1)
-        case "scene-submitted.png": (key, minimum) = ("outgoing", 1)
-        case "scene-menu-reading.png", "scene-menu-returned.png": (key, minimum) = ("menu.title", 2)
+        case "scene-sessions.png": required = [("title.card.", 2)]
+        case "scene-missing.png", "scene-excerpt.png": required = [("response", 1), ("reader.summaries", 1)]
+        case "scene-reply.png": required = [("response", 1), ("chapter", 2)]
+        case "scene-pending.png": required = [("response", 1), ("pending.request", 1), ("pending.response", 1)]
+        case "scene-newer-reply.png": required = [("turn.summary", 1), ("response", 1), ("reader.summaries", 1)]
+        case "scene-live.png", "scene-reopened.png": required = [("response", 1)]
+        case "scene-submitted.png": required = [("outgoing", 1)]
+        case "reply-position.png", "reply-chapter.png", "reply-withdrawn.png": required = [("response", 1)]
+        case "reply-start.png": required = [("prompt", 1), ("response", 1)]
+        case "reply-brief.png": required = [("prompt", 1), ("chapter.title", 1), ("response", 1)]
+        case "reply-opening.png": required = [("prompt", 1)]
+        case "scene-menu-reading.png", "scene-menu-returned.png": required = [("menu.title", 2)]
         default: return // The contextual overlays deliberately obscure the content.
         }
         guard let window = root.window, !window.isVisible, !window.isKeyWindow, !root.bounds.isEmpty,
@@ -22,6 +29,13 @@ extension SnapshotRenderer {
               image.pixelsHigh == Int(root.bounds.height) * 2 else {
             throw failure("Scene proof needs the hidden 2x capture.")
         }
+        for (key, minimum) in required {
+            try verifyLabel(key, count: minimum, in: root, image: image, checkpoint: checkpoint)
+        }
+    }
+
+    private static func verifyLabel(_ key: String, count minimum: Int, in root: NSView,
+                                    image: NSBitmapImageRep, checkpoint: String) throws {
         var bands = [CGRect]()
         func collect(_ view: NSView) {
             guard !view.isHidden, view.alphaValue > 0 else { return }
@@ -43,7 +57,7 @@ extension SnapshotRenderer {
         collect(root)
         bands.sort { $0.minY == $1.minY ? $0.minX < $1.minX : $0.minY < $1.minY }
         guard bands.lazy.filter({ hasTextEdges(in: $0, image: image) }).prefix(minimum).count == minimum else {
-            throw failure("No visible lettering in " + checkpoint)
+            throw failure("No visible lettering in " + checkpoint + " for " + key)
         }
     }
 

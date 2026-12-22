@@ -20,6 +20,7 @@ final class SessionBindings {
     private var field: Field?
     private var sending: UInt64?
     private var refreshed: RefreshKey?
+    var observeOfferRead: ((UInt64) -> Void)?
     private var retained: (revision: SessionListRevision, task: TaskRecord)?
 
     init(store: PoolStore, model: MainWindowModel) {
@@ -165,6 +166,13 @@ final class SessionBindings {
               let task = live(id, handoff: handoff), model.gridDocument(store)[id] != nil,
               let source = source(task), !task.needsYou, task.browserNeed == nil,
               store.sessionRequests[row: Data(task.id.utf8)].isEmpty, store.forumSource(for: task) == nil else { return nil }
+        // Older local hosts may serve chapters only through the full reader.
+        // A missing row in a supported batch is a withdrawal, never permission
+        // to resurrect that chapter from a separate history request.
+        if let features = store.daemonFeatures, !source.conversation.canReadBatch(on: features),
+           SessionChapterRequest(task: task, features: features, local: store.canReadLocalChapters) != nil {
+            return nil
+        }
         // A possible tab or an update notice belongs to the full panel. Avoid
         // the Browser ownership scan when projecting this read-only decision.
         let link = BrowserSessionLink(sessionId: task.sessionId, taskId: task.isTerminalSession ? nil : task.id)
@@ -202,10 +210,15 @@ final class SessionBindings {
         let outline = SessionChapterDisplay(summary: summary)
         var result = VaporScene.Reader(id: visit.source.id, epoch: visit.epoch, title: display.title,
                                       status: display.progress ?? SessionMarkView.spokenState(TaskPresentation.mark(for: task)),
-                                      launchPrompt: SessionFacts.hasPrompt(task) ? task.prompt : "",
-                                      chapter: outline.chapter?.summary ?? "")
+                                      launchPrompt: SessionFacts.hasPrompt(task) ? task.prompt : "")
         result.speaker = task.provider.displayName
-        if display.progress == nil, TaskPresentation.mark(for: task) == .ready {
+        result.canCheckSummaries = SessionSummaryReview.offered(task, store: store, summary: summary)
+        // spec[impl session.title.generated+2] spec[impl session.title.regenerated]
+        result.chapterTitle = outline.currentTitle(excluding: display.title)
+        if display.showingPreview, display.activity == nil {
+            // The preview names its own turn below the completed result.
+            result.status = ""
+        } else if display.progress == nil, TaskPresentation.mark(for: task) == .ready {
             result.status = ""
         }
         if let reply = summary?.replyTurn {
@@ -215,8 +228,8 @@ final class SessionBindings {
         } else if let turn = outline.latest {
             result.latest = turn.summary
             result.latestLabel = "Latest turn \(turn.turn)"
-            result.sourceLabel = "Summary"
-        } else if let text = SessionDisplay.authoredHeadline(task, status: display.status) {
+            result.sourceLabel = SessionChapters.isGenerated(turn.summary) ? "Summary" : result.latestLabel
+        } else if outline.preview == nil, let text = SessionDisplay.authoredHeadline(task, status: display.status) {
             result.latest = text.source
             result.latestLabel = "Last result"
             result.sourceLabel = "Last result"
@@ -342,7 +355,7 @@ final class SessionBindings {
         return needsRecovery(current, visit) ? nil : key(current, visit, editor)
     }
 
-    func refresh() async {
+    func refresh(onOffer: (() -> Void)? = nil) async {
         guard !Task.isCancelled, sending == nil, let current = current(handoff: true),
               let editor = current.editor, editor.sending == nil else { return }
         let visit = bind(current)
@@ -350,7 +363,11 @@ final class SessionBindings {
         if needsRecovery(current, visit) || (refreshed == read && editor.loading) { return }
         refreshed = read
         field = nil
-        await editor.read(in: current.task.state) {
+        let report = observeOfferRead
+        await editor.read(in: current.task.state, onOffer: {
+            report?(visit.epoch)
+            onOffer?()
+        }) {
             guard self.panel?.epoch == visit.epoch, let live = self.current(handoff: true) else { return false }
             return live.source == current.source && live.task.state == current.task.state && live.editor === editor
         }

@@ -493,7 +493,7 @@ final class SessionInputTests: XCTestCase {
             let editor = SessionInput(subject: subject, run: cli.run)
             var visible = true
             var waits = 0
-            await editor.read(in: .working, wait: { _ in
+            await editor.read(in: .working, onOffer: { XCTFail("A superseded read reported an offer") }, wait: { _ in
                 waits += 1
                 switch change {
                 case "draft": editor.draft = "Do this first"
@@ -555,7 +555,9 @@ final class SessionInputTests: XCTestCase {
         await editor.read(in: .working, wait: { _ in XCTFail("An available turn needs no second read") }) { true }
         cli.turn = nil
         XCTAssertEqual(editor.timing, .queue)
-        await editor.read(in: .idle, wait: { delay in
+        var offers = 0
+        await editor.read(in: .idle, onOffer: { offers += 1 }, wait: { delay in
+            XCTAssertEqual(offers, 1)
             XCTAssertEqual(delay, .seconds(6))
             XCTAssertEqual(editor.timing, .queue)
             cli.idle = true
@@ -564,6 +566,7 @@ final class SessionInputTests: XCTestCase {
                 XCTAssertEqual(editor.timing, .queue)
             }
         }) { true }
+        XCTAssertEqual(offers, 1)
         XCTAssertEqual(editor.timing, .reply)
         XCTAssertEqual(cli.calls, ["read", "read", "read"])
 

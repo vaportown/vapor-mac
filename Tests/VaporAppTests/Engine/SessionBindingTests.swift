@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import AppKit
-import struct SwiftUI.EnvironmentValues
+import SwiftUI
 import XCTest
 import VaporMacCore
 import VaporUI
@@ -18,6 +18,9 @@ private final class NoBindingNetwork: URLProtocol, @unchecked Sendable {
 @MainActor
 final class SessionBindingTests: XCTestCase {
     @MainActor private final class Host {
+        enum Summary { case current, waiting, newerReply, preview, caughtUp }
+        var summary = Summary.current
+        var fallback: String?
         var calls = [String]()
         var duringRead: (() -> Void)?
         var idle = true
@@ -77,12 +80,24 @@ final class SessionBindingTests: XCTestCase {
         ], loadCloudToken: { nil }, connectionModeOverride: .local(.defaultLocal), locateRex: { nil },
            sessionInputs: inputs, summaryRead: { batch in
                let selection = try XCTUnwrap(batch.tasks.first)
-               let response: [String: Any] = [
+               let last = host.summary == .caughtUp ? 5 : 3
+               var response: [String: Any] = [
                    "task_id": selection.taskID, "session_id": "wrapper",
                    "trail_session_id": try XCTUnwrap(selection.trailID), "source": "supplied_digests",
-                   "chapter": ["first_turn": 1, "last_turn": 3, "title": "Private title", "summary": "Verified the package."],
-                   "latest_turn": ["turn": 3, "exchange_id": "e3", "summary": "Checks passed."]
+                   "chapter": ["first_turn": 1, "last_turn": last, "title": "Private title", "summary": "Verified the package."],
+                   "latest_turn": ["turn": last, "exchange_id": "e\(last)", "summary": "Checks passed."]
                ]
+               if let fallback = host.fallback {
+                   response["chapter"] = ["first_turn": 1, "last_turn": 1, "title": "Summary unavailable",
+                                          "summary": "The first turn has no generated summary."]
+                   response["latest_turn"] = ["turn": 1, "exchange_id": "e1", "summary": fallback]
+               }
+               if host.summary != .current && host.summary != .caughtUp { response["pending_from"] = 4 }
+               if host.summary == .newerReply {
+                   response["reply_excerpt"] = ["turn": 5, "exchange_id": "e5", "summary": "Uploaded the package."]
+               } else if host.summary == .preview {
+                   response["pending_turn"] = ["turn": 4, "exchange_id": "e4", "request": "Sign it.", "response": "Signed."]
+               }
                return try JSONSerialization.data(withJSONObject: ["host_id": batch.hostID, "sessions": [response]])
            })
         store.isMainWindowOpen = true
@@ -111,6 +126,8 @@ final class SessionBindingTests: XCTestCase {
             XCTAssertFalse(bindings.select(card))
             XCTAssertTrue(bindings.select(try XCTUnwrap(bindings.card(task))))
             let first = try XCTUnwrap(bindings.reader())
+            XCTAssertTrue(first.canCheckSummaries)
+            XCTAssertNotNil(SessionSummaryReview.current(store, model))
             XCTAssertEqual(first.launchPrompt, "Audit the build")
             XCTAssertEqual(first.latest, "Reviewed the logs")
             let surface = UUID()
@@ -119,7 +136,11 @@ final class SessionBindingTests: XCTestCase {
             store.summaries.update(store: store, force: true)
             await store.summaries.refresh?.value
             let updated = try XCTUnwrap(bindings.reader())
+            XCTAssertFalse(updated.canCheckSummaries)
+            XCTAssertNil(SessionSummaryReview.current(store, model))
             XCTAssertEqual(updated.epoch, first.epoch)
+            XCTAssertEqual(updated.title, "Release checks")
+            XCTAssertEqual(updated.chapterTitle, "Private title")
             XCTAssertEqual(updated.chapter, "Verified the package.")
             XCTAssertEqual(updated.latestLabel, "Latest turn 3")
             XCTAssertEqual(updated.latest, "Checks passed.")
@@ -137,6 +158,240 @@ final class SessionBindingTests: XCTestCase {
             XCTAssertFalse(bindings.select(before))
             XCTAssertNotEqual(before.epoch, bindings.card(other)?.epoch)
             XCTAssertTrue(try XCTUnwrap(bindings.reader()).chapter.isEmpty)
+            XCTAssertNil(bindings.reader()?.chapterTitle)
+            XCTAssertTrue(host.calls.isEmpty)
+        }
+    }
+
+    // spec[verify summary.turn.automatic] spec[verify summary.final.fallback]
+    func testCheckSummariesStaysAvailableForAnExcerptOrStatusInTheDigest() async throws {
+        try await withPanel { bindings, store, model, host in
+            let task = row()
+            model.select(task.hostIdentity, store: store)
+            let surface = UUID()
+            store.summaries.setVisible([task.hostIdentity], in: surface, reading: true)
+            defer { store.summaries.setVisible([], in: surface) }
+
+            for fallback in ["Excerpt · Checked the sample.", "Summary unavailable. Open the original reply.",
+                             "Summary unavailable. This turn exceeds the helper fuel limit."] {
+                host.fallback = fallback
+                store.summaries.update(store: store, force: true)
+                await store.summaries.refresh?.value
+                let summary = try XCTUnwrap(store.summaries.summary(task))
+                XCTAssertTrue(summary.hasDigest)
+                XCTAssertNil(summary.pendingFrom)
+                let reader = try XCTUnwrap(bindings.reader())
+                XCTAssertNil(reader.chapterTitle)
+                XCTAssertTrue(reader.chapter.isEmpty)
+                XCTAssertNil(reader.chapterText)
+                XCTAssertEqual(reader.latest, fallback)
+                XCTAssertEqual(reader.sourceLabel, "Latest turn 1")
+                XCTAssertTrue(reader.canCheckSummaries)
+                XCTAssertNotNil(SessionSummaryReview.current(store, model))
+                XCTAssertFalse(SessionSummarySetup.offered(provider: .codex, host: "studio", localHost: "remote", summary: summary))
+                XCTAssertFalse(SessionSummarySetup.offered(provider: .unknown("future"), host: "studio", localHost: "studio", summary: summary))
+            }
+
+            host.fallback = nil
+            store.summaries.update(store: store, force: true)
+            await store.summaries.refresh?.value
+            let generated = try XCTUnwrap(bindings.reader())
+            XCTAssertEqual(generated.sourceLabel, "Summary")
+            XCTAssertFalse(generated.canCheckSummaries)
+            XCTAssertNil(SessionSummaryReview.current(store, model))
+            XCTAssertTrue(host.calls.isEmpty)
+        }
+    }
+
+    // spec[verify summary.turn.automatic] spec[verify summary.final.fallback]
+    func testCheckSummariesFollowsAGapAfterAVerifiedChapterUntilPreviewOrCompletion() async throws {
+        try await withPanel { bindings, store, model, host in
+            let task = row()
+            model.select(task.hostIdentity, store: store)
+            store.daemonFeatures = .init(version: "fixture", features: [
+                SessionApprovalMount.feature, SessionInput.feature, "history-session-summaries-v2", "history-reply-excerpt-v1"
+            ], host: "studio")
+            let surface = UUID()
+            store.summaries.setVisible([task.hostIdentity], in: surface, reading: true)
+            defer { store.summaries.setVisible([], in: surface) }
+            @MainActor func refresh(_ state: Host.Summary) async throws -> VaporScene.Reader {
+                host.summary = state
+                store.summaries.update(store: store, force: true)
+                await store.summaries.refresh?.value
+                return try XCTUnwrap(bindings.reader())
+            }
+            let waiting = try await refresh(.waiting)
+            XCTAssertEqual(waiting.chapter, "Verified the package.")
+            XCTAssertEqual(waiting.latest, "Checks passed.")
+            XCTAssertTrue(waiting.canCheckSummaries)
+            let review = try XCTUnwrap(SessionSummaryReview.current(store, model))
+            let reply = try await refresh(.newerReply)
+            XCTAssertEqual(reply.epoch, waiting.epoch)
+            XCTAssertEqual(reply.latest, "Uploaded the package.")
+            XCTAssertEqual(reply.chapter, waiting.chapter)
+            XCTAssertTrue(reply.canCheckSummaries)
+            XCTAssertEqual(SessionSummaryReview.current(store, model), review)
+            let summary = try XCTUnwrap(store.summaries.summary(task))
+            XCTAssertFalse(SessionSummarySetup.offered(provider: .codex, host: "studio", localHost: "remote", summary: summary))
+            XCTAssertFalse(SessionSummarySetup.offered(provider: .unknown("future"), host: "studio", localHost: "studio", summary: summary))
+
+            // A live preview schedules follow-up reads. Inspect the first
+            // publication and supersede the poll with the completed batch.
+            host.summary = .preview
+            store.summaries.update(store: store, force: true)
+            let deadline = ContinuousClock.now + .seconds(3)
+            while store.summaries.summary(task)?.pendingTurn == nil, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            let preview = try XCTUnwrap(bindings.reader())
+            XCTAssertEqual(preview.preview?.turn, 4)
+            XCTAssertFalse(preview.canCheckSummaries)
+            XCTAssertNil(SessionSummaryReview.current(store, model))
+            let current = try await refresh(.caughtUp)
+            XCTAssertEqual(current.chapter, waiting.chapter)
+            XCTAssertEqual(current.latestLabel, "Latest turn 5")
+            XCTAssertFalse(current.canCheckSummaries)
+            XCTAssertNil(SessionSummaryReview.current(store, model))
+            XCTAssertTrue(host.calls.isEmpty)
+        }
+    }
+
+    // spec[verify summary.turn.automatic] spec[verify session.live.revocation]
+    func testCheckSummariesRequiresAnExplicitPressForTheSameLocalConversationAndKeepsTheDraft() async throws {
+        let app = NSApplication.shared
+        let previous = app.activationPolicy()
+        if previous != .prohibited { _ = app.setActivationPolicy(.prohibited) }
+        defer { if previous != .prohibited { _ = app.setActivationPolicy(previous) } }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected a hidden test") }
+        try await withPanel { bindings, store, model, host in
+            let task = row()
+            model.select(task.hostIdentity, store: store)
+            store.summaries.update(store: store)
+            await bindings.refresh()
+            let ready = try XCTUnwrap(bindings.reader())
+            XCTAssertTrue(bindings.edit(ready, text: "Read again"))
+            let driver = SessionReaderDriver(store: store, model: model, bindings: bindings)
+            let view = VaporSceneView(frame: CGRect(x: 0, y: 0, width: 480, height: 480))
+            var destinations = [SessionScenePanel.Route]()
+            @MainActor func open() throws -> VaporScene.Target {
+                driver.attach(view)
+                driver.show(task.hostIdentity) { destinations.append($0) }
+                view.flushFrame()
+                return try XCTUnwrap(view.slots["reader.summaries"]?.node.target)
+            }
+            defer { driver.detach() }
+            let action = try open()
+            XCTAssertTrue(destinations.isEmpty)
+            let review = try XCTUnwrap(SessionSummaryReview.current(store, model))
+            driver.receive(.activate(action))
+            XCTAssertEqual(destinations, [.summaries(review)])
+            driver.detach()
+            await bindings.refresh()
+            XCTAssertEqual(bindings.reader()?.composer?.draft, "Read again")
+            let held = try open()
+            store.state.tasks = [row(native: "2")]
+            XCTAssertNotEqual(SessionSummaryReview.current(store, model), review)
+            driver.receive(.activate(held))
+            XCTAssertEqual(destinations.count, 1)
+            store.state.tasks = [task, row(native: "2")]
+            XCTAssertNil(SessionSummaryReview.current(store, model))
+            store.state.tasks = [task]
+            store.daemonFeatures = nil
+            XCTAssertNil(SessionSummaryReview.current(store, model))
+            XCTAssertTrue(host.calls.allSatisfy { $0 == "read" })
+            XCTAssertNil(host.sent)
+        }
+    }
+
+    // spec[verify ui.focus.navigation] spec[verify summary.turn.automatic]
+    func testReturnDuringSummaryReviewDoesNotStealFocusWhenChatReturns() async throws {
+        let app = NSApplication.shared
+        let previous = app.activationPolicy()
+        if previous != .prohibited { _ = app.setActivationPolicy(.prohibited) }
+        defer { if previous != .prohibited { _ = app.setActivationPolicy(previous) } }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected a hidden test") }
+        try await withPanel { _, store, model, host in
+            // Never mount a live settings reader. This host only has the update notice.
+            guard store.daemonFeatures?.features.contains(DaemonCapabilitySet.automaticSummaries) == false
+                else { return XCTFail("Expected an older host") }
+            let task = row()
+            let id = task.hostIdentity
+            model.select(id, store: store)
+            weak var reader: SessionReaderDriver?
+            model.observeReaderMount = { owner, _ in reader = owner }
+            let panel = NSHostingView(rootView: SessionScenePanel(task: task, store: store, model: model)
+                .environment(\.accessibilityEnabled, false).environment(\.scenePhase, .background))
+            panel.sizingOptions = []
+            panel.frame = NSRect(x: 0, y: 40, width: 480, height: 480)
+            let field = NSTextView(frame: NSRect(x: 0, y: 0, width: 480, height: 36))
+            let root = NSView(frame: NSRect(x: 0, y: 0, width: 480, height: 520))
+            root.addSubview(panel)
+            root.addSubview(field)
+            let window = NSWindow(contentRect: root.bounds, styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = root
+            defer {
+                XCTAssertFalse(window.isVisible || window.isKeyWindow)
+                model.observeReaderMount = nil
+                window.contentView = nil
+                window.close()
+            }
+            @MainActor func settle(until ready: () -> Bool) async throws {
+                let limit = ContinuousClock.now + .seconds(3)
+                repeat {
+                    root.layoutSubtreeIfNeeded()
+                    reader?.view?.flushFrame()
+                    if ready() { return }
+                    try await Task.sleep(for: .milliseconds(5))
+                } while ContinuousClock.now < limit
+                XCTFail("Timed out waiting for the reader")
+            }
+            try await settle { reader?.view?.editor != nil }
+            let driver = try XCTUnwrap(reader)
+            let view = try XCTUnwrap(driver.view)
+            let button = try XCTUnwrap(view.slots["reader.summaries"]?.element)
+            let editor = try XCTUnwrap(view.editor?.textView)
+            XCTAssertTrue(window.makeFirstResponder(editor))
+            editor.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0),
+                                 replacementRange: NSRange(location: NSNotFound, length: 0))
+            XCTAssertFalse(button.accessibilityPerformPress())
+            XCTAssertTrue(editor.hasMarkedText() && window.firstResponder === editor)
+            editor.unmarkText()
+            XCTAssertTrue(button.accessibilityPerformPress())
+            try await settle { driver.view == nil }
+            model.focusGridPanel(store)
+            XCTAssertEqual(model.panelFocusRequest, .session(id))
+            try await settle { model.panelFocusRequest == nil }
+            XCTAssertTrue(window.makeFirstResponder(field))
+            let surface = UUID()
+            store.summaries.setVisible([id], in: surface, reading: true)
+            defer { store.summaries.setVisible([], in: surface) }
+            store.summaries.update(store: store, force: true)
+            await store.summaries.refresh?.value
+            try await settle { reader?.view?.slots["response"]?.node.text == "Checks passed." }
+            XCTAssertTrue(window.firstResponder === field)
+            XCTAssertEqual(model.panelSelection, id)
+            XCTAssertTrue(host.calls.allSatisfy { $0 == "read" })
+        }
+    }
+
+    // spec[verify session.summary.older-daemon] spec[verify session.summary.generated+2]
+    func testChapterOnlyHostKeepsTheFullReaderButAnEmptyBatchKeepsTheSession() async throws {
+        try await withPanel { bindings, store, model, host in
+            let task = row()
+            model.select(task.hostIdentity, store: store)
+            store.summaries.update(store: store)
+            XCTAssertTrue(store.canReadLocalChapters)
+            let base = [SessionApprovalMount.feature, SessionInput.feature]
+            store.daemonFeatures = .init(version: "fixture", features: base, host: "studio")
+            XCTAssertEqual(bindings.reader()?.latest, task.headline)
+            store.daemonFeatures = .init(version: "fixture", features: base + ["history-chapters-v1"], host: "studio")
+            XCTAssertNil(bindings.reader())
+            XCTAssertNil(bindings.refreshKey())
+            store.daemonFeatures = .init(version: "fixture", features: base + [
+                "history-chapters-v1", "history-session-summaries-v2"
+            ], host: "studio")
+            XCTAssertEqual(bindings.reader()?.latest, task.headline)
             XCTAssertTrue(host.calls.isEmpty)
         }
     }
@@ -376,6 +631,114 @@ final class SessionBindingTests: XCTestCase {
             XCTAssertEqual(host.calls, ["read", "read"])
             XCTAssertNil(host.sent)
         }
+    }
+
+    // spec[verify session.live.window] spec[verify ui.focus.navigation]
+    func testFirstAcceptedOfferInstallsTheEditorWithoutAnotherDisplayPulse() async throws {
+        let app = NSApplication.shared
+        let previous = app.activationPolicy()
+        if previous != .prohibited { _ = app.setActivationPolicy(.prohibited) }
+        defer { if previous != .prohibited { _ = app.setActivationPolicy(previous) } }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected a hidden test") }
+        for idle in [false, true] {
+            try await withPanel { bindings, store, model, host in
+                // A busy prompt on an idle row can still be waiting for a
+                // follow-up read. Queue must already be usable at that point.
+                host.idle = idle
+                let id = row().hostIdentity
+                model.select(id, store: store)
+                let bounds = CGRect(x: 0, y: 0, width: 480, height: 400)
+                let window = NSWindow(contentRect: bounds, styleMask: .borderless, backing: .buffered, defer: false)
+                window.isReleasedWhenClosed = false
+                let view = VaporSceneView(frame: bounds)
+                var scheduled = 0
+                view.enqueueFrame = { _ in scheduled += 1 }
+                window.contentView = view
+                let driver = SessionReaderDriver(store: store, model: model, bindings: bindings)
+                defer {
+                    XCTAssertFalse(window.isVisible || window.isKeyWindow)
+                    driver.detach()
+                    window.close()
+                }
+                driver.attach(view)
+                driver.show(id) { _ in XCTFail("Unexpected fallback") }
+                // Present the loading frame before yielding to the host.
+                // No more regular display callbacks will run.
+                view.flushFrame()
+                XCTAssertNotNil(view.scene)
+                XCTAssertNil(view.editor)
+                XCTAssertTrue(host.calls.isEmpty)
+                XCTAssertTrue(window.makeFirstResponder(view))
+                let limit = ContinuousClock.now + .seconds(3)
+                while view.editor == nil && ContinuousClock.now < limit {
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+                let editor = try XCTUnwrap(view.editor)
+                XCTAssertEqual(editor.target.session, id)
+                XCTAssertEqual(bindings.reader()?.composer?.action, idle ? "Reply" : "Queue")
+                XCTAssertTrue(window.firstResponder === view)
+                XCTAssertGreaterThan(scheduled, 0)
+                XCTAssertEqual(host.calls, ["read"])
+                XCTAssertNil(host.sent)
+                XCTAssertTrue(window.makeFirstResponder(editor.textView))
+                view.flushFrame()
+                XCTAssertTrue(window.firstResponder === editor.textView)
+                XCTAssertTrue(view.editor === editor)
+                try checkReadingAfterTab(view: view, window: window, editor: editor, store: store)
+                XCTAssertTrue(bindings.reader()?.composer?.canSubmit == true)
+                XCTAssertEqual(host.calls, ["read"])
+                XCTAssertNil(host.sent)
+            }
+        }
+    }
+
+    // spec[verify ui.focus.navigation] spec[verify session.timeline.composer]
+    private func checkReadingAfterTab(view: VaporSceneView, window: NSWindow, editor: VaporSceneEditor,
+                                      store: PoolStore) throws {
+        @MainActor func key(_ code: UInt16, _ characters: String) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+        }
+        let draft = "Check the package."
+        editor.textView.insertText(draft, replacementRange: NSRange(location: NSNotFound, length: 0))
+        view.flushFrame()
+        let tab = try key(48, "\t")
+        let activate = try [key(36, "\r"), key(76, "\u{3}"), key(49, " ")]
+        editor.textView.keyDown(with: tab)
+        view.flushFrame()
+        XCTAssertEqual(view.scene?.focus, "composer.send")
+        for event in activate { XCTAssertTrue(view.handlesActivation(event)) }
+
+        let text = try XCTUnwrap(view.slots["response"]?.clip.frame)
+        let point = view.convert(CGPoint(x: text.minX + 5, y: text.midY), to: nil)
+        @MainActor func mouse(_ kind: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [], timestamp: 1,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 2, pressure: 1))
+        }
+        view.mouseDown(with: try mouse(.leftMouseDown))
+        view.mouseUp(with: try mouse(.leftMouseUp))
+        XCTAssertEqual(view.selection.value, "Reviewed")
+        // There is no display pulse between the selection and these keys.
+        for event in activate {
+            XCTAssertFalse(view.handlesActivation(event))
+            view.keyDown(with: event)
+        }
+        XCTAssertEqual(view.selection.value, "Reviewed")
+        let controller = MainWindowController(store: store, managesActivationPolicy: false,
+            canCheckForUpdates: { false }, onCheckForUpdates: {}, onQuit: {})
+        let escape = try key(53, "\u{1b}")
+        let forwarded = controller.handleKeyDown(escape, in: window)
+        XCTAssertTrue(forwarded === escape)
+        view.keyDown(with: escape)
+        XCTAssertNil(view.selection.slot)
+        XCTAssertEqual(editor.textView.string, draft)
+        XCTAssertTrue(window.makeFirstResponder(editor.textView))
+        view.flushFrame()
+        editor.textView.keyDown(with: tab)
+        view.flushFrame()
+        XCTAssertEqual(view.scene?.focus, "composer.send")
+        for event in activate { XCTAssertTrue(view.handlesActivation(event)) }
     }
 
     // spec[verify ui.focus.navigation]

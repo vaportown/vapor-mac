@@ -7,6 +7,18 @@ import XCTest
 @testable import VaporApp
 
 @MainActor
+extension VaporSceneView {
+    // Keep the view callbacks on the main actor, outside XCTest’s autoclosure.
+    func readerFrame(_ engine: VaporScene.Engine, file: StaticString = #filePath,
+                     line: UInt = #line) throws -> VaporScene.Frame {
+        let frame = engine.draw(card: { _ in nil }, typeset: { [self] passage, style, width in
+            typeset(passage, style: style, width: width)
+        }, measure: measure)
+        return try XCTUnwrap(frame, file: file, line: line)
+    }
+}
+
+@MainActor
 final class VaporSceneViewTests: XCTestCase {
     private let bounds = CGRect(x: 0, y: 0, width: 480, height: 280)
 
@@ -182,6 +194,148 @@ final class VaporSceneViewTests: XCTestCase {
             view.apply(frame(68, [text, text]))
             XCTAssertTrue(view.slots.isEmpty)
         }
+    }
+
+    // spec[ref session.grid.scale]
+    func testSectionEntryAlignsTheLatestClipBeforeItsDisplayLinkWakes() async {
+        // No window can provide a display callback. A section can arrive
+        // with a request left from layout while it was outside the clip.
+        let root = VaporSceneView(frame: bounds)
+        root.clipsToBounds = true
+        let section = SessionSceneClip(frame: bounds.offsetBy(dx: 0, dy: bounds.height))
+        root.addSubview(section)
+        let view = section.viewport
+        var clips = [CGRect]()
+        view.onFrame = { [weak section] in
+            guard let section else { return }
+            let clip = section.align()
+            if !clip.isEmpty { clips.append(clip) }
+        }
+        defer { view.reset() }
+        view.flushFrame()
+        section.scrolled()
+        XCTAssertFalse(view.frameRequested)
+        view.requestFrame()
+        for y: CGFloat in [265, 250, 235, 250] {
+            section.setFrameOrigin(.init(x: 0, y: y))
+            section.scrolled()
+        }
+        XCTAssertTrue(clips.isEmpty)
+        let deadline = ContinuousClock.now + .seconds(1)
+        while clips.isEmpty && ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertEqual(clips, [CGRect(x: 0, y: 0, width: bounds.width, height: 30)])
+        XCTAssertEqual(view.frame, section.nextFrame)
+        XCTAssertNil(view.window)
+    }
+
+    func testGrowingSectionFillsTheLatestExposedAreaWithoutAnotherDisplayPulse() async {
+        let root = VaporSceneView(frame: bounds)
+        root.clipsToBounds = true
+        let section = SessionSceneClip(frame: bounds.offsetBy(dx: 0, dy: 265))
+        root.addSubview(section)
+        let view = section.viewport
+        var heights = [CGFloat]()
+        view.onFrame = { [weak section] in
+            if let section { heights.append(section.align().height) }
+        }
+        defer { view.reset() }
+        view.requestFrame()
+        view.flushFrame()
+        XCTAssertEqual(heights, [15])
+        section.scrolled()
+        XCTAssertFalse(view.frameRequested)
+
+        // A pending ordinary layout must be promoted even though some
+        // cards are already painted. Both bounds changes need one draw.
+        view.requestFrame()
+        for y: CGFloat in [250, 235] {
+            section.setFrameOrigin(.init(x: 0, y: y))
+            section.scrolled()
+        }
+        XCTAssertEqual(heights, [15])
+        let deadline = ContinuousClock.now + .seconds(1)
+        while heights.count < 2 && ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertEqual(heights, [15, 45])
+        XCTAssertEqual(view.frame, section.nextFrame)
+        XCTAssertFalse(view.frameRequested)
+        XCTAssertNil(view.window)
+
+        // A shrinking clip can use the existing paint until the next tick.
+        section.setFrameOrigin(.init(x: 0, y: 250))
+        section.scrolled()
+        XCTAssertTrue(view.frameRequested)
+        view.flushFrame()
+        XCTAssertEqual(heights, [15, 45, 30])
+    }
+
+    // spec[ref session.grid.scale]
+    func testFirstShiftAfterGrowthFillsEitherEdgeBeforeTheDisplayPulse() async {
+        // Three 120-point cards, two 8-point gaps and a 345-point window.
+        // The first full-height shift exposes a 15-point strip at either end.
+        let steps: [(start: CGFloat, full: CGFloat, shifted: CGFloat)] = [(-12, 3, 18), (33, 18, 3)]
+        for step in steps {
+            let root = VaporSceneView(frame: CGRect(x: 0, y: 0, width: bounds.width, height: 345))
+            root.clipsToBounds = true
+            let section = SessionSceneClip(frame: CGRect(x: 0, y: -step.start, width: bounds.width, height: 376))
+            root.addSubview(section)
+            let view = section.viewport
+            defer { view.reset() }
+            var clips = [CGRect]()
+            view.onFrame = { [weak section] in
+                if let section { clips.append(section.align()) }
+            }
+            view.requestFrame()
+            view.flushFrame()
+            func move(to top: CGFloat) {
+                section.setFrameOrigin(.init(x: 0, y: -top))
+                section.scrolled()
+            }
+
+            move(to: step.full)
+            let first = ContinuousClock.now + .seconds(1)
+            while clips.count < 2 && ContinuousClock.now < first { await Task.yield() }
+            XCTAssertEqual(view.frame, CGRect(x: 0, y: step.full, width: bounds.width, height: 345))
+
+            // Coalesce a pending layout and multiple scroll notifications.
+            view.requestFrame()
+            move(to: step.shifted)
+            section.scrolled()
+            XCTAssertEqual(clips.count, 2)
+            let second = ContinuousClock.now + .seconds(1)
+            while clips.count < 3 && ContinuousClock.now < second { await Task.yield() }
+            XCTAssertEqual(clips.count, 3)
+            XCTAssertEqual(view.frame, CGRect(x: 0, y: step.shifted, width: bounds.width, height: 345))
+            XCTAssertFalse(view.frameRequested)
+            XCTAssertNil(view.window)
+
+            // A sustained run of ordinary shifts stays on the display clock.
+            move(to: step.full)
+            await Task.yield()
+            XCTAssertTrue(view.frameRequested)
+            XCTAssertEqual(clips.count, 3)
+            view.flushFrame()
+            XCTAssertEqual(view.frame, section.nextFrame)
+        }
+    }
+
+    func testRetiredOrAlreadyDrawnEntryCannotConsumeTheFollowingRequest() async {
+        let views = (0..<3).map { _ in SessionSceneClip(frame: bounds) }
+        var calls = [0, 0, 0]
+        defer { for section in views { section.viewport.reset() } }
+        for (index, section) in views.enumerated() {
+            let view = section.viewport
+            view.onFrame = { calls[index] += 1 }
+            section.scrolled()
+            if index == 0 { view.reset() }
+            if index == 1 { view.flushFrame() }
+            view.requestFrame()
+        }
+        let deadline = ContinuousClock.now + .seconds(1)
+        while calls[2] == 0 && ContinuousClock.now < deadline { await Task.yield() }
+        XCTAssertEqual(calls, [0, 1, 1])
+        XCTAssertTrue(views[0].viewport.frameRequested)
+        XCTAssertTrue(views[1].viewport.frameRequested)
+        XCTAssertFalse(views[2].viewport.frameRequested)
     }
 
     func testChangingSectionClipRetainsLayoutAndFocusButNarrowerCardsReflow() throws {
@@ -450,7 +604,7 @@ final class VaporSceneViewTests: XCTestCase {
             let engine = VaporScene.Engine()
             engine.resize(CGSize(width: 250, height: bounds.height), surface: .reader)
             engine.show(reader)
-            let first = try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure))
+            let first = try view.readerFrame(engine)
             view.apply(first)
             let node = try XCTUnwrap(first.nodes.first { $0.role == .link })
             let target = try XCTUnwrap(node.target)
@@ -482,7 +636,7 @@ final class VaporSceneViewTests: XCTestCase {
             XCTAssertEqual(events, [.activate(target), .activate(target)])
             XCTAssertNil(engine.input(.focus(target)))
             XCTAssertEqual(engine.input(.key(.enter)), .review(target))
-            view.apply(try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure)))
+            view.apply(try view.readerFrame(engine))
             for code: UInt16 in [36, 76, 49] {
                 let activation = try key(code)
                 XCTAssertTrue(view.handlesActivation(activation))
@@ -530,7 +684,7 @@ final class VaporSceneViewTests: XCTestCase {
             ])
             engine.show(reader)
             XCTAssertNil(engine.input(.activate(target)))
-            view.apply(try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure)))
+            view.apply(try view.readerFrame(engine))
             view.mouseUp(with: try mouse(.leftMouseUp, at))
             XCTAssertTrue(events.isEmpty)
             XCTAssertFalse(element.accessibilityPerformPress())
@@ -542,6 +696,91 @@ final class VaporSceneViewTests: XCTestCase {
             XCTAssertEqual(replacement.node.link?.address, "https://press.invalid/next")
             XCTAssertEqual(view.scene?.focus, nil)
         }
+    }
+
+    // spec[verify summary.pending.original] spec[verify summary.pending.accessible]
+    // spec[verify session.summary.generated+2] spec[verify ui.motion.reduced]
+    func testPendingTurnKeepsTheCompletedChapterAndTheNativeEditingClient() throws {
+        try render { view, window in
+            let engine = VaporScene.Engine()
+            let request = "Which **proof**?"
+            let question = VaporScene.Passage(revision: 8, text: "Which proof?", runs: [
+                .init(range: NSRange(location: 6, length: 5), strong: true)
+            ])
+            let answer = VaporScene.Passage(revision: 9, text: "Read the proof.", runs: [
+                .init(range: NSRange(location: 5, length: 9), address: "https://press.invalid/proof")
+            ])
+            var reader = VaporScene.Reader(id: "book", epoch: 4, title: "Cover", launchPrompt: request,
+                chapter: "The cover fits.", latest: "Send a proof.", latestLabel: "Latest turn 3",
+                composer: .init(epoch: 5, draft: "", canSubmit: false), hasWindowHeader: true,
+                outgoing: request, speaker: "Codex", sourceLabel: "Summary", chapterTitle: "Paper weight",
+                preview: .init(turn: 4, request: question, response: answer, originalRequest: request))
+            reader.titleText = .init(revision: 5, text: "Paper weight", runs: [])
+            reader.chapterText = .init(revision: 6, text: reader.chapter, runs: [])
+            reader.responseText = .init(revision: 7, text: reader.latest, runs: [])
+            let size = CGSize(width: 320, height: 640)
+            window.setContentSize(size)
+            engine.resize(size, surface: .reader)
+            @MainActor func paint() throws {
+                engine.show(reader)
+                view.apply(try view.readerFrame(engine))
+            }
+            engine.show(reader)
+            let first = try view.readerFrame(engine)
+            let rich = first.nodes.filter { $0.passage != nil && $0.role == .text }
+            XCTAssertEqual(rich.map(\.id), ["chapter.title", "chapter", "response", "pending.request", "pending.response"])
+            for node in rich { XCTAssertNotNil(view.prepared(node), node.id) }
+            view.apply(first)
+            for node in rich { XCTAssertNil(view.prepared(node), node.id) }
+            let order = ["chapter.title", "chapter", "speaker", "response", "pending.request",
+                         "pending.status", "pending.response", "reader.inspect", "composer.editor"]
+            let rects = try order.map { try XCTUnwrap(view.slots[$0]?.node.rect) }
+            for (before, after) in zip(rects, rects.dropFirst()) { XCTAssertLessThan(before.maxY, after.minY) }
+            XCTAssertGreaterThan(rects[4].minX, rects[6].minX)
+            XCTAssertEqual(view.slots.values.filter { $0.node.text == question.text }.count, 1)
+            XCTAssertNil(view.slots["prompt"])
+            XCTAssertNil(view.slots["outgoing"])
+            reader.launchPrompt = question.text
+            reader.outgoing = ""
+            try paint()
+            XCTAssertEqual(view.slots["prompt"]?.node.text, question.text)
+            XCTAssertEqual(view.slots["pending.status"]?.node.text, "Summarizing turn 4")
+            XCTAssertNil(view.slots["pending.status"]?.artwork?.shimmer)
+            let original = try XCTUnwrap(view.slots["pending.response"]?.element)
+            XCTAssertEqual(original.accessibilityValue() as? String, answer.text)
+            let link = try XCTUnwrap(view.slots.values.first { $0.node.role == .link })
+            let address = try XCTUnwrap(link.node.target)
+            XCTAssertEqual(engine.input(.activate(address)), .review(address))
+            let editor = try XCTUnwrap(view.editor?.textView)
+            XCTAssertTrue(window.makeFirstResponder(editor))
+            editor.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0),
+                                 replacementRange: NSRange(location: NSNotFound, length: 0))
+            XCTAssertTrue(editor.hasMarkedText())
+            let selection = editor.selectedRange()
+            reader.preview = nil
+            reader.chapterTitle = "Printing"
+            reader.titleText = .init(revision: 10, text: "Printing", runs: [])
+            reader.responseText = .init(revision: 11, text: reader.chapter, runs: [])
+            reader.latest = reader.chapter
+            reader.latestLabel = "Latest turn 4"
+            try paint()
+            XCTAssertTrue(window.firstResponder === editor && view.editor?.textView === editor)
+            XCTAssertTrue(editor.hasMarkedText())
+            XCTAssertEqual(editor.selectedRange(), selection)
+            XCTAssertEqual(editor.string, "に")
+            XCTAssertEqual(view.slots["chapter.title"]?.node.text, "Printing")
+            XCTAssertEqual(view.slots.values.filter { $0.node.text == reader.latest }.count, 1)
+            XCTAssertFalse(view.slots.keys.contains { $0.hasPrefix("pending.") })
+            XCTAssertNil(original.accessibilityValue())
+            XCTAssertNil(engine.input(.activate(address)))
+            XCTAssertFalse(link.element?.accessibilityPerformPress() ?? false)
+        }
+        let mark = VaporSceneArtwork.summarizing(size: CGSize(width: 180, height: 19), ink: .labelColor)
+        let shimmer = try XCTUnwrap(mark.shimmer)
+        mark.setReducedMotion(false)
+        XCTAssertNotNil(shimmer.animation(forKey: "vapor.summarizing"))
+        mark.setReducedMotion(true)
+        XCTAssertNil(shimmer.animation(forKey: "vapor.summarizing"))
     }
 
     // spec[verify session.summary.generated+2] spec[verify markdown.link.target-shown]
@@ -566,7 +805,7 @@ final class VaporSceneViewTests: XCTestCase {
                 let size = CGSize(width: width, height: 550)
                 window.setContentSize(size)
                 engine.resize(size, surface: .reader)
-                let frame = try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure))
+                let frame = try view.readerFrame(engine)
                 view.apply(frame)
                 XCTAssertEqual(frame.nodes.filter { $0.role == .link }.count, 2)
                 XCTAssertEqual(frame.nodes.filter { $0.text == response }.map(\.id), ["response"])
@@ -611,7 +850,7 @@ final class VaporSceneViewTests: XCTestCase {
             engine.resize(bounds.size, surface: .reader)
             engine.show(reader)
             @MainActor func paint() throws -> VaporScene.Frame {
-                let next = try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure))
+                let next = try view.readerFrame(engine)
                 view.apply(next)
                 return next
             }
@@ -1062,6 +1301,59 @@ final class VaporSceneViewTests: XCTestCase {
             view.apply(frame(4, [row, picture], changed: [picture.id]))
             XCTAssertNil(view.slots[picture.id]?.artwork)
             XCTAssertEqual(view.textLayouts, 0)
+        }
+    }
+
+    // spec[ref session.grid.scale]
+    func testSectionAlignmentDoesNotQueueTheSameSizeAgain() throws {
+        try render { root, _ in
+            root.clipsToBounds = true
+            let section = SessionSceneClip(frame: bounds)
+            root.addSubview(section)
+            let view = section.viewport
+            var requested = [CGSize]()
+            view.enqueueFrame = { [weak section] _ in
+                if let section { requested.append(section.nextFrame.size) }
+            }
+            var followUp = false
+            view.onFrame = { [weak section] in
+                guard let section else { return }
+                _ = section.align()
+                if followUp { section.viewport.requestFrame() }
+            }
+            defer {
+                view.enqueueFrame = nil
+                view.onFrame = nil
+            }
+            view.requestFrame()
+            view.flushFrame()
+            XCTAssertEqual(view.frame, bounds)
+            XCTAssertFalse(view.frameRequested)
+            requested.removeAll()
+
+            for y: CGFloat in [15, 30, 45, 30, 15, 0] {
+                section.setFrameOrigin(.init(x: 0, y: y))
+                view.requestFrame()
+                let next = section.nextFrame
+                XCTAssertEqual(next.height, bounds.height - y)
+                XCTAssertEqual(requested, [next.size])
+                view.flushFrame()
+                XCTAssertEqual(view.frame, next)
+                XCTAssertFalse(view.frameRequested)
+                requested.removeAll()
+            }
+
+            // A separate update during the same tick must survive placement.
+            section.setFrameOrigin(.init(x: 0, y: 15))
+            followUp = true
+            view.requestFrame()
+            view.flushFrame()
+            XCTAssertTrue(view.frameRequested)
+            followUp = false
+            view.flushFrame()
+            XCTAssertFalse(view.frameRequested)
+            view.setFrameSize(.init(width: 300, height: 40))
+            XCTAssertTrue(view.frameRequested)
         }
     }
 

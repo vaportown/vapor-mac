@@ -221,14 +221,15 @@ struct IOSChapterHistoryCard: View {
                     let same = page.latest != nil && SessionIdentity.same(current.summary, page.latest)
                     chapter(current, title: "Current chapter", sharesLatest: same)
                     if !same {
-                        summary(page.latest, title: "Latest turn \(current.last)", id: "latest")
+                        let title = page.pending ? "Turn \(current.last)" : "Latest turn \(current.last)"
+                        summary(page.latest, title: title, id: "latest")
                     }
                 }
                 if page.pending {
-                    // The phone only receives progress and finished summaries.
-                    // Keep the submitted prompt in its own reader above or below this card.
-                    Text("Summarizing the next turn…").font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
-                        .modifier(SummaryShimmer(active: true))
+                    // The Mac reports a gap without saying whether a helper is running.
+                    // spec[impl summary.pending.original]
+                    Text("No newer summary yet.").font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
+                        .modifier(SummaryShimmer(active: true, repeats: false))
                         .accessibilityIdentifier("ios.history.pending")
                 }
             }
@@ -264,7 +265,8 @@ struct IOSChapterHistoryCard: View {
     private func chapter(_ item: SharedChapterHistory.Chapter, title: String, sharesLatest: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if sharesLatest {
-                summary(item.summary, title: "\(title) and latest turn \(item.last)", id: "latest")
+                let heading = page.pending ? "\(title) and turn \(item.last)" : "\(title) and latest turn \(item.last)"
+                summary(item.summary, title: heading, id: "latest")
                     .accessibilityElement(children: .contain)
                     .accessibilityIdentifier("ios.history.chapter.\(item.first)")
             } else {

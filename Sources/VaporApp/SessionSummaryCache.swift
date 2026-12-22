@@ -44,6 +44,11 @@ final class SessionSummaryCache {
         func matches(_ task: TaskRecord) -> Bool {
             SessionSummaryRequest.Selection(task, host: host) == selection
         }
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.selection == rhs.selection && SessionIdentity.same(lhs.host, rhs.host)
+                && SessionIdentity.same(lhs.text, rhs.text)
+        }
     }
 
     // Retain only identifiers between reads, including after preview expiry.
@@ -69,6 +74,11 @@ final class SessionSummaryCache {
         let visible: Set<String>
         let requiresFullList: Bool
         let revisions: [String: Revision]
+
+        func sameReader(as other: Plan?) -> Bool {
+            guard let reader, reader == other?.reader else { return false }
+            return revisions[reader] == other?.revisions[reader] && requests.first == other?.requests.first
+        }
 
         private var bindings: [String: SessionSummaryRequest.Selection] {
             Dictionary(uniqueKeysWithValues: requests.flatMap(\.tasks).map { ($0.taskID, $0) })
@@ -127,15 +137,37 @@ final class SessionSummaryCache {
     @ObservationIgnored private var surfaces: [UUID: Surface] = [:]
     @ObservationIgnored private var planned: Inputs?
     @ObservationIgnored private var plan: Plan?
-    @ObservationIgnored private var recheck: (at: Instant, early: Bool, partial: PartialRead?)?
+    private typealias Recheck = (at: Instant, early: Bool, partial: PartialRead?)
+    @ObservationIgnored private var recheck: Recheck?
+    @ObservationIgnored private var readerRecheck: Recheck?
     @ObservationIgnored private var debouncing: PartialRead?
     @ObservationIgnored private var unreadReplies: Set<String> = []
     @ObservationIgnored private var readerCheckAt: Instant?
     @ObservationIgnored private var earliestRead: Instant?
     @ObservationIgnored private var readingNow: ConversationRead?
-    @ObservationIgnored private var needsReader = false
+    private enum ReaderStart { case ordinary, completion }
+    @ObservationIgnored private var readerStart: ReaderStart?
     private var readerRevision: UInt64 = 0
-    @ObservationIgnored private(set) var refresh: Task<Void, Never>?
+    private var readerVisit: UInt64 = 0
+    struct Refresh {
+        fileprivate var reader: Task<Void, Never>?
+        fileprivate var grid: Task<Void, Never>?
+
+        var isCancelled: Bool { reader?.isCancelled == true || grid?.isCancelled == true }
+        var value: Void {
+            get async {
+                await reader?.value
+                await grid?.value
+            }
+        }
+
+        fileprivate func cancel() {
+            reader?.cancel()
+            grid?.cancel()
+        }
+    }
+
+    @ObservationIgnored private(set) var refresh: Refresh?
     @ObservationIgnored private let read: Read
     @ObservationIgnored private let wait: Wait
     @ObservationIgnored private let now: () -> Instant
@@ -165,9 +197,13 @@ final class SessionSummaryCache {
         guard old == next else { return false }
         guard let old, let next else { return true }
         return SessionIdentity.same(old.hostID, next.hostID)
+            && SessionIdentity.same(old.chapter.title, next.chapter.title)
             && SessionIdentity.same(old.chapter.summary, next.chapter.summary)
             && SessionIdentity.same(old.latest.exchangeID, next.latest.exchangeID)
             && SessionIdentity.same(old.latest.summary, next.latest.summary)
+            && SessionIdentity.same(old.pendingTurn?.exchangeID, next.pendingTurn?.exchangeID)
+            && SessionIdentity.same(old.pendingTurn?.request, next.pendingTurn?.request)
+            && SessionIdentity.same(old.pendingTurn?.response, next.pendingTurn?.response)
             && SessionIdentity.same(old.replyTurn?.exchangeID, next.replyTurn?.exchangeID)
             && SessionIdentity.same(old.replyExcerpt, next.replyExcerpt)
     }
@@ -263,10 +299,11 @@ final class SessionSummaryCache {
         }
     }
 
-    private func expire(through cutoff: Instant? = nil) {
+    private func expire(through cutoff: Instant? = nil, only ids: Set<String>? = nil) {
         guard !deadlines.isEmpty else { return }
         var updated = rows
         for (id, deadline) in deadlines where cutoff.map({ deadline <= $0 }) ?? true {
+            guard ids?.contains(id) != false else { continue }
             deadlines[id] = nil
             updated[id] = updated[id]?.withoutPreview()
         }
@@ -355,11 +392,67 @@ final class SessionSummaryCache {
     struct ReaderCheck {
         let revision: UInt64
         let eligible: Bool
+        // Only a confirmed miss in the same visit can continue reading
+        // history with an empty head. A publication starts its own read.
+        var retry: (@MainActor () async -> Bool)? = nil
     }
 
     func readerCheck(for id: String, active: Bool) -> ReaderCheck {
         ReaderCheck(revision: readerRevision, eligible: active && readerCheckAt != nil &&
             surfaces.values.contains { $0.visible.contains(id) })
+    }
+
+    // The history page needs a matching compact row. A manual retry can
+    // recover that row without restarting the grid or moving its deadline.
+    // spec[impl summary.reader.recovery]
+    func readerCheck(for task: TaskRecord, active: Bool,
+                     retryWhile current: @escaping @MainActor () -> Bool) -> ReaderCheck {
+        let visit = readerVisit
+        let id = task.hostIdentity
+        var check = readerCheck(for: id, active: active)
+        guard check.eligible, let plan, plan.reader == task.id, let request = plan.requests.first,
+              request.tasks.count == 1, request.tasks.first == SessionSummaryRequest.Selection(task, host: request.hostID)
+        else { return check }
+        check.retry = { [weak self] in
+            await self?.retryReader(request, visit: visit, identity: id, while: current) ?? false
+        }
+        return check
+    }
+
+    private func retryReader(_ request: SessionSummaryRequest, visit: UInt64, identity: String,
+                             while current: @MainActor () -> Bool) async -> Bool {
+        let id = request.tasks[0].taskID
+        func allowed() -> Bool {
+            !Task.isCancelled && readerVisit == visit && plan?.reader == id && plan?.requests.first == request
+                && rows[id] == nil && surfaces.values.contains { $0.reading && $0.visible.contains(identity) }
+                && current()
+        }
+        guard allowed(), readingNow == nil else { return false }
+        if let earliestRead {
+            let delay = now().duration(to: earliestRead)
+            if delay > .zero {
+                do { try await wait(delay) } catch { return false }
+            }
+        }
+        guard allowed(), readingNow == nil else { return false }
+        let live = conversation(request)
+        let loaded = try? await live.load.value
+        guard readingNow?.load == live.load else { return false }
+        readingNow = nil
+        guard allowed(), let loaded else { return false }
+        guard let row = loaded.first else { return true }
+        let timely = now() < live.deadline
+        if row.pendingTurn != nil {
+            if timely { deadlines[id] = live.deadline }
+            if let next = readerRecheck, !next.early {
+                let at = min(next.at, now().advanced(by: .seconds(2)))
+                readerRecheck = (at, true, PartialRead(needed: [id], due: next.at))
+            }
+        }
+        titles[id] = Title(row)
+        rows[id] = timely ? row : row.withoutPreview()
+        scheduleExpiry()
+        return false
     }
 
     // spec[impl session.grid.activity] spec[impl session.summary.generated+2]
@@ -370,9 +463,12 @@ final class SessionSummaryCache {
             self.readerCheckAt = now().advanced(by: Self.interval)
             readerRevision &+= 1
         }
-        guard let recheck, now() >= recheck.at, let plan, !plan.visible.isEmpty, active() else { return }
-        load(plan, partial: mapWatch == nil ? recheck.partial : nil,
-             allowEarlyCheck: !recheck.early, while: active)
+        guard let plan, !plan.visible.isEmpty else { return }
+        let instant = now()
+        let reader = readerRecheck.flatMap { instant >= $0.at ? $0 : nil }
+        let grid = recheck.flatMap { instant >= $0.at ? $0 : nil }
+        guard (reader != nil || grid != nil), active() else { return }
+        load(plan, scheduled: (reader, grid), while: active)
     }
 
     /// Recheck on connection, visibility, or session changes.
@@ -448,25 +544,29 @@ final class SessionSummaryCache {
         let interrupted = debouncing ?? recheck?.partial
         debouncing = nil
         let due = interrupted?.due ?? recheck.flatMap { $0.early ? nil : $0.at }
-        refresh?.cancel()
-        refresh = nil
-        recheck = nil
-        expiry?.cancel()
-        expiry = nil
-        expire()
         let previous = plan
         plan = next
-        // Grid movement can change the batch while the open conversation
-        // is loading. Reuse only the exact same in-flight request. Force,
-        // access loss, host changes and task revisions revoke it immediately.
-        let readerChanged = next?.reader.map { id in
-            force || previous?.reader != id || previous?.revisions[id] != next?.revisions[id]
-                || previous?.requests.first != next?.requests.first
-        } ?? true
+        // A scroll cannot postpone the selected row's own publication or
+        // withdrawal check. Before first paint, rejoin only its exact read.
+        let readerChanged = force || next?.sameReader(as: previous) != true
+        let keepReader = !readerChanged && readerStart == nil
+        if keepReader {
+            refresh?.grid?.cancel()
+            refresh?.grid = nil
+            expire(only: Set(deadlines.keys.filter { $0 != next?.reader }))
+        } else {
+            refresh?.cancel()
+            refresh = nil
+            readerRecheck = nil
+            expire()
+        }
+        recheck = nil
+        scheduleExpiry()
         if readerChanged {
+            if previous?.reader != nil || next?.reader != nil { readerVisit &+= 1 }
             readingNow?.load.cancel()
             readingNow = nil
-            needsReader = next?.reader != nil
+            readerStart = next?.reader == nil ? nil : .ordinary
         }
         guard let next else {
             unreadReplies.removeAll()
@@ -493,15 +593,21 @@ final class SessionSummaryCache {
         // The wrapper can report an empty prompt before Trail sees the final
         // reply. Give that transition one early foreground check on the shared
         // clock. A burst of activity while working needs no extra reader.
-        let completed = replies.filter { id in
+        var completed = replies.filter { id in
             guard let from = previous?.revisions[id]?.state, let to = next.revisions[id]?.state else { return false }
             return (from == .working || from == .waiting || from == .launching) && (to == .idle || to == .exited)
+        }
+        // A scroll can replace an initial idle read before it paints.
+        // Carry the completion once, only for the same unbroken visit.
+        if let id = next.reader {
+            if readerStart == .completion { completed.insert(id) }
+            if completed.contains(id) { readerStart = .completion }
         }
         // spec[impl summary.reader.recovery] spec[impl summary.final.fallback]
         // Keep the next full check at its original time. Only a settled row
         // that stayed visible with the same binding and access can wait for it.
         var partial: PartialRead?
-        let prioritize = needsReader || readingNow != nil
+        let prioritize = readerStart != nil || readingNow != nil
         if !force, mapWatch == nil, let due, due > now(),
            let previous, !previous.requiresFullList, !next.requiresFullList, !replies.isEmpty {
             // A working neighbor may gain a preview before its next event.
@@ -517,7 +623,8 @@ final class SessionSummaryCache {
                 partial = PartialRead(needed: next.visible.subtracting(settled), due: due)
             }
         }
-        load(next, completed: completed, arriving: arriving, partial: partial, prioritize: prioritize)
+        load(next, completed: completed, arriving: arriving, partial: partial, prioritize: prioritize,
+             keepReader: keepReader)
     }
 
     private struct PartialRead {
@@ -546,14 +653,60 @@ final class SessionSummaryCache {
         return next
     }
 
+    private struct Opening {
+        let gridAt: Instant
+        let painted = AsyncStream<Void>.makeStream()
+        let started = AsyncStream<Void>.makeStream()
+
+        func release(reader: Bool) {
+            if reader { painted.continuation.finish() } else { started.continuation.finish() }
+        }
+    }
+
+    // One visible conversation can have a fresh result while unrelated
+    // sessions are still loading. Lead with its first response, then let its
+    // follow-ups keep their own deadlines. Grid requests remain sequential.
     private func load(_ next: Plan, completed: Set<String> = [], arriving: Set<String> = [],
-                      partial: PartialRead? = nil, allowEarlyCheck: Bool = true, prioritize: Bool = false,
+                      partial: PartialRead? = nil, prioritize: Bool = false,
+                      keepReader: Bool = false, scheduled: (reader: Recheck?, grid: Recheck?)? = nil,
                       while allowed: @escaping () -> Bool = { true }) {
-        recheck = nil
-        // Consecutive scrolls can replace a read during its initial delay.
-        // Carry its unverified IDs forward, never an old row's new revision.
-        if completed.isEmpty { debouncing = partial }
-        refresh = Task { [weak self, read, wait, now] in
+        let lead = next.reader != nil && !keepReader && (scheduled == nil || scheduled?.reader != nil)
+        let grid = (next.reader == nil || next.requests.count > 1) && (scheduled == nil || scheduled?.grid != nil)
+        let opening = lead && grid ? Opening(gridAt: now().advanced(by: Self.gridDelay)) : nil
+        // A finishing session must not turn a first miss in the other
+        // group into a second, full read of all its neighbors.
+        let readerFinished = next.reader.map { completed.intersection([$0]) } ?? []
+        if refresh == nil { refresh = Refresh() }
+        if lead {
+            readerRecheck = nil
+            refresh?.reader = worker(next, requests: [next.requests[0]], reader: true,
+                completed: readerFinished, arriving: arriving, partial: scheduled?.reader?.partial,
+                allowEarlyCheck: scheduled?.reader?.early != true, prioritize: prioritize,
+                opening: opening, while: allowed)
+        }
+        if grid {
+            recheck = nil
+            let selected = mapWatch == nil ? (scheduled?.grid?.partial ?? partial) : nil
+            let gridFinished = completed.subtracting(readerFinished)
+            if gridFinished.isEmpty { debouncing = selected }
+            let requests = next.reader == nil ? next.requests : Array(next.requests.dropFirst())
+            refresh?.grid = worker(next, requests: requests, reader: false,
+                completed: gridFinished, arriving: arriving, partial: selected,
+                allowEarlyCheck: scheduled?.grid?.early != true, prioritize: false,
+                opening: opening, while: allowed)
+        }
+    }
+
+    private func isCurrent(_ next: Plan, reader: Bool) -> Bool {
+        reader ? next.sameReader(as: plan) : plan == next
+    }
+
+    private func worker(_ next: Plan, requests: [SessionSummaryRequest], reader: Bool,
+                        completed: Set<String>, arriving: Set<String>, partial: PartialRead?,
+                        allowEarlyCheck: Bool, prioritize: Bool,
+                        opening: Opening?,
+                        while allowed: @escaping () -> Bool) -> Task<Void, Never> {
+        Task { [weak self, read, wait, now] in
             // spec[impl session.grid.activity] spec[impl summary.reader.recovery]
             // Poll only the rows with a preview or a publication outstanding.
             // Full batches keep their foreground cadence even when one preview
@@ -561,8 +714,9 @@ final class SessionSummaryCache {
             var early: Set<String> = []
             var ordinary = partial?.due
             defer {
+                opening?.release(reader: reader)
                 if !Task.isCancelled {
-                    self?.debouncing = nil
+                    if !reader { self?.debouncing = nil }
                     let due = ordinary ?? now().advanced(by: Self.interval)
                     let at = early.isEmpty ? due : min(due, now().advanced(by: .seconds(2)))
                     let retry: PartialRead?
@@ -575,17 +729,27 @@ final class SessionSummaryCache {
                     } else {
                         retry = partial.map { PartialRead(needed: $0.needed.union(early), due: $0.due) }
                     }
-                    self?.recheck = (at, !early.isEmpty, retry)
+                    let schedule: Recheck = (at, !early.isEmpty, retry)
+                    if reader { self?.readerRecheck = schedule } else { self?.recheck = schedule }
                 }
             }
-            var batch = next.requests
+            var batch = requests
             var witnessed: [String: Publication] = [:]
             var publicationOnly: Set<String> = []
-            let gridAt = now().advanced(by: Self.gridDelay)
             for attempt in 0..<Self.maxReads {
                 do {
                     if attempt != 0 {
                         try await wait(.seconds(2))
+                        // Let the grid issue its first request before a second
+                        // reader pass. Never wait for the grid response.
+                        if reader, attempt == 1, let opening {
+                            for await _ in opening.started.stream {}
+                        }
+                    } else if !reader, let opening {
+                        for await _ in opening.painted.stream {}
+                        try Task.checkCancellation()
+                        let delay = now().duration(to: opening.gridAt)
+                        if delay > .zero { try await wait(delay) }
                     } else if !prioritize {
                         try await wait(Self.gridDelay)
                     } else if self?.readingNow == nil, let due = self?.earliestRead {
@@ -594,24 +758,16 @@ final class SessionSummaryCache {
                     }
                 } catch { return }
                 guard !Task.isCancelled else { return }
-                if attempt == 0 { self?.debouncing = nil }
+                if attempt == 0 && !reader { self?.debouncing = nil }
                 if let due = ordinary, now() >= due {
-                    batch = next.requests
+                    batch = requests
                     ordinary = nil
                 }
                 var discarded: Set<String> = []
                 var active: [String: Publication] = [:]
                 var awaitPublication: Set<String> = []
-                for (index, original) in batch.enumerated() {
-                    // The first row paints as soon as the verified text arrives.
-                    // A fast answer does not bring forward the scrolling grid.
-                    if attempt == 0, prioritize, index == 1 {
-                        let delay = now().duration(to: gridAt)
-                        if delay > .zero {
-                            do { try await wait(delay) } catch { return }
-                        }
-                    }
-                    guard !Task.isCancelled, self?.plan == next, allowed() else { return }
+                for original in batch {
+                    guard !Task.isCancelled, self?.isCurrent(next, reader: reader) == true, allowed() else { return }
                     var request = original
                     if attempt == 0, ordinary != nil, let partial {
                         guard let changed = SessionSummaryRequest(following: partial.needed, in: original) else { continue }
@@ -619,6 +775,7 @@ final class SessionSummaryCache {
                     }
                     // Start the clock at issue time. A slow response cannot
                     // renew permission for a preview the host has withdrawn.
+                    if !reader { opening?.started.continuation.finish() }
                     let front = next.reader != nil && request == next.requests.first
                     let live = front ? self?.conversation(request) : nil
                     let deadline = live?.deadline ?? now().advanced(by: Self.lifetime)
@@ -670,10 +827,10 @@ final class SessionSummaryCache {
                         }
                         request = original
                     }
-                    guard let self, !Task.isCancelled, self.plan == next else { return }
+                    guard let self, !Task.isCancelled, self.isCurrent(next, reader: reader) else { return }
                     if front {
                         self.readingNow = nil
-                        self.needsReader = false
+                        self.readerStart = nil
                     }
                     self.unreadReplies.subtract(request.replyIDs)
                     var updated = self.rows
@@ -707,6 +864,7 @@ final class SessionSummaryCache {
                     // Dictionary equality can hide a same-turn correction.
                     self.rows = updated
                     self.scheduleExpiry()
+                    if reader { opening?.painted.continuation.finish() }
                 }
                 // A partial failure can remove verified neighbors. Include
                 // them in either kind of early retry, without starting one.
@@ -723,8 +881,8 @@ final class SessionSummaryCache {
             }
             // A preview is permission to display original text during a read,
             // never to cache the original indefinitely if the helper stalls.
-            guard let self, !Task.isCancelled, self.plan == next else { return }
-            self.expire()
+            guard let self, !Task.isCancelled, self.isCurrent(next, reader: reader) else { return }
+            self.expire(only: Set(requests.flatMap { $0.tasks.map(\.taskID) }))
             self.scheduleExpiry()
         }
     }

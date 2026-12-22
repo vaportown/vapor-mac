@@ -14,6 +14,7 @@ final class VaporSceneView: NSView {
     var enqueueFrame: ((VaporSceneView) -> Void)?
     var permitsCopy: ((VaporScene.Passage) -> Bool)?
     var cancelReview: (() -> Void)?
+    var onTextFocus: (() -> Void)?
     var passesWheelToViewport = false
     var onHover: ((VaporScene.Target?) -> Void)? {
         didSet { updateTrackingAreas() }
@@ -47,6 +48,7 @@ final class VaporSceneView: NSView {
     private(set) var slots = [VaporScene.ID: VaporSceneLayer]()
     private(set) var editor: VaporSceneEditor?
     private(set) var frameRequested = false
+    private var entryFrame: Task<Void, Never>?
     private(set) var textLayouts = 0
     private(set) var reducedMotion = true
     private let surface = CALayer()
@@ -65,15 +67,16 @@ final class VaporSceneView: NSView {
     private var reading: VaporSceneReading?
     var drawsOnDisplay = false
     var pendingSize: (() -> CGSize?)?
+    private var placingSize: CGSize?
     private var requestedAt: CFTimeInterval?
     private var drawingAt: CFTimeInterval?
     private var preparing: Task<Void, Never>?
     private var attemptedMetal = false
     private(set) var display: SceneMetalDisplay?
     var didPresent: (@MainActor (SceneMetalDisplay.Receipt) -> Void)?
-    // Keep at most one chapter and one response even if several updates
-    // affect only scrolled-out text and the engine skips publication.
-    private var typesetLines = [VaporScene.Style: (VaporScene.Passage, VaporSceneText)]()
+    // A completed result and a pending answer can share the same typeface.
+    // Keep one layout per passage, bounded even when publication is skipped.
+    private var typesetLines = [ObjectIdentifier: (VaporScene.Passage, VaporScene.Style, VaporSceneText)]()
 
     override var isFlipped: Bool { true }
     var isDecoration = false {
@@ -105,7 +108,6 @@ final class VaporSceneView: NSView {
     }
 
     /// Share shaped lines between measurement and paint in this transaction.
-    /// Only the two conversation paragraphs can reach this path.
     func typeset(_ passage: VaporScene.Passage, style: VaporScene.Style, width: CGFloat) -> VaporScene.Typeset {
         var measured: VaporSceneText?
         effectiveAppearance.performAsCurrentDrawingAppearance {
@@ -113,23 +115,36 @@ final class VaporSceneView: NSView {
                                       appearance: palette, passage: passage)
         }
         guard let value = measured else { return .init(height: 0) }
-        if style == .label || style == .body || style == .context { typesetLines[style] = (passage, value) }
+        let key = ObjectIdentifier(passage)
+        // The title, chapter, latest turn and both pending originals can
+        // share a frame. Keep all five layouts until apply consumes them.
+        if typesetLines.count >= 5, typesetLines[key] == nil { typesetLines.removeAll(keepingCapacity: true) }
+        typesetLines[key] = (passage, style, value)
         return value.geometry(for: passage)
     }
 
     func prepared(_ node: VaporScene.Node) -> VaporSceneText? {
-        guard let passage = node.passage, let entry = typesetLines[node.style],
-              entry.0 === passage, entry.1.width == node.rect.width else { return nil }
-        return entry.1
+        guard let passage = node.passage, let entry = typesetLines[ObjectIdentifier(passage)],
+              entry.0 === passage, entry.1 == node.style, entry.2.width == node.rect.width else { return nil }
+        return entry.2
     }
 
     // A paused display link schedules no callbacks. Requests during a callback
     // belong to the next tick, including a second wheel or application edit.
-    func requestFrame() {
-        guard !frameRequested else { return }
-        frameRequested = true
-        if didPresent != nil { requestedAt = CACurrentMediaTime() }
-        arm()
+    func requestFrame(entering: Bool = false) {
+        if !frameRequested {
+            frameRequested = true
+            if didPresent != nil { requestedAt = CACurrentMediaTime() }
+            if !entering { arm() }
+        }
+        // Fill newly exposed rows after the bounds change even if the
+        // display link is asleep. Read the latest clip when the task runs.
+        guard entering, entryFrame == nil else { return }
+        entryFrame = Task { @MainActor [weak self] in
+            guard let self, !Task.isCancelled else { return }
+            self.entryFrame = nil
+            self.flushFrame()
+        }
     }
 
     private final class Tick: NSObject {
@@ -176,8 +191,11 @@ final class VaporSceneView: NSView {
     }
 
     func flushFrame() {
+        entryFrame?.cancel()
+        entryFrame = nil
         clock?.isPaused = true
         guard frameRequested else { return }
+        display?.cancelPendingRequest()
         frameRequested = false
         drawingAt = requestedAt
         requestedAt = nil
@@ -200,7 +218,16 @@ final class VaporSceneView: NSView {
     override func setFrameSize(_ newSize: NSSize) {
         let previous = frame.size
         super.setFrameSize(newSize)
-        if newSize != previous { requestFrame() }
+        if newSize != previous && newSize != placingSize { requestFrame() }
+    }
+
+    /// The grid draws this clip in the current tick. Requesting it again
+    /// would reserve a drawable at this size before the next wheel event.
+    func placeViewport(_ rect: CGRect) {
+        let previous = placingSize
+        placingSize = rect.size
+        defer { placingSize = previous }
+        frame = rect
     }
 
     override func viewDidMoveToWindow() {
@@ -249,6 +276,8 @@ final class VaporSceneView: NSView {
     }
 
     func reset() {
+        entryFrame?.cancel()
+        entryFrame = nil
         requestedAt = nil
         drawingAt = nil
         preparing?.cancel()
@@ -467,6 +496,7 @@ final class VaporSceneView: NSView {
     }
 
     private func acceptsAction(_ target: VaporScene.Target) -> Bool {
+        if target.intent == .action("summaries"), editor?.textView.hasMarkedText() == true { return false }
         guard target.intent == .send else { return true }
         guard let editor, editor.target.epoch == target.epoch, editor.target.session == target.session,
               let field = slots[editor.target.id]?.node, field.target == editor.target else { return false }
@@ -567,6 +597,7 @@ final class VaporSceneView: NSView {
                 pressed = target
                 pressedFragment = fragment
             }
+            if selection.slot != nil { onTextFocus?() }
             return
         }
         selection.clear()

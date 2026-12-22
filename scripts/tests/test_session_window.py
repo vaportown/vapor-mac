@@ -5,14 +5,19 @@
 """Exercise the offline JSON pipe using synthetic examples only."""
 
 from collections import Counter
+import io
 import json
 from pathlib import Path
+import runpy
 import subprocess
 import sys
+import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "session-window.py"
+window_main = runpy.run_path(str(SCRIPT))["main"]
 BASE = 1_765_000_600
 CAPTURE = 1_801_234_567_890
 CANARY = "fixture-private-marker"
@@ -38,11 +43,64 @@ def vapor_task(key=CANARY, **fields):
 def run(*args, source=b""):
     if not isinstance(source, bytes):
         source = json.dumps(source).encode()
-    return subprocess.run([sys.executable, "-B", str(SCRIPT), *map(str, args)],
-                          input=source, capture_output=True, timeout=10)
+    # Exercise the actual parser and binary stdin on every case. Check the
+    # process boundary separately so startup cost is independent of matrix size.
+    argv = [str(SCRIPT), *map(str, args)]
+    out, err = io.StringIO(), io.StringIO()
+    with io.TextIOWrapper(io.BytesIO(source), encoding="utf-8") as stdin:
+        with patch.multiple(sys, argv=argv, stdin=stdin, stdout=out, stderr=err):
+            try:
+                window_main()
+            except SystemExit as error:
+                code = error.code
+            else:
+                code = 0
+    return subprocess.CompletedProcess(argv, code, out.getvalue().encode(), err.getvalue().encode())
+
+
+def real_pipe(args, source):
+    argv = [sys.executable, "-B", str(SCRIPT), *map(str, args)]
+    if len(source) < 1024 * 1024:
+        return subprocess.run(argv, input=source, capture_output=True, timeout=20)
+
+    # communicate(input=...) feeds a pipe 512 bytes at a time on macOS.
+    # Let a blocking writer stream the oversized fixture into a real pipe
+    # without scheduling Python more than 16,000 times before the deadline.
+    with tempfile.TemporaryFile() as data:
+        data.write(source)
+        data.seek(0)
+        with subprocess.Popen(["/bin/cat"], stdin=data, stdout=subprocess.PIPE) as writer:
+            try:
+                with writer.stdout:
+                    result = subprocess.run(argv, stdin=writer.stdout, capture_output=True, timeout=20)
+                if writer.wait(timeout=5):
+                    raise AssertionError("The oversized fixture did not reach the reader")
+                return result
+            finally:
+                # Popen waits on context exit, including after reader timeouts.
+                if writer.poll() is None:
+                    writer.kill()
 
 
 class SessionWindowTests(unittest.TestCase):
+    def test_each_mode_matches_the_real_pipe_on_success_and_rejection(self):
+        vapor = ("--vapor-input", "-", "--captured-at", CAPTURE)
+        for args, source, code in (
+            (("--count", 75), b"unread stdin", 0),
+            (("--count", -1), b"", 2),
+            (("--input", "-"), json.dumps(frame(row())).encode(), 0),
+            (("--input", "-"), b"\xff", 2),
+            (vapor, json.dumps([vapor_task()]).encode(), 0),
+            (vapor, b"[]" + b" " * (8 * 1024 * 1024 - 1), 2),
+        ):
+            with self.subTest(args=args, code=code):
+                pipe = real_pipe(args, source)
+                self.assertEqual(pipe.returncode, code, pipe.stderr)
+                result = run(*args, source=source)
+                self.assertEqual(result.returncode, pipe.returncode)
+                self.assertEqual(result.stdout, pipe.stdout)
+                self.assertEqual(result.stderr, pipe.stderr)
+
     def load(self, *args, source=b""):
         result = run(*args, source=source)
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -903,6 +903,7 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
         @MainActor @Observable
         final class Field {
             var node: VaporViewNode = .defaultSlot
+            @ObservationIgnored var revision: UInt64 = 0
         }
         private var fields: [VaporSlotId: Field] = [:]
 
@@ -917,10 +918,15 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
             return field.node
         }
 
+        func revision(_ key: VaporSlotId) -> UInt64 { fields[key]?.revision ?? 0 }
+
         func update(_ slots: [VaporSlotId: VaporViewNode]) {
             for (key, field) in fields {
                 let next = slots[key] ?? .defaultSlot
-                if field.node != next { field.node = next }
+                if field.node != next {
+                    field.revision &+= 1
+                    field.node = next
+                }
             }
             for (key, node) in slots where node != .defaultSlot && fields[key] == nil {
                 let field = Field()
@@ -954,6 +960,13 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
             let reply = snapshot.sessions[key]
             row.live?.update(reply?.source == row.source ? reply?.slots ?? [:] : [:])
         }
+    }
+
+    /// A replacement can restore the same value before the next frame.
+    /// Changes to a sibling slot leave this control's action intact.
+    @MainActor
+    package func actionRevision(_ slot: VaporSlotId, task: VaporTask) -> UInt64 {
+        sessions[task.hostIdentity]?.live?.revision(slot) ?? 0
     }
 
     @MainActor
@@ -1526,9 +1539,26 @@ public struct VaporSessionSlot<Content: View>: View {
         self.content = content
     }
 
+    // spec[impl plugin.region.compose-data]
+    // A tap can arrive after a card moves, or even after it moves back.
+    // Keep the original slot's revision with the action its button rendered.
+    func renderer(in projection: VaporSessionSlotProjection) -> VaporSlotRenderer<Content> {
+        let node = projection.node(slot, task: task)
+        var handler = action
+        if let task, let action, slot == .sessionDetailBodyCards || slot == .sessionDetailFooter {
+            let revision = projection.actionRevision(slot, task: task)
+            handler = { [slot] id in
+                guard node != .defaultSlot, projection.actionRevision(slot, task: task) == revision,
+                      projection.node(slot, task: task) == node else { return }
+                action(id)
+            }
+        }
+        return VaporSlotRenderer(node: node, fallbackSeed: task?.id, providerSlot: providerSlot,
+                                 onAction: handler, defaultContent: content)
+    }
+
     public var body: some View {
-        VaporSlotRenderer(node: projection.node(slot, task: task), fallbackSeed: task?.id,
-                          providerSlot: providerSlot, onAction: action, defaultContent: content)
+        renderer(in: projection)
             .transformEnvironment(\.vaporBlobSource) { source in
                 if let client = source?.client, let host = task?.hostId {
                     source = VaporBlobSource(client: client, hostId: host)

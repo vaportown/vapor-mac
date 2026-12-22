@@ -93,6 +93,23 @@ final class ReaderDisplayPass: NSObject {
         return view.subviews.flatMap(findPanes)
     }
 
+    /// Collect only geometry and counts, outside the timed path. Include
+    /// short documents that did not qualify for the full wheel sweep.
+    func failureDetails() -> String {
+        func describe(_ view: NSView) -> [String] {
+            var items: [String] = []
+            if let scroll = view as? NSScrollView, let page = scroll.documentView {
+                items.append("document \(page.bounds.height), clip \(scroll.contentView.bounds.height), " +
+                             "links \(MenuScrollFixture.linkCount(in: page)), reply \(containsReply(100, in: page))")
+            }
+            for child in view.subviews { items += describe(child) }
+            return items
+        }
+        let panes = describe(host).joined(separator: " | ")
+        return "host \(host.bounds.size), idle \(idle.intervals.count), intervals \(timings.intervals.count), " +
+            "replies \(replyCosts.count), moves \(wheelCosts.count), panes [\(panes)]"
+    }
+
     private func reply(_ index: Int) {
         let row = fixture.replies[index]
         let start = CACurrentMediaTime()

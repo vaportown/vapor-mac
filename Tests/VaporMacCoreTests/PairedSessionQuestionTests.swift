@@ -341,7 +341,8 @@ final class PairedSessionQuestionTests: XCTestCase, @unchecked Sendable {
     @MainActor func testMismatchedSessionOldFormOrMalformedApprovalNeverOpens() async throws {
         for (from, to) in [("build", "other"), ("ntf_review", "ntf_other"), ("10:00", "11:00"),
                            ("choice", "approval"), ("choose", "allow_once"), ("ios", "mac"),
-                           ("mailbox", "action"), ("Wait", "Continue"), ("Wait", String(repeating: "w", count: 100_000))] {
+                           ("mailbox", "action"), ("Wait", "Continue"),
+                           ("Wait", String(decoding: Data(repeating: UInt8(ascii: "w"), count: 100_000), as: UTF8.self))] {
             let f = try PhoneFixture()
             f.form = f.form.replacingOccurrences(of: from, with: to)
             let screen = f.open()
@@ -554,7 +555,7 @@ final class PairedSessionReceiptTests: XCTestCase, @unchecked Sendable {
         last.expire()
         XCTAssertNil(saved)
         XCTAssertNil(try pending(index(4)))
-        for corrupt in ["{}", "[", String(repeating: "a", count: 32_769)] {
+        for corrupt in ["{}", "[", String(decoding: Data(repeating: UInt8(ascii: "a"), count: 32_769), as: UTF8.self)] {
             saved = corrupt
             XCTAssertNil(try pending(index(4)))
             XCTAssertNil(saved)

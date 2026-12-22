@@ -8,6 +8,7 @@ extension VaporScene {
     /// Match the main prompt's field, text gutter and action row. The same
     /// geometry drives hit testing, native input and the visible scene.
     enum ReplyLayout {
+        static let minimumReaderHeight: CGFloat = 224
         static let leading: CGFloat = 29
         static let trailing: CGFloat = 11
         static let top: CGFloat = 10
@@ -32,6 +33,7 @@ extension VaporScene {
     /// change destroys it immediately. Wheel ticks reuse the measured heights.
     struct Conversation {
         static let editorID = "composer.editor"
+        static let pendingStatus = "pending.status"
         private struct Caption {
             let id: ID
             let index: Int
@@ -50,6 +52,9 @@ extension VaporScene {
         private var lines: [ID: Line] = [:]
         private var offset: CGFloat = 0
         private var limit: CGFloat = 0
+        // Keep only the layout identity and position. A withdrawn paragraph
+        // must never survive in a scroll bookmark.
+        private var reading: (id: ID, revision: UInt64?, start: CGFloat)?
 
         mutating func scroll(_ delta: CGFloat) -> Bool {
             let next = min(limit, max(0, offset + delta))
@@ -119,7 +124,7 @@ extension VaporScene {
             var bottom = area.maxY
             var footer: [Node] = []
             defer { nodes.append(contentsOf: footer) }
-            if let draft = data.composer, width >= 196, area.height >= 224 {
+            if let draft = data.composer, width >= 196, area.height >= ReplyLayout.minimumReaderHeight {
                 let contentWidth = available - ReplyLayout.leading - ReplyLayout.trailing - 2 * ReplyLayout.padding
                 let natural = measured(Self.editorID, draft.draft, .editor, contentWidth, measure: measure)
                 let noteHeight: CGFloat
@@ -172,13 +177,16 @@ extension VaporScene {
             guard !body.isEmpty else { return }
             var flow: [Node] = []
             var y = body.minY + 6
-            if !data.launchPrompt.isEmpty {
+            let pendingRequest = data.preview?.originalRequest ?? data.preview?.request?.text
+            if !data.launchPrompt.isEmpty, pendingRequest?.utf8.elementsEqual(data.launchPrompt.utf8) != true {
                 let w = max(40, min(body.width - 24, body.width * 0.84))
-                let h = min(measured("prompt", data.launchPrompt, .request, w, measure: measure), 19 * 5)
+                // The conversation opens at the latest result. Keep the
+                // opening request scrollable to its first and last line.
+                let h = measured("prompt", data.launchPrompt, .request, w, measure: measure)
                 let bubble = CGRect(x: body.maxX - w - 24, y: y, width: w + 24, height: h + 16)
                 flow.append(.init(id: "bubble", rect: bubble, clip: body, style: .requestBubble))
                 flow.append(.init(id: "prompt", rect: bubble.insetBy(dx: 12, dy: 8), clip: body, style: .request,
-                                  text: data.launchPrompt, maxLines: 5, role: .text, label: "Opening request",
+                                  text: data.launchPrompt, maxLines: 0, role: .text, label: "Opening request",
                                   identifier: "vapor.reader.prompt"))
                 y = bubble.maxY + 16
             } else {
@@ -192,34 +200,67 @@ extension VaporScene {
             let chapter = data.chapter.utf8.elementsEqual(data.latest.utf8) ? "" : data.chapter
             let source = hasAnswer ? data.sourceLabel : "Summary"
             let speaker = source.isEmpty ? data.speaker : data.speaker + "  ·  " + source
-            var messages: [(ID, String, Style, String)] = []
+            var messages: [(ID, String, Style, String, Passage?)] = []
+            if let title = data.chapterTitle, title != data.chapter, title != data.latest,
+               title != data.completed?.passage.text {
+                messages.append(("chapter.title", title, .title, "Current chapter", data.titleText))
+            }
             if hasAnswer, !chapter.isEmpty {
-                messages.append(("chapter", chapter, labeled ? .context : .label, "Current chapter"))
+                messages.append(("chapter", chapter, labeled ? .context : .label, "Chapter summary", data.chapterText))
+            }
+            // spec[impl session.timeline.live-history] spec[impl summary.final.fallback]
+            if let completed = data.completed {
+                let turn = "Turn \(completed.number)"
+                let label = completed.generated ? turn + "  ·  Summary" : turn
+                messages.append(("turn.label", label, .muted, label, nil))
+                messages.append(("turn.summary", completed.passage.text, .body, turn, completed.passage))
             }
             if labeled, hasAnswer || !chapter.isEmpty {
-                messages.append(("speaker", speaker, .muted, speaker))
+                messages.append(("speaker", speaker, .muted, speaker, nil))
             } else if hasAnswer {
-                messages.append(("turn", data.latestLabel, .muted, "Latest turn"))
+                messages.append(("turn", data.latestLabel, .muted, "Latest turn", nil))
             }
             if hasAnswer {
-                messages.append(("response", data.latest, .body, data.latestLabel.isEmpty ? "Response" : data.latestLabel))
+                messages.append(("response", data.latest, .body, data.latestLabel.isEmpty ? "Response" : data.latestLabel, data.responseText))
             } else if !chapter.isEmpty {
-                messages.append(("chapter", chapter, labeled ? .body : .label, "Current chapter"))
+                messages.append(("chapter", chapter, labeled ? .body : .label, "Chapter summary", data.chapterText))
             }
-            for id in ["chapter", "speaker", "turn", "response"] where !messages.contains(where: { $0.0 == id }) {
+            // spec[impl summary.pending.original] spec[impl summary.pending.accessible]
+            // Keep the completed turn while the host permits the new originals.
+            // The progress label stands on its own if either side is missing.
+            if let preview = data.preview {
+                if let request = preview.request {
+                    messages.append(("pending.request", request.text, .request, "Request", request))
+                }
+                let status = "Summarizing turn \(preview.turn)"
+                messages.append((Self.pendingStatus, status, .muted, status, nil))
+                if let reply = preview.response {
+                    messages.append(("pending.response", reply.text, .body, "Response", reply))
+                }
+            }
+            for id in ["chapter.title", "chapter", "turn.label", "turn.summary", "speaker", "turn", "response",
+                       "pending.request", Self.pendingStatus, "pending.response"]
+                where !messages.contains(where: { $0.0 == id }) {
                 lines[id] = nil
             }
-            for (id, value, style, label) in messages {
+            for (id, value, style, label, passage) in messages {
                 guard !value.isEmpty else { lines[id] = nil; continue }
-                let passage = id == "chapter" ? data.chapterText : (id == "response" ? data.responseText : nil)
                 let text = passage?.text ?? value
-                let h = measured(id, text, style, body.width, passage: passage, typeset: typeset, measure: measure)
-                flow.append(.init(id: id, rect: .init(x: body.minX, y: y, width: body.width, height: h),
-                                  clip: body, style: style, text: text, maxLines: 0, role: .text,
+                let request = style == .request
+                let w = request ? max(40, min(body.width - 24, body.width * 0.84)) : body.width
+                let h = measured(id, text, style, w, passage: passage, typeset: typeset, measure: measure)
+                var rect = CGRect(x: body.minX, y: y, width: w, height: h)
+                if request {
+                    let bubble = CGRect(x: body.maxX - w - 24, y: y, width: w + 24, height: h + 16)
+                    flow.append(.init(id: "pending.bubble", rect: bubble, clip: body, style: .requestBubble))
+                    rect = bubble.insetBy(dx: 12, dy: 8)
+                }
+                flow.append(.init(id: id, rect: rect, clip: body, style: style, text: text,
+                                  maxLines: 0, role: .text,
                                   label: label, identifier: "vapor.reader." + id, passage: passage))
-                y += h + (id == "turn" || id == "speaker" ? 3 : 12)
+                y = rect.maxY + (request ? 20 : (style == .muted || style == .title ? 3 : 12))
             }
-            if !data.outgoing.isEmpty {
+            if !data.outgoing.isEmpty, pendingRequest?.utf8.elementsEqual(data.outgoing.utf8) != true {
                 let w = max(40, min(body.width - 24, body.width * 0.84))
                 let h = measured("outgoing", data.outgoing, .request, w, measure: measure)
                 let bubble = CGRect(x: body.maxX - w - 24, y: y, width: w + 24, height: h + 16)
@@ -235,12 +276,40 @@ extension VaporScene {
             flow.append(.init(id: "reader.inspect", rect: more, clip: body, style: .button, text: "History",
                               role: .button, label: "History and details", identifier: "vapor.reader.inspect",
                               target: .init(id: "reader.inspect", epoch: data.epoch, intent: .inspect, session: data.id)))
+            var end = more.maxY
+            if data.canCheckSummaries {
+                let width = min(148, body.width)
+                let beside = more.maxX + 8 + width <= body.maxX
+                let check = CGRect(x: beside ? more.maxX + 8 : body.minX, y: beside ? y : more.maxY + 6,
+                                   width: width, height: width < 132 ? 42 : 27)
+                flow.append(.init(id: "reader.summaries", rect: check, clip: body, style: .button,
+                                  text: "Check summaries", maxLines: width < 132 ? 2 : 1, role: .button,
+                                  label: "Check summaries on this Mac", identifier: "vapor.reader.summaries",
+                                  target: .init(id: "reader.summaries", epoch: data.epoch,
+                                                intent: .action("summaries"), session: data.id)))
+                end = check.maxY
+            }
+            // A late chapter can move the whole reply. While the reader is
+            // partway through a paragraph, keep that paragraph at the same
+            // depth. The top and the live end keep their usual behavior.
             let followsTail = offset >= limit
-            limit = max(0, more.maxY + 12 - body.maxY)
-            offset = followsTail ? limit : min(offset, limit)
+            if !followsTail, offset > 0, let reading,
+               let row = flow.first(where: { $0.id == reading.id && $0.passage?.revision == reading.revision }) {
+                offset += (row.rect.minY - body.minY) - reading.start
+            }
+            limit = max(0, end + 12 - body.maxY)
+            offset = followsTail ? limit : min(max(0, offset), limit)
+            reading = nil
             for var node in flow {
+                let start = node.rect.minY - body.minY
                 node.rect.origin.y -= offset
                 guard node.rect.intersects(body) else { continue }
+                // A label can move to a newer reply without changing its
+                // name. Anchor to the paragraph and its specific revision.
+                if offset > 0, offset < limit, reading == nil, node.role == .text,
+                   node.style != .muted, node.style != .title {
+                    reading = (node.id, node.passage?.revision, start)
+                }
                 nodes.append(node)
                 guard let passage = node.passage, let line = lines[node.id] else { continue }
                 for caption in line.captions {

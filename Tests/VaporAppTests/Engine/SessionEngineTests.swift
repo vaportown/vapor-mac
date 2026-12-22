@@ -169,6 +169,50 @@ final class SessionEngineTests: XCTestCase {
         XCTAssertEqual(same.nodes.filter { $0.text == message.latest }.map(\.id), ["response"])
     }
 
+    func testCheckSummariesIsReachableBesideHistoryUntilAResultArrives() throws {
+        for width: CGFloat in [196, 320, 560] {
+            let engine = Scene.Engine()
+            engine.resize(CGSize(width: width, height: 670), surface: .reader)
+            var message = conversation
+            message.hasWindowHeader = true
+            message.chapter = ""
+            message.latest = ""
+            message.canCheckSummaries = true
+            let offer = message.composer
+            message.composer = nil
+            engine.show(message)
+            let frame = try draw(engine)
+            let check = try XCTUnwrap(frame.nodes.first { $0.id == "reader.summaries" })
+            let history = try XCTUnwrap(frame.nodes.first { $0.id == "reader.inspect" })
+            let action = try XCTUnwrap(check.target)
+            XCTAssertEqual(check.role, .button)
+            XCTAssertEqual(check.identifier, "vapor.reader.summaries")
+            XCTAssertEqual(check.label, "Check summaries on this Mac")
+            XCTAssertEqual(frame.hit(CGPoint(x: check.rect.midX, y: check.rect.midY)), action)
+            XCTAssertFalse(check.rect.intersects(history.rect))
+            XCTAssertEqual(check.rect.minY == history.rect.minY, width >= 320)
+            XCTAssertNil(engine.input(.key(.tab)))
+            XCTAssertEqual(try draw(engine).focus, history.id)
+            XCTAssertNil(engine.input(.key(.tab)))
+            XCTAssertEqual(try draw(engine).focus, check.id)
+            message.composer = offer
+            engine.show(message)
+            let ready = try draw(engine)
+            let editor = try XCTUnwrap(ready.nodes.first { $0.id == "composer.editor" })
+            let retained = try XCTUnwrap(ready.nodes.first { $0.id == check.id })
+            XCTAssertLessThan(retained.rect.maxY, editor.rect.minY)
+            XCTAssertEqual(ready.focus, check.id)
+            XCTAssertEqual(engine.input(.key(.enter)), .summaries(message))
+            message.canCheckSummaries = false
+            message.latest = "Proof sent."
+            engine.show(message)
+            XCTAssertNil(engine.input(.activate(action)))
+            let updated = try draw(engine)
+            XCTAssertTrue(updated.removed.contains(check.id))
+            XCTAssertEqual(updated.nodes.first { $0.id == editor.id }?.text, "Café")
+        }
+    }
+
     func testComposerIncludesItsActionAndNeverObstructsTheInputOrCorrection() throws {
         for width: CGFloat in [196, 220, 320, 400, 540, 816] {
             for height: CGFloat in [224, 308, 602, 920] {
@@ -267,6 +311,57 @@ final class SessionEngineTests: XCTestCase {
         XCTAssertEqual(invalidated.changed, Set(invalidated.nodes.map(\.id)))
     }
 
+    // spec[verify session.timeline.live-history] spec[verify session.timeline.chapter-reader]
+    func testReadPastFiveLinesOfTheOpeningRequestAndWrapTheChapterName() throws {
+        for width: CGFloat in [320, 760] {
+            let engine = Scene.Engine()
+            engine.resize(.init(width: width, height: 510), surface: .reader)
+            var reader = conversation
+            reader.hasWindowHeader = true
+            reader.speaker = "Codex"
+            reader.launchPrompt = (1...30).map { "Check illustration \($0)." }.joined(separator: "\n")
+            reader.chapterTitle = "Print proofs for every library in the county"
+            let point = CGPoint(x: 80, y: 110)
+            var promptMeasures = 0
+            func render() throws -> Scene.Frame {
+                engine.show(reader)
+                let next = engine.draw(card: card, measure: { _, style, _ in
+                    if style == .request {
+                        promptMeasures += 1
+                        return 600
+                    }
+                    return style == .title && width < 400 ? 40 : 20
+                })
+                return try XCTUnwrap(next ?? engine.last)
+            }
+            let end = try render()
+            let title = try XCTUnwrap(end.nodes.first { $0.id == "chapter.title" })
+            XCTAssertEqual(title.maxLines, 0)
+            XCTAssertEqual(title.visibleRect.height, width < 400 ? 40 : 20)
+            let chapter = try XCTUnwrap(end.nodes.first { $0.id == "chapter" })
+            XCTAssertLessThanOrEqual(title.rect.maxY, chapter.rect.minY)
+            XCTAssertTrue(end.nodes.contains { $0.id == "reader.inspect" })
+            XCTAssertTrue(end.nodes.contains { $0.id == "response" && $0.text == reader.latest })
+            _ = engine.input(.scroll(point, -10_000))
+            let start = try render()
+            let prompt = try XCTUnwrap(start.nodes.first { $0.id == "prompt" })
+            XCTAssertEqual(prompt.maxLines, 0)
+            XCTAssertEqual(prompt.rect.height, 600)
+            XCTAssertEqual(prompt.visibleRect.minY, prompt.rect.minY)
+            XCTAssertEqual(prompt.text, reader.launchPrompt)
+            _ = engine.input(.scroll(point, 150))
+            let middle = try XCTUnwrap(render().nodes.first { $0.id == "prompt" })
+            XCTAssertEqual(middle.rect.minY, prompt.rect.minY - 150)
+            XCTAssertLessThan(middle.visibleRect.height, middle.rect.height)
+            XCTAssertEqual(promptMeasures, 1)
+            reader.launchPrompt = ""
+            reader.chapterTitle = nil
+            let withdrawn = try render()
+            XCTAssertFalse(withdrawn.nodes.contains { ["prompt", "bubble", "chapter.title"].contains($0.id) })
+            XCTAssertTrue(withdrawn.nodes.contains { $0.id == "response" && $0.text == reader.latest })
+        }
+    }
+
     func testReaderScrollIsClippedIndependentAndAnchoredWhenANewResultArrives() throws {
         let engine = Scene.Engine()
         engine.resize(wide)
@@ -299,6 +394,65 @@ final class SessionEngineTests: XCTestCase {
         XCTAssertEqual(beginning.hit(.init(x: entry.rect.midX, y: entry.rect.midY))?.intent, .edit)
         _ = engine.input(.scroll(point, .infinity))
         XCTAssertFalse(engine.needsFrame)
+    }
+
+    // spec[verify session.timeline.live-history] spec[verify session.timeline.chapter-reader]
+    func testAChapterThatArrivesAboveTheReplyDoesNotMoveTheTextBeingRead() throws {
+        let engine = Scene.Engine()
+        engine.resize(.init(width: 320, height: 510), surface: .reader)
+        var reader = conversation
+        reader.hasWindowHeader = true
+        reader.speaker = "Codex"
+        reader.chapter = ""
+        let original = reader.latest
+        reader.responseText = .init(revision: 41, text: original, runs: [])
+        func render() throws -> Scene.Frame {
+            engine.show(reader)
+            let next = engine.draw(card: card, measure: { text, style, _ in
+                switch style {
+                case .body where text == original: 1_800
+                case .context: 134
+                default: 20
+                }
+            })
+            // A change entirely above the viewport need not repaint.
+            return try XCTUnwrap(next ?? engine.last)
+        }
+        func position(_ frame: Scene.Frame, id: String = "response") throws -> CGFloat {
+            let row = try XCTUnwrap(frame.nodes.first { $0.id == id })
+            return row.visibleRect.minY - row.rect.minY
+        }
+        let bottom = try render()
+        XCTAssertTrue(bottom.nodes.contains { $0.id == "reader.inspect" })
+        let point = CGPoint(x: 80, y: 110)
+        _ = engine.input(.scroll(point, -440))
+        let reading = try position(render())
+        XCTAssertGreaterThan(reading, 400)
+        reader.chapterTitle = "Print run"
+        reader.chapter = "The cover is ready."
+        XCTAssertEqual(try position(render()), reading)
+        _ = engine.input(.scroll(point, 37))
+        XCTAssertEqual(try position(render()), reading + 37)
+        // A withdrawn chapter cannot leave space, stale links or a jump.
+        reader.chapterTitle = nil
+        reader.chapter = ""
+        XCTAssertEqual(try position(render()), reading + 37)
+        // A newer reply takes over the response row. Its predecessor is
+        // still visible as a completed turn, with entirely new actions.
+        reader.completed = .init(number: 3, generated: true, passage: .init(revision: 42, text: original, runs: []))
+        reader.latest = "Sent."
+        reader.responseText = .init(revision: 43, text: reader.latest, runs: [])
+        let newer = try render()
+        XCTAssertEqual(try position(newer, id: "turn.summary"), reading + 37)
+        XCTAssertFalse(newer.nodes.contains { $0.id == "reader.inspect" })
+        _ = engine.input(.scroll(point, -10_000))
+        XCTAssertTrue(try render().nodes.contains { $0.id == "prompt" })
+        reader.chapter = "Confirmed the page order."
+        XCTAssertTrue(try render().nodes.contains { $0.id == "prompt" })
+        _ = engine.input(.scroll(point, 10_000))
+        XCTAssertTrue(try render().nodes.contains { $0.id == "reader.inspect" })
+        reader.chapter = ""
+        XCTAssertTrue(try render().nodes.contains { $0.id == "reader.inspect" })
     }
 
     func testMenuAnchorStaysInsideTheVisiblePartOfTheButton() throws {

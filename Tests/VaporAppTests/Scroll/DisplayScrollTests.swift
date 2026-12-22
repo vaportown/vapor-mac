@@ -892,7 +892,7 @@ final class DisplayScrollTests: XCTestCase {
         receipt["priorWindowCount"] = priorWindowCount
         receipt["maximumDisplayHz"] = display.maximumFramesPerSecond
         receipt["requestedHz"] = cadence.hz
-        receipt["readerVersion"] = 1
+        receipt["readerVersion"] = 2
         receipt["sceneVersion"] = 2
         receipt["gridRenderer"] = "compatibility"
         receipt["measuredIntervalsMs"] = samples
@@ -1154,7 +1154,8 @@ final class DisplayScrollTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(15))
         }
         guard reader.finished, window.screen == display, reader.host.bounds.size == ReaderDisplayPass.size else {
-            return XCTFail("The selected session must open and scroll on the requested display")
+            let details = reader.failureDetails()
+            return XCTFail("The selected session must open and scroll on the requested display. \(details)")
         }
         let result = try await reader.receipt()
         XCTAssertEqual(result["visibleThroughout"] as? Bool, true)

@@ -73,9 +73,9 @@
   },
   "journeys.replay": {
     "assessment": "supported",
-    "date": "2026-12-21",
-    "evidence": "vlint 0.9.3 maps 95 journeys and rejects the version 2 control. The Home runner passes VLINT_WALK_DIR to the renderer. All eight scene filenames match the map. The 9eb611ce CI artifacts stop after scene-withdrawn. I traced the stale target from the approval change to the delayed card refresh. The replay now waits for that fresh target, presses once and checks selection. Both iOS simulator target typechecks passed. All 35 keyboard controls caught the intended interruptions or accepted the full prefix. The complete Home and simulator replays run in CI.",
-    "fingerprint": "2d9c8d535c4e1fff88a47ead0f693342f376ca7880d018c507fd3cabbb4b9579"
+    "date": "2026-12-22",
+    "evidence": "In 600dba3757 the offscreen conversation inserts scene-excerpt.png after the missing answer. The fixture supplies a first-turn fallback and checks the recovery action, draft, selection and editor before publishing the generated chapter. The new action edit reopens review and the image substitution breaks the ordered list.",
+    "fingerprint": "d05783651e4f133765455da2a39d6dc7610f63e8a413e073c65bfaa4d566d8a7"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -115,9 +115,9 @@
   },
   "review.scope": {
     "assessment": "supported",
-    "date": "2026-12-20",
-    "evidence": "The minimum and CI pin are both Cumulus 0.16.0. Against a49f7c0b the pinned runner passed 628 cases and all 46 iPhone and 27 document probes, including the new Welcome recovery step. On the same review.scope inputs before the iPhone test merge, each of 0.16.0 and 0.18.0 passed 17 wording probes. Changing the minimum reopened only review.scope. Recording a proposed map preserved the original. An unchanged quote with a new shortcut qualifier reopened dispatch.diagram only in the full report. The shortcut default reopened dispatch.diagram and panel.controls. Heading edits stayed quiet. Coverage caught a split, exclusion and exact move, rejected a missing base and found added and removed unmarked text. Required rejected failed and skipped detection. The runner test rejected missing or incorrect findings.",
-    "fingerprint": "ef47cadb5ea95d64f54c1e40cec7f5747480b56e2efaec0e4722a241cc188d04"
+    "date": "2026-12-22",
+    "evidence": "At 600dba3757 the shared scan passed 635 cases. The independent runner passed 68 checkpoint edits and 27 document edits. Its count check failed on the extra case and passed after requiring the excerpt image. Coverage retained all three documents.",
+    "fingerprint": "5d8f2a7abb4d26d3016e2585a9b425be615e007b416cdc2f974ca75f8b8b2eb4"
   },
   "rex.requirements": {
     "assessment": "supported",
@@ -145,9 +145,9 @@
   },
   "share.draft": {
     "assessment": "supported",
-    "date": "2026-12-20",
-    "evidence": "Reviewed the extension and composer against all three link captures in job 156417810884. Save stages the selection. Review appears above the editor and Add restores the original writing with one copy after relaunch. All 38 Mac inbox and draft tests passed, including interrupted transfers, a failed write, replacement and a second pairing. After a Window tap stalled before Cancel in job 156417810840, the Swift 6 simulator tests now require one matching selection and stable named button. In 28 simulated cases a wrong selection, alert, movement or missing control stopped the press. Only staged Save can extend the wait. Both device paths run in CI.",
-    "fingerprint": "1184702e173a9351505c9fd79f87fd701ce5622e4a1d2e2565a41f16abc71e68"
+    "date": "2026-12-22",
+    "evidence": "Verified and inspected the three captures in artifact 17491674012 from simulator job 157201785801. Save stages a link, Add to draft appears above the unchanged writing, and the relaunched draft shows that writing with exactly one link. The map, runner and capture calls agree. All 38 unchanged Mac inbox and draft tests passed in job 157198090044, including recovery before and after writing, replacement and a second pairing. Job 157217431552 observed a confirmed staged Save and dismissal just after the wait limit. The Swift timing replay now checks both controls are gone and the foreground editor is hittable once within the remaining check allowance. Failed waits, wrong selection, missing editor and late confirmation stop. All 11 share controls passed and all 22 UI sources typechecked for iOS 17 and 18. A fresh system share replay runs in CI.",
+    "fingerprint": "9de40a944eb247f72d6d782cca859576fb07974b531a12cf3e40385b073e9d23"
   },
   "shortcut.notation": {
     "assessment": "supported",

@@ -134,6 +134,61 @@ def window_rows(view, pairs):
 
 
 OUTCOMES = ("displayed", "dropped", "expired", "native")
+OPENING = ("mountedMs", "frameAppliedMs", "responseAppliedMs", "offerReadMs", "editorInstalledMs")
+GRID_WORK = ("root", "fit", "layout")
+HOST_WORK = ("constraints", "layout")
+
+
+def opening_events(trace):
+    events = {"mount": trace["mountedMs"], "editor": trace["editorInstalledMs"]}
+    if "gridNarrowedMs" in trace and trace["gridNarrowedMs"] <= events["editor"]:
+        events["narrow"] = trace["gridNarrowedMs"]
+    return sorted(events.items(), key=lambda item: item[1])
+
+
+def check_opening_work(samples, trace, cpu, stages, label):
+    events = opening_events(trace)
+    require(isinstance(samples, dict) and samples.keys() == {k for k, _ in events}, f"{label} events")
+    previous = {key: (0, 0) for key in stages}
+    last_time = last_total = 0
+    for event, at in events:
+        sample = samples[event]
+        require(isinstance(sample, dict) and sample.keys() == set(stages), f"{label} stages")
+        for key, stage in sample.items():
+            require(isinstance(stage, dict) and stage.keys() == {"cpuMs", "calls"}, f"{label} counters")
+            calls, cost = stage["calls"], stage["cpuMs"]
+            before, elapsed = previous[key]
+            require(type(calls) is int and calls >= before and type(cost) in (int, float) and math.isfinite(cost)
+                    and cost >= elapsed and (calls > 0 or cost == 0), f"{label} work")
+            previous[key] = (calls, cost)
+        total = sum(stage["cpuMs"] for stage in sample.values())
+        if "fit" in stages:
+            require(sample["layout"]["calls"] <= sample["fit"]["calls"], "grid document totals")
+        require(total <= cpu + 1e-6, f"{label} totals")
+        # One thread, with nested work charged once. Allow 50 µs between
+        # reading the display clock and sampling the thread clock.
+        require(total - last_total <= at - last_time + .05, f"{label} interval")
+        last_time, last_total = at, total
+
+
+def check_opening(view, ready):
+    require("windowHost" not in view or "gridDocument" in view, "window host without grid document")
+    if "readerOpening" not in view:
+        require("gridDocument" not in view, "grid document without reader opening")
+        return
+    trace = view["readerOpening"]
+    end = sum(view["measuredIntervalsMs"][:ready])
+    require(isinstance(trace, dict) and set(OPENING) <= trace.keys() <= {*OPENING, "gridNarrowedMs"} and
+            all(type(t) in (int, float) and math.isfinite(t) and 0 <= t <= end + 1e-6
+                for t in trace.values()), "reader opening times")
+    mounted, frame, response, offer, editor = (trace[key] for key in OPENING)
+    require(mounted <= frame <= response and mounted <= offer <= editor and frame <= editor,
+            "reader opening order")
+    if "gridDocument" in view:
+        cpu = sum(view["mainThreadMs"][:ready])
+        check_opening_work(view["gridDocument"], trace, cpu, GRID_WORK, "grid document")
+        if "windowHost" in view:
+            check_opening_work(view["windowHost"], trace, cpu, HOST_WORK, "window host")
 
 
 def check_presentations(view):
@@ -178,6 +233,27 @@ def check_presentations(view):
     require(roles == {"reader", "grid"} and view.get("presentationMeasured") is measured, "presentation coverage")
 
 
+def check_clip_details(view):
+    details = view["clipLagDetails"]
+    require(isinstance(details, list), "clip details")
+    steps = set()
+    previous = (0, 0)
+    geometry = ("visibleTop", "visibleHeight", "viewportTop", "viewportHeight")
+    for row in details:
+        require(isinstance(row, dict) and row.keys() == {"step", "section", "hasButton", *geometry},
+                "clip fields")
+        step, section = row["step"], row["section"]
+        require(type(step) is int and type(section) is int and 1 <= section <= view["rows"]
+                and (step, section) > previous, "clip order")
+        previous = (step, section)
+        steps.add(step)
+        require(all(type(row[k]) in (int, float) and math.isfinite(row[k]) and row[k] >= 0 for k in geometry)
+                and row["visibleHeight"] > 0 and type(row["hasButton"]) is bool, "clip geometry")
+        require(row["viewportTop"] != row["visibleTop"] or row["viewportHeight"] != row["visibleHeight"]
+                or not row["hasButton"], "clip lag reason")
+    require(sorted(steps) == view["clipLagIndices"], "clip lag steps")
+
+
 def window_passes(view, hz):
     check_display(view, hz, "sessions window")
     require(view.get("renderer") == "sessions-window" and type(view.get("hostReads")) is int and
@@ -196,6 +272,7 @@ def window_passes(view, hz):
             + ["reply"] + ["read"] * (first - draft - 1) + ["down"] * 12 + ["back"] * 12,
             "sessions window actions")
     pairs = timings(view, len(actions))
+    check_opening(view, ready)
     check_presentations(view)
     moves = targets(view)
     for key, index in (("selectionCostMs", 0), ("typingCostMs", ready), ("replyCostMs", draft)):
@@ -207,6 +284,8 @@ def window_passes(view, hz):
     lag = view.get("clipLagIndices")
     require(isinstance(lag, list) and all(type(i) is int and 1 <= i <= 24 for i in lag) and
             lag == sorted(set(lag)), "sessions window clip lag")
+    if "clipLagDetails" in view:
+        check_clip_details(view)
     return window_rows(view, pairs)
 
 
@@ -229,7 +308,7 @@ def passes(sample, hz):
     result = list_passes(pairs, n, edits)
     reader = sample.get("reader")
     if "readerVersion" in sample or "reader" in sample:
-        require(type(sample.get("readerVersion")) is int and sample["readerVersion"] == 1, "reader version")
+        require(type(sample.get("readerVersion")) is int and sample["readerVersion"] in (1, 2), "reader version")
         result.update(reader_passes(reader, hz, n))
     if (any(key in sample for key in ("sceneVersion", "sceneReader", "sceneWindow", "gridRenderer")) or
             isinstance(reader, dict) and "renderer" in reader):
@@ -338,8 +417,11 @@ def reader_summary(groups):
     if not any("reader" in run for run in runs):
         return []
     require(all("reader" in run and "configuration" in run for run in runs), "mixed reader coverage")
+    version = runs[0]["readerVersion"]
+    require(all(run["readerVersion"] == version for run in runs), "mixed reader versions")
     name = "Compatibility grid and session reader" if "sceneVersion" in runs[0] else "Session reader"
     lines = ["", f"### {name}", "",
+             (f"Reader fixture {version}. " if version == 2 else "") +
              "A reply follows selection on the next callback. First wheel includes time waiting for nine links. "
              "Call costs cover synchronous work. The callback table includes the enclosing work.",
              "The 120 Hz estimate counts operations returning at or past the predicted display target. "
@@ -386,6 +468,31 @@ def presentation_summary(groups):
     return lines
 
 
+def clip_summary(groups):
+    lines = ["", "### Grid clip coverage", "",
+             "Each entry gives the wheel step and grid section in parentheses. Steps 13 through 24 scroll back. "
+             "An uncovered edge falls outside the viewport. Extra area means the viewport covers more than "
+             "the visible height. A section can also lack a button. These checks use vertical bounds and control "
+             "roles at the next callback. They cannot establish which pixels reached the display.",
+             "", "| Process | Uncovered edge | Extra area | No button |", "|---|---|---|---|"]
+    for group, samples in groups:
+        for index, sample in enumerate(samples, 1):
+            gaps, extra, missing = [], [], []
+            for row in sample["sceneWindow"]["clipLagDetails"]:
+                label = f"{row['step']} ({row['section']})"
+                top, height = row["visibleTop"], row["visibleHeight"]
+                start, size = row["viewportTop"], row["viewportHeight"]
+                if start > top or start + size < top + height:
+                    gaps.append(label)
+                elif start != top or size != height:
+                    extra.append(label)
+                if not row["hasButton"]:
+                    missing.append(label)
+            cells = [", ".join(items) or "none" for items in (gaps, extra, missing)]
+            lines.append(" | ".join([f"| {group} {index}", *cells]) + " |")
+    return lines
+
+
 def scene_summary(groups):
     runs = [run for _, samples in groups for run in samples]
     if not any("sceneVersion" in run for run in runs):
@@ -428,8 +535,59 @@ def scene_summary(groups):
             lines.append("| " + " | ".join([f"{group} {index}", *(f"{v:.2f}" for v in values),
                                             f"{len(view['clipLagIndices'])}/24", str(view["activePulses"]),
                                             estimate(view)]) + " |")
+    if any("clipLagDetails" in run["sceneWindow"] for run in runs):
+        require(all("clipLagDetails" in run["sceneWindow"] for run in runs), "mixed clip coverage")
+        lines += clip_summary(groups)
     if observed:
         lines += presentation_summary(groups)
+    if any("readerOpening" in run["sceneWindow"] for run in runs):
+        require(all("readerOpening" in run["sceneWindow"] for run in runs), "mixed reader opening coverage")
+        lines += ["", "### Opening the reader", "",
+                  "Times are milliseconds from the selection callback. The grid column records the first "
+                  "narrowing of the original scroll view when observed. Frame and reply record applied layers. "
+                  "The offer records when the input client accepted the host reply. The editor is attached and editable. "
+                  "These events precede the typing callback and do not measure display time.",
+                  "", "| Process | Grid narrows | Mount | First frame | Reply | Offer | Editor |",
+                  "|---|---:|---:|---:|---:|---:|---:|"]
+        for group, samples in groups:
+            for index, sample in enumerate(samples, 1):
+                trace = sample["sceneWindow"]["readerOpening"]
+                values = [f"{trace[key]:.2f}" if key in trace else "n/a" for key in ("gridNarrowedMs", *OPENING)]
+                lines.append("| " + " | ".join([f"{group} {index}", *values]) + " |")
+
+    def append_work(field, stages):
+        for group, samples in groups:
+            for index, sample in enumerate(samples, 1):
+                view = sample["sceneWindow"]
+                for event, time in opening_events(view["readerOpening"]):
+                    work = view[field][event]
+                    cells = [f"{group} {index}", event, f"{time:.2f}"]
+                    for key in stages:
+                        cells.extend([str(work[key]["calls"]), f"{work[key]['cpuMs']:.2f}"])
+                    cells.append(f"{sum(stage['cpuMs'] for stage in work.values()):.2f}")
+                    lines.append("| " + " | ".join(cells) + " |")
+
+    if any("gridDocument" in run["sceneWindow"] for run in runs):
+        require(all("gridDocument" in run["sceneWindow"] for run in runs), "mixed grid document coverage")
+        lines += ["", "### Grid document work while opening the reader", "",
+                  "Each row counts calls begun and main-thread CPU since selection on the clicked grid. "
+                  "Root replaces the hosted SwiftUI document. Fit measures its natural size. "
+                  "Layout places the document and lays out its subtree. Nested calls count CPU once. "
+                  "Sampling ends when the editor becomes editable.",
+                  "", "| Process | Event | Elapsed ms | Roots | Root CPU ms | Fits | Fit CPU ms | "
+                  "Layouts | Layout CPU ms | Grid document CPU ms |",
+                  "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|"]
+        append_work("gridDocument", GRID_WORK)
+    if any("windowHost" in run["sceneWindow"] for run in runs):
+        require(all("windowHost" in run["sceneWindow"] for run in runs), "mixed window host coverage")
+        lines += ["", "### Window host work while opening the reader", "",
+                  "Main-thread CPU since selection inside the root NSHostingView’s updateConstraints and layout "
+                  "callbacks. Nested callbacks count once. Work outside those callbacks is unmeasured. "
+                  "These times can include grid document work, so keep the two totals separate.",
+                  "", "| Process | Event | Elapsed ms | Constraint updates | Constraints CPU ms | "
+                  "Layouts | Layout CPU ms | Window host CPU ms |",
+                  "|---|---|---:|---:|---:|---:|---:|---:|"]
+        append_work("windowHost", HOST_WORK)
     return lines
 
 

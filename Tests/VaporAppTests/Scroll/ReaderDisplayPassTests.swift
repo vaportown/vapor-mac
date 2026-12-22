@@ -41,6 +41,10 @@ final class ReaderDisplayPassTests: XCTestCase {
             try await Task.sleep(for: .milliseconds(6))
         }
         XCTAssertFalse(window.isVisible)
+        guard pass.finished else {
+            let details = pass.failureDetails()
+            return XCTFail("The hidden reader did not finish the wheel sweep. \(details)")
+        }
         let data = try await pass.receipt()
         let start = try XCTUnwrap(data["firstWheelIndex"] as? Int)
         XCTAssertGreaterThanOrEqual(start, 2)

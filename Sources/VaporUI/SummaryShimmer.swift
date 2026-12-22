@@ -8,12 +8,16 @@ import SwiftUI
 /// moves. Its lifetime ends immediately if the motion setting changes.
 public struct SummaryShimmer: ViewModifier {
     private let active: Bool
+    private let repeats: Bool
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     #if os(iOS)
     @Environment(\.scenePhase) private var scene
     #endif
 
-    public init(active: Bool) { self.active = active }
+    public init(active: Bool, repeats: Bool = true) {
+        self.active = active
+        self.repeats = repeats
+    }
 
     private var interactive: Bool {
         #if os(macOS)
@@ -26,7 +30,7 @@ public struct SummaryShimmer: ViewModifier {
     public func body(content: Content) -> some View {
         content.overlay(alignment: .bottom) {
             if active && !reduceMotion && interactive {
-                Highlight()
+                Highlight(repeats: repeats)
                     .frame(height: 1)
                     .offset(y: 1)
                     .allowsHitTesting(false)
@@ -36,6 +40,7 @@ public struct SummaryShimmer: ViewModifier {
     }
 
     private struct Highlight: View {
+        let repeats: Bool
         @State private var moved = false
         var body: some View {
             GeometryReader { size in
@@ -44,7 +49,8 @@ public struct SummaryShimmer: ViewModifier {
                     .frame(width: size.size.width * 0.55)
                     .offset(x: size.size.width * (moved ? 1 : -0.55))
                     .onAppear {
-                        withAnimation(.linear(duration: 2.8).repeatForever(autoreverses: false)) { moved = true }
+                        let pass = Animation.linear(duration: 2.8)
+                        withAnimation(repeats ? pass.repeatForever(autoreverses: false) : pass) { moved = true }
                     }
             }
             .clipped()

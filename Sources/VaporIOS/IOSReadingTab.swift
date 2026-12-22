@@ -14,6 +14,7 @@ struct IOSReadingTab<Content: View>: View {
     let subject: FieldSubject
     let current: @MainActor @Sendable () -> Bool
     @Binding var input: IOSPairedInput.Invitation?
+    @Binding var conversationVisible: Bool
     @ViewBuilder let conversation: () -> Content
     @Environment(\.scenePhase) private var scene
     @State private var full = false
@@ -82,6 +83,10 @@ struct IOSReadingTab<Content: View>: View {
                     .accessibilityHidden(exclusive)
             }
             .preference(key: PhonePanelSelection.self, value: selection)
+            .onChange(of: scene == .active && !exclusive, initial: true) { _, visible in
+                conversationVisible = visible
+            }
+            .onDisappear { conversationVisible = false }
             .onChange(of: selection?.id) { _, _ in full = false }
             .onChange(of: expanded) { _, open in if !open { full = false } }
         }

@@ -157,6 +157,20 @@
         "Tests/VaporAppTests/SessionTimelineReaderTests.swift"
       ]
     },
+    "read-changing-reply": {
+      "title": "Stay on the same page of a long reply",
+      "start": "A hidden Mac reader shows a field guide proof before its chapter is ready.",
+      "steps": [
+        {"action": "Scroll back 320 points from the end of the reply.", "expect": "The middle of the reply is visible.", "image": "reply-position.png"},
+        {"action": "Let a chapter appear above the reply.", "expect": "The same proof lines stay in place.", "image": "reply-chapter.png"},
+        {"action": "Scroll down 40 points as the host withdraws the chapter.", "expect": "The lines move exactly 40 points.", "image": "reply-withdrawn.png"},
+        {"action": "Return to the start.", "expect": "The opening request and reply remain. The withdrawn chapter is gone.", "image": "reply-start.png"},
+        {"action": "Open the caption checklist.", "expect": "The last instruction to confirm two changes is above the wrapped chapter title and the result for plates 7 and 12.", "image": "reply-brief.png"},
+        {"action": "Scroll back to the first instruction.", "expect": "The request starts with Review the field guide. The checklist continues past plate 5.", "image": "reply-opening.png"}
+      ],
+      "run": ["scripts/check-apple.sh", "debug", "VaporAppTests.ScenePaintTests/testReadALongAnswerAsTheChapterArrivesAndDisappears"],
+      "sources": ["Sources/VaporApp/Engine/SceneConversation.swift", "Sources/VaporApp/SnapshotRenderer+ScenePaint.swift", "Tests/VaporAppTests/Engine/ScenePaintTests.swift", "Tests/VaporAppTests/Engine/SessionEngineTests.swift"]
+    },
     "keep-reading-session": {
       "title": "Keep reading the prompt as a session summary changes",
       "start": "An offscreen Mac session has a long submitted prompt. The host has yet to supply the chapter summary.",
@@ -186,7 +200,9 @@
         {"action": "Finish turn 4 while chapter history still ends at turn 3.", "expect": "Searching and the new summary appear. The generated result stays marked while the previous page and pending original disappear. You can retry history.", "image": "session-chapters-delayed.png"},
         {"action": "Retry after the history catches up.", "expect": "The fresh page opens Baseline at turn 1 below the completed turn 4 without another tap.", "image": "session-chapters-complete.png"},
         {"action": "Withdraw the summary while the history reader returns its last page.", "expect": "The old chapter and turn disappear. You can retry the chapter read.", "image": "session-chapters-withdrawn.png"},
-        {"action": "Restore the pending preview, then switch conversations in the same session row.", "expect": "Turn 1 completed appears above one usage record and two tool actions. Repeated activity labels and text from the previous conversation are gone.", "image": "session-chapters-rebound.png"},
+        {"action": "Choose Retry chapter history when the host can confirm this session again.", "expect": "The current chapter and the turn 4 signature summary return above Previous chapters. The retry button disappears.", "image": "session-chapters-recovered.png"},
+        {"action": "Restore the pending preview, then switch conversations in the same session row. Choose Share summaries with iPhone and Allow summary sharing.", "expect": "Turn 1 completed appears above one usage record and two tool actions. Repeated activity labels and text from the previous conversation are gone. The Mac explains that there was no chapter summary to share and offers a fresh attempt without showing a code.", "image": "session-chapters-rebound.png"},
+        {"action": "Open the 320-point session with a new reply and expand the chapter that ends at turn 3.", "expect": "The checksum summary for turn 3 stays above the newer release notes reply. Expanding adds the download from turn 2. Each appears once and in order.", "image": "session-chapters-newer-reply.png"},
         {"action": "Expand the summary of turn 4.", "expect": "The original reply appears below the marked summary. Media opens separately. Reply stays at the bottom of the session.", "image": "session-original-expanded.png"},
         {"action": "Collapse the original and open Media.", "expect": "The attachment label appears while the original stays folded. The summary and reply field remain available.", "image": "session-original-folded.png"},
         {"action": "Draft a reply and change the open attachment label on the host without changing its revision.", "expect": "Both labels stay hidden. Try again appears beside the summary, with the draft still at the bottom.", "image": "session-original-withdrawn.png"},
@@ -212,6 +228,7 @@
       ],
       "sources": [
         "Tests/VaporAppTests/SessionChapterRetentionTests.swift",
+        "Sources/VaporApp/MainWindow/ShareChapterHistory.swift",
         "Sources/VaporUI/VaporMarkdown.swift",
         "Sources/VaporApp/MainWindow/SessionChapterPanel.swift",
         "Sources/VaporApp/SessionSummaryNote.swift",
@@ -528,21 +545,37 @@
         "Tests/VaporAppTests/RexSetupTests.swift"
       ]
     },
+    "session-extension-cards": {
+      "title": "Keep writing as session controls change",
+      "start": "On macOS 14 or newer with full Xcode and Metal, open the real reader in a hidden window with activation prohibited. A synthetic extension offers controls for a field guide. The test runs offline and leaves the clipboard untouched.",
+      "steps": [
+        {"action": "Start composing a character in the reply and let the footer arrive.", "expect": "Copy request appears above the conversation. The insertion point stays in the original reply.", "image": "reader-footer.png"},
+        {"action": "Let the extension add a proof card.", "expect": "View proof appears above Copy request. The same editor still shows the unfinished character.", "image": "reader-card.png"},
+        {"action": "Reduce the window height to 240 points.", "expect": "The extension makes room for the editor. The draft and unfinished character stay visible.", "image": "reader-short.png"},
+        {"action": "Restore the height, withdraw the grant and deliver a late copy of the previous controls.", "expect": "Both controls return before withdrawal and disappear afterward. The late update cannot bring them back. The same editor still has focus and nothing was sent.", "image": "reader-revoked.png"}
+      ],
+      "run": ["scripts/check-apple.sh", "debug", "VaporAppTests.SessionReaderSlotsTests/testLiveCardsAndFooterComeAndGoDuringMarkedInput"],
+      "sources": ["Sources/VaporApp/Engine/SessionReaderSlots.swift", "Sources/VaporApp/Engine/SessionScenePanel.swift", "Sources/VaporApp/Engine/SceneConversation.swift", "Sources/VaporUI/VaporSlotRenderer.swift", "Tests/VaporAppTests/Engine/SessionReaderSlotsTests.swift"]
+    },
     "edit-live-conversation": {
       "title": "Reply while a session is changing",
       "start": "Full Xcode on macOS 14 or newer. Render the real session grid and conversation in a hidden window with activation prohibited. The isolated host uses synthetic print proofs and never contacts a daemon.",
       "steps": [
         {"action": "Open the main window with 120 recent and running sessions.", "expect": "The pinned field guide appears beside the other projects. Only visible cards have drawing layers.", "image": "scene-sessions.png"},
-        {"action": "Open the field guide proof.", "expect": "The question sits on the right. The chapter appears above one labeled result on the left with a History action. Reply sits inside the prompt below the text.", "image": "scene-reply.png"},
+        {"action": "Open the field guide proof before the host has a summary. Type a reply and select cover.", "expect": "The original answer is labeled Last result. History and Check summaries are available. No chapter or progress message appears.", "image": "scene-missing.png"},
+        {"action": "Let the host return only an excerpt for turn 1.", "expect": "Latest turn 1 shows the excerpt. Check summaries stays available. The reader skips the empty chapter and keeps the draft and selection.", "image": "scene-excerpt.png"},
+        {"action": "Let the host deliver the first summary while the reply has focus.", "expect": "The question sits on the right. Field guide proof and the chapter appear above a single labeled answer on the left. Check summaries disappears. The selection and draft stay inside the same editor with Reply below the text.", "image": "scene-reply.png"},
         {"action": "Select printer’s proof in the chapter.", "expect": "A review card shows https://press.invalid/guide/cover#trim with Open link and Dismiss. No address opens. When the proof is withdrawn, its card and earlier link both stop working.", "image": "scene-review.png"},
-        {"action": "Write a two-line reply and select heron while the agent revises the cover.", "expect": "Reply stays disabled with a one-line correction. The new answer appears in place. The same editor keeps focus, both lines and the selection without another input lookup.", "image": "scene-live.png"},
+        {"action": "Write a two-line reply and select heron as the agent revises the cover.", "expect": "The completed chapter and answer remain above the new request on the right. Summarizing turn 4 appears above the original answer on the left. The editor keeps its selection.", "image": "scene-pending.png"},
+        {"action": "Let the original preview expire while the final reply for turn 4 is available.", "expect": "The summary for turn 3 stays between the chapter and the single new reply. Check summaries is available. The draft and selection remain in place.", "image": "scene-newer-reply.png"},
+        {"action": "Let the summary for turn 4 arrive.", "expect": "The new summary replaces the older turn and reply preview. Check summaries closes. The correction stays below the editor, the selection is intact and Reply stays disabled.", "image": "scene-live.png"},
         {"action": "Replace the line break with a space. Withdraw permission as the person presses Reply.", "expect": "The editor retires, the earlier button stops working and the complete session record remains available. Nothing is sent.", "image": "scene-withdrawn.png"},
         {"action": "Close the panel, restore access, reopen the same card and type a fresh reply.", "expect": "The new prompt accepts text. An action from the previous prompt cannot send it.", "image": "scene-reopened.png"},
         {"action": "Press Reply twice in succession.", "expect": "The conversation contains the new outgoing message. The simulated printer receives exactly one copy.", "image": "scene-submitted.png"},
         {"action": "Open the proof in a fresh 390-point window and select printer’s proof.", "expect": "The compact reader shows the chapter above one labeled answer. The review card fits the window and shows the same destination without opening it.", "image": "scene-review-compact.png"}
       ],
       "run": ["scripts/replay-home.sh"],
-      "sources": ["Sources/VaporApp/SnapshotRenderer+Scene.swift", "Sources/VaporApp/SnapshotRenderer+SceneFixture.swift", "Sources/VaporApp/Engine/SceneEngine.swift", "Sources/VaporApp/Engine/SceneConversation.swift", "Sources/VaporApp/Engine/SceneProse.swift", "Sources/VaporApp/Engine/SessionPassages.swift", "Sources/VaporApp/Engine/SessionLinkReview.swift", "Sources/VaporUI/ReaderMarkdown.swift", "Sources/VaporApp/Engine/Mac/VaporSceneText.swift", "Tests/VaporAppTests/Engine/SessionReadingTests.swift", "Tests/VaporAppTests/Engine/Mac/VaporSceneViewTests.swift", "Sources/VaporApp/Engine/SessionGridDriver.swift", "Sources/VaporApp/Engine/SessionScenePanel.swift", "Sources/VaporApp/Engine/Mac/VaporSceneView.swift", "Tests/VaporAppTests/Engine/SessionBindingTests.swift", "Tests/VaporAppTests/Engine/SessionEngineTests.swift"]
+      "sources": ["Sources/VaporApp/SnapshotRenderer+Scene.swift", "Sources/VaporApp/SnapshotRenderer+SceneFixture.swift", "Sources/VaporApp/AutomaticSummaries.swift", "Sources/VaporApp/Engine/SceneEngine.swift", "Sources/VaporApp/Engine/SceneConversation.swift", "Sources/VaporApp/Engine/SceneProse.swift", "Sources/VaporApp/Engine/SessionPassages.swift", "Sources/VaporApp/Engine/SessionLinkReview.swift", "Sources/VaporUI/ReaderMarkdown.swift", "Sources/VaporApp/Engine/Mac/VaporSceneText.swift", "Tests/VaporAppTests/Engine/SessionReadingTests.swift", "Tests/VaporAppTests/Engine/Mac/VaporSceneViewTests.swift", "Sources/VaporApp/Engine/SessionGridDriver.swift", "Sources/VaporApp/Engine/SessionScenePanel.swift", "Sources/VaporApp/Engine/Mac/VaporSceneView.swift", "Tests/VaporAppTests/Engine/SessionBindingTests.swift", "Tests/VaporAppTests/Engine/SessionEngineTests.swift"]
     },
     "main-window-sessions": {
       "title": "Read, find, and open sessions in the main window",
@@ -1496,10 +1529,10 @@
         {"action": "Change the tabs on the synthetic Mac while the review is open.", "expect": "The old list and approval action disappear. The phone keeps its current tabs and offers a fresh scan.", "image": "ios-layout-changed.png"},
         {"action": "Scan a new code, compare the tabs again and choose Use these tabs.", "expect": "The folded panel keeps Forum and the two shared pins with Examples selected. Minutes stays off the pin strip.", "image": "ios-layout-pins.png"},
         {"action": "Expand Examples.", "expect": "The tab explains that it has no access to the original file. Opening Files on this iPhone requires a separate tap.", "image": "ios-layout-guide.png"},
-        {"action": "Rename Examples to Pocket, move it earlier and save. Review and accept another copy from the Mac.", "expect": "Forum and Pocket remain beside the new shared pins. Only one Release files pin appears and Examples is selected.", "image": "ios-layout-kept.png"}
+        {"action": "Clear the name Examples. Enter P and check that Save becomes available while the keyboard stays open. Finish typing Pocket, move it earlier and save. Review and accept another copy from the Mac.", "expect": "Forum and Pocket remain beside the new shared pins. Only one Release files pin appears and Examples is selected.", "image": "ios-layout-kept.png"}
       ],
       "run": ["scripts/replay-ios.sh", "session-layout"],
-      "sources": ["Sources/VaporIOS/IOSAppDesign.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporUI/NearbyPanelReview.swift", "Sources/VaporMacCore/NearbyPanelLayout.swift", "Sources/VaporMacCore/ConversationPanel.swift", "Sources/VaporUI/PhonePanel.swift", "Sources/VaporUI/PhoneTabEditor.swift", "Sources/VaporUI/ConversationPanelSource.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Tests/VaporAppTests/NearbyPanelReviewTests.swift", "Tests/VaporMacCoreTests/NearbyPanelLayoutTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+      "sources": ["Sources/VaporIOS/IOSAppDesign.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporUI/NearbyPanelReview.swift", "Sources/VaporMacCore/NearbyPanelLayout.swift", "Sources/VaporMacCore/ConversationPanel.swift", "Sources/VaporUI/PhonePanel.swift", "Sources/VaporUI/PhoneTabEditor.swift", "Sources/VaporUI/ConversationPanelSource.swift", "Sources/VaporUI/VaporFieldDetail.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Tests/VaporAppTests/NearbyPanelReviewTests.swift", "Tests/VaporMacCoreTests/NearbyPanelLayoutTests.swift", "ios/UITests/SessionRowActionTests.swift", "ios/UITests/TapTarget.swift", "scripts/replay-ios-share.py"]
     },
     "ios-app-design": {
       "title": "Review a suggested app and keep a private iPhone copy",
@@ -1657,8 +1690,8 @@
       "title": "Follow a new chapter while reading earlier turns on iPhone",
       "start": "Open Build iOS companion on the synthetic Mac Studio and choose Read summaries.",
       "steps": [
-        {"action": "Show the original submitted prompt. Expand the current chapter and advance while its next summary is pending.", "expect": "The submitted prompt stays open. Editing files replaces Running commands. Turns 3 and 4 remain readable. Reduce Motion keeps the progress label still.", "image": "ios-history-pending.png"},
-        {"action": "Advance into a new chapter while leaving the earlier turns open.", "expect": "The latest summary moves to turn 5. Turn 4 remains in the previous chapter alongside Checked the icons.", "image": "ios-history-rollover.png"},
+        {"action": "Show the original submitted prompt. Expand the current chapter and advance while its next summary is pending.", "expect": "The prompt stays open. Editing files replaces Running commands. Turns 3 and 4 stay readable. “No newer summary yet.” appears below Turn 4. The highlight passes once, or stays off with Reduce Motion.", "image": "ios-history-pending.png"},
+        {"action": "Advance into a new chapter while leaving the earlier turns open.", "expect": "The notice disappears. Latest turn 5 appears below the new chapter. Turn 4 stays in the previous chapter alongside Checked the icons.", "image": "ios-history-rollover.png"},
         {"action": "Choose Share test PNG, open the file, then tap Done.", "expect": "The Files tab says Shared PNG without a turn number. The latest summary still says Latest turn 5.", "image": "ios-history-file.png"},
         {"action": "Disconnect and reconnect the Mac.", "expect": "The previous summaries and file disappear. The phone offers Read summaries again.", "image": "ios-history-reconnect.png"},
         {"action": "Choose Read summaries again. Advance to Idle when the status, chapter and last turn all report the same result.", "expect": "The current chapter and latest turn 5 share one copy of Uploaded the release. The original prompt controls remain. Earlier turns stay closed and the PNG stays unavailable.", "image": "ios-history-restored.png"}

@@ -11,7 +11,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
     private func openDraftAfterLaunch(in app: XCUIApplication) -> XCUIElement {
         let prompt = app.textViews["vapor.compose.prompt"]
         let button = app.buttons["New session"]
-        guard button.wait(for: \.isHittable, toEqual: true, timeout: 10) else {
+        guard waitForToolbarButton(button, in: app, timeout: 10) else {
             capture("ios-draft-missing-button", in: app)
             XCTFail("New session was not hittable after launch.")
             return prompt

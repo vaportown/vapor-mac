@@ -18,7 +18,24 @@ from unittest import mock
 report = runpy.run_path(str(Path(__file__).with_name("scroll-report.py")))["report"]
 
 
+def manifest_timeout():
+    # SwiftPM recompiles Package.swift when the measurement flag changes.
+    # Allow for a saturated local build host without changing CI or frame budgets.
+    if not os.environ.get("CI") and os.getloadavg()[0] > 2 * (os.cpu_count() or 1):
+        return 240
+    return 60
+
+
 class DisplayBuildTests(unittest.TestCase):
+    def test_busy_build_host_only_extends_local_manifest_compilation(self):
+        with mock.patch("os.cpu_count", return_value=8), mock.patch.dict(os.environ, clear=True):
+            with mock.patch("os.getloadavg", return_value=(4, 3, 2)):
+                self.assertEqual(manifest_timeout(), 60)
+            with mock.patch("os.getloadavg", return_value=(32, 23, 20)):
+                self.assertEqual(manifest_timeout(), 240)
+                os.environ["CI"] = "true"
+                self.assertEqual(manifest_timeout(), 60)
+
     @unittest.skipUnless(sys.platform == "darwin", "Scene checkpoints use the Mac app.")
     def test_release_excludes_the_debug_scene_checkpoints(self):
         # Release timing builds the shared fixture and frame driver. The
@@ -125,7 +142,7 @@ class DisplayBuildTests(unittest.TestCase):
 
         def manifest(*options):
             return json.loads(subprocess.check_output(
-                ["xcrun", "swift", "package", *options, "dump-package"], cwd=root, timeout=60))
+                ["xcrun", "swift", "package", *options, "dump-package"], cwd=root, timeout=manifest_timeout()))
 
         ordinary = manifest()
         measured = manifest("-Xbuild-tools-swiftc", "-DVAPOR_SCROLL_MEASUREMENT")
@@ -255,6 +272,113 @@ class ReportTests(unittest.TestCase):
         self.assertIn("Presentation was not measured", text)
         self.assertNotIn("drawable outcomes", text)
 
+    def test_window_opening_is_optional_and_the_offer_can_precede_the_frame(self):
+        sample = self.with_scenes()
+        self.assertNotIn("Opening the reader", report([sample]))
+        trace = dict(mountedMs=1, frameAppliedMs=5, responseAppliedMs=6, offerReadMs=8, editorInstalledMs=10)
+        sample["sceneWindow"]["readerOpening"] = trace
+        self.assertIn("| Suite 1 | n/a | 1.00 | 5.00 | 6.00 | 8.00 | 10.00 |", report([sample]))
+        trace.update(gridNarrowedMs=.5, offerReadMs=3)
+        self.assertIn("| Suite 1 | 0.50 | 1.00 | 5.00 | 6.00 | 3.00 | 10.00 |", report([sample]))
+
+    def test_window_opening_rejects_incomplete_or_out_of_order_receipts(self):
+        sample = self.with_scenes()
+        trace = dict(mountedMs=1, frameAppliedMs=5, responseAppliedMs=6, offerReadMs=8, editorInstalledMs=10)
+        for key, value in (("gridNarrowedMs", -1), ("mountedMs", 7), ("offerReadMs", 11),
+                           ("responseAppliedMs", 4), ("editorInstalledMs", 20), ("frameAppliedMs", True),
+                           ("responseAppliedMs", float("nan"))):
+            sample["sceneWindow"]["readerOpening"] = {**trace, key: value}
+            with self.subTest(key=key, value=value), self.assertRaisesRegex(ValueError, "reader opening"):
+                report([sample])
+        sample["sceneWindow"]["readerOpening"] = trace
+        with self.assertRaisesRegex(ValueError, "mixed reader opening"):
+            report([sample, self.with_scenes()])
+        del trace["offerReadMs"]
+        with self.assertRaisesRegex(ValueError, "reader opening times"):
+            report([sample])
+
+    def with_grid_document(self):
+        sample = self.with_scenes()
+        window = sample["sceneWindow"]
+        window["readerOpening"] = dict(mountedMs=1, gridNarrowedMs=3, frameAppliedMs=5,
+                                       responseAppliedMs=6, offerReadMs=8, editorInstalledMs=10)
+        window["gridDocument"] = dict(
+            mount=dict(root=dict(calls=1, cpuMs=.2), fit=dict(calls=0, cpuMs=0), layout=dict(calls=0, cpuMs=0)),
+            narrow=dict(root=dict(calls=1, cpuMs=.3), fit=dict(calls=1, cpuMs=.4), layout=dict(calls=0, cpuMs=0)),
+            editor=dict(root=dict(calls=2, cpuMs=.6), fit=dict(calls=1, cpuMs=.5), layout=dict(calls=1, cpuMs=.7)))
+        return sample
+
+    def test_grid_costs_follow_the_reader_clock_and_stop_at_the_first_editable_frame(self):
+        sample = self.with_grid_document()
+        window = sample["sceneWindow"]
+        text = report([sample], isolated_release=True)
+        self.assertIn("| Isolated 1 | mount | 1.00 | 1 | 0.20 | 0 | 0.00 | 0 | 0.00 | 0.20 |", text)
+        self.assertIn("| Isolated 1 | narrow | 3.00 | 1 | 0.30 | 1 | 0.40 | 0 | 0.00 | 0.70 |", text)
+        self.assertIn("| Isolated 1 | editor | 10.00 | 2 | 0.60 | 1 | 0.50 | 1 | 0.70 | 1.80 |", text)
+        window["readerOpening"]["gridNarrowedMs"] = .5
+        work = window["gridDocument"]
+        work["narrow"], work["mount"] = work["mount"], work["narrow"]
+        text = report([sample])
+        self.assertLess(text.index("| Suite 1 | narrow |"), text.index("| Suite 1 | mount |"))
+        window["readerOpening"]["gridNarrowedMs"] = 11
+        del work["narrow"]
+        self.assertNotIn("| Suite 1 | narrow |", report([sample]))
+        del window["readerOpening"]["gridNarrowedMs"]
+        legacy = copy.deepcopy(sample)
+        del legacy["sceneWindow"]["gridDocument"]
+        self.assertNotIn("Grid document work", report([legacy]))
+        with self.assertRaisesRegex(ValueError, "mixed grid document"):
+            report([sample, legacy])
+
+    def test_window_host_costs_can_overlap_the_grid_but_must_fit_their_own_intervals(self):
+        sample = self.with_grid_document()
+        window = sample["sceneWindow"]
+        host = window["windowHost"] = dict(
+            mount=dict(constraints=dict(calls=1, cpuMs=.8), layout=dict(calls=0, cpuMs=0)),
+            narrow=dict(constraints=dict(calls=1, cpuMs=.8), layout=dict(calls=1, cpuMs=1.8)),
+            editor=dict(constraints=dict(calls=1, cpuMs=.8), layout=dict(calls=1, cpuMs=2.7)))
+        text = report([sample], isolated_release=True)
+        self.assertIn("| Isolated 1 | editor | 10.00 | 1 | 0.80 | 1 | 2.70 | 3.50 |", text)
+        with self.assertRaisesRegex(ValueError, "mixed window host"):
+            report([sample, self.with_grid_document()])
+        host["narrow"]["layout"]["cpuMs"] = 2.2
+        with self.assertRaisesRegex(ValueError, "window host interval"):
+            report([sample])
+        del host["narrow"]["constraints"]
+        with self.assertRaisesRegex(ValueError, "window host stages"):
+            report([sample])
+        del window["gridDocument"]
+        with self.assertRaisesRegex(ValueError, "window host without grid document"):
+            report([sample])
+
+    def test_grid_cpu_must_fit_each_interval_even_when_total_cost_fits(self):
+        for stamp, at in (("mountedMs", .1), ("gridNarrowedMs", 1.1)):
+            sample = self.with_grid_document()
+            sample["sceneWindow"]["readerOpening"][stamp] = at
+            with self.subTest(stamp=stamp), self.assertRaisesRegex(ValueError, "grid document interval"):
+                report([sample])
+
+    def test_grid_document_rejects_missing_events_and_inconsistent_costs(self):
+        for event, stage, key, value in [
+                ("mount", "root", "calls", -1), ("mount", "root", "calls", True),
+                ("mount", "fit", "cpuMs", .01), ("narrow", "root", "calls", 0),
+                ("narrow", "root", "cpuMs", .1), ("narrow", "fit", "cpuMs", float("nan")),
+                ("editor", "layout", "calls", 2), ("editor", "layout", "cpuMs", 3.1)]:
+            sample = self.with_grid_document()
+            sample["sceneWindow"]["gridDocument"][event][stage][key] = value
+            with self.subTest(event=event, stage=stage, key=key, value=value), \
+                    self.assertRaisesRegex(ValueError, "grid document"):
+                report([sample])
+        for path in (["readerOpening"], ["gridDocument", "narrow"], ["gridDocument", "editor", "fit"],
+                     ["gridDocument", "mount", "layout", "cpuMs"]):
+            sample = self.with_grid_document()
+            parent = sample["sceneWindow"]
+            for key in path[:-1]:
+                parent = parent[key]
+            del parent[path[-1]]
+            with self.subTest(path=path), self.assertRaisesRegex(ValueError, "grid document"):
+                report([sample])
+
     def with_presentations(self):
         sample = self.with_scenes(60)
         # The same revision can be redrawn. Completion order can differ from request order.
@@ -355,6 +479,18 @@ class ReportTests(unittest.TestCase):
                 del sample["sceneReader"][key]
                 report([sample])
 
+    def test_reader_results_with_different_chapter_lengths_are_never_pooled(self):
+        original = self.with_live_links()
+        current = dict(self.with_live_links(), readerVersion=2)
+        self.assertIn("Reader fixture 2.", report([current]))
+        self.assertNotIn("Reader fixture 2.", report([original]))
+        for runs in ([original, current], [dict(current, freshProcess=original)]):
+            with self.assertRaisesRegex(ValueError, "mixed reader versions"):
+                report(runs)
+        for version in (True, 2.0, 3):
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, "reader version"):
+                report([dict(current, readerVersion=version)])
+
     def test_mixed_retained_versions_are_never_pooled(self):
         for runs in ([self.with_scenes(), self.with_live_links()],
                      [dict(self.with_live_links(), freshProcess=self.with_scenes())]):
@@ -404,6 +540,39 @@ class ReportTests(unittest.TestCase):
             sample = self.with_scenes()
             sample["sceneReader"][key][index] = value
             with self.subTest(key=key, index=index), self.assertRaises(ValueError):
+                report([sample])
+
+    def test_clip_lag_distinguishes_an_uncovered_edge_from_extra_area_and_missing_buttons(self):
+        sample = self.with_scenes()
+        view = sample["sceneWindow"]
+        self.assertNotIn("Grid clip coverage", report([sample]))
+        first = dict(step=1, section=1, visibleTop=0, visibleHeight=30,
+                     viewportTop=0, viewportHeight=15, hasButton=True)
+        view["clipLagDetails"] = [
+            first, dict(first, step=13, viewportHeight=45),
+            dict(first, step=13, section=2, viewportTop=15, viewportHeight=30, hasButton=False),
+            dict(first, step=24, viewportHeight=30, hasButton=False),
+        ]
+        text = report([sample], isolated_release=True)
+        self.assertIn("3/24", text)
+        self.assertIn("| Isolated 1 | 1 (1), 13 (2) | 13 (1) | 13 (2), 24 (1) |", text)
+        with self.assertRaisesRegex(ValueError, "mixed clip"):
+            report([sample, self.with_scenes()])
+        view.update(clipLagIndices=[], clipLagDetails=[])
+        self.assertIn("| Isolated 1 | none | none | none |", report([sample], isolated_release=True))
+
+    def test_clip_lag_requires_a_measured_reason_for_each_late_step(self):
+        sample = self.with_scenes()
+        view = sample["sceneWindow"]
+        view["clipLagIndices"] = [13]
+        row = dict(step=13, section=2, visibleTop=0, visibleHeight=30,
+                   viewportTop=0, viewportHeight=45, hasButton=True)
+        for details in (None, [], [row, row], [row, dict(row, section=1)], [dict(row, step=12)],
+                        [dict(row, step=True)], [dict(row, section=0)], [dict(row, viewportHeight=30)],
+                        [dict(row, visibleHeight=0)], [dict(row, viewportTop=float("nan"))],
+                        [dict(row, viewportHeight=-1)], [dict(row, hasButton=0)], [{"step": 13}]):
+            view["clipLagDetails"] = details
+            with self.subTest(details=details), self.assertRaisesRegex(ValueError, "clip"):
                 report([sample])
 
     def test_real_window_guards_activation_draft_reply_and_grid_reversal(self):

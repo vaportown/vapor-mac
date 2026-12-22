@@ -26,7 +26,8 @@ extension SnapshotRenderer {
         let features = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v2"], host: "demo")
         guard let request = SessionSummaryRequest(tasks: [task], features: features, local: true),
               let replacement = SessionSummaryRequest(tasks: [other], features: features, local: true),
-              let original = SessionChapterRequest(task: task, features: features, local: true) else {
+              let original = SessionChapterRequest(task: task, features: features, local: true),
+              let activityOnly = SessionChapterRequest(task: other, features: features, local: true) else {
             throw CocoaError(.fileReadCorruptFile)
         }
 
@@ -40,9 +41,20 @@ extension SnapshotRenderer {
         store.summaries.installFixture(pending.rows, store: store)
         let size = CGSize(width: 320, height: 640)
         // Simulate a chapter read that lags one batch behind the live row.
-        final class History { var current = false }
+        final class History {
+            var current = false
+            var compactReads = 0
+            var pageReads = 0
+        }
         let history = History()
-        let view = ChapterReader(store: store, features: features) { scope, _ in
+        let check = SessionSummaryCache.ReaderCheck(revision: 0, eligible: true, retry: {
+            history.compactReads += 1
+            guard history.current, store.summaries.summary(task) == nil else { return false }
+            store.summaries.installFixture(complete.rows, store: store)
+            return false
+        })
+        let view = ChapterReader(store: store, features: features, check: check, sharing: activityOnly) { scope, _ in
+            history.pageReads += 1
             // After withdrawal, the history read deliberately returns the old page.
             var base = scope
             base.expand = nil
@@ -57,20 +69,13 @@ extension SnapshotRenderer {
             folder.appendingPathComponent("session-chapters-" + $0 + ".png")
         }
         let delayed = folder.appendingPathComponent("session-chapters-delayed.png")
+        let recovered = folder.appendingPathComponent("session-chapters-recovered.png")
         let waiting = folder.appendingPathComponent("session-chapters-waiting.png")
         try renderPNG(view: view, to: paths[3], size: size) { host in
             let originals = ["Check the signature too.", "The signature matches the release key."]
             let preview = originals + ["Summarizing turn 4", "Request", "Response"]
             @MainActor func checkOrder(_ lines: [String]) throws {
-                var previous = CGFloat.greatestFiniteMagnitude
-                for line in lines {
-                    let label = try element(in: host, text: line)
-                    guard let frame = label.accessibilityFrame?(), frame.maxY <= previous + 1 else {
-                        throw NSError(domain: "VaporSnapshotRenderer", code: 8,
-                            userInfo: [NSLocalizedDescriptionKey: "Chapter text overlaps or appears out of order."])
-                    }
-                    previous = frame.minY
-                }
+                try checkChapterOrder(lines, in: host)
             }
             @MainActor func checkPending() throws {
                 try checkOrder(["The archive matches the published checksum.", "Latest turn 3",
@@ -125,7 +130,10 @@ extension SnapshotRenderer {
             try writePNG(host, to: delayed, size: size)
             history.current = true
             guard retry.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
-            try checkOrder(["Searching", "Latest turn 4", "Previous chapters", first])
+            let heading = "Current chapter · Turns 2–4"
+            let chapterID = "vapor.chapter.2"
+            _ = try element(in: host, id: chapterID, text: heading, enabled: true)
+            try checkOrder(["Searching", heading, "Latest turn 4", "Previous chapters", first])
             try rejectChapterText(preview + ["checksum", "Retry chapter history"], in: host)
             try writePNG(host, to: paths[1], size: size)
 
@@ -135,6 +143,25 @@ extension SnapshotRenderer {
             let prior = preview + [first, "Verified", "Confirmed", "checksum", "Latest turn"]
             try rejectChapterText(prior, in: host)
             try writePNG(host, to: paths[2], size: size)
+
+            // History alone could not restore the withdrawn text. This click
+            // must obtain fresh confirmation without a foreground clock tick.
+            // Resolve the live button after the capture has flushed layout.
+            let recover = try element(in: host, text: "Retry chapter history", enabled: true)
+            let pages = history.pageReads
+            guard history.compactReads == 0, recover.accessibilityPerformPress?() == true else {
+                throw failure("Expected one explicit request for a missing summary.")
+            }
+            // The short heading belongs to the temporary compact row.
+            // Wait for the expandable history control from the confirmed page.
+            _ = try element(in: host, id: chapterID, text: heading, enabled: true)
+            try checkOrder([heading, "Verified the download and its signing key.",
+                            "Latest turn 4", "Confirmed the release signature.", "Previous chapters"])
+            try rejectChapterText(preview + ["checksum", "Retry chapter history", "Chapter history is unavailable"], in: host)
+            guard history.compactReads == 1, history.pageReads == pages + 1 else {
+                throw failure("Retry must confirm one summary and load one page for the selected session.")
+            }
+            try writePNG(host, to: recovered, size: size)
 
             history.current = false
             store.summaries.installFixture(pending.rows, store: store)
@@ -146,7 +173,19 @@ extension SnapshotRenderer {
             }
             try checkOrder(["Turn 1 completed", "1 usage record · 2 tool actions"])
             try rejectChapterText(prior + [activity, outcome, "Current chapter", "Recorded activity", "Latest activity"], in: host)
+            let beforeShare = history.pageReads
+            let share = try element(in: host, id: "vapor.history.share", enabled: true)
+            guard share.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
+            let allow = try element(in: host, id: "vapor.history.allow", enabled: true)
+            guard history.pageReads == beforeShare, allow.accessibilityPerformPress?() == true else {
+                throw failure("Sharing must wait for consent.")
+            }
+            _ = try element(in: host, id: "vapor.history.failure", text: ChapterShareOffer.Failure.noSummary.rawValue)
+            _ = try element(in: host, id: "vapor.history.share", enabled: true, excluding: "vapor.history.allow")
+            try rejectChapterText(prior + ["One-time summary code", "Sharing ended"], in: host)
+            guard history.pageReads == beforeShare + 1 else { throw failure("Expected a single check before sharing.") }
         }
+        let newer = try renderNewerReply(in: folder, task: task, now: now, size: size)
         // spec[verify session.menu-bar.summaries] spec[verify session.activity.no-arguments]
         let menuPaths = try [320, 410].map { width in
             let menu = makeStore(nowSecs: now, tasks: [task])
@@ -185,8 +224,60 @@ extension SnapshotRenderer {
             }
             return [path.path, paused.path]
         }
-        return paths.map(\.path) + [waiting.path, delayed.path] + menuPaths.flatMap { $0 }
+        return paths.map(\.path) + [waiting.path, delayed.path, recovered.path, newer.path] + menuPaths.flatMap { $0 }
             + (try renderOriginal(in: folder, row: task, sample: complete))
+    }
+
+    private static func checkChapterOrder(_ lines: [String], in host: NSView) throws {
+        var previous = CGFloat.greatestFiniteMagnitude
+        for line in lines {
+            let label = try element(in: host, text: line)
+            guard let frame = label.accessibilityFrame?(), frame.maxY <= previous + 1 else {
+                throw NSError(domain: "VaporSnapshotRenderer", code: 8,
+                    userInfo: [NSLocalizedDescriptionKey: "Chapter text overlaps or appears out of order."])
+            }
+            previous = frame.minY
+        }
+    }
+
+    // spec[verify session.timeline.chapter-reader] spec[verify summary.final.fallback]
+    private static func renderNewerReply(in folder: URL, task: TaskRecord, now: UInt64, size: CGSize) throws -> URL {
+        let features = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v2",
+            "history-reply-excerpt-v1"], host: "demo")
+        guard let request = SessionSummaryRequest(tasks: [task], features: features, local: true) else {
+            throw CocoaError(.fileReadCorruptFile)
+        }
+        let second = "Downloaded the archive."
+        let third = "Verified the package checksum."
+        let reply = "I posted the release notes."
+        let sample = try ChapterSample(request, turn: 3, chapter: "The archive matches the published checksum.",
+                                       latest: third, newerReply: (second, reply))
+        let store = makeStore(nowSecs: now, tasks: [task])
+        store.summaries.installFixture(sample.rows, store: store)
+        let view = ChapterReader(store: store, features: features) { scope, _ in
+            scope.expand == 2 ? sample.openPage : sample.page
+        }
+        .padding(18).frame(width: size.width, height: size.height, alignment: .topLeading)
+        .background(VaporTheme.fieldBg).preferredColorScheme(.dark)
+        .environment(\.accessibilityEnabled, true)
+        let path = folder.appendingPathComponent("session-chapters-newer-reply.png")
+        try renderPNG(view: view, to: path, size: size) { host in
+            @MainActor func checkTurns(expanded: Bool) throws {
+                let earlier = expanded ? ["Turn 2", second] : []
+                try checkChapterOrder(earlier + ["Turn 3", third, "Latest reply", reply, "No summary yet for turn 4."], in: host)
+                let text = chapterText(in: host)
+                guard text.filter({ $0 == second }).count == (expanded ? 1 : 0),
+                      text.filter({ $0 == third }).count == 1, text.filter({ $0 == reply }).count == 1 else {
+                    throw failure("The chapter lost or repeated a turn beside the latest reply.")
+                }
+                try rejectChapterText(["Latest turn 3", "Summarizing turn 4"], in: host)
+            }
+            let chapter = try element(in: host, id: "vapor.chapter.2", enabled: true)
+            try checkTurns(expanded: false)
+            guard chapter.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
+            try checkTurns(expanded: true)
+        }
+        return path
     }
 
     @MainActor private final class OriginalSample: ObservableObject {
@@ -554,6 +645,11 @@ private struct ChapterMenuRow: View {
 private struct ChapterReader: View {
     let store: PoolStore
     let features: DaemonFeatures
+    var check: SessionSummaryCache.ReaderCheck? = nil
+    var sharing: SessionChapterRequest? = nil
+    @State private var reviewing = false
+    @State private var checking = false
+    @State private var issue: ChapterShareOffer.Failure?
     private let model = MainWindowModel(defaults: nil)
     let page: (SessionChapterRequest, SessionSummary?) -> Data
 
@@ -563,9 +659,25 @@ private struct ChapterReader: View {
             let summary = store.summaries.summary(task)
             VStack(alignment: .leading, spacing: 12) {
                 SessionDetailView(task: task, store: store, model: model).statusBlock()
-                SessionChapterPanel(request: scope, updatedAt: task.updatedAtSecs, summary: summary) { request in
+                SessionChapterPanel(request: scope, updatedAt: task.updatedAtSecs, summary: summary, check: check) { request in
                     try request.read(page(request, summary))
                 }.id(scope)
+                if sharing == scope {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ChapterShareOffer(failure: issue, reviewing: reviewing,
+                                          review: { reviewing = true }, allow: { checking = true })
+                    }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    .task(id: checking) {
+                        guard checking else { return }
+                        let result = try? await ChapterShareCheck.run(validate: { task }, binding: { Data() }, read: {
+                            try scope.read(page(scope, summary))
+                        })
+                        issue = result == .noSummary ? .noSummary : .ended
+                        reviewing = false
+                        checking = false
+                    }
+                }
             }
         }
     }
@@ -577,27 +689,38 @@ private struct ChapterSample {
     let openPage: Data
 
     init(_ request: SessionSummaryRequest, turn: Int, chapter: String, latest: String, preview: Bool = false,
-         activity: Bool = false) throws {
-        let current: [String: Any] = ["first_turn": activity ? 1 : 2, "last_turn": turn, "summary": chapter]
+         activity: Bool = false, newerReply: (second: String, excerpt: String)? = nil) throws {
+        var current: [String: Any] = ["first_turn": activity ? 1 : 2, "last_turn": turn, "summary": chapter]
+        let last: [String: Any] = ["turn": turn, "exchange_id": "e\(turn)", "summary": latest]
         var row: [String: Any] = [
             "task_id": "release", "session_id": "wrapper", "source": activity ? "indexed_activity" : "supplied_digests",
-            "latest_turn": ["turn": turn, "exchange_id": "e\(turn)", "summary": latest], "chapter": current
+            "latest_turn": last, "chapter": current
         ]
         if preview {
             row["pending_from"] = 4
             row["pending_turn"] = ["turn": 4, "exchange_id": "e4", "request": "Check the signature too.",
                                    "response": "The signature matches the release key."]
+        } else if let newerReply {
+            row["pending_from"] = 4
+            row["reply_excerpt"] = ["turn": 5, "exchange_id": "e5", "summary": newerReply.excerpt]
         }
         row["trail_session_id"] = request.tasks.first?.trailID
         rows = try request.read(JSONSerialization.data(withJSONObject: ["host_id": "demo", "sessions": [row]]))
         row["chapter"] = nil
+        row["reply_excerpt"] = nil
         row["state"] = "ready"
         row["host_id"] = "demo"
         var previous: [String: Any] = ["first_turn": 1, "last_turn": 1, "title": "Baseline",
                                        "summary": "The builds agree."]
         row["chapters"] = activity ? [current] : [previous, current]
         page = try JSONSerialization.data(withJSONObject: row)
-        previous["turns"] = [["turn": 1, "exchange_id": "e1", "summary": "Compared both builds."]]
+        if let newerReply {
+            // The expanded current chapter supplies its last turn in the list.
+            row["latest_turn"] = nil
+            current["turns"] = [["turn": 2, "exchange_id": "e2", "summary": newerReply.second], last]
+        } else {
+            previous["turns"] = [["turn": 1, "exchange_id": "e1", "summary": "Compared both builds."]]
+        }
         row["chapters"] = [previous, current]
         openPage = try JSONSerialization.data(withJSONObject: row)
     }

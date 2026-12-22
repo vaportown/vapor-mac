@@ -264,15 +264,24 @@ func typeLetter(_ letter: String, in field: XCUIElement) {
     field.typeKey(XCUIKeyboardKey(rawValue: key), modifierFlags: key == letter ? [] : .shift)
 }
 
-// A hardware event can finish without entering a letter or leave the
-// software keyboard dismissed. Tap the visible key in the requested case.
+// XCTest can finish a tap on a visible key without entering anything.
+// Press the settled key once. The caller checks each exact prefix.
 @MainActor
 func tapLetter(_ letter: String, on keyboard: XCUIElement) {
     let key = keyboard.keys[letter]
-    guard key.wait(for: \.isHittable, toEqual: true, timeout: 5) else {
-        return XCTFail("Expected the \(letter) key on the visible keyboard.")
+    let target = measureSheetTarget(
+        now: { ProcessInfo.processInfo.systemUptime },
+        pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) },
+        read: {
+            guard let snapshot = try? key.snapshot(), snapshot.isEnabled,
+                  !snapshot.frame.isEmpty, !snapshot.frame.isInfinite, key.isHittable else { return nil }
+            return snapshot.frame
+        }
+    )
+    guard target.stable else {
+        return XCTFail("Expected the \(letter) key to settle on the visible keyboard.")
     }
-    key.tap()
+    key.press(forDuration: 0.2)
 }
 
 // Never retry a key, append a missing suffix or refocus after an interruption.

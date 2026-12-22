@@ -271,13 +271,27 @@ bunx --package "$vlint_package" vlint walk mac-turn-image
 bunx --package "$vlint_package" vlint walk mac-turn-reply
 bunx --package "$vlint_package" vlint walk session-grid session-work-windows panel-layout
 bunx --package "$vlint_package" vlint walk edit-live-conversation
+# On macOS 14 or newer with full Xcode, keep activation prohibited and the window hidden.
+# Compare the middle proof lines before and after the chapter arrives, then withdraw it during a 40-point move.
+# In the second session check the wrapped title, then scroll from the last instruction to the first.
+bunx --package "$vlint_package" vlint walk read-changing-reply
+# Full Xcode and Metal on macOS 14 or newer. Keep activation prohibited.
+# Watch the unfinished character in the same reply as extension controls
+# appear, the reader shrinks to 240 points and the host withdraws the grant.
+bunx --package "$vlint_package" vlint walk session-extension-cards
 bunx --package "$vlint_package" vlint walk review-mission-answer compose-above-sessions meeting-notes panel-library panel-files read-sketch
 bunx --package "$vlint_package" vlint walk share-session-question
 bunx --package "$vlint_package" vlint walk review-session-input
 
 # For edit-live-conversation, use macOS 14 or later with full Xcode and Metal.
-# Check the chapter above one labeled result, History, Reply inside the field, and the
-# correction below the prompt. The text and selection must survive a new answer.
+# Check summaries stays beside Last result and the turn 1 excerpt. Check the
+# empty chapter stays hidden in scene-excerpt.png. Verify the title and chapter appear
+# above a single labeled answer. Inspect both sides of turn 4 while it is being
+# summarized. In scene-newer-reply.png check that the completed turn 3
+# remains above the later reply after the original preview expires. Turn 4
+# replaces those two lines when its summary arrives.
+# Check History, Reply inside the field and the correction below the prompt.
+# The editor, draft and selection must survive the first chapter and the next answer.
 # Keep activation prohibited. Review the full address for the printer’s proof,
 # withdraw the link, and confirm it closes. Check the two-line draft, loss of
 # access, and one fresh reply. Compare the review card at 1,210 and 390 points.
@@ -294,7 +308,9 @@ The Settings replay draws the same rows used in General. Run `bash scripts/check
 
 Run `bunx --package "$vlint_package" vlint walk onboarding-first-run` offscreen on a Mac with Xcode and Metal. Check the separate OpenCode commands in Welcome and the narrow copy failure and retry. In General, choose a project. Switch to Logins and back. Check that the previous buttons can’t start setup, then choose the folder again and review both services. Check a pending charge before choosing Ollama. Lose a reply and leave General. Check that Welcome and General both ask you to check Terminal before you can copy a command or start setup again. Confirm that you looked, then try an older CLI. The replay supplies a private clipboard, folder and terminal responses. It never opens a picker or terminal. Run `bash scripts/check-apple.sh debug VaporAppTests.OpenCodeTerminalTests` to check the fixed arguments, project identity and ambiguous replies with disposable scripts.
 
-The Home replay renders all of its views in one pass. Inspect the same directory for `read-session-chapters`, `session-grid`, `compose-prompt-history`, `selected-attachment-preview`, `recovery-actionable-errors`, `menu-bar-opens-app`, and `public-workflow-reference`. Use the offscreen `read-session-chapters` checkpoints to compare Thinking, Waiting for client status, and Searching while the fourth turn is summarized. Check the chapter before the latest turn, the original text during an update, and Send at the narrowest width. Verify that hiding setup leaves both Find on this Mac and Add login available.
+The Home replay renders all of its views in one pass. Inspect the same directory for `read-session-chapters`, `session-grid`, `compose-prompt-history`, `selected-attachment-preview`, `recovery-actionable-errors`, `menu-bar-opens-app`, and `public-workflow-reference`. Use the offscreen `read-session-chapters` checkpoints to compare Thinking, Waiting for client status, and Searching while the fourth turn is summarized. Check the chapter before the latest turn, the original text during an update, and Send at the narrowest width. After the summary disappears, choose Retry chapter history. Compare `session-chapters-withdrawn.png` with `session-chapters-recovered.png`. The host must confirm turn 4 again before the reader shows it. Verify that hiding setup leaves both Find on this Mac and Add login available.
+
+In the same offscreen replay, inspect `session-chapters-rebound.png` at 320 points. The synthetic Mac has only recorded activity. Choose Share summaries with iPhone, then Allow summary sharing. Check the advice to try again when a chapter summary appears. The replay uses a local fixture and generates no code. Run `bash scripts/check-apple.sh debug VaporAppTests.SessionChapterRetentionTests` for interrupted checks, an unavailable reader and a confirmed chapter. A real scan requires two dedicated devices.
 
 The compact replays press controls in hidden windows. Review an answer to a Mission without sending it. Type above a busy grid, expand the editor, and read an earlier draft. The prompt and selection must survive both actions. Run `CompactJourneyTests` for these checks without rendering the other journeys.
 
@@ -444,7 +460,7 @@ Use the pinned `vlint walk share-session-tabs` for the offscreen Mac approval at
 
 In `ios-session-tabs` and `ios-app-design`, tap New tab once in the folded header. Confirm that Apps opens and Expand becomes available before continuing. A second tap can close the picker.
 
-Run the pinned `vlint walk ios-session-tabs` on a dedicated simulator. Change the Mac tabs during review and wait for the old list to disappear. Scan again, accept the layout, rename Examples to Pocket and confirm a later review keeps the edited pin. Use `bash scripts/check-apple.sh debug VaporAppTests.NearbyPanelReviewTests` for the encrypted loopback checks.
+Run the pinned `vlint walk ios-session-tabs` on a dedicated simulator. Change the Mac tabs during review and wait for the old list to disappear. Scan again and accept the layout. Clear Examples, check that the first letter enables Save without hiding the keyboard, then finish typing Pocket. Confirm a later review keeps the edited pin. Use `bash scripts/check-apple.sh debug VaporAppTests.NearbyPanelReviewTests` for the encrypted loopback checks.
 
 On dedicated devices, use the same login, Wi-Fi and session. In New tab on the Mac, choose Share tabs with iPhone and check the names before showing the code. On iPhone choose New tab, then Scan tabs. Stop sharing before accepting and verify a new code is needed. After a new review, open a shared pin and check that no content appears automatically.
 
@@ -466,7 +482,7 @@ Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/
 
 On two dedicated devices using the same vapor.town sign-in, share summaries for a single session. Open a saved article on the Mac and choose Share with iPhone. Confirm that the phone receives just the title and site before a tap. Stop sharing the article or close its Mac tab and verify it clears on the phone. A new article needs its own confirmation.
 
-Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-live-summaries` on a dedicated iPhone simulator runner. Choose Show original on the submitted prompt and expand the current chapter. Keep the prompt and turn 4 open while the next summary is pending. Check the moving highlight on a motion-enabled device and the stationary label with Reduce Motion. Turn 4 moves to the earlier section as turn 5 arrives. Open and close the separately shared PNG. Disconnect, reconnect, and read the summaries again. Turn 5 should return without the file. The fixture supplies summaries and a PNG. The summaries grant excludes original replies.
+Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-live-summaries` on a dedicated iPhone simulator runner. Choose Show original on the submitted prompt and expand the current chapter. Keep the prompt and turn 4 open while the next summary is pending. Check that “No newer summary yet.” appears below Turn 4. The highlight passes once, or stays off with Reduce Motion. When Latest turn 5 appears, the notice disappears and turn 4 moves to the earlier section. Open and close the separately shared PNG. Disconnect, reconnect, and read the summaries again. Turn 5 should return without the file. The fixture supplies summaries and a PNG. The summaries grant excludes original replies.
 
 Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/vaportown-vlint-0.9.3.tgz vlint walk ios-turn-image` on a dedicated iPhone simulator runner. Check the turn label and confirmation before opening the chart. Rotate the phone, withdraw the image and try the damaged copy. Verify a new scan needs a fresh confirmation. Choose Use test PDF preview and check the first-page label before and after opening the image. This fixture supplies a generated page and image block in memory. It does not use a camera or a network. Run `bash scripts/check-apple.sh debug VaporAppTests.NearbyTurnImageTests` for encrypted loopback, expiry and refusal after editing the second PDF page. On dedicated devices, confirm the vapor.town sign-in and session match before scanning the Mac’s image code. Check that closing the Mac share clears the phone, and that a summary code cannot open the image reader.
 
@@ -485,6 +501,8 @@ To check Reply through a disconnect, start from the repository root on a Mac wit
 ```
 
 Use the pinned `vlint walk read-session-chapters main-window-sessions session-harness-switch keep-reading-session session-work-windows` with full Xcode on macOS. The offscreen fixtures cover the request and answer, opening Previous chapters, a stale page, a retry and withdrawal. Compare the same line of a long prompt when the reply arrives below it and when a question arrives above it. Keep approvals, questions and existing browser tabs visible with Session details closed. At 320 and 560 points check the plain request with Copy on its right, one yen result on the left and the unsent reply. Run `bash scripts/check-apple.sh debug VaporAppTests.SubmittedPromptTests` to switch to formatted and folded requests, reopen the source and verify exact copies. Keep just one summary mark in the current chapter while history catches up, including when a newer original reply is visible. Opening Session details must leave the editor in place.
+
+In the offscreen `read-session-chapters` replay, inspect `session-chapters-newer-reply.png` at 320 points. Keep the checksum result for turn 3 between the download and the newer reply. Expanding the chapter must show each turn once. This uses only synthetic conversation data.
 
 On a Mac with full Xcode, run the pinned `vlint walk read-session-chapters review-session-input` offscreen. Inspect the focused reply at 320 and 560 points. Check that the draft wraps above the actions and survives a refused correction without a second send. An edited attachment must disappear even when its ID and revision stay the same. Verify that the draft remains and that only Try again reveals the corrected label. The fixture uses a synthetic local conversation and requires no signed-in services.
 

@@ -594,6 +594,7 @@ struct IOSSessionsView: View {
                                    projectSlot: projectSlot(task.project),
                                    missionAccess: sessionReview(task),
                                    archiveBusy: archive.busy,
+                                   detailVisible: { !showNewTaskSheet && inspectedTask?.hasSameArchiveBinding(as: task) == true },
                                    onArchive: { Task { await archive.perform(task, action: .archive, in: store, mode: mode) } },
                                    onMission: { [visit = store.accountVisit] in
                     guard mission == nil, visit == store.accountVisit, let row = inspectedTask,
@@ -2403,6 +2404,7 @@ private struct IOSSessionDetail: View {
     var projectSlot: Int?
     let missionAccess: PhoneMissionAccess.Schedule?
     let archiveBusy: Bool
+    let detailVisible: @MainActor () -> Bool
     let onArchive: () -> Void
     let onMission: () -> Void
     let onAnswer: @MainActor (MissionAnswerReview) -> Void
@@ -2411,6 +2413,7 @@ private struct IOSSessionDetail: View {
     @State private var revealRequest = 0
     @State private var historyShowsHeadline = false
     @State private var input: IOSPairedInput.Invitation?
+    @State private var conversationVisible = false
     @State private var reading = NearbyReading.Reader()
     @State private var files = NearbyFilePreview.Reader()
     @Environment(\.conversationShowsBrowser) private var showingBrowser
@@ -2448,7 +2451,8 @@ private struct IOSSessionDetail: View {
                   PairedQuestionSession(row) == PairedQuestionSession(task) else { return false }
             return FieldSubject(row, mode: store.client.mode, hosts: store.state.hosts) == subject
         }
-        IOSReadingTab(reader: reading, files: files, subject: subject, current: current, input: $input) {
+        IOSReadingTab(reader: reading, files: files, subject: subject, current: current, input: $input,
+                      conversationVisible: $conversationVisible) {
             // Apply the reader's flexible frame once. Otherwise the scan button
             // and the conversation each take half the remaining height.
             VStack(spacing: 0) {
@@ -2468,6 +2472,15 @@ private struct IOSSessionDetail: View {
         .onChange(of: input?.id) { _, id in
             if reading.pendingEdit?.invitation != id { reading.discardEdit() }
         }
+    }
+
+    private func promptSlot(_ slot: VaporSlotId) -> some View {
+        VaporSessionSlot(slot, task: task, currentSession: { [weak store, task, detailVisible, visit = store.accountVisit] in
+            guard let store, store.accountVisit == visit, store.isSignedIn, !store.updateRequired,
+                  store.selectedTab == .tasks, store.navigation.mission == nil,
+                  conversationVisible, detailVisible(), store.sessionActivity.isCurrent(task) else { return nil }
+            return (store.state, store.sessionSelection)
+        }, copyPrompt: { UIPasteboard.general.string = $0 })
     }
 
     private func conversation(selected: @escaping @MainActor @Sendable () -> Bool) -> some View {
@@ -2543,9 +2556,7 @@ private struct IOSSessionDetail: View {
                     IOSTabLauncher(store: store, host: host, task: task)
                         .id(pin)
                 }
-                VaporSessionSlot(.sessionDetailBodyCards, task: task, onAction: { id in
-                    if id == "session.copy_prompt" { UIPasteboard.general.string = task.prompt }
-                })
+                promptSlot(.sessionDetailBodyCards)
 
                 if hasPrompt && !promptIsTitle { prompt }
                 if !activity.needsYou, let path = activity.rexPath { rex(path) }
@@ -2557,9 +2568,7 @@ private struct IOSSessionDetail: View {
                         .padding(.horizontal, 4)
                 }
 
-                VaporSessionSlot(.sessionDetailFooter, task: task, onAction: { id in
-                    if id == "session.copy_prompt" { UIPasteboard.general.string = task.prompt }
-                })
+                promptSlot(.sessionDetailFooter)
                 if let missionAccess, current, !showingBrowser {
                     PhoneSessionMission(task: task, access: missionAccess, current: selected)
                         .buttonStyle(.ios(.secondary))

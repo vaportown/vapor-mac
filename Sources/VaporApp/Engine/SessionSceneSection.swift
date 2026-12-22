@@ -126,6 +126,7 @@ final class SessionSceneClip: NSView {
     let viewport = VaporSceneView(frame: .zero)
     weak var driver: SessionGridDriver?
     private weak var observed: NSClipView?
+    private var grew = false
 
     override var isFlipped: Bool { true }
 
@@ -140,7 +141,8 @@ final class SessionSceneClip: NSView {
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         observe()
-        moved()
+        viewport.clearHover()
+        viewport.requestFrame()
     }
 
     override func layout() {
@@ -156,7 +158,7 @@ final class SessionSceneClip: NSView {
         if let next {
             observed = next
             next.postsBoundsChangedNotifications = true
-            NotificationCenter.default.addObserver(self, selector: #selector(moved),
+            NotificationCenter.default.addObserver(self, selector: #selector(scrolled),
                                                    name: NSView.boundsDidChangeNotification, object: next)
         }
     }
@@ -166,9 +168,16 @@ final class SessionSceneClip: NSView {
         observed = nil
     }
 
-    @objc private func moved() {
+    @objc func scrolled() {
         viewport.clearHover()
-        viewport.requestFrame()
+        let current = viewport.frame
+        let next = nextFrame
+        guard next != current else { return }
+        // The first shift after growth can expose a strip at either end
+        // while the display link is still asleep. A contained shrink can
+        // wait, as can ordinary movement once the height settles.
+        let shifted = grew && !next.isEmpty && !current.contains(next)
+        viewport.requestFrame(entering: current.isEmpty || next.height > current.height || shifted)
     }
 
     /// Size the next drawable for the visible part of the document, even
@@ -183,8 +192,9 @@ final class SessionSceneClip: NSView {
     func align() -> CGRect {
         let next = nextFrame
         if viewport.frame != next {
+            grew = !viewport.frame.isEmpty && next.height > viewport.frame.height
             viewport.clearHover()
-            viewport.frame = next
+            viewport.placeViewport(next)
         }
         return next
     }

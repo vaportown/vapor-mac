@@ -17,6 +17,7 @@ extension SnapshotRenderer {
         var reads: Int { host.reads }
         var submissions: [String] { host.submissions }
         var latest: String { host.latest }
+        var emptyReads: Int { host.emptyReads }
         var failRead: Bool {
             get { host.failRead }
             set { host.failRead = newValue }
@@ -25,11 +26,13 @@ extension SnapshotRenderer {
         private let root: URL
         private let session: URLSession
         private let host: PressHost
+        private let includeReplyExcerpts: Bool
         private let surface = UUID()
         private let domain = "town.vapor.scene." + UUID().uuidString
         private let defaults: UserDefaults
 
-        init(count: Int = 100) throws {
+        init(count: Int = 100, includeReplyExcerpts: Bool = false) throws {
+            self.includeReplyExcerpts = includeReplyExcerpts
             guard (1...1_000).contains(count), let defaults = UserDefaults(suiteName: domain) else {
                 throw URLError(.badURL)
             }
@@ -95,8 +98,24 @@ extension SnapshotRenderer {
                 .environment(\.scenePhase, .inactive))
         }
 
-        func reply(_ turn: Int, withProof: Bool = false) throws {
-            guard (0...1_000).contains(turn) else { throw URLError(.badServerResponse) }
+        func withholdSummary() {
+            host.withholding = true
+            store.summaries.update(store: store, force: true)
+        }
+
+        func showFallback() {
+            host.withholding = false
+            host.fallback = true
+            store.summaries.update(store: store, force: true)
+        }
+
+        func reply(_ turn: Int, withProof: Bool = false, pending: Bool = false, excerpt: String? = nil) throws {
+            guard (0...1_000).contains(turn), excerpt == nil || (includeReplyExcerpts && !pending)
+            else { throw URLError(.badServerResponse) }
+            host.withholding = false
+            host.fallback = false
+            host.pending = pending
+            host.excerpt = excerpt
             host.turn = turn
             host.withProof = withProof
             store.summaries.update(store: store, force: true)
@@ -109,9 +128,9 @@ extension SnapshotRenderer {
 
         func restore() {
             host.available = true
-            store.daemonFeatures = .init(version: "fixture", features: [
-                SessionApprovalMount.feature, SessionInput.feature, "history-session-summaries-v2"
-            ], host: "studio")
+            var features = [SessionApprovalMount.feature, SessionInput.feature, "history-session-summaries-v2"]
+            if includeReplyExcerpts { features.append(SessionSummaryRequest.replyFeature) }
+            store.daemonFeatures = .init(version: "fixture", features: features, host: "studio")
         }
 
         func close() {
@@ -215,6 +234,11 @@ private final class PressHost {
     let subject: SessionApprovalSubject
     var turn = 0
     var withProof = false
+    var withholding = false
+    var fallback = false
+    var pending = false
+    var excerpt: String?
+    var emptyReads = 0
     var reads = 0
     var available = false
     var failRead = false
@@ -246,13 +270,32 @@ private final class PressHost {
             let chapter = withProof
                 ? "We checked the **bird index** against the [printer’s proof](https://press.invalid/guide/cover#trim)."
                 : "We checked the page order and the bird index against the print layout."
-            rows.append([
+            var row: [String: Any] = [
                 "task_id": subject.taskID, "session_id": subject.sessionID, "trail_session_id": trail,
                 "source": "supplied_digests",
                 "chapter": ["first_turn": 1, "last_turn": number, "title": "Field guide proof",
                             "summary": chapter],
                 "latest_turn": ["turn": number, "exchange_id": "proof-\(number)", "summary": latest]
-            ])
+            ]
+            if fallback {
+                row["chapter"] = ["first_turn": 1, "last_turn": 1, "title": "Summary unavailable",
+                                  "summary": "The first turn has no generated summary."]
+                row["latest_turn"] = ["turn": 1, "exchange_id": "proof-1",
+                                      "summary": "Excerpt · The cover needs another 2 mm of bleed."]
+            } else if pending {
+                row["pending_from"] = number + 1
+                row["pending_turn"] = [
+                    "turn": number + 1, "exchange_id": "proof-\(number + 1)",
+                    "request": "Can you extend the sky?",
+                    "response": "The new **cover** clears the trim."
+                ] as [String: Any]
+            } else if let excerpt, request.replyIDs.contains(subject.taskID) {
+                row["pending_from"] = number + 1
+                row["reply_excerpt"] = [
+                    "turn": number + 1, "exchange_id": "proof-\(number + 1)", "summary": excerpt
+                ] as [String: Any]
+            }
+            if withholding { emptyReads += 1 } else { rows.append(row) }
         }
         return try JSONSerialization.data(withJSONObject: ["host_id": subject.hostID, "sessions": rows])
     }

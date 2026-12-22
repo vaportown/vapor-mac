@@ -103,10 +103,11 @@ final class SessionRowActionTests: XCTestCase {
             confirm.isHittable && app.staticTexts["Now"].exists
                 && app.staticTexts["notification-form-recipient"].label == "Answer to session studio-build"
         }
-        // A Window press can miss the button after the review screenshot.
-        // Recheck the choice and destination on the live control before the only send.
-        guard pressConfirmedButton(confirm, in: app, "Send answer", current: {
-            let current = app.state == .runningForeground && app.staticTexts["Now"].exists
+        // After a slow review capture a 150 ms press left the review unchanged.
+        // Recheck the live choice and destination, then hold Send answer once.
+        guard pressConfirmedButton(confirm, in: app, "Send answer", duration: 0.25, current: {
+            let current = app.state == .runningForeground && confirm.label == "Send answer"
+                && app.staticTexts["Now"].exists
                 && app.staticTexts["notification-form-recipient"].label == "Answer to session studio-build"
                 && !app.buttons["ios.question.receipt"].exists
             if !current { checkpoint("ios-question-changed-answer", in: app) }
@@ -114,9 +115,10 @@ final class SessionRowActionTests: XCTestCase {
         }) else { return }
         guard app.buttons["ios.question.receipt"].wait(for: \.isHittable, toEqual: true, timeout: 6) else {
             checkpoint("ios-question-no-receipt", in: app)
-            return XCTFail("Check receipt did not appear after sending the answer once.")
+            return XCTFail("Check receipt did not appear after one press on Send answer.")
         }
         XCTAssertFalse(confirm.exists)
+        XCTAssertFalse(option.exists)
         checkpoint("ios-question-check", in: app) { app.buttons["ios.question.receipt"].isHittable && !confirm.exists }
         app.terminate()
         app.launch()
@@ -1675,12 +1677,13 @@ final class SessionRowActionTests: XCTestCase {
         next.tap()
         XCTAssertTrue(status.wait(for: \.label, toEqual: "Editing files", timeout: 6))
         reveal(pending)
-        XCTAssertEqual(pending.label, "Summarizing the next turn…")
+        XCTAssertEqual(pending.label, "No newer summary yet.")
         XCTAssertEqual(prompt.label, "Show formatted")
         XCTAssertTrue(conversation.staticTexts["Build iOS companion"].exists)
         XCTAssertTrue(first.exists)
-        XCTAssertEqual(latest.label, "Latest turn 4 summary")
+        XCTAssertEqual(latest.label, "Turn 4 summary")
         XCTAssertTrue(signature.exists)
+        XCTAssertLessThan(latest.frame.midY, pending.frame.midY)
         capture("ios-history-pending")
         next.tap()
         let newChapter = app.staticTexts["ios.history.chapter.5"]

@@ -3,6 +3,7 @@
 
 import AppKit
 import Foundation
+import Observation
 import SwiftUI
 import XCTest
 import VaporMacCore
@@ -55,7 +56,7 @@ final class SessionSummaryCacheTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let paths = try SnapshotRenderer.renderChapterChanges(to: folder)
         var expected: [(name: String, width: Int, height: Int)] = []
-        for state in ["pending", "complete", "withdrawn", "rebound", "waiting", "delayed"] {
+        for state in ["pending", "complete", "withdrawn", "rebound", "waiting", "delayed", "recovered", "newer-reply"] {
             expected.append(("session-chapters-\(state)", 640, 1280))
         }
         for width in [320, 410] {
@@ -411,6 +412,84 @@ final class SessionSummaryCacheTests: XCTestCase {
         }
     }
 
+    // spec[verify session.timeline.chapter-reader] spec[verify summary.final.fallback]
+    func testHistoryKeepsTheLastSummarizedTurnWhenANewerReplyArrives() throws {
+        let app = NSApplication.shared
+        let previous = app.activationPolicy()
+        if previous != .prohibited { _ = app.setActivationPolicy(.prohibited) }
+        defer { if previous != .prohibited { _ = app.setActivationPolicy(previous) } }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected a hidden test") }
+        let features = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v2",
+            "history-reply-excerpt-v1"], host: "studio")
+        let selected = task("proof", session: "pane")
+        let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [selected], features: features, local: true))
+        let trail = try XCTUnwrap(batch.tasks.first?.trailID)
+        let request = try XCTUnwrap(SessionChapterRequest(task: selected, features: features, local: true))
+        for last in [1, 3] {
+            let turns: [[String: Any]] = (1...last).map { number in
+                ["turn": number, "exchange_id": "e\(number)", "summary": "Checked page \(number)."]
+            }
+            let chapter: [String: Any] = ["first_turn": 1, "last_turn": last, "summary": "Reviewed the layout."]
+            let scope: [String: Any] = ["task_id": selected.id, "session_id": "pane", "trail_session_id": trail,
+                                       "source": "supplied_digests", "pending_from": last + 1]
+            var row = scope
+            row["chapter"] = chapter
+            row["latest_turn"] = turns.last
+            row["reply_excerpt"] = ["turn": 5, "exchange_id": "e5", "summary": "Uploaded the proof."]
+            let data = try JSONSerialization.data(withJSONObject: ["host_id": batch.hostID, "sessions": [row]])
+            let summary = try XCTUnwrap(batch.read(data).first)
+            let idle = task("proof", session: "pane", headline: summary.latest.summary, state: .idle)
+            XCTAssertTrue(SessionDetailView.repeatsResult(idle.headline, for: idle, alongside: summary))
+            var reads = [Int?]()
+            let panel = SessionChapterPanel(request: request, updatedAt: 1, summary: summary) { query in
+                reads.append(query.expand)
+                var page = scope
+                page["state"] = "ready"
+                page["host_id"] = batch.hostID
+                var current = chapter
+                if query.expand == 1 { current["turns"] = turns } else { page["latest_turn"] = turns.last }
+                page["chapters"] = [current]
+                return try query.read(JSONSerialization.data(withJSONObject: page))
+            }
+            try inspect(panel, width: 440) { host in
+                _ = try SnapshotRenderer.element(in: host, text: "No summary yet for turn \(last + 1).")
+                let current = SnapshotRenderer.chapterText(in: host)
+                XCTAssertEqual(current.filter { $0 == "Checked page \(last)." }.count, 1)
+                XCTAssertEqual(current.filter { $0 == "Uploaded the proof." }.count, 1)
+                XCTAssertEqual(current.filter { $0.contains("Summary") }.count, 1)
+                let digest = try SnapshotRenderer.element(in: host, text: "Turn \(last)")
+                let reply = try SnapshotRenderer.element(in: host, text: "Latest reply")
+                XCTAssertGreaterThan(try XCTUnwrap(digest.accessibilityFrame?()).minY,
+                                     try XCTUnwrap(reply.accessibilityFrame?()).maxY)
+                if last > 1 {
+                    let open = try SnapshotRenderer.element(in: host, id: "vapor.chapter.1", enabled: true)
+                    XCTAssertEqual(open.accessibilityPerformPress?(), true)
+                    _ = try SnapshotRenderer.element(in: host, text: "Checked page 1.")
+                }
+                let visible = SnapshotRenderer.chapterText(in: host)
+                for number in 1...last {
+                    XCTAssertEqual(visible.filter { $0 == "Checked page \(number)." }.count, 1)
+                }
+                XCTAssertEqual(visible.filter { $0 == "Uploaded the proof." }.count, 1)
+                XCTAssertEqual(reads, last == 1 ? [nil] : [nil, 1])
+            }
+            let compact = CurrentChapterText(display: SessionChapterDisplay(summary: summary), request: request,
+                                             reply: LastReply(summary, request: request))
+            try inspect(compact) { host in
+                _ = try SnapshotRenderer.element(in: host, text: "Checked page \(last).")
+                _ = try SnapshotRenderer.element(in: host, text: "Uploaded the proof.")
+            }
+        }
+        // A reply on an activity-only page belongs to the same exchange.
+        let indexed = try XCTUnwrap(batch.read(data(batch, replies: batch.replyIDs)).first)
+        let compact = CurrentChapterText(display: SessionChapterDisplay(summary: indexed), request: request,
+                                         reply: LastReply(indexed, request: request))
+        try inspect(compact) { host in
+            _ = try SnapshotRenderer.element(in: host, text: "The package passed.")
+            try SnapshotRenderer.rejectChapterText(["Completed.", "Turn 3"], in: host)
+        }
+    }
+
     // spec[verify session.timeline.chapter-reader] spec[verify session.summary.generated+2]
     func testOneGeneratedTurnKeepsItsChapterAndLongerActivityExpands() throws {
         let host = DaemonFeatures(version: nil, features: ["history-chapters-v1"], host: "studio")
@@ -566,6 +645,83 @@ final class SessionSummaryCacheTests: XCTestCase {
     }
     #endif
 
+    // spec[verify summary.reader.recovery] spec[verify session.grid.private]
+    func testOnlyTheVisibleReaderKeepsItsChaptersWithoutATitleOrGridCard() async throws {
+        let row = task("reader", session: "one")
+        let other = task("other", session: "two")
+        let viewport = UUID(), grid = UUID()
+        let host = DaemonFeatures(version: nil, features: ["history-chapters-v1", SessionSummaryRequest.boundFeature],
+                                  host: "studio")
+        var calls: [[String]] = []
+        let cache = SessionSummaryCache(read: { request in
+            calls.append(request.tasks.map(\.taskID))
+            return try self.data(request)
+        }, wait: { _ in })
+        let clip = CGRect(x: 0, y: 0, width: 320, height: 440)
+        let frames = [row.hostIdentity: CGRect.zero, other.hostIdentity: clip]
+        let cards = SessionFrames.visible(frames, reader: nil, in: clip)
+        XCTAssertEqual(cards, [other.hostIdentity])
+        cache.setVisible(cards, in: grid)
+        func show(_ reader: TaskRecord, in area: CGRect) {
+            let visible = SessionFrames.visible([:], reader: reader.hostIdentity, in: area)
+            cache.setVisible(visible, in: viewport, reading: true)
+            cache.update(local: true, features: host, tasks: [other, row])
+        }
+        show(row, in: clip)
+        await cache.refresh?.value
+        XCTAssertEqual(calls, [[row.id], [other.id]])
+        XCTAssertEqual(cache.summary(row)?.latest.summary, "The packages passed.")
+        XCTAssertTrue(cache.readerCheck(for: row.hostIdentity, active: true).eligible)
+        cache.setVisible([], in: grid)
+        show(row, in: clip)
+        await cache.refresh?.value
+        XCTAssertNil(cache.summary(other))
+        XCTAssertEqual(cache.summary(row)?.chapter.summary, "Tested the packages.")
+
+        show(other, in: clip)
+        XCTAssertNil(cache.summary(row))
+        await cache.refresh?.value
+        XCTAssertEqual(cache.chapterTitle(other), "Check build other")
+        show(other, in: .zero)
+        XCTAssertNil(cache.summary(other))
+        XCTAssertFalse(cache.readerCheck(for: other.hostIdentity, active: true).eligible)
+        XCTAssertNil(cache.refresh)
+    }
+
+    // spec[verify markdown.source.utf8] spec[verify summary.reader.recovery]
+    func testReaderPublishesEachByteCorrectionToTheTitleAndPendingTurn() throws {
+        let row = task("book", session: "one")
+        let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_600, tasks: [row])
+        let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [row], features: features, local: true))
+        let original = String(decoding: try data(batch, pending: true, preview: true), as: UTF8.self)
+        let composed = "Caf\u{e9}", decomposed = "Cafe\u{301}"
+        XCTAssertEqual(composed, decomposed)
+        let fields: [(String, (SessionSummary) -> String?)] = [
+            ("Check build book", { $0.chapter.title }),
+            ("e4", { $0.pendingTurn?.exchangeID }),
+            ("Check signatures", { $0.pendingTurn?.request }),
+            ("One package", { $0.pendingTurn?.response })
+        ]
+        let cache = store.summaries
+        for (field, read) in fields {
+            func replace(with text: String) throws {
+                let reply = original.replacingOccurrences(of: "\"" + field + "\"", with: "\"" + text + "\"")
+                cache.installFixture(try batch.read(Data(reply.utf8)), store: store)
+                let summary = try XCTUnwrap(cache.summary(row))
+                XCTAssertTrue(SessionIdentity.same(read(summary), text), field)
+            }
+            try replace(with: composed)
+            let revision = cache.titleRevision
+            try replace(with: decomposed)
+            if field == "Check build book" {
+                XCTAssertTrue(SessionIdentity.same(cache.chapterTitle(row), decomposed))
+                XCTAssertNotEqual(cache.titleRevision, revision)
+            } else {
+                XCTAssertEqual(cache.titleRevision, revision)
+            }
+        }
+    }
+
     func testVisibleConversationCanLeadWithoutPullingTheScrollingGridForward() async throws {
         let start = ContinuousClock.now
         var now = start
@@ -612,6 +768,314 @@ final class SessionSummaryCacheTests: XCTestCase {
         await cache.refresh?.value
         XCTAssertEqual(calls.last, ["other", "reader"])
         XCTAssertEqual(issued.last, .milliseconds(420))
+    }
+
+    // spec[verify summary.reader.recovery] spec[verify summary.pending.original]
+    func testAStalledGridCannotDelayTheNextSelectedSessionCheck() async throws {
+        let selected = task("reader", session: "selected")
+        let grid = (0..<33).map { task("grid-\($0)", session: "neighbor-\($0)") }
+        let host = DaemonFeatures(version: nil, features: [SessionSummaryRequest.boundFeature,
+                                                          SessionSummaryRequest.replyFeature], host: "studio")
+        for first in ["pending", "missing", "timeout", "revoked"] {
+            let start = ContinuousClock.now
+            var now = start
+            let started = AsyncStream<Void>.makeStream()
+            let checked = AsyncStream<Void>.makeStream()
+            // A broken schedule must fail instead of leaving either reader waiting.
+            let limit = Task {
+                try await Task.sleep(for: .seconds(4))
+                started.continuation.finish()
+                checked.continuation.finish()
+            }
+            defer { limit.cancel() }
+            weak var visible: SessionSummaryCache?
+            var times: [Duration] = []
+            var batches: [[String]] = []
+            let cache = SessionSummaryCache(read: { request in
+                let ids = request.tasks.map(\.taskID)
+                if ids == [selected.id] {
+                    times.append(start.duration(to: now))
+                    if times.count == 1 {
+                        if first == "timeout" { throw URLError(.timedOut) }
+                        if first == "missing" { return try self.data(request, omitting: [selected.id]) }
+                        return try self.data(request, pending: true, preview: true)
+                    }
+                    if first == "revoked" { visible?.update(local: false, features: nil, tasks: []) }
+                    return try self.data(request, latest: 4)
+                }
+                batches.append(ids)
+                if batches.count == 1 {
+                    now = start.advanced(by: .seconds(2))
+                    withObservationTracking {
+                        _ = visible?.summary(selected)
+                    } onChange: {
+                        checked.continuation.finish()
+                    }
+                    started.continuation.finish()
+                    visible?.recheckIfDue { false }
+                    visible?.recheckIfDue { true }
+                    visible?.recheckIfDue { true }
+                    for await _ in checked.stream {}
+                    XCTAssertEqual(times, [.zero, .seconds(2)], first)
+                    XCTAssertEqual(visible?.summary(selected)?.latest.turn, first == "revoked" ? nil : 4, first)
+                    now = start.advanced(by: .seconds(7))
+                }
+                return try self.data(request)
+            }, wait: { delay in
+                if delay == .seconds(2) { for await _ in started.stream {} }
+            }, now: { now })
+            visible = cache
+            cache.setVisible([selected.hostIdentity], in: UUID(), reading: true)
+            cache.setVisible(Set(grid.map(\.hostIdentity)), in: UUID())
+            cache.update(local: true, features: host, tasks: grid + [selected])
+            let initial = cache.refresh
+            await initial?.value
+            await cache.refresh?.value
+            XCTAssertEqual(times, [.zero, .seconds(2)], first)
+            if first == "revoked" {
+                XCTAssertTrue(initial?.isCancelled == true)
+                XCTAssertNil(cache.refresh)
+                XCTAssertNil(cache.summary(selected))
+                XCTAssertNil(cache.summary(grid[0]))
+                XCTAssertEqual(batches.map(\.count), [32])
+                continue
+            }
+            XCTAssertEqual(batches.map(\.count), [32, 1])
+            XCTAssertEqual(batches.flatMap { $0 }, grid.map(\.id))
+            XCTAssertEqual(cache.summary(selected)?.latest.turn, 4)
+            XCTAssertNil(cache.summary(selected)?.pendingTurn)
+            XCTAssertEqual(cache.summary(grid[32])?.latest.turn, 3)
+        }
+    }
+
+    // spec[verify summary.reader.recovery] spec[verify summary.final.fallback]
+    func testScrollingCannotRescheduleTheSelectedReadersNextCheck() async throws {
+        let working = task("reader", session: "one")
+        let idle = task("reader", session: "one", state: .idle)
+        let grid = UUID()
+        let neighbors = [task("first", session: "two"), task("second", session: "three")]
+        for completion in [false, true] {
+            let start = ContinuousClock.now
+            var now = start
+            var reads: [[String]] = []
+            let cache = SessionSummaryCache(read: { request in
+                let ids = request.tasks.map(\.taskID)
+                reads.append(ids)
+                if ids == ["first"], !completion { now = start.advanced(by: .seconds(18)) }
+                let due = now >= start.advanced(by: .seconds(completion ? 2 : 20))
+                return try self.data(request, latest: due ? 4 : 3)
+            }, wait: { _ in }, now: { now })
+            cache.setVisible([working.hostIdentity], in: UUID(), reading: true)
+            cache.setVisible(["first"], in: grid)
+            cache.update(local: true, features: localReplies, tasks: neighbors + [completion ? working : idle])
+            await cache.refresh?.value
+            if completion {
+                cache.update(local: true, features: localReplies, tasks: neighbors + [idle])
+                await cache.refresh?.value
+            }
+            XCTAssertEqual(cache.summary(idle)?.latest.turn, 3)
+            reads.removeAll()
+            now += .seconds(1)
+            cache.setVisible(["second"], in: grid)
+            cache.update(local: true, features: localReplies, tasks: neighbors + [idle])
+            await cache.refresh?.value
+            XCTAssertEqual(reads, [["second"]])
+            now += .seconds(1)
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(reads, [["second"], ["reader"]])
+            XCTAssertEqual(cache.summary(idle)?.latest.turn, 4)
+            XCTAssertEqual(cache.summary(neighbors[1])?.latest.turn, 3)
+        }
+    }
+
+    // spec[verify summary.final.fallback]
+    func testScrollingPreservesTheSelectedCompletionWithoutBroadeningAGridRetry() async {
+        let working = task("reader", session: "one")
+        let idle = task("reader", session: "one", state: .idle)
+        let grid = UUID()
+        let neighbors = [task("first", session: "two"), task("second", session: "three"),
+                         task("steady", session: "four")]
+        for force in [false, true] {
+            let start = ContinuousClock.now
+            var now = start
+            var reads: [[String]] = []
+            let cache = SessionSummaryCache(read: { request in
+                reads.append(request.tasks.map(\.taskID))
+                return try self.data(request, latest: now == start ? 3 : 4, omitting: now == start ? ["second"] : [])
+            }, wait: { _ in }, now: { now })
+            cache.setVisible([working.hostIdentity], in: UUID(), reading: true)
+            cache.setVisible(["first", "steady"], in: grid)
+            cache.update(local: true, features: localReplies, tasks: neighbors + [working])
+            await cache.refresh?.value
+            reads.removeAll()
+            cache.update(local: true, features: localReplies, tasks: neighbors + [idle])
+            cache.setVisible(["second", "steady"], in: grid)
+            cache.update(local: true, features: localReplies, tasks: neighbors + [idle], force: force)
+            await cache.refresh?.value
+            XCTAssertEqual(reads, [["reader"], ["second", "steady"]])
+            XCTAssertNil(cache.summary(neighbors[1]))
+            XCTAssertEqual(cache.summary(idle)?.latest.turn, 3)
+            now += .seconds(2)
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(reads.dropFirst(2).map { $0 }, force ? [["second"]] : [["reader"], ["second"]])
+            XCTAssertEqual(cache.summary(neighbors[1])?.latest.turn, 4)
+            XCTAssertEqual(cache.summary(neighbors[2])?.latest.turn, 3)
+            XCTAssertEqual(cache.summary(idle)?.latest.turn, force ? 3 : 4)
+        }
+    }
+
+    // spec[verify summary.reader.recovery] spec[verify session.timeline.chapter-reader]
+    func testExplicitHistoryRetryRecoversOnlyTheSelectedMissingSummary() async throws {
+        let selected = task("book", session: "one")
+        let neighbor = task("other", session: "two", state: .exited)
+        let host = DaemonFeatures(version: nil, features: ["history-chapters-v1",
+            SessionSummaryRequest.boundFeature, SessionSummaryRequest.replyFeature], host: "studio")
+        var clock = ContinuousClock.now
+        var calls: [[String]] = []
+        var ready = false
+        let cache = SessionSummaryCache(read: { request in
+            calls.append(request.tasks.map(\.taskID))
+            return try self.data(request, omitting: ready ? [] : ["book"])
+        }, wait: { _ in }, now: { clock })
+        cache.setVisible([neighbor.hostIdentity], in: UUID())
+        cache.setVisible([selected.hostIdentity], in: UUID(), reading: true)
+        cache.update(local: true, features: host, tasks: [neighbor, selected])
+        await cache.refresh?.value
+        clock += .seconds(2)
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(calls, [["book"], ["other"], ["book"]])
+        XCTAssertNil(cache.summary(selected))
+        let original = try XCTUnwrap(cache.summary(neighbor))
+        ready = true
+        let check = cache.readerCheck(for: selected, active: true, retryWhile: { true })
+        let afterPublication = await check.retry?()
+        XCTAssertEqual(afterPublication, false, "Only the new summary can start the next history read")
+        XCTAssertEqual(calls, [["book"], ["other"], ["book"], ["book"]])
+        XCTAssertEqual(cache.summary(selected)?.latest.summary, "The packages passed.")
+        XCTAssertEqual(cache.summary(neighbor), original)
+        let afterUpdate = await check.retry?()
+        XCTAssertEqual(afterUpdate, false, "An old button cannot load history for an updated row")
+        XCTAssertEqual(calls.count, 4, "A verified row needs only the history read")
+        clock += .seconds(18)
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(calls.count, 6)
+        XCTAssertEqual(calls.suffix(2).map { $0 }, [["book"], ["other"]])
+    }
+
+    func testExplicitHistoryRetryRejectsDetachedReboundOrRevokedReaders() async throws {
+        let selected = task("book", session: "one")
+        let other = task("other", session: "two")
+        let host = DaemonFeatures(version: nil, features: ["history-chapters-v1",
+            SessionSummaryRequest.boundFeature, SessionSummaryRequest.replyFeature], host: "studio")
+        var active = true
+        var calls = 0
+        var onRead: (() -> Void)?
+        let cache = SessionSummaryCache(read: { request in
+            calls += 1
+            onRead?()
+            return try self.data(request, omitting: onRead == nil ? ["book"] : [])
+        }, wait: { _ in })
+        let surface = UUID()
+        func show(_ visible: Bool) {
+            cache.setVisible(visible ? [selected.hostIdentity] : [], in: surface, reading: true)
+            cache.update(local: true, features: host, tasks: [selected, other])
+        }
+        show(true)
+        await cache.refresh?.value
+        let old = cache.readerCheck(for: selected, active: true, retryWhile: { active })
+        show(false)
+        show(true)
+        await cache.refresh?.value
+        let rebound = await old.retry?()
+        XCTAssertEqual(rebound, false)
+        XCTAssertNil(cache.readerCheck(for: other, active: true, retryWhile: { true }).retry)
+        XCTAssertNil(cache.readerCheck(for: task("book", session: "different"), active: true, retryWhile: { true }).retry)
+        let check = cache.readerCheck(for: selected, active: true, retryWhile: { active })
+        active = false
+        let inactive = await check.retry?()
+        XCTAssertEqual(inactive, false)
+        XCTAssertEqual(calls, 2)
+        active = true
+        onRead = { active = false }
+        let deactivated = await check.retry?()
+        XCTAssertEqual(deactivated, false)
+        XCTAssertEqual(calls, 3)
+        XCTAssertNil(cache.summary(selected))
+        active = true
+        onRead = { show(false) }
+        let detached = await check.retry?()
+        XCTAssertEqual(detached, false)
+        XCTAssertEqual(calls, 4)
+        XCTAssertNil(cache.summary(selected))
+        XCTAssertNil(cache.chapterTitle(selected))
+        onRead = nil
+        let legacy = DaemonFeatures(version: nil, features: ["history-chapters-v1"], host: "studio")
+        cache.setVisible([selected.hostIdentity], in: surface, reading: true)
+        cache.update(local: true, features: legacy, tasks: [selected])
+        let historyOnly = cache.readerCheck(for: selected, active: true, retryWhile: { true })
+        XCTAssertEqual(historyOnly.eligible, true)
+        XCTAssertNil(historyOnly.retry)
+        XCTAssertEqual(calls, 4)
+    }
+
+    func testExplicitHistoryRetryAllowsHistoryOnlyForAConfirmedMiss() async throws {
+        let selected = task("book", session: "one")
+        let host = DaemonFeatures(version: nil, features: ["history-chapters-v1",
+            SessionSummaryRequest.boundFeature], host: "studio")
+        var calls = 0
+        let cache = SessionSummaryCache(read: { request in
+            calls += 1
+            switch calls {
+            case 1, 2: return try self.data(request, omitting: ["book"])
+            case 3: throw URLError(.timedOut)
+            case 4: return try self.data(request, wrongTrail: true)
+            default: return try self.data(request)
+            }
+        }, wait: { _ in })
+        cache.setVisible([selected.hostIdentity], in: UUID(), reading: true)
+        cache.update(local: true, features: host, tasks: [selected])
+        await cache.refresh?.value
+        let check = cache.readerCheck(for: selected, active: true, retryWhile: { true })
+        var outcomes: [Bool?] = []
+        for _ in 0..<4 { outcomes.append(await check.retry?()) }
+        XCTAssertEqual(outcomes, [true, false, false, false])
+        XCTAssertEqual(cache.summary(selected)?.latest.summary, "The packages passed.")
+        XCTAssertEqual(calls, 5)
+    }
+
+    // spec[verify summary.pending.original]
+    func testExplicitHistoryRetryDoesNotReviveLateOriginals() async throws {
+        let selected = task("book", session: "one")
+        let host = DaemonFeatures(version: nil, features: ["history-chapters-v1",
+            SessionSummaryRequest.boundFeature], host: "studio")
+        var clock = ContinuousClock.now
+        var calls = 0
+        let cache = SessionSummaryCache(read: { request in
+            calls += 1
+            switch calls {
+            case 1: return try self.data(request, omitting: ["book"])
+            case 2:
+                clock += .seconds(5)
+                return try self.data(request, pending: true, preview: true)
+            default: return try self.data(request, latest: 4)
+            }
+        }, wait: { _ in }, now: { clock })
+        cache.setVisible([selected.hostIdentity], in: UUID(), reading: true)
+        cache.update(local: true, features: host, tasks: [selected])
+        await cache.refresh?.value
+        let afterPublication = await cache.readerCheck(for: selected, active: true, retryWhile: { true }).retry?()
+        XCTAssertEqual(afterPublication, false)
+        XCTAssertEqual(cache.summary(selected)?.pendingFrom, 4)
+        XCTAssertNil(cache.summary(selected)?.pendingTurn)
+        clock += .seconds(2)
+        cache.recheckIfDue { true }
+        await cache.refresh?.value
+        XCTAssertEqual(calls, 3)
+        XCTAssertEqual(cache.summary(selected)?.latest.turn, 4)
     }
 
     func testOpenReaderSurvivesGridChurnAndKeepsTheOriginalPreviewDeadline() async throws {
