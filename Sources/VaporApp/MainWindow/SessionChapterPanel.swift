@@ -300,16 +300,18 @@ struct SessionChapterList: View {
             if let fallback {
                 fallback.label
             } else if canExpand {
-                Button {
+                let label = chapterLabel(chapter, current: current)
+                let control = Button {
                     expanded = open ? nil : position
                 } label: {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         VaporGlyphIcon(glyph: open ? .chevronDown : .chevronRight, size: 11)
+                            .accessibilityHidden(true)
                         if earlier == nil {
                             if !context && generated(chapter) { SummaryMark() }
-                            VaporMarkdownPreview(chapterLabel(chapter, current: current), size: 11, role: .title, ink: VaporTheme.inkMuted)
+                            VaporMarkdownPreview(label, size: 11, role: .title, ink: VaporTheme.inkMuted)
                         } else {
-                            Text(verbatim: chapterLabel(chapter, current: current))
+                            Text(verbatim: label)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
@@ -322,6 +324,14 @@ struct SessionChapterList: View {
                 .help(turnHelp(open: open, source: earlier?.source ?? result?.source))
                 .accessibilityIdentifier(id)
                 .accessibilityValue(open ? "Expanded" : "Collapsed")
+                // Give the generated heading a stable spoken name with or
+                // without the icon font. Keep authored Markdown and summary
+                // marks accessible through their own labels.
+                if current, currentTitle == nil, context {
+                    control.accessibilityLabel(Text(verbatim: label))
+                } else {
+                    control
+                }
             } else {
                 HStack(spacing: 5) {
                     if !context && generated(chapter) { SummaryMark() }

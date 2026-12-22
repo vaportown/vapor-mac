@@ -129,27 +129,41 @@ extension SnapshotRenderer {
             try writePNG(host, to: delayed, size: size)
             history.current = true
             guard retry.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
-            try checkOrder(["Searching", "Latest turn 4", "Previous chapters", first])
+            let heading = "Current chapter · Turns 2–4"
+            @MainActor func checkCurrentChapter() throws {
+                do {
+                    _ = try element(in: host, id: "vapor.chapter.2", text: heading, enabled: true)
+                } catch {
+                    let words = chapterText(in: host)
+                    let published = store.summaries.summary(task) != nil
+                    let hasHistory = words.contains("Previous chapters")
+                    throw failure("Chapter control missing. Confirmations \(history.compactReads), pages \(history.pageReads), "
+                        + "published \(published), history \(hasHistory), heading \(words.contains(heading)).")
+                }
+            }
+            try checkCurrentChapter()
+            try checkOrder(["Searching", heading, "Latest turn 4", "Previous chapters", first])
             try rejectChapterText(preview + ["checksum", "Retry chapter history"], in: host)
             try writePNG(host, to: paths[1], size: size)
 
             store.summaries.installFixture([], store: store)
             _ = try element(in: host, text: "Chapter history is unavailable for this session.")
-            let recover = try element(in: host, text: "Retry chapter history", enabled: true)
+            _ = try element(in: host, text: "Retry chapter history", enabled: true)
             let prior = preview + [first, "Verified", "Confirmed", "checksum", "Latest turn"]
             try rejectChapterText(prior, in: host)
             try writePNG(host, to: paths[2], size: size)
 
             // History alone could not restore the withdrawn text. This click
             // must obtain fresh confirmation without a foreground clock tick.
+            // Resolve the live button after the capture has flushed layout.
+            let recover = try element(in: host, text: "Retry chapter history", enabled: true)
             let pages = history.pageReads
             guard history.compactReads == 0, recover.accessibilityPerformPress?() == true else {
                 throw failure("Expected one explicit request for a missing summary.")
             }
             // The short heading belongs to the temporary compact row.
             // Wait for the expandable history control from the confirmed page.
-            let heading = "Current chapter · Turns 2–4"
-            _ = try element(in: host, id: "vapor.chapter.2", text: heading, enabled: true)
+            try checkCurrentChapter()
             try checkOrder([heading, "Verified the download and its signing key.",
                             "Latest turn 4", "Confirmed the release signature.", "Previous chapters"])
             try rejectChapterText(preview + ["checksum", "Retry chapter history", "Chapter history is unavailable"], in: host)
