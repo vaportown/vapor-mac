@@ -145,9 +145,9 @@
   },
   "share.draft": {
     "assessment": "supported",
-    "date": "2026-12-20",
-    "evidence": "Reviewed the extension and composer against all three link captures in job 156417810884. Save stages the selection. Review appears above the editor and Add restores the original writing with one copy after relaunch. All 38 Mac inbox and draft tests passed, including interrupted transfers, a failed write, replacement and a second pairing. After a Window tap stalled before Cancel in job 156417810840, the Swift 6 simulator tests now require one matching selection and stable named button. In 28 simulated cases a wrong selection, alert, movement or missing control stopped the press. Only staged Save can extend the wait. Both device paths run in CI.",
-    "fingerprint": "1184702e173a9351505c9fd79f87fd701ce5622e4a1d2e2565a41f16abc71e68"
+    "date": "2026-12-22",
+    "evidence": "Verified and inspected the three captures in artifact 17491674012 from simulator job 157201785801. Save stages a link, Add to draft appears above the unchanged writing, and the relaunched draft shows that writing with exactly one link. The map, runner and capture calls agree. All 38 unchanged Mac inbox and draft tests passed in job 157198090044, including recovery before and after writing, replacement and a second pairing. Job 157217431552 observed a confirmed staged Save and dismissal just after the wait limit. The Swift timing replay now checks both controls are gone and the foreground editor is hittable once within the remaining check allowance. Failed waits, wrong selection, missing editor and late confirmation stop. All 11 share controls passed and all 22 UI sources typechecked for iOS 17 and 18. A fresh system share replay runs in CI.",
+    "fingerprint": "9de40a944eb247f72d6d782cca859576fb07974b531a12cf3e40385b073e9d23"
   },
   "shortcut.notation": {
     "assessment": "supported",

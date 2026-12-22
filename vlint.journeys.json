@@ -531,7 +531,7 @@
     },
     "session-extension-cards": {
       "title": "Keep writing as session controls change",
-      "start": "On macOS 14 or newer with full Xcode and Metal, open the real reader in a hidden window with activation prohibited. A synthetic extension offers controls for a field guide. No clipboard or live account is used.",
+      "start": "On macOS 14 or newer with full Xcode and Metal, open the real reader in a hidden window with activation prohibited. A synthetic extension offers controls for a field guide. The test runs offline and leaves the clipboard untouched.",
       "steps": [
         {"action": "Start composing a character in the reply and let the footer arrive.", "expect": "Copy request appears above the conversation. The insertion point stays in the original reply.", "image": "reader-footer.png"},
         {"action": "Let the extension add a proof card.", "expect": "View proof appears above Copy request. The same editor still shows the unfinished character.", "image": "reader-card.png"},
