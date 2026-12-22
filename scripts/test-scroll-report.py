@@ -462,6 +462,18 @@ class ReportTests(unittest.TestCase):
                 del sample["sceneReader"][key]
                 report([sample])
 
+    def test_reader_results_with_different_chapter_lengths_are_never_pooled(self):
+        original = self.with_live_links()
+        current = dict(self.with_live_links(), readerVersion=2)
+        self.assertIn("Reader fixture 2.", report([current]))
+        self.assertNotIn("Reader fixture 2.", report([original]))
+        for runs in ([original, current], [dict(current, freshProcess=original)]):
+            with self.assertRaisesRegex(ValueError, "mixed reader versions"):
+                report(runs)
+        for version in (True, 2.0, 3):
+            with self.subTest(version=version), self.assertRaisesRegex(ValueError, "reader version"):
+                report([dict(current, readerVersion=version)])
+
     def test_mixed_retained_versions_are_never_pooled(self):
         for runs in ([self.with_scenes(), self.with_live_links()],
                      [dict(self.with_live_links(), freshProcess=self.with_scenes())]):

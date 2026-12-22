@@ -82,6 +82,8 @@ struct ReaderScrollFixture {
         let request = try XCTUnwrap(SessionSummaryRequest(tasks: [task], features: features, local: true))
         let trail = try XCTUnwrap(request.tasks.first?.trailID)
         let session = try XCTUnwrap(task.sessionId)
+        // Each linked check ends with its own result paragraph. Both readers
+        // need 360 points of travel even when the chapter uses smaller type.
         let chapter = (1...8).map { step in
             let address = "https://example.invalid/build/\(step)"
             let link = step == 1 ? firstCaption.map { "[\($0)](\(address))" } ?? address : address
@@ -89,6 +91,8 @@ struct ReaderScrollFixture {
             Checked build \(step) against the previous release on the test phone.
             Opened \(link) and verified both controls.
             Recorded each difference and checked the saved record after the device came back online.
+
+            Saved a screenshot.
             """
         }.joined(separator: "\n\n")
         return try (100...131).map { turn in

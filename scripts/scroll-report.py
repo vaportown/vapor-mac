@@ -308,7 +308,7 @@ def passes(sample, hz):
     result = list_passes(pairs, n, edits)
     reader = sample.get("reader")
     if "readerVersion" in sample or "reader" in sample:
-        require(type(sample.get("readerVersion")) is int and sample["readerVersion"] == 1, "reader version")
+        require(type(sample.get("readerVersion")) is int and sample["readerVersion"] in (1, 2), "reader version")
         result.update(reader_passes(reader, hz, n))
     if (any(key in sample for key in ("sceneVersion", "sceneReader", "sceneWindow", "gridRenderer")) or
             isinstance(reader, dict) and "renderer" in reader):
@@ -417,8 +417,11 @@ def reader_summary(groups):
     if not any("reader" in run for run in runs):
         return []
     require(all("reader" in run and "configuration" in run for run in runs), "mixed reader coverage")
+    version = runs[0]["readerVersion"]
+    require(all(run["readerVersion"] == version for run in runs), "mixed reader versions")
     name = "Compatibility grid and session reader" if "sceneVersion" in runs[0] else "Session reader"
     lines = ["", f"### {name}", "",
+             (f"Reader fixture {version}. " if version == 2 else "") +
              "A reply follows selection on the next callback. First wheel includes time waiting for nine links. "
              "Call costs cover synchronous work. The callback table includes the enclosing work.",
              "The 120 Hz estimate counts operations returning at or past the predicted display target. "

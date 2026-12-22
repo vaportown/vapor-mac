@@ -26,6 +26,8 @@ For a headless check, run `python3 -IB scripts/test-scroll-report.py`. The opt-i
 
 **Reader from selection** starts in a grid of 100 sessions. The test opens the first session and supplies a bound reply on the next display callback. **First wheel at** includes every callback until the reader has enough content to scroll and shows all eight chapter links and the linked reply. A long delay here can hide behind a smooth wheel pass.
 
+Reader fixture 2 adds a short result paragraph after each linked check. Both readers need enough text for the full wheel sweep even at the smaller chapter size. Compare reader timings within one fixture version. On a timeout, inspect the document and clip heights, link count and first reply check before attributing a delay to the frame loop.
+
 **Reader wheel** measures two seconds of requested input through the native viewport, 360 points down and 360 back. **Reader wheel and reply** selects the 16 moves that also replace the reply. Both are subsets of the first row. The check follows the selected session, each clip position, the document height and the stationary grid. It reads the latest reply after timing stops. The fixture supplies parsed replies directly to the cache, so the timings exclude network and parsing work.
 
 Compare the synchronous selection, reply and wheel costs with the corresponding callback intervals. A small call cost and a late callback can point to deferred layout. For the overhead of hit testing and edits in other rows, run the hidden reader workload in `SessionScrollWorkTests`. Its reader starts with a reply already installed.
