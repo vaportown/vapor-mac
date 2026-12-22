@@ -453,7 +453,7 @@ Use the pinned `vlint walk share-session-tabs` for the offscreen Mac approval at
 
 In `ios-session-tabs` and `ios-app-design`, tap New tab once in the folded header. Confirm that Apps opens and Expand becomes available before continuing. A second tap can close the picker.
 
-Run the pinned `vlint walk ios-session-tabs` on a dedicated simulator. Change the Mac tabs during review and wait for the old list to disappear. Scan again, accept the layout, rename Examples to Pocket and confirm a later review keeps the edited pin. Use `bash scripts/check-apple.sh debug VaporAppTests.NearbyPanelReviewTests` for the encrypted loopback checks.
+Run the pinned `vlint walk ios-session-tabs` on a dedicated simulator. Change the Mac tabs during review and wait for the old list to disappear. Scan again and accept the layout. Clear Examples, check that the first letter enables Save without hiding the keyboard, then finish typing Pocket. Confirm a later review keeps the edited pin. Use `bash scripts/check-apple.sh debug VaporAppTests.NearbyPanelReviewTests` for the encrypted loopback checks.
 
 On dedicated devices, use the same login, Wi-Fi and session. In New tab on the Mac, choose Share tabs with iPhone and check the names before showing the code. On iPhone choose New tab, then Scan tabs. Stop sharing before accepting and verify a new code is needed. After a new review, open a shared pin and check that no content appears automatically.
 

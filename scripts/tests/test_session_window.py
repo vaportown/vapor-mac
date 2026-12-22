@@ -11,6 +11,7 @@ from pathlib import Path
 import runpy
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -57,6 +58,25 @@ def run(*args, source=b""):
     return subprocess.CompletedProcess(argv, code, out.getvalue().encode(), err.getvalue().encode())
 
 
+def real_pipe(args, source):
+    argv = [sys.executable, "-B", str(SCRIPT), *map(str, args)]
+    if len(source) < 1024 * 1024:
+        return subprocess.run(argv, input=source, capture_output=True, timeout=20)
+
+    # communicate(input=...) feeds a pipe 512 bytes at a time on macOS.
+    # Let a blocking writer stream the oversized fixture into a real pipe
+    # without scheduling Python more than 16,000 times before the deadline.
+    with tempfile.TemporaryFile() as data:
+        data.write(source)
+        data.seek(0)
+        with subprocess.Popen(["/bin/cat"], stdin=data, stdout=subprocess.PIPE) as writer:
+            with writer.stdout:
+                result = subprocess.run(argv, stdin=writer.stdout, capture_output=True, timeout=20)
+            if writer.wait(timeout=5):
+                raise AssertionError("The oversized fixture did not reach the reader")
+            return result
+
+
 class SessionWindowTests(unittest.TestCase):
     def test_each_mode_matches_the_real_pipe_on_success_and_rejection(self):
         vapor = ("--vapor-input", "-", "--captured-at", CAPTURE)
@@ -66,11 +86,10 @@ class SessionWindowTests(unittest.TestCase):
             (("--input", "-"), json.dumps(frame(row())).encode(), 0),
             (("--input", "-"), b"\xff", 2),
             (vapor, json.dumps([vapor_task()]).encode(), 0),
-            (vapor, b"[]" + b" " * (8 * 1024 * 1024), 2),
+            (vapor, b"[]" + b" " * (8 * 1024 * 1024 - 1), 2),
         ):
             with self.subTest(args=args, code=code):
-                pipe = subprocess.run([sys.executable, "-B", str(SCRIPT), *map(str, args)],
-                                      input=source, capture_output=True, timeout=20)
+                pipe = real_pipe(args, source)
                 self.assertEqual(pipe.returncode, code, pipe.stderr)
                 result = run(*args, source=source)
                 self.assertEqual(result.returncode, pipe.returncode)

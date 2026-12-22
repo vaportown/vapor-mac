@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-22",
-    "evidence": "In session-extension-cards the real reader checks for both actions after resizing and for their absence after withdrawal. A replacement retires a captured action even if the original card or footer returns. Unrelated controls keep their own revision. The chapter replay counts one fresh confirmation and one history page after a miss. The live conversation keeps its last verified summary above a newer reply. These runners use synthetic records with activation prohibited.",
-    "fingerprint": "f3e8a6e124bab293aaabd9385660d2a33e36d1bd1a4908868bcd2c493e3dc424"
+    "evidence": "The iPhone shared tabs journey clears the existing name, verifies that P alone enables Save with the keyboard still up, confirms each remaining prefix once and checks a second import preserves Pocket. Draft and schedule recovery check geometry before hit testing. The question review confirms Now and its session before one press and checks the receipt without resending. The hidden Mac reader retains the last summary above a newer reply, rechecks chapter history once on demand and retires actions when their card or footer disappears.",
+    "fingerprint": "6b39446609687d3ebf75494587a5c148a69aaad08c335382ad708bbfa7ec6b50"
   },
   "mac.minimum": {
     "assessment": "supported",

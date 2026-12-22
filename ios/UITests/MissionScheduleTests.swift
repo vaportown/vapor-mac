@@ -232,7 +232,7 @@ final class MissionScheduleTests: XCTestCase {
             !check.exists && !request.exists && current.label == "Current interval · 2 hours"
         }
         tapSheetTarget(target("vapor.schedule.close", "Close"), in: app, "Close")
-        XCTAssertTrue(start.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        XCTAssertTrue(waitForToolbarButton(start, in: app, timeout: 8))
         XCTAssertFalse(check.exists)
     }
 }
