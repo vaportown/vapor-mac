@@ -131,18 +131,8 @@ extension SnapshotRenderer {
             history.current = true
             guard retry.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
             let heading = "Current chapter · Turns 2–4"
-            @MainActor func checkCurrentChapter() throws {
-                do {
-                    _ = try element(in: host, id: "vapor.chapter.2", text: heading, enabled: true)
-                } catch {
-                    let words = chapterText(in: host)
-                    let published = store.summaries.summary(task) != nil
-                    let hasHistory = words.contains("Previous chapters")
-                    throw failure("Chapter control missing. Confirmations \(history.compactReads), pages \(history.pageReads), "
-                        + "published \(published), history \(hasHistory), heading \(words.contains(heading)).")
-                }
-            }
-            try checkCurrentChapter()
+            let chapterID = "vapor.chapter.2"
+            _ = try element(in: host, id: chapterID, text: heading, enabled: true)
             try checkOrder(["Searching", heading, "Latest turn 4", "Previous chapters", first])
             try rejectChapterText(preview + ["checksum", "Retry chapter history"], in: host)
             try writePNG(host, to: paths[1], size: size)
@@ -164,7 +154,7 @@ extension SnapshotRenderer {
             }
             // The short heading belongs to the temporary compact row.
             // Wait for the expandable history control from the confirmed page.
-            try checkCurrentChapter()
+            _ = try element(in: host, id: chapterID, text: heading, enabled: true)
             try checkOrder([heading, "Verified the download and its signing key.",
                             "Latest turn 4", "Confirmed the release signature.", "Previous chapters"])
             try rejectChapterText(preview + ["checksum", "Retry chapter history", "Chapter history is unavailable"], in: host)
