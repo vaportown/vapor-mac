@@ -52,6 +52,9 @@ extension VaporScene {
         private var lines: [ID: Line] = [:]
         private var offset: CGFloat = 0
         private var limit: CGFloat = 0
+        // Keep only the layout identity and position. A withdrawn paragraph
+        // must never survive in a scroll bookmark.
+        private var reading: (id: ID, revision: UInt64?, start: CGFloat)?
 
         mutating func scroll(_ delta: CGFloat) -> Bool {
             let next = min(limit, max(0, offset + delta))
@@ -177,11 +180,13 @@ extension VaporScene {
             let pendingRequest = data.preview?.originalRequest ?? data.preview?.request?.text
             if !data.launchPrompt.isEmpty, pendingRequest?.utf8.elementsEqual(data.launchPrompt.utf8) != true {
                 let w = max(40, min(body.width - 24, body.width * 0.84))
-                let h = min(measured("prompt", data.launchPrompt, .request, w, measure: measure), 19 * 5)
+                // The conversation opens at the latest result. Keep the
+                // opening request scrollable to its first and last line.
+                let h = measured("prompt", data.launchPrompt, .request, w, measure: measure)
                 let bubble = CGRect(x: body.maxX - w - 24, y: y, width: w + 24, height: h + 16)
                 flow.append(.init(id: "bubble", rect: bubble, clip: body, style: .requestBubble))
                 flow.append(.init(id: "prompt", rect: bubble.insetBy(dx: 12, dy: 8), clip: body, style: .request,
-                                  text: data.launchPrompt, maxLines: 5, role: .text, label: "Opening request",
+                                  text: data.launchPrompt, maxLines: 0, role: .text, label: "Opening request",
                                   identifier: "vapor.reader.prompt"))
                 y = bubble.maxY + 16
             } else {
@@ -233,7 +238,7 @@ extension VaporScene {
                     messages.append(("pending.response", reply.text, .body, "Response", reply))
                 }
             }
-            for id in ["chapter", "turn.label", "turn.summary", "speaker", "turn", "response",
+            for id in ["chapter.title", "chapter", "turn.label", "turn.summary", "speaker", "turn", "response",
                        "pending.request", Self.pendingStatus, "pending.response"]
                 where !messages.contains(where: { $0.0 == id }) {
                 lines[id] = nil
@@ -243,7 +248,7 @@ extension VaporScene {
                 let text = passage?.text ?? value
                 let request = style == .request
                 let w = request ? max(40, min(body.width - 24, body.width * 0.84)) : body.width
-                let h = id == "chapter.title" ? 19 : measured(id, text, style, w, passage: passage, typeset: typeset, measure: measure)
+                let h = measured(id, text, style, w, passage: passage, typeset: typeset, measure: measure)
                 var rect = CGRect(x: body.minX, y: y, width: w, height: h)
                 if request {
                     let bubble = CGRect(x: body.maxX - w - 24, y: y, width: w + 24, height: h + 16)
@@ -251,7 +256,7 @@ extension VaporScene {
                     rect = bubble.insetBy(dx: 12, dy: 8)
                 }
                 flow.append(.init(id: id, rect: rect, clip: body, style: style, text: text,
-                                  maxLines: id == "chapter.title" ? 1 : 0, role: .text,
+                                  maxLines: 0, role: .text,
                                   label: label, identifier: "vapor.reader." + id, passage: passage))
                 y = rect.maxY + (request ? 20 : (style == .muted || style == .title ? 3 : 12))
             }
@@ -284,12 +289,27 @@ extension VaporScene {
                                                 intent: .action("summaries"), session: data.id)))
                 end = check.maxY
             }
+            // A late chapter can move the whole reply. While the reader is
+            // partway through a paragraph, keep that paragraph at the same
+            // depth. The top and the live end keep their usual behavior.
             let followsTail = offset >= limit
+            if !followsTail, offset > 0, let reading,
+               let row = flow.first(where: { $0.id == reading.id && $0.passage?.revision == reading.revision }) {
+                offset += (row.rect.minY - body.minY) - reading.start
+            }
             limit = max(0, end + 12 - body.maxY)
-            offset = followsTail ? limit : min(offset, limit)
+            offset = followsTail ? limit : min(max(0, offset), limit)
+            reading = nil
             for var node in flow {
+                let start = node.rect.minY - body.minY
                 node.rect.origin.y -= offset
                 guard node.rect.intersects(body) else { continue }
+                // A label can move to a newer reply without changing its
+                // name. Anchor to the paragraph and its specific revision.
+                if offset > 0, offset < limit, reading == nil, node.role == .text,
+                   node.style != .muted, node.style != .title {
+                    reading = (node.id, node.passage?.revision, start)
+                }
                 nodes.append(node)
                 guard let passage = node.passage, let line = lines[node.id] else { continue }
                 for caption in line.captions {

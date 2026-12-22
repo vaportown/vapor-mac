@@ -54,5 +54,16 @@
   "replay.ios-panel-empty": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-panel-pins/steps/3/image", "value": "ios-tabs-pins.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
   "replay.ios-panel-reading": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-panel/steps/2/image", "value": "ios-panel-tabs.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
   "replay.ios-question-reopened": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-question/steps/2/image", "value": "ios-question-check.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
-  "replay.ios-question-receipt": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-question/steps/3/image", "value": "ios-question-reopened.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]}
+  "replay.ios-question-receipt": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-question/steps/3/image", "value": "ios-question-reopened.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.scene-image": {"path": "vlint.journeys.json", "pointer": "/journeys/edit-live-conversation/steps/7/image", "value": "old-offer.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.scene-review": {"path": "vlint.journeys.json", "pointer": "/journeys/edit-live-conversation/steps/3/image", "value": "missing-address.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.scene-newer-reply": {"path": "vlint.journeys.json", "pointer": "/journeys/edit-live-conversation/steps/5/image", "value": "scene-pending.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.scene-empty-answer": {"path": "vlint.journeys.json", "pointer": "/journeys/edit-live-conversation/steps/1/image", "value": "scene-reply.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.scene-pending": {"path": "vlint.journeys.json", "pointer": "/journeys/edit-live-conversation/steps/4/image", "value": "scene-live.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.reply-position": {"path": "vlint.journeys.json", "pointer": "/journeys/read-changing-reply/steps/0/image", "value": "reply-start.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.reply-chapter": {"path": "vlint.journeys.json", "pointer": "/journeys/read-changing-reply/steps/1/image", "value": "reply-position.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.reply-withdrawn": {"path": "vlint.journeys.json", "pointer": "/journeys/read-changing-reply/steps/2/image", "value": "reply-chapter.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.reply-start": {"path": "vlint.journeys.json", "pointer": "/journeys/read-changing-reply/steps/3/image", "value": "reply-withdrawn.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.reply-brief": {"path": "vlint.journeys.json", "pointer": "/journeys/read-changing-reply/steps/4/image", "value": "reply-start.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.reply-opening": {"path": "vlint.journeys.json", "pointer": "/journeys/read-changing-reply/steps/5/image", "value": "reply-brief.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]}
 }

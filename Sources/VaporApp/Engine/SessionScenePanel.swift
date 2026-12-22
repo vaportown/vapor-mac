@@ -141,6 +141,17 @@ final class SessionReaderDriver: SessionSurfaceDriver {
         super.attach(view)
         view.permitsCopy = { [weak self] passage in self?.bindings.permits(passage) == true }
         view.cancelReview = { [weak self] in self?.dismissReview() }
+        // spec[impl ui.focus.navigation]
+        // Text and buttons share one responder. Retire the button's focus
+        // before Return or Space can act on the previous frame.
+        view.onTextFocus = { [weak self] in
+            guard let self, let surface = self.view else { return }
+            engine.releaseFocus()
+            if engine.needsFrame {
+                surface.requestFrame()
+                surface.flushFrame()
+            }
+        }
     }
 
     func show(_ id: String, route: @escaping (SessionScenePanel.Route) -> Void) {
@@ -165,6 +176,7 @@ final class SessionReaderDriver: SessionSurfaceDriver {
         openURL = nil
         view?.permitsCopy = nil
         view?.cancelReview = nil
+        view?.onTextFocus = nil
         generation &+= 1
         read?.cancel()
         read = nil

@@ -26,7 +26,8 @@ extension SnapshotRenderer {
         let features = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v2"], host: "demo")
         guard let request = SessionSummaryRequest(tasks: [task], features: features, local: true),
               let replacement = SessionSummaryRequest(tasks: [other], features: features, local: true),
-              let original = SessionChapterRequest(task: task, features: features, local: true) else {
+              let original = SessionChapterRequest(task: task, features: features, local: true),
+              let activityOnly = SessionChapterRequest(task: other, features: features, local: true) else {
             throw CocoaError(.fileReadCorruptFile)
         }
 
@@ -52,7 +53,7 @@ extension SnapshotRenderer {
             store.summaries.installFixture(complete.rows, store: store)
             return false
         })
-        let view = ChapterReader(store: store, features: features, check: check) { scope, _ in
+        let view = ChapterReader(store: store, features: features, check: check, sharing: activityOnly) { scope, _ in
             history.pageReads += 1
             // After withdrawal, the history read deliberately returns the old page.
             var base = scope
@@ -182,6 +183,17 @@ extension SnapshotRenderer {
             }
             try checkOrder(["Turn 1 completed", "1 usage record · 2 tool actions"])
             try rejectChapterText(prior + [activity, outcome, "Current chapter", "Recorded activity", "Latest activity"], in: host)
+            let beforeShare = history.pageReads
+            let share = try element(in: host, id: "vapor.history.share", enabled: true)
+            guard share.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
+            let allow = try element(in: host, id: "vapor.history.allow", enabled: true)
+            guard history.pageReads == beforeShare, allow.accessibilityPerformPress?() == true else {
+                throw failure("Sharing must wait for consent.")
+            }
+            _ = try element(in: host, id: "vapor.history.failure", text: ChapterShareOffer.Failure.noSummary.rawValue)
+            _ = try element(in: host, id: "vapor.history.share", enabled: true, excluding: "vapor.history.allow")
+            try rejectChapterText(prior + ["One-time summary code", "Sharing ended"], in: host)
+            guard history.pageReads == beforeShare + 1 else { throw failure("Expected a single check before sharing.") }
         }
         let newer = try renderNewerReply(in: folder, task: task, now: now, size: size)
         // spec[verify session.menu-bar.summaries] spec[verify session.activity.no-arguments]
@@ -644,6 +656,10 @@ private struct ChapterReader: View {
     let store: PoolStore
     let features: DaemonFeatures
     var check: SessionSummaryCache.ReaderCheck? = nil
+    var sharing: SessionChapterRequest? = nil
+    @State private var reviewing = false
+    @State private var checking = false
+    @State private var issue: ChapterShareOffer.Failure?
     private let model = MainWindowModel(defaults: nil)
     let page: (SessionChapterRequest, SessionSummary?) -> Data
 
@@ -656,6 +672,22 @@ private struct ChapterReader: View {
                 SessionChapterPanel(request: scope, updatedAt: task.updatedAtSecs, summary: summary, check: check) { request in
                     try request.read(page(request, summary))
                 }.id(scope)
+                if sharing == scope {
+                    VStack(alignment: .leading, spacing: 8) {
+                        ChapterShareOffer(failure: issue, reviewing: reviewing,
+                                          review: { reviewing = true }, allow: { checking = true })
+                    }
+                    .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                    .task(id: checking) {
+                        guard checking else { return }
+                        let result = try? await ChapterShareCheck.run(validate: { task }, binding: { Data() }, read: {
+                            try scope.read(page(scope, summary))
+                        })
+                        issue = result == .noSummary ? .noSummary : .ended
+                        reviewing = false
+                        checking = false
+                    }
+                }
             }
         }
     }

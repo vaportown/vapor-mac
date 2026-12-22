@@ -60,6 +60,98 @@ final class ScenePaintTests: XCTestCase {
         }
     }
 
+    // spec[verify session.timeline.live-history] spec[verify session.timeline.chapter-reader]
+    func testReadALongAnswerAsTheChapterArrivesAndDisappears() throws {
+        try withHiddenApp {
+            let size = CGSize(width: 360, height: 400)
+            // The paint verifier uses the checkpoint filename. Keep it intact
+            // in ordinary test runs even without a journey output directory.
+            let output: URL
+            if let path = ProcessInfo.processInfo.environment["VLINT_WALK_DIR"], !path.isEmpty {
+                output = URL(fileURLWithPath: path, isDirectory: true)
+            } else {
+                let scratch = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+                try FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: false)
+                addTeardownBlock { try FileManager.default.removeItem(at: scratch) }
+                output = scratch
+            }
+            try SnapshotRenderer.renderPNG(view: Reader().frame(width: size.width, height: size.height),
+                                           to: temporarySnapshotURL(), size: size) { root in
+                let view = try XCTUnwrap(SnapshotRenderer.flushScenes(in: root).first)
+                let engine = VaporScene.Engine()
+                engine.resize(size, surface: .reader)
+                let result = (1...24).map { "Page \($0). I checked the illustration against the print proof and marked the crop lines." }
+                    .joined(separator: "\n")
+                var reader = VaporScene.Reader(id: "proof", epoch: 1, title: "Field guide",
+                                               launchPrompt: "Check the illustrations.", latest: result,
+                                               hasWindowHeader: true, speaker: "Codex")
+                reader.responseText = .init(revision: 17, text: result, runs: [])
+                @MainActor func paint() throws -> VaporScene.Frame {
+                    engine.show(reader)
+                    if let frame = engine.draw(card: { _ in nil }, measure: view.measure) { view.apply(frame) }
+                    return try XCTUnwrap(view.scene)
+                }
+                @MainActor func capture(_ name: String) throws -> CGFloat {
+                    let frame = try paint()
+                    let row = try XCTUnwrap(frame.nodes.first { $0.id == "response" })
+                    let depth = row.visibleRect.minY - row.rect.minY
+                    XCTAssertGreaterThan(depth, 0)
+                    XCTAssertFalse(frame.nodes.contains { $0.id == "reader.inspect" })
+                    guard view.window?.isVisible == false, view.window?.isKeyWindow == false else {
+                        throw SnapshotRenderer.failure("The reading check must stay offscreen.")
+                    }
+                    try SnapshotRenderer.writePNG(root, to: output.appendingPathComponent(name + ".png"),
+                                                  size: size)
+                    return depth
+                }
+                let point = CGPoint(x: 100, y: 100)
+                _ = try paint()
+                _ = engine.input(.scroll(point, -320))
+                let before = try capture("reply-position")
+                reader.chapter = "The printer has all 24 illustrations. The cover still needs a final crop check."
+                reader.chapterTitle = "Illustrations"
+                let after = try capture("reply-chapter")
+                XCTAssertEqual(after, before, accuracy: 0.001)
+                _ = engine.input(.scroll(point, 40))
+                reader.chapter = ""
+                reader.chapterTitle = nil
+                let removed = try capture("reply-withdrawn")
+                XCTAssertEqual(removed, before + 40, accuracy: 0.001)
+                _ = engine.input(.scroll(point, -10_000))
+                let top = try paint()
+                XCTAssertTrue(top.nodes.contains { $0.id == "prompt" })
+                XCTAssertFalse(top.nodes.contains { $0.id == "chapter" || $0.id == "chapter.title" })
+                try SnapshotRenderer.writePNG(root, to: output.appendingPathComponent("reply-start.png"),
+                                              size: size)
+
+                // A second conversation starts at its summary. The whole
+                // opening request remains above it, including the last line.
+                let checklist = (1...26).map { "Plate \($0). Check the caption." }
+                let brief = (["Review the field guide."] + checklist + ["Confirm the two changes."]).joined(separator: "\n")
+                reader = .init(id: "plates", epoch: 2, title: "Field guide", launchPrompt: brief,
+                               chapter: "Two captions needed new names.", latest: "Updated plates 7 and 12.",
+                               hasWindowHeader: true, speaker: "Codex", sourceLabel: "Summary",
+                               chapterTitle: "Corrected captions for the night heron and the roseate spoonbill")
+                let end = try paint()
+                let name = try XCTUnwrap(end.nodes.first { $0.id == "chapter.title" })
+                XCTAssertGreaterThan(name.visibleRect.height, 19)
+                XCTAssertEqual(name.visibleRect.height, name.rect.height)
+                let request = try XCTUnwrap(end.nodes.first { $0.id == "prompt" })
+                XCTAssertGreaterThan(request.rect.height, size.height)
+                XCTAssertEqual(request.visibleRect.maxY, request.rect.maxY)
+                XCTAssertEqual(view.slots["prompt"]?.layout?.height, request.rect.height)
+                try SnapshotRenderer.writePNG(root, to: output.appendingPathComponent("reply-brief.png"), size: size)
+                _ = engine.input(.scroll(point, -10_000))
+                let beginning = try paint()
+                let first = try XCTUnwrap(beginning.nodes.first { $0.id == "prompt" })
+                XCTAssertEqual(first.visibleRect.minY, first.rect.minY)
+                XCTAssertEqual(first.text, brief)
+                XCTAssertFalse(beginning.nodes.contains { $0.id == "response" })
+                try SnapshotRenderer.writePNG(root, to: output.appendingPathComponent("reply-opening.png"), size: size)
+            }
+        }
+    }
+
     func testNestedLetteringMustPaintEvenWhenAccessibilityIsReady() throws {
         try withHiddenApp { try checkNestedLettering() }
     }

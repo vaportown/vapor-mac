@@ -17,6 +17,10 @@ extension SnapshotRenderer {
         case "scene-newer-reply.png": required = [("turn.summary", 1), ("response", 1), ("reader.summaries", 1)]
         case "scene-live.png", "scene-reopened.png": required = [("response", 1)]
         case "scene-submitted.png": required = [("outgoing", 1)]
+        case "reply-position.png", "reply-chapter.png", "reply-withdrawn.png": required = [("response", 1)]
+        case "reply-start.png": required = [("prompt", 1), ("response", 1)]
+        case "reply-brief.png": required = [("prompt", 1), ("chapter.title", 1), ("response", 1)]
+        case "reply-opening.png": required = [("prompt", 1)]
         case "scene-menu-reading.png", "scene-menu-returned.png": required = [("menu.title", 2)]
         default: return // The contextual overlays deliberately obscure the content.
         }

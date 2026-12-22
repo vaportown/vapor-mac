@@ -268,6 +268,56 @@ final class VaporSceneViewTests: XCTestCase {
         XCTAssertEqual(heights, [15, 45, 30])
     }
 
+    // spec[ref session.grid.scale]
+    func testFirstShiftAfterGrowthFillsEitherEdgeBeforeTheDisplayPulse() async {
+        // Three 120-point cards, two 8-point gaps and a 345-point window.
+        // The first full-height shift exposes a 15-point strip at either end.
+        let steps: [(start: CGFloat, full: CGFloat, shifted: CGFloat)] = [(-12, 3, 18), (33, 18, 3)]
+        for step in steps {
+            let root = VaporSceneView(frame: CGRect(x: 0, y: 0, width: bounds.width, height: 345))
+            root.clipsToBounds = true
+            let section = SessionSceneClip(frame: CGRect(x: 0, y: -step.start, width: bounds.width, height: 376))
+            root.addSubview(section)
+            let view = section.viewport
+            defer { view.reset() }
+            var clips = [CGRect]()
+            view.onFrame = { [weak section] in
+                if let section { clips.append(section.align()) }
+            }
+            view.requestFrame()
+            view.flushFrame()
+            func move(to top: CGFloat) {
+                section.setFrameOrigin(.init(x: 0, y: -top))
+                section.scrolled()
+            }
+
+            move(to: step.full)
+            let first = ContinuousClock.now + .seconds(1)
+            while clips.count < 2 && ContinuousClock.now < first { await Task.yield() }
+            XCTAssertEqual(view.frame, CGRect(x: 0, y: step.full, width: bounds.width, height: 345))
+
+            // Coalesce a pending layout and multiple scroll notifications.
+            view.requestFrame()
+            move(to: step.shifted)
+            section.scrolled()
+            XCTAssertEqual(clips.count, 2)
+            let second = ContinuousClock.now + .seconds(1)
+            while clips.count < 3 && ContinuousClock.now < second { await Task.yield() }
+            XCTAssertEqual(clips.count, 3)
+            XCTAssertEqual(view.frame, CGRect(x: 0, y: step.shifted, width: bounds.width, height: 345))
+            XCTAssertFalse(view.frameRequested)
+            XCTAssertNil(view.window)
+
+            // A sustained run of ordinary shifts stays on the display clock.
+            move(to: step.full)
+            await Task.yield()
+            XCTAssertTrue(view.frameRequested)
+            XCTAssertEqual(clips.count, 3)
+            view.flushFrame()
+            XCTAssertEqual(view.frame, section.nextFrame)
+        }
+    }
+
     func testRetiredOrAlreadyDrawnEntryCannotConsumeTheFollowingRequest() async {
         let views = (0..<3).map { _ in SessionSceneClip(frame: bounds) }
         var calls = [0, 0, 0]
@@ -665,6 +715,9 @@ final class VaporSceneViewTests: XCTestCase {
                 composer: .init(epoch: 5, draft: "", canSubmit: false), hasWindowHeader: true,
                 outgoing: request, speaker: "Codex", sourceLabel: "Summary", chapterTitle: "Paper weight",
                 preview: .init(turn: 4, request: question, response: answer, originalRequest: request))
+            reader.titleText = .init(revision: 5, text: "Paper weight", runs: [])
+            reader.chapterText = .init(revision: 6, text: reader.chapter, runs: [])
+            reader.responseText = .init(revision: 7, text: reader.latest, runs: [])
             let size = CGSize(width: 320, height: 640)
             window.setContentSize(size)
             engine.resize(size, surface: .reader)
@@ -672,7 +725,13 @@ final class VaporSceneViewTests: XCTestCase {
                 engine.show(reader)
                 view.apply(try view.readerFrame(engine))
             }
-            try paint()
+            engine.show(reader)
+            let first = try view.readerFrame(engine)
+            let rich = first.nodes.filter { $0.passage != nil && $0.role == .text }
+            XCTAssertEqual(rich.map(\.id), ["chapter.title", "chapter", "response", "pending.request", "pending.response"])
+            for node in rich { XCTAssertNotNil(view.prepared(node), node.id) }
+            view.apply(first)
+            for node in rich { XCTAssertNil(view.prepared(node), node.id) }
             let order = ["chapter.title", "chapter", "speaker", "response", "pending.request",
                          "pending.status", "pending.response", "reader.inspect", "composer.editor"]
             let rects = try order.map { try XCTUnwrap(view.slots[$0]?.node.rect) }
@@ -700,6 +759,8 @@ final class VaporSceneViewTests: XCTestCase {
             let selection = editor.selectedRange()
             reader.preview = nil
             reader.chapterTitle = "Printing"
+            reader.titleText = .init(revision: 10, text: "Printing", runs: [])
+            reader.responseText = .init(revision: 11, text: reader.chapter, runs: [])
             reader.latest = reader.chapter
             reader.latestLabel = "Latest turn 4"
             try paint()

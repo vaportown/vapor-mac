@@ -638,8 +638,61 @@ final class SessionBindingTests: XCTestCase {
                 view.flushFrame()
                 XCTAssertTrue(window.firstResponder === editor.textView)
                 XCTAssertTrue(view.editor === editor)
+                try checkReadingAfterTab(view: view, window: window, editor: editor, store: store)
+                XCTAssertTrue(bindings.reader()?.composer?.canSubmit == true)
+                XCTAssertEqual(host.calls, ["read"])
+                XCTAssertNil(host.sent)
             }
         }
+    }
+
+    // spec[verify ui.focus.navigation] spec[verify session.timeline.composer]
+    private func checkReadingAfterTab(view: VaporSceneView, window: NSWindow, editor: VaporSceneEditor,
+                                      store: PoolStore) throws {
+        @MainActor func key(_ code: UInt16, _ characters: String) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, characters: characters,
+                charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code))
+        }
+        let draft = "Check the package."
+        editor.textView.insertText(draft, replacementRange: NSRange(location: NSNotFound, length: 0))
+        view.flushFrame()
+        let tab = try key(48, "\t")
+        let activate = try [key(36, "\r"), key(76, "\u{3}"), key(49, " ")]
+        editor.textView.keyDown(with: tab)
+        view.flushFrame()
+        XCTAssertEqual(view.scene?.focus, "composer.send")
+        for event in activate { XCTAssertTrue(view.handlesActivation(event)) }
+
+        let text = try XCTUnwrap(view.slots["response"]?.clip.frame)
+        let point = view.convert(CGPoint(x: text.minX + 5, y: text.midY), to: nil)
+        @MainActor func mouse(_ kind: NSEvent.EventType) throws -> NSEvent {
+            try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [], timestamp: 1,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 2, pressure: 1))
+        }
+        view.mouseDown(with: try mouse(.leftMouseDown))
+        view.mouseUp(with: try mouse(.leftMouseUp))
+        XCTAssertEqual(view.selection.value, "Reviewed")
+        // There is no display pulse between the selection and these keys.
+        for event in activate {
+            XCTAssertFalse(view.handlesActivation(event))
+            view.keyDown(with: event)
+        }
+        XCTAssertEqual(view.selection.value, "Reviewed")
+        let controller = MainWindowController(store: store, managesActivationPolicy: false,
+            canCheckForUpdates: { false }, onCheckForUpdates: {}, onQuit: {})
+        let escape = try key(53, "\u{1b}")
+        let forwarded = controller.handleKeyDown(escape, in: window)
+        XCTAssertTrue(forwarded === escape)
+        view.keyDown(with: escape)
+        XCTAssertNil(view.selection.slot)
+        XCTAssertEqual(editor.textView.string, draft)
+        XCTAssertTrue(window.makeFirstResponder(editor.textView))
+        view.flushFrame()
+        editor.textView.keyDown(with: tab)
+        view.flushFrame()
+        XCTAssertEqual(view.scene?.focus, "composer.send")
+        for event in activate { XCTAssertTrue(view.handlesActivation(event)) }
     }
 
     // spec[verify ui.focus.navigation]

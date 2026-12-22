@@ -126,6 +126,7 @@ final class SessionSceneClip: NSView {
     let viewport = VaporSceneView(frame: .zero)
     weak var driver: SessionGridDriver?
     private weak var observed: NSClipView?
+    private var grew = false
 
     override var isFlipped: Bool { true }
 
@@ -172,10 +173,11 @@ final class SessionSceneClip: NSView {
         let current = viewport.frame
         let next = nextFrame
         guard next != current else { return }
-        // A section can grow from a sliver before its display link wakes.
-        // Fill the newly exposed area as one entry. Keep a moving viewport
-        // of the same height on the display clock.
-        viewport.requestFrame(entering: current.isEmpty || next.height > current.height)
+        // The first shift after growth can expose a strip at either end
+        // while the display link is still asleep. A contained shrink can
+        // wait, as can ordinary movement once the height settles.
+        let shifted = grew && !next.isEmpty && !current.contains(next)
+        viewport.requestFrame(entering: current.isEmpty || next.height > current.height || shifted)
     }
 
     /// Size the next drawable for the visible part of the document, even
@@ -190,6 +192,7 @@ final class SessionSceneClip: NSView {
     func align() -> CGRect {
         let next = nextFrame
         if viewport.frame != next {
+            grew = !viewport.frame.isEmpty && next.height > viewport.frame.height
             viewport.clearHover()
             viewport.placeViewport(next)
         }

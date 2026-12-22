@@ -1539,9 +1539,26 @@ public struct VaporSessionSlot<Content: View>: View {
         self.content = content
     }
 
+    // spec[impl plugin.region.compose-data]
+    // A tap can arrive after a card moves, or even after it moves back.
+    // Keep the original slot's revision with the action its button rendered.
+    func renderer(in projection: VaporSessionSlotProjection) -> VaporSlotRenderer<Content> {
+        let node = projection.node(slot, task: task)
+        var handler = action
+        if let task, let action, slot == .sessionDetailBodyCards || slot == .sessionDetailFooter {
+            let revision = projection.actionRevision(slot, task: task)
+            handler = { [slot] id in
+                guard node != .defaultSlot, projection.actionRevision(slot, task: task) == revision,
+                      projection.node(slot, task: task) == node else { return }
+                action(id)
+            }
+        }
+        return VaporSlotRenderer(node: node, fallbackSeed: task?.id, providerSlot: providerSlot,
+                                 onAction: handler, defaultContent: content)
+    }
+
     public var body: some View {
-        VaporSlotRenderer(node: projection.node(slot, task: task), fallbackSeed: task?.id,
-                          providerSlot: providerSlot, onAction: action, defaultContent: content)
+        renderer(in: projection)
             .transformEnvironment(\.vaporBlobSource) { source in
                 if let client = source?.client, let host = task?.hostId {
                     source = VaporBlobSource(client: client, hostId: host)
@@ -1554,5 +1571,22 @@ public extension VaporSessionSlot where Content == EmptyView {
     init(_ slot: VaporSlotId, task: VaporTask? = nil, providerSlot: Int = 1,
          onAction: (@MainActor (String) -> Void)? = nil) {
         self.init(slot, task: task, providerSlot: providerSlot, onAction: onAction) { EmptyView() }
+    }
+
+    // A phone can copy only the request shown in the selected conversation.
+    // Recheck its binding and exact bytes at the tap, including a same-ID reattach.
+    init(_ slot: VaporSlotId, task: VaporTask,
+         currentSession: @escaping @MainActor () -> (PoolState, CompanionSessionSelection)?,
+         copyPrompt: @escaping @MainActor (String) -> Void) {
+        self.init(slot, task: task, onAction: { id in
+            guard slot == .sessionDetailBodyCards || slot == .sessionDetailFooter,
+                  id == "session.copy_prompt", let (pool, selection) = currentSession(),
+                  !pool.subscriptionRequired, selection.reader == nil,
+                  let row = VaporSessionSlotProjection.actionTarget(task, in: pool.filteredTasks,
+                                                                   selectedHost: pool.selectedHostId),
+                  selection.detail?.matches(row) == true, !row.prompt.isEmpty,
+                  SessionIdentity.same(row.prompt, task.prompt) else { return }
+            copyPrompt(row.prompt)
+        })
     }
 }

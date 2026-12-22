@@ -14,6 +14,7 @@ final class VaporSceneView: NSView {
     var enqueueFrame: ((VaporSceneView) -> Void)?
     var permitsCopy: ((VaporScene.Passage) -> Bool)?
     var cancelReview: (() -> Void)?
+    var onTextFocus: (() -> Void)?
     var passesWheelToViewport = false
     var onHover: ((VaporScene.Target?) -> Void)? {
         didSet { updateTrackingAreas() }
@@ -115,7 +116,9 @@ final class VaporSceneView: NSView {
         }
         guard let value = measured else { return .init(height: 0) }
         let key = ObjectIdentifier(passage)
-        if typesetLines.count >= 4, typesetLines[key] == nil { typesetLines.removeAll(keepingCapacity: true) }
+        // The title, chapter, latest turn and both pending originals can
+        // share a frame. Keep all five layouts until apply consumes them.
+        if typesetLines.count >= 5, typesetLines[key] == nil { typesetLines.removeAll(keepingCapacity: true) }
         typesetLines[key] = (passage, style, value)
         return value.geometry(for: passage)
     }
@@ -594,6 +597,7 @@ final class VaporSceneView: NSView {
                 pressed = target
                 pressedFragment = fragment
             }
+            if selection.slot != nil { onTextFocus?() }
             return
         }
         selection.clear()

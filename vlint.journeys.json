@@ -157,6 +157,20 @@
         "Tests/VaporAppTests/SessionTimelineReaderTests.swift"
       ]
     },
+    "read-changing-reply": {
+      "title": "Stay on the same page of a long reply",
+      "start": "A hidden Mac reader shows a field guide proof before its chapter is ready.",
+      "steps": [
+        {"action": "Scroll back 320 points from the end of the reply.", "expect": "The middle of the reply is visible.", "image": "reply-position.png"},
+        {"action": "Let a chapter appear above the reply.", "expect": "The same proof lines stay in place.", "image": "reply-chapter.png"},
+        {"action": "Scroll down 40 points as the host withdraws the chapter.", "expect": "The lines move exactly 40 points.", "image": "reply-withdrawn.png"},
+        {"action": "Return to the start.", "expect": "The opening request and reply remain. The withdrawn chapter is gone.", "image": "reply-start.png"},
+        {"action": "Open the caption checklist.", "expect": "The last instruction to confirm two changes is above the wrapped chapter title and the result for plates 7 and 12.", "image": "reply-brief.png"},
+        {"action": "Scroll back to the first instruction.", "expect": "The request starts with Review the field guide. The checklist continues past plate 5.", "image": "reply-opening.png"}
+      ],
+      "run": ["scripts/check-apple.sh", "debug", "VaporAppTests.ScenePaintTests/testReadALongAnswerAsTheChapterArrivesAndDisappears"],
+      "sources": ["Sources/VaporApp/Engine/SceneConversation.swift", "Sources/VaporApp/SnapshotRenderer+ScenePaint.swift", "Tests/VaporAppTests/Engine/ScenePaintTests.swift", "Tests/VaporAppTests/Engine/SessionEngineTests.swift"]
+    },
     "keep-reading-session": {
       "title": "Keep reading the prompt as a session summary changes",
       "start": "An offscreen Mac session has a long submitted prompt. The host has yet to supply the chapter summary.",
@@ -187,7 +201,7 @@
         {"action": "Retry after the history catches up.", "expect": "The fresh page opens Baseline at turn 1 below the completed turn 4 without another tap.", "image": "session-chapters-complete.png"},
         {"action": "Withdraw the summary while the history reader returns its last page.", "expect": "The old chapter and turn disappear. You can retry the chapter read.", "image": "session-chapters-withdrawn.png"},
         {"action": "Choose Retry chapter history when the host can confirm this session again.", "expect": "The current chapter and the turn 4 signature summary return above Previous chapters. The retry button disappears.", "image": "session-chapters-recovered.png"},
-        {"action": "Restore the pending preview, then switch conversations in the same session row.", "expect": "Turn 1 completed appears above one usage record and two tool actions. Repeated activity labels and text from the previous conversation are gone.", "image": "session-chapters-rebound.png"},
+        {"action": "Restore the pending preview, then switch conversations in the same session row. Choose Share summaries with iPhone and Allow summary sharing.", "expect": "Turn 1 completed appears above one usage record and two tool actions. Repeated activity labels and text from the previous conversation are gone. The Mac explains that there was no chapter summary to share and offers a fresh attempt without showing a code.", "image": "session-chapters-rebound.png"},
         {"action": "Open the 320-point session with a new reply and expand the chapter that ends at turn 3.", "expect": "The checksum summary for turn 3 stays above the newer release notes reply. Expanding adds the download from turn 2. Each appears once and in order.", "image": "session-chapters-newer-reply.png"},
         {"action": "Expand the summary of turn 4.", "expect": "The original reply appears below the marked summary. Media opens separately. Reply stays at the bottom of the session.", "image": "session-original-expanded.png"},
         {"action": "Collapse the original and open Media.", "expect": "The attachment label appears while the original stays folded. The summary and reply field remain available.", "image": "session-original-folded.png"},
@@ -214,6 +228,7 @@
       ],
       "sources": [
         "Tests/VaporAppTests/SessionChapterRetentionTests.swift",
+        "Sources/VaporApp/MainWindow/ShareChapterHistory.swift",
         "Sources/VaporUI/VaporMarkdown.swift",
         "Sources/VaporApp/MainWindow/SessionChapterPanel.swift",
         "Sources/VaporApp/SessionSummaryNote.swift",
@@ -1674,8 +1689,8 @@
       "title": "Follow a new chapter while reading earlier turns on iPhone",
       "start": "Open Build iOS companion on the synthetic Mac Studio and choose Read summaries.",
       "steps": [
-        {"action": "Show the original submitted prompt. Expand the current chapter and advance while its next summary is pending.", "expect": "The submitted prompt stays open. Editing files replaces Running commands. Turns 3 and 4 remain readable. Reduce Motion keeps the progress label still.", "image": "ios-history-pending.png"},
-        {"action": "Advance into a new chapter while leaving the earlier turns open.", "expect": "The latest summary moves to turn 5. Turn 4 remains in the previous chapter alongside Checked the icons.", "image": "ios-history-rollover.png"},
+        {"action": "Show the original submitted prompt. Expand the current chapter and advance while its next summary is pending.", "expect": "The prompt stays open. Editing files replaces Running commands. Turns 3 and 4 stay readable. “No newer summary yet.” appears below Turn 4. The highlight passes once, or stays off with Reduce Motion.", "image": "ios-history-pending.png"},
+        {"action": "Advance into a new chapter while leaving the earlier turns open.", "expect": "The notice disappears. Latest turn 5 appears below the new chapter. Turn 4 stays in the previous chapter alongside Checked the icons.", "image": "ios-history-rollover.png"},
         {"action": "Choose Share test PNG, open the file, then tap Done.", "expect": "The Files tab says Shared PNG without a turn number. The latest summary still says Latest turn 5.", "image": "ios-history-file.png"},
         {"action": "Disconnect and reconnect the Mac.", "expect": "The previous summaries and file disappear. The phone offers Read summaries again.", "image": "ios-history-reconnect.png"},
         {"action": "Choose Read summaries again. Advance to Idle when the status, chapter and last turn all report the same result.", "expect": "The current chapter and latest turn 5 share one copy of Uploaded the release. The original prompt controls remain. Earlier turns stay closed and the PNG stays unavailable.", "image": "ios-history-restored.png"}

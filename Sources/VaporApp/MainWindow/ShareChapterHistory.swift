@@ -37,6 +37,65 @@ import VaporUI
     }
 }
 
+/// Only a confirmed response for this visit can distinguish an activity-only
+/// session from a failed read. Keep the chapter and its private text local.
+enum ChapterShareCheck: Equatable {
+    case noSummary
+    case ready(binding: Data, trail: String)
+
+    @MainActor static func run(validate: @MainActor () throws -> TaskRecord,
+                               binding: @MainActor () async throws -> Data,
+                               read: @MainActor () async throws -> SessionChapters?) async throws -> Self {
+        try Task.checkCancellation()
+        _ = try validate()
+        let owner = try await binding()
+        try Task.checkCancellation()
+        _ = try validate()
+        let page = try await read()
+        try Task.checkCancellation()
+        let row = try validate()
+        guard let page else { throw CocoaError(.fileReadNoPermission) }
+        guard page.source == .summaries, let latest = page.latestTurn else { return .noSummary }
+        // A first turn can have only a local status or excerpt. Reuse the
+        // phone projection. Later pages may still have readable earlier turns.
+        if latest.turn == 1 {
+            let shared = try SharedChapterHistory(page, prompt: row.prompt)
+            guard shared.latest != nil || shared.chapters.last?.summary != nil else { return .noSummary }
+        }
+        return .ready(binding: owner, trail: page.trailSessionID)
+    }
+}
+
+struct ChapterShareOffer: View {
+    enum Failure: String {
+        case noSummary = "There was no chapter summary to share. Try again when a summary appears on this Mac."
+        case ended = "Sharing ended. Check both devices use the same vapor.town account and local network, then create a new code."
+    }
+
+    let failure: Failure?
+    let reviewing: Bool
+    let review: @MainActor () -> Void
+    let allow: @MainActor () -> Void
+
+    var body: some View {
+        if reviewing {
+            Text("Share this session’s generated summaries for 10 minutes on the same Wi-Fi network. Only the phone that scans the code can read them. You can share one saved article at a time from Links. Leaving this session or switching away from Vapor stops sharing.")
+                .font(VaporFont.reading(12)).fixedSize(horizontal: false, vertical: true)
+            Button("Allow summary sharing", action: allow)
+                .accessibilityIdentifier("vapor.history.allow")
+        } else {
+            if let failure {
+                Text(failure.rawValue)
+                    .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("vapor.history.failure")
+            }
+            Button("Share summaries with iPhone…", action: review)
+                .accessibilityIdentifier("vapor.history.share")
+        }
+    }
+}
+
 /// A dedicated consent for this trail, separate from the legacy cloud relay.
 /// The host rechecks the live selection before and after each local read.
 /// spec[impl session.content.relay-opt-in] spec[impl session.live.revocation]
@@ -45,8 +104,12 @@ struct ShareChapterHistory: View {
     private var store: PoolStore { selection.store }
     private var request: SessionChapterRequest { selection.request }
 
-    @State private var reviewing = false
-    @State private var failed = false
+    private struct Review {
+        let id = UUID()
+        let generation: UInt64
+    }
+    @State private var review: Review?
+    @State private var failure: ChapterShareOffer.Failure?
     @State private var image: CGImage?
     @State private var host: NearbyHistoryHost?
     @State private var attempt: UUID?
@@ -64,27 +127,19 @@ struct ShareChapterHistory: View {
                 Text(sharedItems).font(VaporFont.bold(12))
             } else if attempt != nil {
                 Text("Checking summary access…").font(VaporFont.regular(12))
-            } else if reviewing {
-                Text("Share this session’s generated summaries for 10 minutes on the same Wi-Fi network. Only the phone that scans the code can read them. You can share one saved article at a time from Links. Leaving this session or switching away from Vapor stops sharing.")
-                    .font(VaporFont.reading(12)).fixedSize(horizontal: false, vertical: true)
-                Button("Allow summary sharing") {
-                    let visit = UUID()
-                    guard (try? selected(store.connectionGeneration)) != nil else { stop(failed: true); return }
-                    attempt = visit
-                    access = selection.replaceAccess { if attempt == visit { stop() } }
-                }
-                    .accessibilityIdentifier("vapor.history.allow")
             } else {
-                if failed {
-                    Text("Sharing ended. Check both devices use the same vapor.town account and local network, then create a new code.")
-                        .font(VaporFont.reading(12)).foregroundStyle(VaporTheme.inkMuted)
-                }
-                Button("Share summaries with iPhone…") { reviewing = true }
-                    .accessibilityIdentifier("vapor.history.share")
+                ChapterShareOffer(failure: failure, reviewing: review != nil, review: {
+                    guard review == nil else { return }
+                    review = Review(generation: store.connectionGeneration)
+                }, allow: { [review] in
+                    if let review { allow(review) }
+                })
             }
-            if reviewing {
-                Button(host == nil ? "Cancel" : "Stop sharing") { stop() }
-                    .accessibilityIdentifier("vapor.history.stop")
+            if let review {
+                Button(host == nil ? "Cancel" : "Stop sharing") {
+                    if self.review?.id == review.id { stop() }
+                }
+                .accessibilityIdentifier("vapor.history.stop")
             }
         }
         .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
@@ -104,16 +159,24 @@ struct ShareChapterHistory: View {
         return store.nearbyReading.offer == nil ? "Sharing summaries with iPhone" : "Sharing summaries and one saved link"
     }
 
-    private func stop(failed: Bool = false) {
+    private func allow(_ offer: Review) {
+        guard review?.id == offer.id, attempt == nil else { return }
+        guard (try? selected(offer.generation)) != nil else { stop(.ended); return }
+        attempt = offer.id
+        access = selection.replaceAccess { if attempt == offer.id { stop() } }
+    }
+
+    private func stop(_ failure: ChapterShareOffer.Failure? = nil) {
         if let attempt {
             store.nearbyReading.detach(attempt)
             store.nearbyFiles.detach(attempt)
         }
         attempt = nil
+        access?.revoke()
         access = nil
         image = nil
-        reviewing = false
-        self.failed = failed
+        review = nil
+        self.failure = failure
         host?.onClose = nil
         host?.close()
         host = nil
@@ -124,20 +187,20 @@ struct ShareChapterHistory: View {
     }
 
     private func start(_ visit: UUID) async {
-        let generation = store.connectionGeneration
+        guard let review, review.id == visit, let grant = access else { return }
+        let generation = review.generation
         do {
-            _ = try selected(generation)
-            guard attempt == visit, let grant = access,
-                  store.chapterAccess === grant, selection.model.chapterAccess === grant else { throw CancellationError() }
-            guard let token = store.cloudToken else { throw CocoaError(.fileReadNoPermission) }
-            let binding = try await selection.scope.binding(owner: store.client.fetchCurrentDeviceUserId(token: token))
-            guard !Task.isCancelled, attempt == visit else { return }
-            _ = try selected(generation)
-            guard let page = try await SessionChapterPanel.read(request), page.source == .summaries,
-                  page.latestTurn != nil else { throw CocoaError(.fileReadNoPermission) }
-            let trail = page.trailSessionID
-            guard !Task.isCancelled, attempt == visit else { return }
-            _ = try selected(generation)
+            @MainActor func validate() throws -> TaskRecord {
+                guard attempt == visit, access === grant,
+                      store.chapterAccess === grant, selection.model.chapterAccess === grant else { throw CancellationError() }
+                return try selected(generation)
+            }
+            let check = try await ChapterShareCheck.run(validate: validate, binding: {
+                guard let token = store.cloudToken else { throw CocoaError(.fileReadNoPermission) }
+                return try await selection.scope.binding(owner: store.client.fetchCurrentDeviceUserId(token: token))
+            }, read: { try await SessionChapterPanel.read(request) })
+            _ = try validate()
+            guard case let .ready(binding, trail) = check else { stop(.noSummary); return }
             var prior: SharedChapterHistory?
             let sharing = try NearbyHistoryHost(binding: binding) { first in
                 let selectedTask = try selected(generation)
@@ -228,11 +291,11 @@ struct ShareChapterHistory: View {
                     }
                 }
             }
-            sharing.onClose = { if attempt == visit { stop(failed: true) } }
+            sharing.onClose = { if attempt == visit { stop(.ended) } }
             image = picture
             host = sharing
         } catch {
-            if !Task.isCancelled, attempt == visit { stop(failed: true) }
+            if !Task.isCancelled, attempt == visit { stop(.ended) }
         }
     }
 

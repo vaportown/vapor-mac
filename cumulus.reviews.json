@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-22",
-    "evidence": "The iPhone shared tabs journey clears the existing name, verifies that P alone enables Save with the keyboard still up, confirms each remaining prefix once and checks a second import preserves Pocket. Draft and schedule recovery check geometry before hit testing. The question review confirms Now and its session before one press and checks the receipt without resending. The hidden Mac reader retains the last summary above a newer reply, rechecks chapter history once on demand and retires actions when their card or footer disappears.",
-    "fingerprint": "6b39446609687d3ebf75494587a5c148a69aaad08c335382ad708bbfa7ec6b50"
+    "evidence": "The hidden reader checks the same paragraph before and after a chapter arrives, keeps a 40-point scroll while the chapter disappears, and verifies the opening prompt again. It checks painted text at six checkpoints, including both ends of a long request with a wrapped chapter title. The engine suite passed all 13 tests. The iPhone distinguishes a missing turn from an active summary and Mac checks sharing eligibility after a chapter is withdrawn.",
+    "fingerprint": "5d62492332c507e70dadf11fc995fe1a0e645bef0bd980635aab6f6c9065264c"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -115,9 +115,9 @@
   },
   "review.scope": {
     "assessment": "supported",
-    "date": "2026-12-21",
-    "evidence": "Cumulus 0.16.0 matches both the minimum and CI pin. Moving ten intact map edits into the iPhone probe fixture preserved every combined case and outcome. All 633 shared cases, 56 iPhone probes and 27 document probes passed, including writing-action. The fixture test rejected the missing failure and checked the standard suite ran first. Full and changes-only reports since 76d5053 named just review.scope and journeys.replay. Both workflow checks passed for the independent Mac and iPhone jobs and the Required result. Writing the proposed review map left the source unchanged.",
-    "fingerprint": "c8493d25d75eacee2bc64e0b045058e580a6d03f70e43f8fd7c9bf4e2b073dfe"
+    "date": "2026-12-22",
+    "evidence": "The shared suite retains 634 edits. Five Mac image replacements moved intact into the per-edit probes alongside six new checkpoints for a changing reply. The harness requires 67 pointer edits, including 66 images, and 27 document probes. A missing failure, silent document change or unexpected probe status still fails the harness.",
+    "fingerprint": "49fad2156d56a0f87d11788066eca581bbcebe3594b69df073759bc4b48917d8"
   },
   "rex.requirements": {
     "assessment": "supported",

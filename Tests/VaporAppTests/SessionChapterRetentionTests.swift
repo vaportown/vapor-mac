@@ -41,6 +41,117 @@ final class SessionChapterRetentionTests: XCTestCase {
         }
     }
 
+    // spec[verify session.content.relay-opt-in] spec[verify session.summary.relay-form]
+    func testSharingDistinguishesAnActivityPageFromAnUnavailableOrReplacedConversation() async throws {
+        let fixture = try ReaderScrollFixture()
+        let task = fixture.tasks[0], row = fixture.replies[0]
+        let host = DaemonFeatures(version: nil, features: ["history-chapters-v1"], host: row.hostID)
+        let request = try XCTUnwrap(SessionChapterRequest(task: task, features: host, local: true))
+        let scope = try XCTUnwrap(SharedChapterScope(task))
+        let binding = try scope.binding(owner: "fixture-owner")
+        let trail = try XCTUnwrap(row.selection.trailID)
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: History(row).page) as? [String: Any])
+        // Nearby reads never request a cross-conversation timeline.
+        fields["earlier"] = nil
+        @MainActor func check(_ response: [String: Any]) async throws -> ChapterShareCheck {
+            let data = try JSONSerialization.data(withJSONObject: response)
+            return try await ChapterShareCheck.run(validate: { task }, binding: { binding }, read: { try request.read(data) })
+        }
+        let ready = try await check(fields)
+        XCTAssertEqual(ready, .ready(binding: binding, trail: trail))
+        let page = try XCTUnwrap(request.read(JSONSerialization.data(withJSONObject: fields)))
+        let shared = try SharedChapterHistory(page, prompt: task.prompt)
+        // The chapter contains links. Its redaction must not block the separate, permitted result.
+        XCTAssertNil(shared.chapters.last?.summary)
+        XCTAssertEqual(try SharedChapterHistory.read(shared.encode(), expand: nil).latest, row.latest.summary)
+        let status = "The first turn has no generated summary."
+        let excerpt = "Excerpt · private reply."
+        let refused = "Summary unavailable. This turn exceeds the helper fuel limit."
+        for (chapter, latest, expected) in [
+            (status, refused, ChapterShareCheck.noSummary), (status, excerpt, .noSummary),
+            (status, task.prompt, .noSummary), ("/private/path", "Recorded.", ready),
+            ("Checked the archive.", excerpt, ready), ("Checked the archive.", refused, ready)
+        ] {
+            var first = fields
+            first["pending_from"] = 2
+            first["chapters"] = [["first_turn": 1, "last_turn": 1, "summary": chapter]]
+            first["latest_turn"] = ["turn": 1, "exchange_id": "e1", "summary": latest]
+            let decision = try await check(first)
+            XCTAssertEqual(decision, expected)
+        }
+        // A withheld latest turn does not retire older, expandable history.
+        var older = fields
+        older["pending_from"] = 3
+        older["chapters"] = [["first_turn": 1, "last_turn": 2, "summary": "/private/path"]]
+        older["latest_turn"] = ["turn": 2, "exchange_id": "e2", "summary": refused]
+        let expandable = try await check(older)
+        XCTAssertEqual(expandable, ready)
+        let expandablePage = try XCTUnwrap(request.read(JSONSerialization.data(withJSONObject: older)))
+        let overview = try SharedChapterHistory(expandablePage, prompt: task.prompt)
+        XCTAssertNil(overview.latest)
+        XCTAssertNil(overview.chapters.last?.summary)
+        XCTAssertTrue(try SharedChapterHistory.read(overview.encode(), expand: nil).permits(1))
+        fields["source"] = "indexed_activity"
+        let activity = try await check(fields)
+        XCTAssertEqual(activity, .noSummary)
+        fields["source"] = "supplied_digests"
+        fields["chapters"] = []
+        fields["latest_turn"] = nil
+        fields["pending_from"] = 1
+        let empty = try await check(fields)
+        XCTAssertEqual(empty, .noSummary)
+        do {
+            _ = try await check(["state": "unavailable", "reason": "reader_busy"])
+            XCTFail("A failed read cannot confirm that a summary is missing.")
+        } catch let error as CocoaError {
+            XCTAssertEqual(error.code, .fileReadNoPermission)
+        }
+        fields["trail_session_id"] = "codex:" + String(repeating: "0", count: 24)
+        do {
+            _ = try await check(fields)
+            XCTFail("A different conversation cannot supply the sharing status.")
+        } catch SessionChapterRequest.ReadFailure.conversationChanged {}
+    }
+
+    // spec[verify session.live.revocation] spec[verify session.content.relay-opt-in]
+    func testRetiringAShareDuringEitherLookupRejectsTheResult() async throws {
+        let fixture = try ReaderScrollFixture()
+        let task = fixture.tasks[0], row = fixture.replies[0]
+        let scope = try XCTUnwrap(SharedChapterScope(task))
+        let binding = try scope.binding(owner: "fixture-owner")
+        let host = DaemonFeatures(version: nil, features: ["history-chapters-v1"], host: row.hostID)
+        let request = try XCTUnwrap(SessionChapterRequest(task: task, features: host, local: true))
+        var fields = try XCTUnwrap(JSONSerialization.jsonObject(with: History(row).page) as? [String: Any])
+        fields["earlier"] = nil
+        for source in ["indexed_activity", "supplied_digests"] {
+            fields["source"] = source
+            let page = try XCTUnwrap(request.read(JSONSerialization.data(withJSONObject: fields)))
+            for retireAt in 0...2 {
+                var reads = 0
+                let visit = UUID()
+                var current = visit
+                let grant = SharedChapterAccess(scope: scope) { current = UUID() }
+                if retireAt == 0 { grant.revoke() }
+                do {
+                    _ = try await ChapterShareCheck.run(validate: {
+                        guard visit == current else { throw CancellationError() }
+                        return task
+                    }, binding: {
+                        reads += 1
+                        if retireAt == 1 { grant.revoke() }
+                        return binding
+                    }, read: {
+                        reads += 1
+                        grant.revoke()
+                        return page
+                    })
+                    XCTFail("Neither a sharing code nor a notice belongs to the next visit.")
+                } catch is CancellationError {}
+                XCTAssertEqual(reads, retireAt)
+            }
+        }
+    }
+
     // spec[ref summary.reader.disclosure] spec[ref summary.final.fallback]
     func testOneSummaryCueWhileHistoryLoadsAndWhenANewerRawReplyReplacesTheLastTurn() throws {
         let app = NSApplication.shared

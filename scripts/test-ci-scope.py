@@ -1388,8 +1388,8 @@ class CIScopeTests(unittest.TestCase):
         cases = json.loads(script["CASES"].read_bytes())
         # Run image replacements separately to leave room for new journeys in
         # the shared JSON scan. The wording edit must reopen the review only.
-        self.assertEqual(len(cases), 56)
-        self.assertEqual(sum(edit["pointer"].endswith("/image") for edit in cases.values()), 55)
+        self.assertEqual(len(cases), 67)
+        self.assertEqual(sum(edit["pointer"].endswith("/image") for edit in cases.values()), 66)
         for edit in cases.values():
             self.assertEqual(edit["expect"], ["journeys.replay"])
             self.assertEqual(edit["expectBroken"], edit["expect"] if edit["pointer"].endswith("/image") else [])
@@ -2469,6 +2469,31 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("XCTAttachment(screenshot: XCUIScreen.main.screenshot())", capture)
         self.assertLess(capture.index("app.state == .runningForeground"), capture.index("QuestionFrame.request(name)"))
         self.assertLess(capture.index("add(image)"), capture.rindex("app.state == .runningForeground"))
+
+    def test_pending_phone_history_shows_the_last_summary_without_claiming_work(self):
+        source = (ROOT / "Sources/VaporIOS/IOSChapterHistory.swift").read_text()
+        card = source.split("struct IOSChapterHistoryCard: View", 1)[1]
+        self.assertIn(r'page.pending ? "Turn \(current.last)" : "Latest turn \(current.last)"', card)
+        self.assertIn(r'page.pending ? "\(title) and turn \(item.last)" : "\(title) and latest turn \(item.last)"', card)
+        self.assertIn('Text("No newer summary yet.")', card)
+        self.assertIn("SummaryShimmer(active: true, repeats: false)", card)
+        self.assertNotIn("Summarizing", card)
+        shimmer = (ROOT / "Sources/VaporUI/SummaryShimmer.swift").read_text()
+        self.assertIn("repeats: Bool = true", shimmer)
+        self.assertIn("active && !reduceMotion && interactive", shimmer)
+        self.assertIn("Highlight(repeats: repeats)", shimmer)
+        self.assertIn("repeats ? pass.repeatForever(autoreverses: false) : pass", shimmer)
+        text = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        body = text.split("func testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect()", 1)[1].split("\n    }", 1)[0]
+        position = 0
+        for check in ('latest.label, "Latest turn 4 summary"', "reveal(pending)",
+                      'pending.label, "No newer summary yet."', 'latest.label, "Turn 4 summary"',
+                      "XCTAssertTrue(signature.exists)", "XCTAssertLessThan(latest.frame.midY, pending.frame.midY)",
+                      'capture("ios-history-pending")',
+                      "XCTAssertFalse(pending.exists)", 'latest.label, "Latest turn 5 summary"',
+                      'capture("ios-history-rollover")', "XCTAssertFalse(latest.exists)",
+                      'capture("ios-history-reconnect")'):
+            position = body.index(check, position) + len(check)
 
     def test_reconnected_history_advances_once_before_checking_idle(self):
         text = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()

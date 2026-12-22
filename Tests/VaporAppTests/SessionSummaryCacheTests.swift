@@ -3,6 +3,7 @@
 
 import AppKit
 import Foundation
+import Observation
 import SwiftUI
 import XCTest
 import VaporMacCore
@@ -767,6 +768,162 @@ final class SessionSummaryCacheTests: XCTestCase {
         await cache.refresh?.value
         XCTAssertEqual(calls.last, ["other", "reader"])
         XCTAssertEqual(issued.last, .milliseconds(420))
+    }
+
+    // spec[verify summary.reader.recovery] spec[verify summary.pending.original]
+    func testAStalledGridCannotDelayTheNextSelectedSessionCheck() async throws {
+        let selected = task("reader", session: "selected")
+        let grid = (0..<33).map { task("grid-\($0)", session: "neighbor-\($0)") }
+        let host = DaemonFeatures(version: nil, features: [SessionSummaryRequest.boundFeature,
+                                                          SessionSummaryRequest.replyFeature], host: "studio")
+        for first in ["pending", "missing", "timeout", "revoked"] {
+            let start = ContinuousClock.now
+            var now = start
+            let started = AsyncStream<Void>.makeStream()
+            let checked = AsyncStream<Void>.makeStream()
+            // A broken schedule must fail instead of leaving either reader waiting.
+            let limit = Task {
+                try await Task.sleep(for: .seconds(4))
+                started.continuation.finish()
+                checked.continuation.finish()
+            }
+            defer { limit.cancel() }
+            weak var visible: SessionSummaryCache?
+            var times: [Duration] = []
+            var batches: [[String]] = []
+            let cache = SessionSummaryCache(read: { request in
+                let ids = request.tasks.map(\.taskID)
+                if ids == [selected.id] {
+                    times.append(start.duration(to: now))
+                    if times.count == 1 {
+                        if first == "timeout" { throw URLError(.timedOut) }
+                        if first == "missing" { return try self.data(request, omitting: [selected.id]) }
+                        return try self.data(request, pending: true, preview: true)
+                    }
+                    if first == "revoked" { visible?.update(local: false, features: nil, tasks: []) }
+                    return try self.data(request, latest: 4)
+                }
+                batches.append(ids)
+                if batches.count == 1 {
+                    now = start.advanced(by: .seconds(2))
+                    withObservationTracking {
+                        _ = visible?.summary(selected)
+                    } onChange: {
+                        checked.continuation.finish()
+                    }
+                    started.continuation.finish()
+                    visible?.recheckIfDue { false }
+                    visible?.recheckIfDue { true }
+                    visible?.recheckIfDue { true }
+                    for await _ in checked.stream {}
+                    XCTAssertEqual(times, [.zero, .seconds(2)], first)
+                    XCTAssertEqual(visible?.summary(selected)?.latest.turn, first == "revoked" ? nil : 4, first)
+                    now = start.advanced(by: .seconds(7))
+                }
+                return try self.data(request)
+            }, wait: { delay in
+                if delay == .seconds(2) { for await _ in started.stream {} }
+            }, now: { now })
+            visible = cache
+            cache.setVisible([selected.hostIdentity], in: UUID(), reading: true)
+            cache.setVisible(Set(grid.map(\.hostIdentity)), in: UUID())
+            cache.update(local: true, features: host, tasks: grid + [selected])
+            let initial = cache.refresh
+            await initial?.value
+            await cache.refresh?.value
+            XCTAssertEqual(times, [.zero, .seconds(2)], first)
+            if first == "revoked" {
+                XCTAssertTrue(initial?.isCancelled == true)
+                XCTAssertNil(cache.refresh)
+                XCTAssertNil(cache.summary(selected))
+                XCTAssertNil(cache.summary(grid[0]))
+                XCTAssertEqual(batches.map(\.count), [32])
+                continue
+            }
+            XCTAssertEqual(batches.map(\.count), [32, 1])
+            XCTAssertEqual(batches.flatMap { $0 }, grid.map(\.id))
+            XCTAssertEqual(cache.summary(selected)?.latest.turn, 4)
+            XCTAssertNil(cache.summary(selected)?.pendingTurn)
+            XCTAssertEqual(cache.summary(grid[32])?.latest.turn, 3)
+        }
+    }
+
+    // spec[verify summary.reader.recovery] spec[verify summary.final.fallback]
+    func testScrollingCannotRescheduleTheSelectedReadersNextCheck() async throws {
+        let working = task("reader", session: "one")
+        let idle = task("reader", session: "one", state: .idle)
+        let grid = UUID()
+        let neighbors = [task("first", session: "two"), task("second", session: "three")]
+        for completion in [false, true] {
+            let start = ContinuousClock.now
+            var now = start
+            var reads: [[String]] = []
+            let cache = SessionSummaryCache(read: { request in
+                let ids = request.tasks.map(\.taskID)
+                reads.append(ids)
+                if ids == ["first"], !completion { now = start.advanced(by: .seconds(18)) }
+                let due = now >= start.advanced(by: .seconds(completion ? 2 : 20))
+                return try self.data(request, latest: due ? 4 : 3)
+            }, wait: { _ in }, now: { now })
+            cache.setVisible([working.hostIdentity], in: UUID(), reading: true)
+            cache.setVisible(["first"], in: grid)
+            cache.update(local: true, features: localReplies, tasks: neighbors + [completion ? working : idle])
+            await cache.refresh?.value
+            if completion {
+                cache.update(local: true, features: localReplies, tasks: neighbors + [idle])
+                await cache.refresh?.value
+            }
+            XCTAssertEqual(cache.summary(idle)?.latest.turn, 3)
+            reads.removeAll()
+            now += .seconds(1)
+            cache.setVisible(["second"], in: grid)
+            cache.update(local: true, features: localReplies, tasks: neighbors + [idle])
+            await cache.refresh?.value
+            XCTAssertEqual(reads, [["second"]])
+            now += .seconds(1)
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(reads, [["second"], ["reader"]])
+            XCTAssertEqual(cache.summary(idle)?.latest.turn, 4)
+            XCTAssertEqual(cache.summary(neighbors[1])?.latest.turn, 3)
+        }
+    }
+
+    // spec[verify summary.final.fallback]
+    func testScrollingPreservesTheSelectedCompletionWithoutBroadeningAGridRetry() async {
+        let working = task("reader", session: "one")
+        let idle = task("reader", session: "one", state: .idle)
+        let grid = UUID()
+        let neighbors = [task("first", session: "two"), task("second", session: "three"),
+                         task("steady", session: "four")]
+        for force in [false, true] {
+            let start = ContinuousClock.now
+            var now = start
+            var reads: [[String]] = []
+            let cache = SessionSummaryCache(read: { request in
+                reads.append(request.tasks.map(\.taskID))
+                return try self.data(request, latest: now == start ? 3 : 4, omitting: now == start ? ["second"] : [])
+            }, wait: { _ in }, now: { now })
+            cache.setVisible([working.hostIdentity], in: UUID(), reading: true)
+            cache.setVisible(["first", "steady"], in: grid)
+            cache.update(local: true, features: localReplies, tasks: neighbors + [working])
+            await cache.refresh?.value
+            reads.removeAll()
+            cache.update(local: true, features: localReplies, tasks: neighbors + [idle])
+            cache.setVisible(["second", "steady"], in: grid)
+            cache.update(local: true, features: localReplies, tasks: neighbors + [idle], force: force)
+            await cache.refresh?.value
+            XCTAssertEqual(reads, [["reader"], ["second", "steady"]])
+            XCTAssertNil(cache.summary(neighbors[1]))
+            XCTAssertEqual(cache.summary(idle)?.latest.turn, 3)
+            now += .seconds(2)
+            cache.recheckIfDue { true }
+            await cache.refresh?.value
+            XCTAssertEqual(reads.dropFirst(2).map { $0 }, force ? [["second"]] : [["reader"], ["second"]])
+            XCTAssertEqual(cache.summary(neighbors[1])?.latest.turn, 4)
+            XCTAssertEqual(cache.summary(neighbors[2])?.latest.turn, 3)
+            XCTAssertEqual(cache.summary(idle)?.latest.turn, force ? 3 : 4)
+        }
     }
 
     // spec[verify summary.reader.recovery] spec[verify session.timeline.chapter-reader]

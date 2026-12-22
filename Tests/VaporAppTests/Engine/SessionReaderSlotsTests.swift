@@ -11,6 +11,19 @@ import XCTest
 
 @MainActor
 final class SessionReaderSlotsTests: XCTestCase {
+    // spec[verify plugin.region.compose-data] spec[verify session.timeline.composer]
+    func testOnlyPresentCardsTakeSpaceFromTheConversation() {
+        // Empty slots and a short window both leave every point to the reader.
+        XCTAssertEqual(SessionReaderLayout.cardHeight(in: 540, document: 0), 0)
+        XCTAssertEqual(SessionReaderLayout.cardHeight(in: 240, document: 80), 0)
+        XCTAssertEqual(SessionReaderLayout.cardHeight(in: 263.5, document: 80), 0)
+        XCTAssertEqual(SessionReaderLayout.cardHeight(in: 264, document: 80), 40)
+        XCTAssertEqual(SessionReaderLayout.cardHeight(in: 300, document: 400), 76)
+        XCTAssertEqual(SessionReaderLayout.cardHeight(in: 541, document: 400), 180)
+        XCTAssertEqual(SessionReaderLayout.cardHeight(in: 541, document: 64), 64)
+        XCTAssertEqual(SessionReaderLayout.cardHeight(in: 541, document: 32), 32)
+    }
+
     private func reply(for task: TaskRecord, card: String?,
                        footer: (id: String, label: String) = ("session.copy_prompt", "Copy request")) async -> VaporSessionSlotProjection {
         await VaporSessionSlotProjection.resolve(tasks: [task], hostId: task.hostId, remote: true,
@@ -25,6 +38,100 @@ final class SessionReaderSlotsTests: XCTestCase {
             }
             return [task.id: nodes]
         }
+    }
+
+    // spec[verify plugin.region.compose-data] spec[verify sync.compat.released-apps+2]
+    func testMovingCopyBetweenDetailSlotsRetiresOnlyTheOldOffer() async throws {
+        func row(_ prompt: String = "Check café.", session: String = "wrapper") -> TaskRecord {
+            TaskRecord(id: "proof", prompt: prompt, title: "Review", provider: .codex,
+                       cwd: "/fixture", project: "press", rexSession: "proof", accountId: "studio",
+                       sessionId: session, pid: 41, state: .idle, headline: "Ready",
+                       createdAtSecs: 1, updatedAtSecs: 3, hostId: "studio")
+        }
+        let task = row()
+        let body = VaporSlotId.sessionDetailBodyCards
+        let footer = VaporSlotId.sessionDetailFooter
+        let copy = "session.copy_prompt"
+        func offer(_ slot: VaporSlotId) async -> VaporSessionSlotProjection {
+            await VaporSessionSlotProjection.resolve(tasks: [task], hostId: task.hostId, remote: true,
+                                                     runtime: VaporAppCoreBridge()) { _, _, _ in
+                [task.id: [slot.rawValue: .object([
+                    "kind": .string("action_button"), "id": .string(copy), "label": .string("Copy request")
+                ])]]
+            }
+        }
+        let card = await offer(body)
+        let bottom = await offer(footer)
+        let both = await reply(for: task, card: "View proof")
+        var pool = PoolState()
+        pool.tasks = [task]
+        var selection = CompanionSessionSelection()
+        selection.open(task)
+        var current = true
+        var copies = [String]()
+        let publication = SessionSlotLoader.Publication()
+        let request = publication.request(.init(pool: pool, mode: nil), grants: 0)
+        let ticket = publication.begin(request)
+        let live = publication.presented(request)
+        func button(_ slot: VaporSlotId) -> VaporSlotRenderer<EmptyView> {
+            VaporSessionSlot(slot, task: task, currentSession: {
+                current ? (pool, selection) : nil
+            }, copyPrompt: { copies.append($0) }).renderer(in: live)
+        }
+        publication.publish(card, ticket: ticket)
+        let original = try XCTUnwrap(button(body).onAction)
+        XCTAssertEqual(button(footer).node, .defaultSlot)
+        publication.publish(card, ticket: ticket)
+        original(copy)
+        XCTAssertEqual(copies, [task.prompt])
+
+        publication.publish(bottom, ticket: ticket)
+        XCTAssertEqual(button(body).node, .defaultSlot)
+        let moved = try XCTUnwrap(button(footer).onAction)
+        original(copy)
+        moved("session.open")
+        XCTAssertEqual(copies.count, 1)
+        publication.publish(both, ticket: ticket)
+        moved(copy)
+        XCTAssertEqual(copies.count, 2)
+
+        publication.publish(card, ticket: ticket)
+        original(copy)
+        moved(copy)
+        XCTAssertEqual(copies.count, 2)
+        let restored = try XCTUnwrap(button(body).onAction)
+        for rows in [[], [row("Check cafe\u{301}.")], [row(session: "other")], [task, task]] {
+            pool.tasks = rows
+            restored(copy)
+        }
+        pool.tasks = [task]
+        pool.selectedHostId = "another"
+        restored(copy)
+        pool.selectedHostId = nil
+        pool.subscriptionRequired = true
+        restored(copy)
+        pool.subscriptionRequired = false
+        for reader in [CompanionSessionSelection.Reader.history, .archive] {
+            selection.reader = reader
+            XCTAssertEqual(selection.detail?.matches(task), true)
+            restored(copy)
+        }
+        selection.reader = nil
+        selection.dismiss()
+        restored(copy)
+        selection.open(task)
+        current = false
+        restored(copy)
+        XCTAssertEqual(copies.count, 2)
+        current = true
+        let fresh = try XCTUnwrap(button(body).onAction)
+        fresh(copy)
+        XCTAssertEqual(copies, Array(repeating: task.prompt, count: 3))
+        _ = publication.begin(publication.request(request.input, grants: 1))
+        publication.publish(card, ticket: ticket)
+        fresh(copy)
+        XCTAssertEqual(button(body).node, .defaultSlot)
+        XCTAssertEqual(copies.count, 3)
     }
 
     // spec[verify plugin.region.compose-data]
@@ -192,6 +299,7 @@ final class SessionReaderSlotsTests: XCTestCase {
                                                    enabled: true, timeout: .zero)) != nil
                 }
             }
+            XCTAssertGreaterThanOrEqual(reader.bounds.height, box.height * 2 / 3)
         }
         @MainActor func checkNoControls() {
             for label in ["View proof", "Copy request"] {
