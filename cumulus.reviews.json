@@ -37,9 +37,9 @@
   },
   "dispatch.diagram": {
     "assessment": "supported",
-    "date": "2026-12-22",
-    "evidence": "2026-12-22, branch rex/new-site: added a note that the app is paused and changed only vapor.town links, the Vapor Pro sales wording, and the suite list; the claim's sources are unchanged and the passages say the same about the last release.",
-    "fingerprint": "71ec0cf8c5ea2a628a85158c5d6f8ae7fac9508f5289d14daef973b1d56ba140"
+    "date": "2026-12-20",
+    "evidence": "Compared both SVG label sets, README and alt text with setup and distribution, the picker and shortcuts in both windows. Dispatch still defaults to four Rex panes on 864030d0. The setup buttons copy a command and neither calls the dispatcher. Terminal commands stay in the terminal. All picker, setup, distribution and keyboard tests passed. Only the session reply accepts input for its own target. The main editor still takes attachments and multiple lines. Window dispatch refuses offline and reply destinations and ambiguous editors.",
+    "fingerprint": "063337ccead6e66bf4f0e587c32636aed09bb81dd03c2901afe412bd2bddbf28"
   },
   "dispatch.recovery": {
     "assessment": "supported",
@@ -103,9 +103,9 @@
   },
   "reset.request": {
     "assessment": "supported",
-    "date": "2026-12-22",
-    "evidence": "2026-12-22, branch rex/new-site: added a note that the app is paused and changed only vapor.town links, the Vapor Pro sales wording, and the suite list; the claim's sources are unchanged and the passages say the same about the last release.",
-    "fingerprint": "ea0cd7d7f65f9f96e0edb0ba4fd20be472bb7bbaa95ec04008797f1aed984736"
+    "date": "2026-12-18",
+    "evidence": "Compared the Logins capture with ProviderLoginsSection and PoolStore on c5644dc3 with Intelligence. Check for reset requires 9,800 basis points without an offer. Claim reset appears with an offer. Both actions send the selected host and person mark. Reviewed submitted and restored notices. Request and host safety tests passed on synthetic inputs. The capture shows both estimates and all four tabs.",
+    "fingerprint": "997db06122e4815513e23688adce1213fd7b306b1d89cc14093631dfc8c3e49f"
   },
   "reset.sign-in": {
     "assessment": "supported",
@@ -127,9 +127,9 @@
   },
   "rotation.handoff": {
     "assessment": "supported",
-    "date": "2026-12-22",
-    "evidence": "2026-12-22, branch rex/new-site: added a note that the app is paused and changed only vapor.town links, the Vapor Pro sales wording, and the suite list; the claim's sources are unchanged and the passages say the same about the last release.",
-    "fingerprint": "328c185b3bc2538cb2eb689d62b357a46d99fc92056ed67230ec7a6035c286aa"
+    "date": "2026-12-20",
+    "evidence": "At 864030d0, swap.rs tests readiness of the replacement then checks the original pane, transcript watermark, input and latest refusal before committing. The optional Claude and Codex history readers select completed public turns. Antigravity requires current refusal evidence, including the terminal state and a matching, current error. The new commands enter a separate supervised OpenCode client. They neither join a rotation nor import its draft. The existing guard also excludes replacements at the same model limit. A complete terminal report cannot suppress Enter by racing the input classification.",
+    "fingerprint": "f86a83454cb3705454e554d1113e1b15f5ba74f3091c3e73a1075d1ad3f68b2c"
   },
   "session.archive": {
     "assessment": "supported",
