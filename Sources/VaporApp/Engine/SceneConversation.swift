@@ -196,11 +196,19 @@ extension VaporScene {
             let source = hasAnswer ? data.sourceLabel : "Summary"
             let speaker = source.isEmpty ? data.speaker : data.speaker + "  ·  " + source
             var messages: [(ID, String, Style, String, Passage?)] = []
-            if let title = data.chapterTitle, title != data.chapter, title != data.latest {
+            if let title = data.chapterTitle, title != data.chapter, title != data.latest,
+               title != data.completed?.passage.text {
                 messages.append(("chapter.title", title, .title, "Current chapter", data.titleText))
             }
             if hasAnswer, !chapter.isEmpty {
                 messages.append(("chapter", chapter, labeled ? .context : .label, "Chapter summary", data.chapterText))
+            }
+            // spec[impl session.timeline.live-history] spec[impl summary.final.fallback]
+            if let completed = data.completed {
+                let turn = "Turn \(completed.number)"
+                let label = completed.generated ? turn + "  ·  Summary" : turn
+                messages.append(("turn.label", label, .muted, label, nil))
+                messages.append(("turn.summary", completed.passage.text, .body, turn, completed.passage))
             }
             if labeled, hasAnswer || !chapter.isEmpty {
                 messages.append(("speaker", speaker, .muted, speaker, nil))
@@ -225,7 +233,8 @@ extension VaporScene {
                     messages.append(("pending.response", reply.text, .body, "Response", reply))
                 }
             }
-            for id in ["chapter", "speaker", "turn", "response", "pending.request", Self.pendingStatus, "pending.response"]
+            for id in ["chapter", "turn.label", "turn.summary", "speaker", "turn", "response",
+                       "pending.request", Self.pendingStatus, "pending.response"]
                 where !messages.contains(where: { $0.0 == id }) {
                 lines[id] = nil
             }

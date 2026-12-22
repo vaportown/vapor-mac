@@ -26,11 +26,13 @@ extension SnapshotRenderer {
         private let root: URL
         private let session: URLSession
         private let host: PressHost
+        private let includeReplyExcerpts: Bool
         private let surface = UUID()
         private let domain = "town.vapor.scene." + UUID().uuidString
         private let defaults: UserDefaults
 
-        init(count: Int = 100) throws {
+        init(count: Int = 100, includeReplyExcerpts: Bool = false) throws {
+            self.includeReplyExcerpts = includeReplyExcerpts
             guard (1...1_000).contains(count), let defaults = UserDefaults(suiteName: domain) else {
                 throw URLError(.badURL)
             }
@@ -101,10 +103,12 @@ extension SnapshotRenderer {
             store.summaries.update(store: store, force: true)
         }
 
-        func reply(_ turn: Int, withProof: Bool = false, pending: Bool = false) throws {
-            guard (0...1_000).contains(turn) else { throw URLError(.badServerResponse) }
+        func reply(_ turn: Int, withProof: Bool = false, pending: Bool = false, excerpt: String? = nil) throws {
+            guard (0...1_000).contains(turn), excerpt == nil || (includeReplyExcerpts && !pending)
+            else { throw URLError(.badServerResponse) }
             host.withholding = false
             host.pending = pending
+            host.excerpt = excerpt
             host.turn = turn
             host.withProof = withProof
             store.summaries.update(store: store, force: true)
@@ -117,9 +121,9 @@ extension SnapshotRenderer {
 
         func restore() {
             host.available = true
-            store.daemonFeatures = .init(version: "fixture", features: [
-                SessionApprovalMount.feature, SessionInput.feature, "history-session-summaries-v2"
-            ], host: "studio")
+            var features = [SessionApprovalMount.feature, SessionInput.feature, "history-session-summaries-v2"]
+            if includeReplyExcerpts { features.append(SessionSummaryRequest.replyFeature) }
+            store.daemonFeatures = .init(version: "fixture", features: features, host: "studio")
         }
 
         func close() {
@@ -225,6 +229,7 @@ private final class PressHost {
     var withProof = false
     var withholding = false
     var pending = false
+    var excerpt: String?
     var emptyReads = 0
     var reads = 0
     var available = false
@@ -270,6 +275,11 @@ private final class PressHost {
                     "turn": number + 1, "exchange_id": "proof-\(number + 1)",
                     "request": "Can you extend the sky?",
                     "response": "The new **cover** clears the trim."
+                ] as [String: Any]
+            } else if let excerpt, request.replyIDs.contains(subject.taskID) {
+                row["pending_from"] = number + 1
+                row["reply_excerpt"] = [
+                    "turn": number + 1, "exchange_id": "proof-\(number + 1)", "summary": excerpt
                 ] as [String: Any]
             }
             if withholding { emptyReads += 1 } else { rows.append(row) }

@@ -282,7 +282,9 @@ bunx --package "$vlint_package" vlint walk review-session-input
 # For edit-live-conversation, use macOS 14 or later with full Xcode and Metal.
 # Start with Last result and Check summaries. Verify the title and chapter appear
 # above a single labeled answer. Inspect both sides of turn 4 while it is being
-# summarized and check that the originals leave when the summary arrives.
+# summarized. In scene-newer-reply.png check that the completed turn 3
+# remains above the later reply after the original preview expires. Turn 4
+# replaces those two lines when its summary arrives.
 # Check History, Reply inside the field and the correction below the prompt.
 # The editor, draft and selection must survive the first chapter and the next answer.
 # Keep activation prohibited. Review the full address for the printer’s proof,

@@ -626,7 +626,7 @@
     },
     "replay.scene-image": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/edit-live-conversation/steps/6/image",
+      "pointer": "/journeys/edit-live-conversation/steps/7/image",
       "value": "old-offer.png",
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
@@ -643,6 +643,20 @@
       "pointer": "/journeys/edit-live-conversation/steps/4/action",
       "value": "Open the original request.",
       "expect": ["journeys.replay"]
+    },
+    "replay.scene-newer-reply": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/edit-live-conversation/steps/5/image",
+      "value": "scene-pending.png",
+      "expect": ["journeys.replay"],
+      "expectBroken": ["journeys.replay"]
+    },
+    "replay.scene-newer-reply-action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/edit-live-conversation/steps/5/action",
+      "value": "Remove the last completed result.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
     },
     "replay.scene-empty-answer": {
       "path": "vlint.journeys.json",

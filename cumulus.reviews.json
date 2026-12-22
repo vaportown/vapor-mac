@@ -73,9 +73,9 @@
   },
   "journeys.replay": {
     "assessment": "supported",
-    "date": "2026-12-21",
-    "evidence": "Using vlint 0.9.3, map read-session-chapters showed the new eighth checkpoint at 320 points and map --summary listed 96 journeys with 703 steps. Version 2 failed. SnapshotRenderer renders the chapter in the existing home replay, which uses VLINT_WALK_DIR. In the new scene the earlier result, the checksum summary and the latest reply each appear once when expanded. The unit test expects the new filename and 640 by 1280 pixels. The runner and the other 95 journeys are unchanged. All 635 shared cases, 56 iPhone probes and 27 document probes passed, including the new action and screenshot edits. Full replay needs a Mac with Xcode.",
-    "fingerprint": "c68c0650803873a29128b8544228dd1b85269c479a0d459c1ec358362410436a"
+    "date": "2026-12-22",
+    "evidence": "In the fast reader, edit-live-conversation shows a verified chapter while the latest reply is still awaiting a summary. The new scene-newer-reply checkpoint requires visible ink in both the prior summary and the reply, in reading order, with draft and focus preserved. The other checkpoints still cover a missing chapter, a pending exchange, completion, withdrawal, recovery and a narrow window. SessionReadingTests check stale links, repeated text and keyboard targets. These views use the real session scene with synthetic data and prohibit activation.",
+    "fingerprint": "738a28132d42cc79e41c2d92c913484e4ed4b886f3528d81f003b91dc580b4bd"
   },
   "mac.minimum": {
     "assessment": "supported",

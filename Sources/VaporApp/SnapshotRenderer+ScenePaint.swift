@@ -14,6 +14,7 @@ extension SnapshotRenderer {
         case "scene-missing.png": required = [("response", 1), ("reader.summaries", 1)]
         case "scene-reply.png": required = [("response", 1), ("chapter", 2)]
         case "scene-pending.png": required = [("response", 1), ("pending.request", 1), ("pending.response", 1)]
+        case "scene-newer-reply.png": required = [("turn.summary", 1), ("response", 1), ("reader.summaries", 1)]
         case "scene-live.png", "scene-reopened.png": required = [("response", 1)]
         case "scene-submitted.png": required = [("outgoing", 1)]
         case "scene-menu-reading.png", "scene-menu-returned.png": required = [("menu.title", 2)]

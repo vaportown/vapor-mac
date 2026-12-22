@@ -28,6 +28,12 @@ extension VaporScene {
     }
 
     struct Reader: Equatable, Sendable, Identifiable {
+        struct CompletedTurn: Equatable, Sendable {
+            let number: Int
+            let generated: Bool
+            let passage: Passage
+        }
+
         struct Preview: Equatable, Sendable {
             let turn: Int
             let request: Passage?
@@ -49,6 +55,7 @@ extension VaporScene {
         var speaker: String = ""
         var sourceLabel: String = ""
         var chapterText: Passage?
+        var completed: CompletedTurn?
         var responseText: Passage?
         var chapterTitle: String?
         var titleText: Passage?
@@ -56,7 +63,7 @@ extension VaporScene {
         var canCheckSummaries = false
 
         func contains(_ passage: Passage) -> Bool {
-            titleText === passage || chapterText === passage || responseText === passage ||
+            titleText === passage || chapterText === passage || completed?.passage === passage || responseText === passage ||
                 preview?.request === passage || preview?.response === passage
         }
 

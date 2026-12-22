@@ -210,8 +210,7 @@ final class SessionBindings {
         let outline = SessionChapterDisplay(summary: summary)
         var result = VaporScene.Reader(id: visit.source.id, epoch: visit.epoch, title: display.title,
                                       status: display.progress ?? SessionMarkView.spokenState(TaskPresentation.mark(for: task)),
-                                      launchPrompt: SessionFacts.hasPrompt(task) ? task.prompt : "",
-                                      chapter: outline.chapter?.summary ?? "")
+                                      launchPrompt: SessionFacts.hasPrompt(task) ? task.prompt : "")
         result.speaker = task.provider.displayName
         result.canCheckSummaries = SessionSummaryReview.offered(task, store: store, summary: summary)
         // spec[impl session.title.generated+2] spec[impl session.title.regenerated]

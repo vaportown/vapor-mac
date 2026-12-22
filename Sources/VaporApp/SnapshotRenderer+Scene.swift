@@ -17,7 +17,7 @@ extension SnapshotRenderer {
     }
 
     private static func renderSessionScenes(in folder: URL, size: CGSize, reviewOnly: Bool) throws -> [String] {
-        let fixture = try SceneFixture(count: 120)
+        let fixture = try SceneFixture(count: 120, includeReplyExcerpts: !reviewOnly)
         defer { fixture.close() }
         if reviewOnly { try fixture.reply(0, withProof: true) } else { fixture.withholdSummary() }
         var owner: MainWindowModel?
@@ -207,9 +207,35 @@ extension SnapshotRenderer {
                 throw failure("A pending turn hid the completed result or disturbed the draft.")
             }
             try capture("scene-pending")
+            // spec[verify session.timeline.chapter-reader] spec[verify summary.final.fallback]
+            // Turn 4 has a permitted final reply, but the digest still ends at 3.
+            let excerpt = "The new cover clears the trim."
+            try fixture.reply(0, excerpt: excerpt)
+            try wait("the previous summary above the newer reply") { _ in
+                first.slots["turn.summary"]?.node.text == answer.text &&
+                    first.slots["response"]?.node.text == excerpt
+            }
+            guard let liveChapter = first.slots["chapter"]?.node,
+                  let label = first.slots["turn.label"]?.node, label.text.contains("3"),
+                  let result = first.slots["turn.summary"]?.node,
+                  let source = first.slots["speaker"]?.node, source.text.contains("Reply preview"),
+                  let newerReply = first.slots["response"]?.node,
+                  liveChapter.rect.maxY < label.rect.minY, label.rect.maxY < result.rect.minY,
+                  result.rect.maxY < source.rect.minY, source.rect.maxY < newerReply.rect.minY,
+                  first.slots.values.filter({ $0.node.text == answer.text }).count == 1,
+                  first.slots.values.filter({ $0.node.text == excerpt }).count == 1,
+                  first.slots["reader.summaries"] != nil,
+                  first.slots.keys.allSatisfy({ !$0.hasPrefix("pending.") }),
+                  first.editor?.textView === field, field.string == draft, field.selectedRange() == selection,
+                  window.firstResponder === field, fixture.submissions.isEmpty else {
+                throw failure("The newer reply displaced a summary or the selected draft.")
+            }
+            try capture("scene-newer-reply")
             try fixture.reply(1)
             let revised = try reader()
             guard revised === first, revised.editor?.textView === field, field.string == draft,
+                  revised.slots["turn.summary"] == nil, revised.slots["turn.label"] == nil,
+                  revised.slots["reader.summaries"] == nil,
                   revised.slots.keys.allSatisfy({ !$0.hasPrefix("pending.") }),
                   field.selectedRange() == selection, fixture.reads == reads,
                   let correction = revised.slots["composer.note"]?.node.rect,
