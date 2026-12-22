@@ -26,7 +26,7 @@ final class MissionScheduleTests: XCTestCase {
         verify([.runningForeground, .unknown], actions: [.home, .openSimulatorSettings], entered: false)
         verify([.runningForeground, .notRunning], actions: [.home, .openSimulatorSettings], entered: false)
 
-        enum Reply { case confirmed, stale, timeout }
+        enum Reply { case confirmed, stale, timeout, unconfirmed, mismatched, conflicting }
         func receipt(_ reply: Reply) throws -> Data {
             let fm = FileManager.default
             let device = UUID().uuidString
@@ -42,13 +42,33 @@ final class MissionScheduleTests: XCTestCase {
                 let nonce = try XCTUnwrap(item["nonce"])
                 try fm.moveItem(at: request, to: root.appendingPathComponent(nonce + ".accepted"))
                 guard reply != .timeout else { return }
-                let response = reply == .confirmed ? data : Data("old".utf8)
+                if reply == .unconfirmed || reply == .mismatched || reply == .conflicting {
+                    let response = reply == .mismatched ? Data("old".utf8) : data
+                    try response.write(to: root.appendingPathComponent(nonce + ".unconfirmed"))
+                    guard reply == .conflicting else { return }
+                }
+                let response = reply == .stale ? Data("old".utf8) : data
                 try response.write(to: root.appendingPathComponent(nonce + ".activated"))
             }
         }
         XCTAssertFalse(try receipt(.confirmed).isEmpty)
         XCTAssertThrowsError(try receipt(.stale))
         XCTAssertThrowsError(try receipt(.timeout))
+        for state: XCUIApplication.State in [.runningForeground, .runningBackground,
+                                             .runningBackgroundSuspended, .unknown, .notRunning] {
+            var presses = 0
+            let observed = try requestScheduleSwitch(request: { try receipt(.unconfirmed) },
+                                                     state: { state }, pressHome: { presses += 1 })
+            XCTAssertEqual(presses, state == .runningForeground ? 1 : 0)
+            XCTAssertEqual(observed, state == .runningForeground ? nil : state)
+        }
+        XCTAssertNil(try requestScheduleSwitch(request: { try receipt(.confirmed) },
+                                              state: { .runningForeground }, pressHome: { XCTFail("Extra Home press") }))
+        for reply: Reply in [.stale, .timeout, .mismatched, .conflicting] {
+            XCTAssertThrowsError(try requestScheduleSwitch(request: { try receipt(reply) },
+                                                         state: { .runningForeground },
+                                                         pressHome: { XCTFail("Invalid switch receipt") }))
+        }
     }
 
     // spec[verify mission.edit.chat] spec[verify mission.edit.proposal] spec[verify mission.edit.metered+2]
@@ -125,11 +145,11 @@ final class MissionScheduleTests: XCTestCase {
         let match = app.staticTexts["vapor.schedule.match"]
         let request = app.buttons["vapor.schedule.confirm"]
         func preview(_ code: String) {
-            // Capture can take tens of seconds. Confirm the draft again and
-            // keep the named button through the single press.
+            // After a slow capture the simulator completed a 150 ms press
+            // with the draft unchanged. Use one quarter-second press.
             let simulated = app.buttons["vapor.schedule.fixture"]
             XCTAssertTrue(scan.wait(for: \.isHittable, toEqual: true, timeout: 10))
-            guard pressConfirmedButton(scan, in: app, "Scan Mac code", current: {
+            guard pressConfirmedButton(scan, in: app, "Scan Mac code", duration: 0.25, current: {
                 draft.exists && draft.value as? String == "Check every two hours."
                     && !request.exists && !simulated.exists
             }) else { return }

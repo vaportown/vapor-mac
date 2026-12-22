@@ -1489,9 +1489,14 @@ final class SessionRowActionTests: XCTestCase {
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
         app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "turn-image"
-        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
+        // XCTest can resume this async method after recording a launch
+        // failure. Leave that failure intact and stop before the first tap.
+        guard let run = testRun else { return XCTFail("Missing test run for the turn image.") }
         app.launch()
+        guard run.totalFailureCount == 0 else { return }
         openBuildSession(in: app)
+        guard run.totalFailureCount == 0 else { return }
+        addTeardownBlock { @MainActor in XCUIDevice.shared.orientation = .portrait }
         let window = app.windows.firstMatch
         let title = app.staticTexts["ios.turnImage.label"]
         let summary = app.staticTexts["The chart shows all six build checks."]
@@ -2070,7 +2075,7 @@ final class SessionRowActionTests: XCTestCase {
                 return XCTFail("Expected name guidance and disabled Save after Clear.", file: file, line: line)
             }
             let height = guidance.frame.height
-            typeLetter(first, in: field)
+            tapLetter(first, on: keyboard)
             guard received(first) else {
                 checkpoint("ios-layout-name-start", in: app)
                 return XCTFail("Expected only the first letter of the tab name.", file: file, line: line)
