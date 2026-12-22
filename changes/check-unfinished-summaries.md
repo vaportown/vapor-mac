@@ -1,1 +1,0 @@
-- Use Check summaries when a session has a chapter but newer replies still need summaries.

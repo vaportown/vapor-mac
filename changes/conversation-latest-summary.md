@@ -1,1 +1,0 @@
-- Read the last turn summary above a newer reply in the session window without opening History.

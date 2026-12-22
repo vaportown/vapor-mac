@@ -1,1 +1,0 @@
-- Vapor prepares newly visible cards as a section scrolls into view, even when its display link is idle.

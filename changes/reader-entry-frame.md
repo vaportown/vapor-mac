@@ -1,1 +1,0 @@
-- Opening a session prepares the reply box as soon as the host confirms where the message will go. You can queue a message while Vapor checks whether the agent is ready to reply.

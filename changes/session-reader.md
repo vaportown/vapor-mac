@@ -1,0 +1,6 @@
+- Open a session to read its chapter title, summary, and latest result. The summary stays in view when the window narrows or the session card scrolls away.
+- Read the request and response while Vapor summarizes a turn. Chat and History keep the last completed summary above a newer reply.
+- Choose Check summaries to review this Mac’s settings if a summary is missing or falls behind. Retry chapter history checks the open session again.
+- Start typing as soon as the host confirms where the reply will go. You can queue a message while Vapor checks whether the agent is ready.
+- Use extension cards in chat without losing your draft or text selection.
+- Scroll between groups of sessions with fewer redraws. The grid draws newly visible cards as soon as you reach them.
