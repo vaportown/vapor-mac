@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-22",
-    "evidence": "In the fast reader, edit-live-conversation shows a verified chapter while the latest reply is still awaiting a summary. The new scene-newer-reply checkpoint requires visible ink in both the prior summary and the reply, in reading order, with draft and focus preserved. The other checkpoints still cover a missing chapter, a pending exchange, completion, withdrawal, recovery and a narrow window. SessionReadingTests check stale links, repeated text and keyboard targets. These views use the real session scene with synthetic data and prohibit activation.",
-    "fingerprint": "738a28132d42cc79e41c2d92c913484e4ed4b886f3528d81f003b91dc580b4bd"
+    "evidence": "In read-session-chapters the synthetic local host withdraws its compact row while history still has a page. The panel withholds the chapter, then one click on Retry chapter history requests confirmation before showing the chapter and turn 4. The replay checks the order and absence of stale text before capturing the two frames. The production cache probe failed five assertions before the change and passed after it. Separate mutations replace the new click and recovered image. All 639 cases, 56 iPhone checks and 27 journey document checks passed.",
+    "fingerprint": "19014d9e8094df7199a2178105fe13e57fa2f3f8c5e13c61d4042cc63b3473a7"
   },
   "mac.minimum": {
     "assessment": "supported",

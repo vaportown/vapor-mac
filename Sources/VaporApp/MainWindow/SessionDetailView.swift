@@ -560,8 +560,13 @@ private struct SessionPanelChapters: View {
     var body: some View {
         let summary = self.summary
         if let scope = SessionChapterRequest(task: task, features: store.daemonFeatures, local: local) {
-            let check = store.summaries.readerCheck(for: task.hostIdentity,
-                active: showing() && NSApp?.isActive == true)
+            let check = store.summaries.readerCheck(for: task, active: showing() && NSApp?.isActive == true) {
+                [window = store.windowToolVisit, connection = store.connectionGeneration] in
+                showing() && model.pane == .sessions && NSApp?.isActive == true &&
+                    store.windowToolVisit == window && store.connectionGeneration == connection &&
+                    store.isMainWindowOpen && store.canReadLocalChapters && store.sessionsCurrent &&
+                    !store.selectionNeedsSessionList
+            }
             // The batch follows this conversation. An activity change
             // does not change the chapter the person is reading.
             let revision = scope.tracksSummary && task.state == .working ? 0 : task.updatedAtSecs
