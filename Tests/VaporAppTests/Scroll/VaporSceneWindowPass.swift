@@ -354,7 +354,7 @@ final class VaporSceneWindowPass: NSObject {
             fixture.close()
             throw error
         }
-        host.sizingOptions = []
+        MainWindowController.configureContent(host)
         host.frame = NSRect(origin: .zero, size: ReaderDisplayPass.size)
         window.contentView = host
         host.layoutSubtreeIfNeeded()
@@ -778,6 +778,11 @@ final class VaporSceneWindowPass: NSObject {
 
 @MainActor
 final class VaporSceneWindowPassTests: XCTestCase {
+    func testWindowLayoutClockRequiresAnExplicitObserver() {
+        let model = MainWindowModel(defaults: nil)
+        XCTAssertNil(model.observeReaderLayout)
+    }
+
     func testOpeningTraceKeepsNestedAndRepeatedEventsAndStopsWithTheEditor() throws {
         var tick: UInt64 = 0
         let trace = OpeningLayoutTrace {
@@ -1004,6 +1009,13 @@ final class VaporSceneWindowPassTests: XCTestCase {
         let events = try XCTUnwrap(trace["events"] as? [[String: Any]])
         XCTAssertEqual(events.first?["name"] as? String, "select")
         XCTAssertEqual(events.last?["name"] as? String, "editor")
+        let names = events.compactMap { $0["name"] as? String }
+        // The existing sidebar can narrow without rebuilding its outer body.
+        for part in ["headerBody", "sidebarContent"] {
+            let first = try XCTUnwrap(names.firstIndex(of: part + "Begin"))
+            let last = try XCTUnwrap(names.firstIndex(of: part + "End"))
+            XCTAssertLessThan(first, last)
+        }
         let cpu = events.compactMap { $0["cpuMs"] as? Double }
         XCTAssertEqual(cpu.count, events.count)
         XCTAssertEqual(cpu, cpu.sorted())

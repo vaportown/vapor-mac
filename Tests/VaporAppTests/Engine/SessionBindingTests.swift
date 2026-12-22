@@ -20,11 +20,17 @@ final class SessionBindingTests: XCTestCase {
     @MainActor private final class Host {
         enum Summary { case current, waiting, newerReply, preview, caughtUp }
         var summary = Summary.current
+        var summaryRequests = [[String]]()
+        var summaryVisit = UUID()
+        var leaveDuringSummaryRead = false
         var pendingText = "Signed."
+        var digestText = "Checks passed."
         var replyText = "Uploaded the package."
         var fallback: String?
         var calls = [String]()
         var duringRead: (() -> Void)?
+        var steerTurn: String?
+        var refused = false
         var idle = true
         var failRead = false
         var submitted = false
@@ -42,24 +48,27 @@ final class SessionBindingTests: XCTestCase {
                 if failRead { return Data("{}".utf8) }
                 let target: [String: Any] = ["subject": input, "instance": String(repeating: "1", count: 32),
                                              "generation": String(repeating: "2", count: 32)]
-                return try JSONSerialization.data(withJSONObject: ["target": target, "idle": idle, "prompt_revision": 7])
+                var offer: [String: Any] = ["target": target, "idle": idle, "prompt_revision": 7]
+                offer["steer_turn"] = steerTurn
+                return try JSONSerialization.data(withJSONObject: offer)
             }
             XCTAssertEqual(verb, "send")
             sent = input
             duringSend?()
-            if submitted {
+            if submitted || refused {
                 return try JSONSerialization.data(withJSONObject: ["request_id": try XCTUnwrap(input["request_id"]),
-                                                                   "phase": "submitted"])
+                                                                   "phase": refused ? "refused" : "submitted"])
             }
             throw URLError(.timedOut)
         }
     }
 
     private func row(_ id: String = "book", native: String = "1", account: String = "desk",
-                     attention: TaskAttention? = nil) -> TaskRecord {
+                     attention: TaskAttention? = nil, headline: String = "Reviewed the logs",
+                     state: TaskState = .idle) -> TaskRecord {
         TaskRecord(id: id, prompt: "Audit the build", title: "Release checks", provider: .codex,
                    cwd: "/fixture", project: "demo", rexSession: "shell", accountId: account,
-                   sessionId: "wrapper", pid: 41, state: .idle, headline: "Reviewed the logs",
+                   sessionId: "wrapper", pid: 41, state: state, headline: headline,
                    createdAtSecs: 1, updatedAtSecs: 2, hostId: "studio", attention: attention,
                    facets: ["vapor.native_session": .object(["provider": .string("codex"),
                       "id": .string(native + "1111111-1111-1111-1111-111111111111")])])
@@ -81,13 +90,15 @@ final class SessionBindingTests: XCTestCase {
             "VAPOR_MAC_STATE_PATH": root.appendingPathComponent("state").path
         ], loadCloudToken: { nil }, connectionModeOverride: .local(.defaultLocal), locateRex: { nil },
            sessionInputs: inputs, summaryRead: { batch in
+               host.summaryRequests.append(batch.tasks.map(\.taskID))
+               if host.leaveDuringSummaryRead { host.summaryVisit = UUID() }
                let selection = try XCTUnwrap(batch.tasks.first)
                let last = host.summary == .caughtUp ? 5 : 3
                var response: [String: Any] = [
                    "task_id": selection.taskID, "session_id": "wrapper",
                    "trail_session_id": try XCTUnwrap(selection.trailID), "source": "supplied_digests",
                    "chapter": ["first_turn": 1, "last_turn": last, "title": "Private title", "summary": "Verified the package."],
-                   "latest_turn": ["turn": last, "exchange_id": "e\(last)", "summary": "Checks passed."]
+                   "latest_turn": ["turn": last, "exchange_id": "e\(last)", "summary": host.digestText]
                ]
                if let fallback = host.fallback {
                    response["chapter"] = ["first_turn": 1, "last_turn": 1, "title": "Summary unavailable",
@@ -199,6 +210,64 @@ final class SessionBindingTests: XCTestCase {
                 XCTAssertFalse(ax.contains("**") || ax.contains("press.invalid"))
                 if input.isEmpty { XCTAssertFalse(ax.contains("the proof")) }
             }
+        }
+    }
+
+    // spec[verify summary.reader.recovery] spec[verify session.live.revocation]
+    func testSummaryReviewRereadsOnlyItsSavedTurnAndRejectsAClosedVisit() async throws {
+        try await withPanel { bindings, store, model, host in
+            let task = row()
+            model.select(task.hostIdentity, store: store)
+            store.daemonFeatures = .init(version: "fixture", features: [
+                SessionApprovalMount.feature, SessionInput.feature, "history-session-summaries-v2",
+                "history-reply-excerpt-v1", "history-auto-summaries-v2", "history-chapters-v1"
+            ], host: "studio")
+            let surface = UUID()
+            store.summaries.setVisible([task.hostIdentity], in: surface, reading: true)
+            defer { store.summaries.setVisible([], in: surface) }
+            host.summary = .newerReply
+            store.summaries.update(store: store, force: true)
+            await store.summaries.refresh?.value
+            XCTAssertEqual(try XCTUnwrap(bindings.reader()).summaryGap, 4)
+            let review = try XCTUnwrap(SessionSummaryReview.current(store, model))
+            let original = host.summaryVisit
+            let check = try XCTUnwrap(review.savedSummary(for: task, store: store, model: model) {
+                host.summaryVisit == original
+            })
+            let retry = try XCTUnwrap(check.retry)
+            XCTAssertEqual(host.summaryRequests, [[task.id]])
+            let unchanged = await retry()
+            XCTAssertTrue(unchanged)
+            XCTAssertEqual(review.context(for: task, store: store), .gap(4, reply: 5))
+
+            // Leaving and returning to the same settings page while the
+            // single-session request is in flight must retire its result.
+            host.summary = .caughtUp
+            host.leaveDuringSummaryRead = true
+            let abandoned = await retry()
+            XCTAssertFalse(abandoned)
+            host.leaveDuringSummaryRead = false
+            let retired = await retry()
+            XCTAssertFalse(retired)
+            XCTAssertEqual(host.summaryRequests, Array(repeating: [task.id], count: 3))
+            XCTAssertEqual(review.context(for: task, store: store), .gap(4, reply: 5))
+
+            let reopened = host.summaryVisit
+            let current = try XCTUnwrap(review.savedSummary(for: task, store: store, model: model) {
+                host.summaryVisit == reopened
+            })
+            let read = try XCTUnwrap(current.retry)
+            let sameHead = await read()
+            XCTAssertFalse(sameHead)
+            let updated = try XCTUnwrap(bindings.reader())
+            XCTAssertEqual(updated.latestLabel, "Latest turn 5")
+            XCTAssertNil(updated.summaryGap)
+            XCTAssertNil(SessionSummaryReview.current(store, model))
+            XCTAssertNil(review.savedSummary(for: task, store: store, model: model, while: { true }))
+            let again = await read()
+            XCTAssertFalse(again)
+            XCTAssertEqual(host.summaryRequests, Array(repeating: [task.id], count: 4))
+            XCTAssertTrue(host.calls.isEmpty)
         }
     }
 
@@ -455,6 +524,76 @@ final class SessionBindingTests: XCTestCase {
     }
 
     // spec[verify summary.reader.disclosure] spec[verify summary.reader.recovery]
+    // spec[verify markdown.source.utf8] spec[verify session.live.revocation]
+    func testAnOpenOriginalStaysWithItsTurnAsANewerExcerptComesAndGoes() async throws {
+        try await withPanel { bindings, store, model, host in
+            let task = row(), surface = UUID()
+            host.summary = .waiting
+            host.digestText = "Checked café."
+            host.replyText = host.digestText
+            model.select(task.hostIdentity, store: store)
+            store.summaries.setVisible([task.hostIdentity], in: surface, reading: true)
+            defer { store.summaries.setVisible([], in: surface) }
+            let features = [SessionApprovalMount.feature, SessionInput.feature, "history-session-summaries-v2",
+                            "history-reply-excerpt-v1", "history-chapters-v1", "history-turn-original-v1"]
+            store.daemonFeatures = .init(version: "fixture", features: features, host: "studio")
+            await store.summaries.refresh?.value
+            @MainActor func publish(_ state: Host.Summary) async throws -> VaporScene.Reader {
+                host.summary = state
+                store.summaries.update(store: store, force: true)
+                await store.summaries.refresh?.value
+                return try XCTUnwrap(bindings.reader())
+            }
+            var reads = [String]()
+            bindings.originalActive = { true }
+            bindings.readOriginal = { request, _ in
+                reads.append(String(decoding: try XCTUnwrap(request.identity.last), as: UTF8.self))
+                return try Self.certifiedReply(request, text: "Original proof.")
+            }
+            let first = try XCTUnwrap(bindings.reader())
+            let open = try XCTUnwrap(first.disclosure(at: "response.original"))
+            bindings.original(first, open)
+            await bindings.originalRead?.value
+            let answer = try XCTUnwrap(bindings.reader()?.original(for: open.parent)?.passage)
+            let both = try await publish(.newerReply)
+            XCTAssertTrue(both.disclosure(at: "turn.summary.original")?.passage === answer)
+            let later = try XCTUnwrap(both.disclosure(at: "response.original"))
+            XCTAssertEqual(later.turn, 5)
+            XCTAssertEqual(later.state, .folded)
+            XCTAssertTrue(bindings.permits(answer))
+
+            // A busy excerpt check still returns the unchanged digest.
+            let single = try await publish(.waiting)
+            XCTAssertTrue(single.disclosure(at: "response.original")?.passage === answer)
+            bindings.original(both, later)
+            XCTAssertNil(bindings.originalRead)
+            XCTAssertFalse(bindings.permits(later.parent))
+            XCTAssertEqual(reads, ["e3"])
+
+            // A same-exchange correction can compare equal as a Swift String.
+            host.digestText = "Checked cafe\u{301}."
+            XCTAssertEqual(host.digestText, host.replyText)
+            XCTAssertFalse(host.digestText.utf8.elementsEqual(host.replyText.utf8))
+            let corrected = try await publish(.newerReply)
+            let fresh = try XCTUnwrap(corrected.disclosure(at: "turn.summary.original"))
+            XCTAssertEqual(fresh.state, .folded)
+            XCTAssertFalse(bindings.permits(answer))
+            host.digestText = host.replyText
+            let restored = try await publish(.waiting)
+            bindings.original(first, open)
+            XCTAssertNil(bindings.originalRead)
+            XCTAssertFalse(bindings.permits(answer))
+            let offered = try XCTUnwrap(restored.disclosure(at: "response.original"))
+            XCTAssertTrue(bindings.permits(offered.parent))
+            store.daemonFeatures = .init(version: "fixture", features: features, host: "other")
+            bindings.original(restored, offered)
+            XCTAssertNil(bindings.originalRead)
+            XCTAssertEqual(reads, ["e3"])
+            XCTAssertTrue(host.calls.isEmpty)
+        }
+    }
+
+    // spec[verify summary.reader.disclosure] spec[verify summary.reader.recovery]
     func testOriginalCrossingReaderClockConfirmsBeforeDisclosure() async throws {
         try await withPanel { bindings, store, model, _ in
             let task = row(), surface = UUID()
@@ -669,6 +808,51 @@ final class SessionBindingTests: XCTestCase {
         XCTAssertEqual(try context(), .gap(4, reply: 5))
     }
 
+    // spec[verify session.live.revocation]
+    func testCopyRechecksTheDisplayedTaskBeforeTheNextReaderFrame() async throws {
+        let app = NSApplication.shared
+        let previous = app.activationPolicy()
+        if previous != .prohibited { _ = app.setActivationPolicy(.prohibited) }
+        defer { if previous != .prohibited { _ = app.setActivationPolicy(previous) } }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected a hidden test") }
+        try await withPanel { bindings, store, model, host in
+            let task = row(headline: "Reviewed Cafe\u{301}")
+            store.state.tasks = [task]
+            model.select(task.hostIdentity, store: store)
+            let driver = SessionReaderDriver(store: store, model: model, bindings: bindings)
+            let view = VaporSceneView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+            driver.attach(view)
+            defer { driver.detach() }
+            driver.show(task.hostIdentity) { _ in XCTFail("Copy left the reader") }
+            view.flushFrame()
+
+            @MainActor func check(_ id: String, _ expected: String, change: () -> Void) throws {
+                let slot = try XCTUnwrap(view.slots[id])
+                let ax = try XCTUnwrap(slot.element)
+                let clip = slot.clip.frame
+                XCTAssertNil(slot.node.passage)
+                view.selection.begin(slot, at: CGPoint(x: clip.midX, y: clip.midY), count: 3, shift: false)
+                view.selection.stop()
+                XCTAssertEqual(ax.accessibilitySelectedText(), expected)
+                XCTAssertTrue(view.copySelection { XCTAssertEqual(Array($0.utf8), Array(expected.utf8)) })
+                change()
+                XCTAssertFalse(view.copySelection { _ in XCTFail("Copied text from a retired row") })
+                XCTAssertNil(view.selection.slot)
+                XCTAssertNil(ax.accessibilitySelectedText())
+                XCTAssertEqual(ax.accessibilitySelectedTextRange(), NSRange(location: 0, length: 0))
+            }
+            try check("response", task.headline) { store.state.tasks = [row(headline: "Reviewed Café")] }
+            store.state.tasks = [task]
+            try check("response", task.headline) { store.state.tasks = [row(native: "2", headline: task.headline)] }
+            store.state.tasks = [task]
+            try check("prompt", task.prompt) {
+                model.select("another", store: store)
+                model.select(task.hostIdentity, store: store)
+            }
+            XCTAssertTrue(host.calls.isEmpty)
+        }
+    }
+
     // spec[verify summary.turn.automatic] spec[verify session.live.revocation]
     func testCheckSummariesRequiresAnExplicitPressForTheSameLocalConversationAndKeepsTheDraft() async throws {
         let app = NSApplication.shared
@@ -809,6 +993,176 @@ final class SessionBindingTests: XCTestCase {
             ], host: "studio")
             XCTAssertEqual(bindings.reader()?.latest, task.headline)
             XCTAssertTrue(host.calls.isEmpty)
+        }
+    }
+
+    // spec[verify session.live.steer] spec[verify ui.focus.navigation]
+    func testResizingTheMountedSteerEditorKeepsMarkedTextFocusAndCommittedDraft() async throws {
+        let app = NSApplication.shared
+        let previous = app.activationPolicy()
+        if previous != .prohibited { _ = app.setActivationPolicy(.prohibited) }
+        defer { if previous != .prohibited { _ = app.setActivationPolicy(previous) } }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected a hidden test") }
+        try await withPanel { bindings, store, model, host in
+            let task = row(state: .working)
+            store.state.tasks = [task]
+            host.idle = false
+            host.steerTurn = String(repeating: "a", count: 32)
+            model.select(task.hostIdentity, store: store)
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 560, height: 480),
+                                  styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let view = VaporSceneView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+            window.contentView?.addSubview(view)
+            let driver = SessionReaderDriver(store: store, model: model, bindings: bindings)
+            driver.attach(view)
+            defer {
+                driver.detach()
+                XCTAssertFalse(window.isVisible || window.isKeyWindow)
+                window.close()
+            }
+            var routes = [SessionScenePanel.Route]()
+            driver.show(task.hostIdentity) { routes.append($0) }
+            let until = ContinuousClock.now + .seconds(4)
+            repeat {
+                view.flushFrame()
+                if view.editor != nil { break }
+                await Task.yield()
+            } while routes.isEmpty && ContinuousClock.now < until
+            let input = store.sessionInputs.editor(try XCTUnwrap(store.inputMount(task)))
+            let field = try XCTUnwrap(view.editor?.textView)
+            XCTAssertTrue(window.makeFirstResponder(field))
+            let replacement = NSRange(location: NSNotFound, length: 0)
+            field.insertText("Cover", replacementRange: replacement)
+            view.flushFrame()
+            let steer = try XCTUnwrap(view.slots["composer.steer"]?.element)
+            let queue = try XCTUnwrap(view.slots["composer.send"]?.element)
+            field.setSelectedRange(NSRange(location: 0, length: 0))
+            field.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0), replacementRange: replacement)
+            let marked = field.markedRange()
+            let selection = field.selectedRange()
+            let sizes = [CGSize(width: 299, height: 480), CGSize(width: 320, height: 480),
+                         CGSize(width: 560, height: 480), CGSize(width: 560, height: 223),
+                         CGSize(width: 560, height: 180), CGSize(width: 560, height: 480)]
+            for size in sizes {
+                view.setFrameSize(size)
+                view.flushFrame()
+                XCTAssertEqual(view.scene?.size, size)
+                XCTAssertTrue(routes.isEmpty)
+                XCTAssertTrue(field === view.editor?.textView && window.firstResponder === field)
+                XCTAssertTrue(field.hasMarkedText())
+                XCTAssertEqual(field.markedRange(), marked)
+                XCTAssertEqual(field.selectedRange(), selection)
+                XCTAssertEqual(field.string, "にCover")
+                XCTAssertEqual(input.draft, "Cover")
+                XCTAssertTrue(view.slots["composer.steer"]?.element === steer)
+                XCTAssertTrue(view.slots["composer.send"]?.element === queue)
+                XCTAssertFalse(steer.accessibilityPerformPress())
+                XCTAssertFalse(queue.accessibilityPerformPress())
+            }
+            field.insertText("日本", replacementRange: replacement)
+            field.setSelectedRange(NSRange(location: 0, length: 2))
+            for size in sizes {
+                view.setFrameSize(size)
+                view.flushFrame()
+                XCTAssertTrue(routes.isEmpty)
+                XCTAssertTrue(field === view.editor?.textView && window.firstResponder === field)
+                XCTAssertFalse(field.hasMarkedText())
+                XCTAssertEqual(field.string, "日本Cover")
+                XCTAssertEqual(input.draft, field.string)
+                XCTAssertEqual(field.selectedRange(), NSRange(location: 0, length: 2))
+            }
+            XCTAssertFalse(steer.accessibilityPerformPress())
+            XCTAssertFalse(queue.accessibilityPerformPress())
+            view.setFrameSize(.init(width: 240, height: 180))
+            view.flushFrame()
+            XCTAssertEqual(routes, [.controls])
+            XCTAssertNil(view.editor)
+            XCTAssertEqual(input.draft, "日本Cover")
+            XCTAssertEqual(host.calls, ["read"])
+        }
+    }
+
+    // spec[verify session.live.steer] spec[verify session.live.revocation]
+    func testSteerIsBoundToTheLiveOfferAndNeverFallsBackToQueue() async throws {
+        for outcome in ["submitted", "refused", "unknown", "queue"] {
+            try await withPanel { bindings, store, model, host in
+                let task = row(state: .working)
+                store.state.tasks = [task]
+                model.select(task.hostIdentity, store: store)
+                host.idle = false
+                host.steerTurn = String(repeating: "a", count: 32)
+                host.refused = outcome == "refused"
+                host.submitted = outcome == "submitted" || outcome == "queue"
+                await bindings.refresh()
+                let editor = store.sessionInputs.editor(try XCTUnwrap(store.inputMount(task)))
+                let blank = try XCTUnwrap(bindings.reader())
+                XCTAssertEqual(blank.composer?.steers, true)
+                XCTAssertFalse(bindings.submit(blank, steering: true))
+                let text = "Use the blue cover."
+                XCTAssertTrue(bindings.edit(blank, text: text))
+                let stale = try XCTUnwrap(bindings.reader())
+                host.steerTurn = String(repeating: "b", count: 32)
+                await editor.read { true }
+                XCTAssertFalse(bindings.submit(stale, steering: true))
+                let live = try XCTUnwrap(bindings.reader())
+                XCTAssertEqual(live.composer?.draft, text)
+                XCTAssertEqual(live.composer?.action, "Queue")
+                XCTAssertTrue(bindings.submit(live, steering: outcome != "queue"))
+                XCTAssertFalse(bindings.submit(live))
+                let until = ContinuousClock.now + .seconds(3)
+                while host.sent == nil && ContinuousClock.now < until { await Task.yield() }
+                XCTAssertEqual(host.calls, ["read", "read", "send"])
+                XCTAssertEqual(host.sent?["text"] as? String, text)
+                XCTAssertEqual(host.sent?["timing"] as? String, outcome == "queue" ? "queue" : "steer")
+                XCTAssertEqual(host.sent?["steer_turn"] as? String, outcome == "queue" ? nil : host.steerTurn)
+                if host.submitted {
+                    XCTAssertEqual(editor.draft, "")
+                    XCTAssertEqual(bindings.reader()?.outgoing, text)
+                } else {
+                    XCTAssertEqual(editor.draft, text)
+                    XCTAssertEqual(editor.items.last?.phase, host.refused ? .refused : .unknown)
+                    XCTAssertNil(bindings.reader(), "The full panel owns delivery recovery")
+                }
+            }
+        }
+    }
+
+    // spec[verify session.live.steer]
+    func testLateSteerUsesTheQueueEditorAndCannotOutliveAVisit() async throws {
+        try await withPanel { bindings, store, model, host in
+            let task = row(state: .working)
+            store.state.tasks = [task, row("other")]
+            model.select(task.hostIdentity, store: store)
+            host.idle = false
+            host.steerTurn = "invalid"
+            await bindings.refresh()
+            let editor = store.sessionInputs.editor(try XCTUnwrap(store.inputMount(task)))
+            host.steerTurn = nil
+            var first: VaporScene.Reader?
+            await editor.read(in: .working, wait: { delay in
+                XCTAssertEqual(delay, .seconds(6))
+                guard let reader = bindings.reader() else { return XCTFail("Missing Queue") }
+                XCTAssertTrue(bindings.edit(reader, text: "Keep the heron."))
+                first = bindings.reader()
+                host.steerTurn = String(repeating: "c", count: 32)
+            }) { true }
+            let queue = try XCTUnwrap(first)
+            XCTAssertEqual(queue.composer?.steers, false)
+            XCTAssertFalse(bindings.submit(queue, steering: true))
+            let steer = try XCTUnwrap(bindings.reader())
+            XCTAssertEqual(steer.composer?.epoch, queue.composer?.epoch)
+            XCTAssertEqual(steer.composer?.steers, true)
+            XCTAssertEqual(steer.composer?.draft, "Keep the heron.")
+            XCTAssertTrue(bindings.submit(steer, steering: true))
+            model.select(row("other").hostIdentity, store: store)
+            model.select(task.hostIdentity, store: store)
+            let until = ContinuousClock.now + .seconds(3)
+            while bindings.reader()?.composer?.canSubmit == false && ContinuousClock.now < until { await Task.yield() }
+            XCTAssertFalse(bindings.submit(steer, steering: true))
+            XCTAssertEqual(bindings.reader()?.composer?.canSubmit, true)
+            XCTAssertEqual(host.calls, ["read", "read", "read"])
+            XCTAssertEqual(editor.draft, "Keep the heron.")
         }
     }
 
@@ -1366,8 +1720,13 @@ final class SessionBindingTests: XCTestCase {
             await bindings.refresh()
             XCTAssertEqual(bindings.reader()?.outgoing, sent.outgoing)
             XCTAssertEqual(bindings.reader()?.composer?.draft, "")
+            let target = VaporScene.Target(id: "reader", epoch: sent.epoch, intent: .action("read"), session: sent.id)
+            let reply = VaporScene.Node(id: "outgoing", rect: .zero, clip: .zero, style: .request,
+                                        text: sent.outgoing, role: .text)
+            XCTAssertTrue(bindings.permitsCopy(reply, in: target))
             bindings.detach()
             XCTAssertEqual(bindings.reader()?.outgoing, "")
+            XCTAssertFalse(bindings.permitsCopy(reply, in: target))
             XCTAssertEqual(host.calls, ["read", "send", "read"])
         }
     }

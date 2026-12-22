@@ -23,6 +23,9 @@ extension SnapshotRenderer {
         case "scene-turns-retry.png": required = [("response", 1), ("earlier.status", 1)]
         case "scene-turns.png": required = [("earlier.body.", 3), ("response", 1)]
         case "scene-submitted.png": required = [("outgoing", 1)]
+        case "scene-steer-320.png", "scene-steer-560.png":
+            required = [("response", 1), ("composer.steer", 1), ("composer.send", 1)]
+        case "scene-steered-320.png", "scene-steered-560.png": required = [("response", 1), ("outgoing", 1)]
         case "reply-position.png", "reply-chapter.png", "reply-withdrawn.png": required = [("response", 1)]
         case "reply-start.png": required = [("prompt", 1), ("response", 1)]
         case "reply-brief.png": required = [("prompt", 1), ("chapter.title", 1), ("response", 1)]

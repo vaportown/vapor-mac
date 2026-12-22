@@ -303,6 +303,9 @@ bunx --package "$vlint_package" vlint walk review-session-input
 # Keep activation prohibited. Review the full address for the printer’s proof,
 # withdraw the link, and confirm it closes. Check the two-line draft, loss of
 # access, and one fresh reply. Compare the review card at 1,210 and 390 points.
+# At 320 and 560 points, check that a replaced turn leaves Steer now and Queue
+# beside the same draft. Compare the outgoing instruction after one accepted
+# press with the summary above it. The synthetic host rejects an old turn.
 # Display timing needs the dedicated Mac display runner. This walk only checks frames.
 
 # For mac-turn-image, use full Xcode on macOS. Check the offscreen review, cancellation and lost access at 320 and 480 points. Verify the first-page and first-frame disclosures at 320 points. Check the smaller preview requires fresh approval after exceeding 256 KiB. This replay runs without a phone or sign-in.
@@ -328,6 +331,8 @@ The Logins Settings checkpoint (`35-main-settings-accounts.png`) shows **Claim r
 
 <!-- claim[reset.recovery] -->
 The offscreen sign-in replay uses the same warning as Vapor for Mac. Inspect **Open Sign-In** and **Retry** in the Home panel. The replay draws both buttons without signing in or requesting a reset.
+
+Run `vlint walk system-settings-recovery` offscreen with Xcode on macOS. In `session-summary-cutoff.png`, check that the 320-point review shows the result of one saved summary lookup above Settings on this Mac. Check that Refresh settings and Open new prompt remain visible. Run `bash scripts/check-apple.sh debug VaporAppTests.SessionBindingTests` for a late result, a closed review and a successful retry.
 
 Use the pinned `vlint walk system-settings-recovery onboarding-first-run` offscreen with Xcode on macOS. The synthetic host has limited Claude capacity. Check the untouched consent screen, the 320-point local OpenCode selection and all three backups in order. The replay must make no change to summary settings. The automatic summary tests also withdraw access offline and reject a stale decision after a host change.
 

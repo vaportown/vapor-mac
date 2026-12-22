@@ -91,7 +91,8 @@ struct SessionReaderSlots: ViewModifier {
     }
 
     func cardVisit(in slots: VaporSessionSlotProjection) -> CardVisit? {
-        guard slots.node(.sessionDetailBodyCards, task: task) != .defaultSlot ||
+        guard slots.node(.sessionDetailAttentionCard, task: task) != .defaultSlot ||
+            slots.node(.sessionDetailBodyCards, task: task) != .defaultSlot ||
             slots.node(.sessionDetailFooter, task: task) != .defaultSlot, current else { return nil }
         return CardVisit(visit: visit, controls: slots.controlIdentity(for: task))
     }
@@ -163,11 +164,13 @@ struct SessionReaderSlots: ViewModifier {
         }
 
         private var document: some View {
-            // Observe both offers here, outside the hosted scroll document.
+            // Observe all offers here, outside the hosted scroll document.
+            let attention = reader.slot(.sessionDetailAttentionCard, in: slots, fold: fold)
             let cards = reader.slot(.sessionDetailBodyCards, in: slots, fold: fold)
             let footer = reader.slot(.sessionDetailFooter, in: slots, fold: fold)
             return VaporSmoothScrollView(wheelTargetsViewport: true) {
                 VStack(alignment: .leading, spacing: 8) {
+                    if let attention { attention }
                     if let cards { cards }
                     if let footer { footer }
                 }

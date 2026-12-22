@@ -281,6 +281,40 @@ class ReportTests(unittest.TestCase):
         trace.update(gridNarrowedMs=.5, offerReadMs=3)
         self.assertIn("| Suite 1 | 0.50 | 1.00 | 5.00 | 6.00 | 3.00 | 10.00 |", report([sample]))
 
+    def test_opening_builders_charge_nested_work_once_and_stop_at_mount(self):
+        sample = self.with_grid_document()
+        legacy = copy.deepcopy(sample)
+        times = ["select", "hostLayoutBegin", "sidebarBodyBegin", "sidebarContentBegin", "sidebarContentEnd",
+                 "headerBodyBegin", "headerBodyEnd", "sidebarBodyEnd", "headerBodyBegin", "headerBodyEnd",
+                 "mount", "headerBodyBegin", "headerBodyEnd", "hostLayoutEnd", "editor"]
+        trace = dict(version=1, dropped=0, events=[dict(name=s, cpuMs=i / 10) for i, s in enumerate(times)])
+        sample["sceneWindow"]["layoutTrace"] = trace
+        self.assertIn("| Suite 1 | 0.90 | 0.20 | 0.40 | 0.30 |", report([sample]))
+        old = copy.deepcopy(trace)
+        old["events"] = [e for e in old["events"] if not e["name"].startswith(("headerBody", "sidebar"))]
+        legacy["sceneWindow"]["layoutTrace"] = old
+        self.assertNotIn("Window builders", report([legacy]))
+        self.assertIn("| Suite 2 | n/a | n/a | n/a | n/a |", report([sample, legacy]))
+
+    def test_opening_builders_omit_untrustworthy_intervals(self):
+        sample = self.with_grid_document()
+        names = ["select", "hostLayoutBegin", "headerBodyBegin", "headerBodyEnd",
+                 "sidebarContentBegin", "sidebarContentEnd", "mount", "editor"]
+        for key, value in (("dropped", 1), ("version", 2), ("name", "sidebarBodyEnd"),
+                           ("cpuMs", -1), ("cpuMs", float("inf")), ("cpuMs", True), ("cpuMs", 0)):
+            events = [dict(name=s, cpuMs=i / 10) for i, s in enumerate(names)]
+            trace = dict(version=1, dropped=0, events=events)
+            if key in trace:
+                trace[key] = value
+            else:
+                events[3][key] = value
+            sample["sceneWindow"]["layoutTrace"] = trace
+            with self.subTest(key=key, value=value):
+                self.assertNotIn("Window builders", report([sample]))
+        events = [dict(name=s, cpuMs=i * 100) for i, s in enumerate(names)]
+        sample["sceneWindow"]["layoutTrace"] = dict(version=1, dropped=0, events=events)
+        self.assertNotIn("Window builders", report([sample]))
+
     def test_window_opening_rejects_incomplete_or_out_of_order_receipts(self):
         sample = self.with_scenes()
         trace = dict(mountedMs=1, frameAppliedMs=5, responseAppliedMs=6, offerReadMs=8, editorInstalledMs=10)

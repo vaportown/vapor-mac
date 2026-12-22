@@ -15,6 +15,11 @@ extension SnapshotRenderer {
         let task: TaskRecord
         var selected: String { task.hostIdentity }
         var reads: Int { host.reads }
+        var attempts: Int { host.attempts }
+        var steerTurn: String? {
+            get { host.steerTurn }
+            set { host.steerTurn = newValue }
+        }
         var submissions: [String] { host.submissions }
         var latest: String { host.latest }
         var emptyReads: Int { host.emptyReads }
@@ -31,7 +36,7 @@ extension SnapshotRenderer {
         private let domain = "town.vapor.scene." + UUID().uuidString
         private let defaults: UserDefaults
 
-        init(count: Int = 100, includeReplyExcerpts: Bool = false) throws {
+        init(count: Int = 100, includeReplyExcerpts: Bool = false, steerTurn: String? = nil) throws {
             self.includeReplyExcerpts = includeReplyExcerpts
             guard (1...1_000).contains(count), let defaults = UserDefaults(suiteName: domain) else {
                 throw URLError(.badURL)
@@ -48,9 +53,10 @@ extension SnapshotRenderer {
             config.timeoutIntervalForResource = 2
             session = URLSession(configuration: config)
             let now = UInt64(Date().timeIntervalSince1970)
-            let rows = Self.rows(count: count, now: now)
+            let rows = Self.rows(count: count, now: now, working: steerTurn != nil)
             task = rows[0]
             let press = PressHost(created: task.createdAtSecs)
+            press.steerTurn = steerTurn
             host = press
             store = PoolStore(session: session, environment: [
                 "VAPOR_DAEMON_URL": "http://127.0.0.1:1", "VAPOR_BROWSER_URL": "http://127.0.0.1:1",
@@ -194,11 +200,11 @@ extension SnapshotRenderer {
             try? FileManager.default.removeItem(at: root)
         }
 
-        private static func rows(count: Int, now: UInt64) -> [TaskRecord] {
+        private static func rows(count: Int, now: UInt64, working: Bool) -> [TaskRecord] {
             let press = TaskRecord(
                 id: "press-proof", prompt: "Can we send the field guide to print today, or does the cover still need work?",
                 title: "Review the field guide proof", provider: .codex, cwd: "/fixture/fern-press", project: "fern-press",
-                rexSession: "proof", accountId: "codex:studio", sessionId: "wrapper", pid: 41, state: .idle,
+                rexSession: "proof", accountId: "codex:studio", sessionId: "wrapper", pid: 41, state: working ? .working : .idle,
                 headline: "The cover needs another 2 mm of bleed.", createdAtSecs: now - 720, updatedAtSecs: now - 4,
                 hostId: "studio", model: "gpt-5.2-codex",
                 facets: ["vapor.native_session": .object(["provider": .string("codex"),
@@ -292,6 +298,8 @@ private final class PressHost {
     var excerpt: String?
     var emptyReads = 0
     var reads = 0
+    var attempts = 0
+    var steerTurn: String?
     var available = false
     var failRead = false
     var submissions = [String]()
@@ -366,16 +374,21 @@ private final class PressHost {
             reads += 1
             if failRead { return Data("{}".utf8) }
             let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(target))
-            return try JSONSerialization.data(withJSONObject: ["target": encoded, "idle": true, "prompt_revision": 7])
+            var offer: [String: Any] = ["target": encoded, "idle": steerTurn == nil, "prompt_revision": 7]
+            offer["steer_turn"] = steerTurn
+            return try JSONSerialization.data(withJSONObject: offer)
         }
         struct Submission: Decodable {
             let target: SessionInput.Target
             let request_id, text, timing: String
+            let steer_turn: String?
             let prompt_revision: UInt64
         }
         guard args == ["sessions", "input", "send", "--stdin"] else { throw URLError(.badServerResponse) }
+        attempts += 1
         let request = try decoder.decode(Submission.self, from: body)
-        guard request.target == target, request.prompt_revision == 7, request.timing == "reply",
+        guard request.target == target, request.prompt_revision == 7,
+              request.timing == (steerTurn == nil ? "reply" : "steer"), request.steer_turn == steerTurn,
               !request.text.isEmpty, !request.request_id.isEmpty, requests.insert(request.request_id).inserted else {
             throw URLError(.badServerResponse)
         }

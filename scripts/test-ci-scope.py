@@ -1399,7 +1399,9 @@ class CIScopeTests(unittest.TestCase):
         # Run image replacements separately to leave room for new journeys in
         # the shared JSON scan. Wording edits must reopen the review only.
         images = {name for name, edit in cases.items() if edit["pointer"].endswith("/image")}
-        self.assertEqual(len(images), 74)
+        self.assertEqual(len(images), 78)
+        for width in (320, 560):
+            self.assertTrue({f"replay.scene-steer-{width}", f"replay.scene-steered-{width}"} <= images)
         self.assertIn("replay.session-behind", images)
         self.assertTrue({"replay.scene-turns", "replay.scene-turns-retry"} <= images)
         self.assertTrue({"replay.scene-original", "replay.scene-original-retry"} <= images)

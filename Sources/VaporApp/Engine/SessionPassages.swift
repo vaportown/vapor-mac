@@ -142,6 +142,11 @@ final class SessionPassages {
               prior.hostID.utf8.elementsEqual(next.hostID.utf8) else { clear(); return }
         if let title, !title.matches(Source.title(next), owner: title.owner) { self.title = nil }
         if let chapter, !chapter.matches(Source.chapter(next), owner: chapter.owner) { self.chapter = nil }
+        // A later reply moves the same digest between the last two positions.
+        // Keep its Original only if the exchange and bytes still match below.
+        if prior.hasDigest, next.hasDigest, (prior.replyTurn == nil) != (next.replyTurn == nil) {
+            swap(&completed, &response)
+        }
         if let completed, !completed.matches(Source.completed(next), owner: completed.owner) { self.completed = nil }
         if let response, !response.matches(Source.response(next), owner: response.owner) { self.response = nil }
         originals.keep(completed?.passage, response?.passage)

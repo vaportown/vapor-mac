@@ -38,6 +38,8 @@ After 12 warmup callbacks the runner records 24 idle intervals just before selec
 
 **Sessions window** clicks a card, waits for the reply editor, inserts three pieces of text and receives a synthetic update. It sends nothing. Compare the time until the editor mounts, Send becomes available and the new text reaches the reader. Then check the first move in each direction during 12 down and 12 back. **Clip lag** counts moves whose next callback saw a section still awaiting its viewport update. Each pass needs its own 120 Hz idle cadence for an estimate. An unscored run still shows delays. A callback cannot confirm when a frame reached the display.
 
+The **Window builders** table uses the main thread's CPU clock between the first window layout start and reader mount. It counts time inside the session header body, sidebar body and sidebar geometry closure. Repeated evaluations add up. When builders nest, only the innermost gets the time. Other includes any later SwiftUI sizing or placement in this interval. The host and grid tables can include the same work. Older runs and traces with dropped events or missing pairs have no breakdown.
+
 ### Read the Sessions window drawable outcomes
 
 The Sessions grid and reader use the retained frame loop on every Mac. The visible display test opts these two surfaces into the Metal text pass. For a separate run on a dedicated test Mac, launch Vapor with `VAPOR_METAL_SCENE=1`. Without that setting, the app keeps its native text layers. Formatted paragraphs keep their native link and selection layout in either mode. The menu uses one display link for both lists.

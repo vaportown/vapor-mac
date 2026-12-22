@@ -221,8 +221,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             onQuit: onQuit
         )
         let hosting = NSHostingView(rootView: root)
-        hosting.wantsLayer = true
-        hosting.layerContentsRedrawPolicy = .onSetNeedsDisplay
+        Self.configureContent(hosting)
         window.contentView = hosting
         window.setContentSize(size)
         window.contentMinSize = MainWindowMetrics.minimumSize
@@ -234,6 +233,14 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             window.center()
         }
         return window
+    }
+
+    static func configureContent<Content: View>(_ hosting: NSHostingView<Content>) {
+        // The window owns the restored frame and minimum size. The workspace
+        // fills it, so avoid asking for minimum, ideal and maximum layouts.
+        hosting.sizingOptions = []
+        hosting.wantsLayer = true
+        hosting.layerContentsRedrawPolicy = .onSetNeedsDisplay
     }
 
     // spec[impl ui.surfaces.shared]

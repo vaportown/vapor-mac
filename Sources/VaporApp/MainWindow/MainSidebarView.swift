@@ -30,16 +30,23 @@ struct MainSidebarView: View {
     private var writing: Bool { showsComposer && model.promptLayout != .grid }
 
     var body: some View {
-        VStack(spacing: 0) {
+        let observe = model.observeReaderLayout
+        observe?("sidebarBodyBegin")
+        defer { observe?("sidebarBodyEnd") }
+        return VStack(spacing: 0) {
             titleStrip
             if showsComposer, let notice = store.notice {
                 MainNoticeBar(notice: notice) { store.dismissNotice() }
             }
             GeometryReader { geometry in
-                let _ = model.observeReaderLayout?("sidebarGeometry")
+                // Geometry can change without reevaluating the outer body.
+                let trace = model.observeReaderLayout
+                trace?("sidebarGeometry")
+                trace?("sidebarContentBegin")
+                defer { trace?("sidebarContentEnd") }
                 let height = geometry.size.height
                 let lower = historyHeight(in: height)
-                VStack(spacing: 0) {
+                return VStack(spacing: 0) {
                     if showsComposer && (!model.showsArchive || model.pane == .newSession) {
                         DispatchBar(store: store, overlayCoordinator: overlayCoordinator, style: .field,
                                     expanded: writing, showingHistory: history, toggleHistory: toggleHistory,

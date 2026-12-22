@@ -530,9 +530,15 @@ final class VaporSceneViewTests: XCTestCase {
 
     // spec[verify ui.action.check-before-repeat]
     func testReplyButtonCannotSendThePreviousDraftDuringOrAfterComposition() throws {
+        try checkComposition(.send)
+        try checkComposition(.action("steer"))
+    }
+
+    // spec[verify session.live.steer]
+    private func checkComposition(_ intent: VaporScene.Intent) throws {
         try render { view, window in
             let edit = VaporScene.Target(id: "input", epoch: 7, intent: .edit, session: "book")
-            let send = VaporScene.Target(id: "send", epoch: 7, intent: .send, edit: 1, session: "book")
+            let send = VaporScene.Target(id: "send", epoch: 7, intent: intent, edit: 1, session: "book")
             var field = VaporScene.Node(id: edit.id, rect: CGRect(x: 24, y: 55, width: 350, height: 90),
                                         clip: bounds, style: .editor, text: "Old", role: .editor,
                                         label: "Reply", target: edit)
@@ -808,7 +814,7 @@ final class VaporSceneViewTests: XCTestCase {
             XCTAssertTrue(events.isEmpty)
             let partial = try XCTUnwrap(view.selection.value)
             XCTAssertFalse(partial.isEmpty)
-            view.permitsCopy = { $0 === passage }
+            view.permitsCopy = { node, _ in node.passage === passage }
             XCTAssertTrue(view.copySelection { XCTAssertEqual($0, partial) })
             view.selectAll(nil)
             XCTAssertEqual(view.selection.value, text)
@@ -820,7 +826,7 @@ final class VaporSceneViewTests: XCTestCase {
             events.removeAll()
             view.selectAll(nil)
             XCTAssertEqual(view.selection.value, text)
-            view.permitsCopy = { _ in false }
+            view.permitsCopy = { _, _ in false }
             XCTAssertFalse(view.copySelection { _ in XCTFail("Private text left the retired visit") })
             XCTAssertNil(view.selection.value)
 
@@ -841,6 +847,54 @@ final class VaporSceneViewTests: XCTestCase {
             XCTAssertFalse(replacement.element === element)
             XCTAssertEqual(replacement.node.link?.address, "https://press.invalid/next")
             XCTAssertEqual(view.scene?.focus, nil)
+        }
+    }
+
+    func testOpeningRequestSharesOnlyItsExactMeasuredLinesUntilPaint() throws {
+        try render { view, _ in
+            let engine = VaporScene.Engine()
+            engine.resize(bounds.size, surface: .reader)
+            let request = "Check the cafe\u{301} proof before printing."
+            engine.show(.init(id: "press", epoch: 1, title: "Proof", launchPrompt: request))
+            let frame = try view.readerFrame(engine)
+            let prompt = try XCTUnwrap(frame.nodes.first { $0.id == "prompt" })
+            let layout = try XCTUnwrap(view.prepared(prompt))
+            XCTAssertEqual(layout.height, prompt.rect.height)
+            var changed = prompt
+            changed.text = "Check the café proof before printing."
+            XCTAssertEqual(changed.text, prompt.text)
+            XCTAssertNil(view.prepared(changed))
+            changed = prompt
+            changed.rect.size.width += 1
+            XCTAssertNil(view.prepared(changed))
+            changed = prompt
+            changed.style = .body
+            XCTAssertNil(view.prepared(changed))
+            changed = prompt
+            changed.maxLines = 1
+            XCTAssertNil(view.prepared(changed))
+            changed = prompt
+            changed.passage = .init(revision: 1, text: request, runs: [])
+            XCTAssertNil(view.prepared(changed))
+            view.apply(frame)
+            XCTAssertNil(view.prepared(prompt))
+            XCTAssertEqual(view.slots["prompt"]?.node.text, request)
+            _ = view.measure(request, style: .request, width: prompt.rect.width)
+            XCTAssertNotNil(view.prepared(prompt))
+            view.apply(frame)
+            XCTAssertNil(view.prepared(prompt))
+            _ = view.measure(request, style: .request, width: prompt.rect.width)
+            view.viewDidChangeBackingProperties()
+            XCTAssertNil(view.prepared(prompt))
+            _ = view.measure(request, style: .request, width: prompt.rect.width)
+            view.viewDidChangeEffectiveAppearance()
+            XCTAssertNil(view.prepared(prompt))
+            _ = view.measure(request, style: .request, width: prompt.rect.width)
+            view.palette = .init()
+            XCTAssertNil(view.prepared(prompt))
+            _ = view.measure(request, style: .request, width: prompt.rect.width)
+            view.reset()
+            XCTAssertNil(view.prepared(prompt))
         }
     }
 
@@ -1127,11 +1181,13 @@ final class VaporSceneViewTests: XCTestCase {
             XCTAssertTrue(view.selection.value?.hasPrefix("Check the quote.\nTotal: €100 👩‍💻") == true)
             view.selectAll(nil)
             var written = ""
-            XCTAssertTrue(view.selection.copy { written = $0 })
+            view.permitsCopy = { _, target in target == address }
+            XCTAssertTrue(view.copySelection { written = $0 })
             XCTAssertEqual(Array(written.utf8), Array(response.text.utf8))
             response.rect.origin.y -= 9
             view.apply(frame(2, [panel, response], changed: [response.id]))
             XCTAssertEqual(view.selection.value, response.text)
+            XCTAssertTrue(view.copySelection { XCTAssertEqual(Array($0.utf8), Array(response.text.utf8)) })
             XCTAssertEqual(view.textLayouts, 0)
             response.text = response.text.precomposedStringWithCanonicalMapping
             view.apply(frame(3, [panel, response], changed: [response.id]))
@@ -1500,6 +1556,55 @@ final class VaporSceneViewTests: XCTestCase {
             XCTAssertFalse(view.frameRequested)
             view.setFrameSize(.init(width: 300, height: 40))
             XCTAssertTrue(view.frameRequested)
+        }
+    }
+
+    func testRateFitsTheDisplayAndLeavesUnknownRatesToTheSystem() {
+        for hz in [nil, -1, 0, 24, 59, 60, 90, 120, 144, 240] as [Int?] {
+            let rates = VaporSceneView.frameRates(maximum: hz)
+            guard let hz, hz > 0 else {
+                XCTAssertEqual(rates, .default)
+                continue
+            }
+            XCTAssertEqual(rates.minimum, Float(min(hz, 60)))
+            XCTAssertEqual(rates.maximum, Float(min(hz, 120)))
+            XCTAssertEqual(rates.preferred, rates.maximum)
+        }
+    }
+
+    func testChangingDisplaysPreservesQueuedWorkAndLeavesAnIdleLinkAsleep() throws {
+        try render { view, window in
+            var frames = 0
+            view.onFrame = { frames += 1 }
+            view.requestFrame()
+            let clock = try XCTUnwrap(view.clock)
+            let expected = VaporSceneView.frameRates(maximum: window.screen?.maximumFramesPerSecond)
+            let other = VaporSceneView.frameRates(maximum: expected.maximum == 60 ? 120 : 60)
+            let center = NotificationCenter.default
+            clock.preferredFrameRateRange = other
+            center.post(name: NSWindow.didChangeScreenNotification, object: window)
+            XCTAssertTrue(clock === view.clock)
+            XCTAssertEqual(clock.preferredFrameRateRange, expected)
+            XCTAssertFalse(clock.isPaused)
+            XCTAssertTrue(view.frameRequested)
+            XCTAssertEqual(frames, 0)
+            view.flushFrame()
+            XCTAssertEqual(frames, 1)
+            clock.preferredFrameRateRange = other
+            center.post(name: NSApplication.didChangeScreenParametersNotification, object: NSApplication.shared)
+            XCTAssertEqual(clock.preferredFrameRateRange, expected)
+            XCTAssertTrue(clock.isPaused)
+            XCTAssertFalse(view.frameRequested)
+            view.reset()
+            center.post(name: NSWindow.didChangeScreenNotification, object: window)
+            XCTAssertNil(view.clock)
+            XCTAssertFalse(view.frameRequested)
+            view.requestFrame()
+            let replacement = try XCTUnwrap(view.clock)
+            XCTAssertFalse(clock === replacement)
+            XCTAssertEqual(replacement.preferredFrameRateRange, expected)
+            view.flushFrame()
+            XCTAssertEqual(frames, 2)
         }
     }
 

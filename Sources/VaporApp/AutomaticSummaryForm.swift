@@ -61,12 +61,51 @@ enum SessionSummaryContext: Equatable {
     }
 }
 
+/// Keep the lookup separate from the controls that can change the policy.
+/// A new result replaces this view. Only an unchanged row needs a receipt.
+private struct SavedSessionSummary: View {
+    let check: SessionSummaryCache.ReaderCheck
+    @State private var read: Task<Void, Never>?
+    @State private var message: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button("Check for a saved summary") {
+                guard read == nil, let retry = check.retry else { return }
+                message = nil
+                read = Task {
+                    let confirmed = await retry()
+                    guard !Task.isCancelled else { return }
+                    message = confirmed ? "No newer summary found." : "Couldn’t confirm a saved summary. Try again."
+                    read = nil
+                }
+            }
+            .disabled(read != nil || check.checkingSummary || check.retry == nil)
+            .accessibilityIdentifier("vapor.summaries.session.check")
+            if read != nil || check.checkingSummary {
+                Text("Checking this session…")
+            } else if let message {
+                Text(verbatim: message)
+                    .accessibilityIdentifier("vapor.summaries.session.result")
+            }
+        }
+        .onChange(of: check.checkingSummary) { _, checking in
+            if checking && read == nil { message = nil }
+        }
+        .onDisappear {
+            read?.cancel()
+            read = nil
+        }
+    }
+}
+
 /// The same host-bound decision is shown in setup, Settings, and the session
 /// reader. The preview is local sample text. Only the named button can enroll.
 // spec[impl summary.turn.automatic] spec[impl helper.vendor-setting]
 struct AutomaticSummaryForm: View {
     var sessionProvider: ProviderKind?
     var sessionContext: SessionSummaryContext?
+    private let sessionCheck: SessionSummaryCache.ReaderCheck?
     let run: AutomaticSummaries.Run
     let openPrompt: (@MainActor () -> Void)?
     let advance: (() -> Void)?
@@ -76,12 +115,14 @@ struct AutomaticSummaryForm: View {
     @State private var custom = false
 
     init(sessionProvider: ProviderKind? = nil, sessionContext: SessionSummaryContext? = nil,
+         sessionCheck: SessionSummaryCache.ReaderCheck? = nil,
          host: String? = nil, catalog: Bool = false,
          openPrompt: (@MainActor () -> Void)? = nil,
          advance: (() -> Void)? = nil, openLogins: @escaping () -> Void = {},
          run: @escaping AutomaticSummaries.Run) {
         self.sessionProvider = sessionProvider
         self.sessionContext = sessionContext
+        self.sessionCheck = sessionCheck
         self.openPrompt = openPrompt
         self.advance = advance
         self.openLogins = openLogins
@@ -95,6 +136,9 @@ struct AutomaticSummaryForm: View {
                 Text(verbatim: sessionContext.text)
                     .foregroundStyle(VaporTheme.ink)
                     .accessibilityIdentifier("vapor.summaries.session.context")
+                if let sessionCheck, !editing {
+                    SavedSessionSummary(check: sessionCheck).id(sessionCheck.visit)
+                }
                 Text("Settings on this Mac")
                     .font(VaporFont.bold(13)).foregroundStyle(VaporTheme.ink)
                     .accessibilityAddTraits(.isHeader)
@@ -201,7 +245,10 @@ struct AutomaticSummaryForm: View {
         Button("Turn off summaries") { commit(enabled: false) }
             .disabled(model.busy)
             .accessibilityIdentifier("vapor.summaries.stop")
-        Button("Refresh") { Task { await refresh() } }.disabled(model.busy || model.checkingModels)
+        Button(sessionCheck == nil ? "Refresh" : "Refresh settings") {
+            Task { await refresh() }
+        }
+        .disabled(model.busy || model.checkingModels)
     }
 
     @ViewBuilder private func editor(_ policy: AutomaticSummaries.Policy) -> some View {

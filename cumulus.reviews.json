@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-22",
-    "evidence": "I checked read-session-chapters against the real 320-point hidden reader and its ordered filenames. The earlier compact result shows the gap at turn 4 and withholds both signatures. Retrying once must fetch one compact summary and one history page, show the correction for that same exchange, and withhold the stale wording. Restoring the preview removes the correction. SessionSummaryCacheTests still checks every capture for unique bytes, dimensions and order. The prior run rejected a repeated signature at confirmed. The pinned map and replay checks passed, rejecting a malformed version. I also checked the five live-card steps and the separate iPhone typing and withdrawal checks. Full hidden captures require the Apple runner.",
-    "fingerprint": "aa55f38bf25038a9c14d7e4db166ba27a3800d40b64666b3fd36e4534d0631ca"
+    "evidence": "I checked the hidden Mac paths for approved attention cards, the saved summary lookup and active Codex steering. The 320-point settings replay checks one explicit lookup, its unchanged result, the settings refresh and Open new prompt. A separate cache test blocks a late result after closing the review, accepts a saved fifth turn on the next visit and sends no input. The four new conversation frames check Queue and Steer now in two widths and the submitted reply in both. Synthetic editor tests keep marked text and focus through resize and reject a changed turn. The replay requires offscreen Xcode and Metal for the full window captures.",
+    "fingerprint": "c5684e0f215f878c59929a67e91026ac3e5d2f92a2a200b54d4c500753a00acd"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -116,8 +116,8 @@
   "review.scope": {
     "assessment": "supported",
     "date": "2026-12-22",
-    "evidence": "I checked the two new read-session-chapters mutations with Cumulus 0.16.0, the version pinned in CI. Replacing the older-page image with the confirmed one reopens and breaks journeys.replay. Editing just the retry instruction reopens it without breaking it. The shared runner passed 635 cases, including edits to the review commands and minimum version. I moved these two image and wording checks into the separate probe runner after reproducing the shared JSON limit. The fixture guard requires all 74 image substitutions and five wording changes. The CI claim, coverage and Required commands are unchanged.",
-    "fingerprint": "09c966ff90a0eeb0ece1eb63825ba78ba34a4379aca60f82b45df416a43fc528"
+    "evidence": "I compared the pinned journey map with all 21 ordered captures for edit-live-conversation. Four mutations replace the steering images at steps 18 through 21. Substituting scene-submitted.png at either width breaks the image rule. Changes to action or expected text must reopen review. The image guard now requires 78 substitutions. The five wording checks still include the saved summary lookup and the chapter recovery case. I ran 635 shared cases, 83 journey checks and 27 document checks with the pinned Cumulus 0.16.0. The Debug replay also rejects a second local binding and accepts legal shadowing.",
+    "fingerprint": "54d9e8107b53080efe33893a6eccf14335a5b545acdf103bbdc7dfc314e1304a"
   },
   "rex.requirements": {
     "assessment": "supported",

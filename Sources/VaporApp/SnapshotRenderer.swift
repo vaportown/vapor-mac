@@ -566,8 +566,13 @@ enum SnapshotRenderer {
         let models = ["history", "auto-summaries", "models"]
         var calls: [[String]] = []
         var opened = 0
+        var savedReads = 0
+        let check = SessionSummaryCache.ReaderCheck(revision: 0, eligible: true, retry: {
+            savedReads += 1
+            return true
+        })
         let form = AutomaticSummaryForm(sessionProvider: .codex, sessionContext: .gap(4, reply: 5),
-                                        host: "studio", catalog: true, openPrompt: { opened += 1 }) { arguments in
+                                        sessionCheck: check, host: "studio", catalog: true, openPrompt: { opened += 1 }) { arguments in
             calls.append(arguments)
             if arguments == models {
                 return Data(#"{"host_id":"studio","availability":"ready","models":[{"model":"claude-sonnet-4-6","efforts":["low"]}]}"#.utf8)
@@ -593,14 +598,23 @@ enum SnapshotRenderer {
             _ = try element(in: host, id: "vapor.summaries.session.cutoff",
                             text: "If the first turn started at that second or earlier, later replies won’t get summaries. Start a new conversation to use these settings.")
             _ = try element(in: host, id: "vapor.settings.summaries.fuel")
-            _ = try element(in: host, text: "Refresh", enabled: true)
+            _ = try element(in: host, text: "Refresh settings", enabled: true)
+            let saved = try element(in: host, id: "vapor.summaries.session.check",
+                                    text: "Check for a saved summary", enabled: true)
+            guard savedReads == 0, saved.accessibilityPerformPress?() == true else {
+                throw failure("The session lookup needs one explicit press.")
+            }
+            _ = try element(in: host, id: "vapor.summaries.session.result", text: "No newer summary found.")
+            _ = try element(in: host, text: "Refresh settings", enabled: true)
             try rejectChapterText(["Wait one second", "Checking available models", "Change limits"], in: host)
             let prompt = try element(in: host, id: "vapor.summaries.session.prompt", text: "Open new prompt", enabled: true)
             guard opened == 0, prompt.accessibilityPerformPress?() == true, opened == 1 else {
                 throw failure("Expected one explicit request to open the prompt.")
             }
         }
-        guard calls == [status, models] else { throw failure("Expected only a policy and model check.") }
+        guard calls == [status, models], savedReads == 1 else {
+            throw failure("Expected one summary read, one policy check and one model check.")
+        }
     }
 
     // spec[verify helper.vendor-setting] spec[verify helper.no-step-up]
@@ -695,7 +709,7 @@ enum SnapshotRenderer {
                 onQuit: {}
             )
         )
-        hosting.wantsLayer = true
+        MainWindowController.configureContent(hosting)
         window.contentView = hosting
         window.setContentSize(size)
         MainWindowController.measureChrome(window, into: model)

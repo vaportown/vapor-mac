@@ -1,0 +1,1 @@
+- Keep reading the summary while you choose Steer now for the running turn or press Return to queue a reply for the next one. The reply field preserves text in progress when the window narrows.

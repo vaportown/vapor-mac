@@ -364,6 +364,7 @@ struct AutomaticSummarySettings: View {
     /// Check the original conversation again before each host operation.
     var reviewingSession: (@MainActor () -> Bool)?
     var sessionContext: SessionSummaryContext?
+    var sessionCheck: SessionSummaryCache.ReaderCheck?
     var openPrompt: (@MainActor () -> Void)?
 
     /// Remount on a reconnect, even if the host has the same name. The local
@@ -406,7 +407,7 @@ struct AutomaticSummarySettings: View {
                 .id(connection)
             } else if supported {
                 AutomaticSummaryForm(sessionProvider: sessionProvider, sessionContext: sessionContext,
-                                     host: connection.name, catalog: catalog,
+                                     sessionCheck: sessionCheck, host: connection.name, catalog: catalog,
                                      openPrompt: catalog ? openPrompt : nil,
                                      advance: advance, openLogins: logins) { arguments in
                     try await call(arguments, on: connection)
