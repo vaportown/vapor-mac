@@ -18,7 +18,24 @@ from unittest import mock
 report = runpy.run_path(str(Path(__file__).with_name("scroll-report.py")))["report"]
 
 
+def manifest_timeout():
+    # SwiftPM recompiles Package.swift when the measurement flag changes.
+    # Allow for a saturated local build host without changing CI or frame budgets.
+    if not os.environ.get("CI") and os.getloadavg()[0] > 2 * (os.cpu_count() or 1):
+        return 240
+    return 60
+
+
 class DisplayBuildTests(unittest.TestCase):
+    def test_busy_build_host_only_extends_local_manifest_compilation(self):
+        with mock.patch("os.cpu_count", return_value=8), mock.patch.dict(os.environ, clear=True):
+            with mock.patch("os.getloadavg", return_value=(4, 3, 2)):
+                self.assertEqual(manifest_timeout(), 60)
+            with mock.patch("os.getloadavg", return_value=(32, 23, 20)):
+                self.assertEqual(manifest_timeout(), 240)
+                os.environ["CI"] = "true"
+                self.assertEqual(manifest_timeout(), 60)
+
     @unittest.skipUnless(sys.platform == "darwin", "Scene checkpoints use the Mac app.")
     def test_release_excludes_the_debug_scene_checkpoints(self):
         # Release timing builds the shared fixture and frame driver. The
@@ -125,7 +142,7 @@ class DisplayBuildTests(unittest.TestCase):
 
         def manifest(*options):
             return json.loads(subprocess.check_output(
-                ["xcrun", "swift", "package", *options, "dump-package"], cwd=root, timeout=60))
+                ["xcrun", "swift", "package", *options, "dump-package"], cwd=root, timeout=manifest_timeout()))
 
         ordinary = manifest()
         measured = manifest("-Xbuild-tools-swiftc", "-DVAPOR_SCROLL_MEASUREMENT")
