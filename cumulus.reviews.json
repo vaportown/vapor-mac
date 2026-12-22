@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-22",
-    "evidence": "I traced all 17 steps through renderSessionScenes and its synthetic driver. After opening and hiding the original reply, the same edited text remains selected as the first request for this chapter returns no page. Try again reads the verified current page, shows three distinct replies in order above the fourth turn and keeps one copy of the latest summary. Hide returns to the same editor without another read. The final steps still cover withdrawing the editor, reopening it, submitting once and keeping access to History at a narrow width. The map uses the existing hidden Mac window and independent picture checks. I verified the source and the journey probes locally. The Mac CI runner renders the images.",
-    "fingerprint": "45f061538767df114bf89e46873b36253720cc9b0b22d4c8fb5b9ad18b9fbfe7"
+    "evidence": "I traced the hidden Mac replay through all 17 steps. At the first failed chapter request, the original is closed and the edited draft stays selected. Try again shows three earlier replies above the current fourth summary. The check verifies their order and counts the fourth reply once. The reopened editor uses a separate accessibility control, then sends once. The control and the fourth summary now have separate local names. The screenshot routes and the withdrawal, compact view and History checks are unchanged.",
+    "fingerprint": "ab2906c9e149984572bf9888e3003f5bff9b87b2dc55a59081452ececce52139"
   },
   "mac.minimum": {
     "assessment": "supported",

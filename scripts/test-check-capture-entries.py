@@ -6,6 +6,7 @@
 
 import pathlib
 import runpy
+import subprocess
 import sys
 import tempfile
 import types
@@ -36,6 +37,23 @@ def problems_with(path, text):
 
 
 class CaptureEntryTests(unittest.TestCase):
+    def test_preflight_stops_at_a_failed_repository_scan(self):
+        command = "python3 scripts/test-check-capture-entries.py --check"
+        self.assertIn(command, (ROOT / "scripts/verify-repo.sh").read_text().splitlines())
+        with tempfile.TemporaryDirectory() as directory:
+            scripts = pathlib.Path(directory) / "scripts"
+            scripts.mkdir()
+            (scripts / pathlib.Path(__file__).name).write_bytes(pathlib.Path(__file__).read_bytes())
+            # A known exit code distinguishes a scanner failure from an import
+            # error. --help keeps a broken runner from recursively running tests.
+            (scripts / pathlib.Path(SCANNER).name).write_text(
+                "def main(argv):\n    return 73 if argv == [__file__] else 74\n"
+                "def sources():\n    return {}\n"
+            )
+            run = subprocess.run([sys.executable, *command.split()[1:], "--help"], cwd=directory,
+                                 capture_output=True, text=True, timeout=30)
+            self.assertEqual(run.returncode, 73, run.stderr)
+
     def test_the_repository_matches_its_pins(self):
         self.assertGreater(len(SOURCES), 150)
         self.assertEqual(entries.scan_sources(SOURCES), [])

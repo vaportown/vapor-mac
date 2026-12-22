@@ -409,9 +409,10 @@ extension SnapshotRenderer {
             guard editing(), fixture.earlierReads == 2, fixture.originalReads == 2,
                   earlierRows.map(\.text) == fixture.earlierAnswers,
                   zip(earlierRows, earlierRows.dropFirst()).allSatisfy({ a, b in a.rect.maxY < b.rect.minY }),
-                  let bottom = earlierRows.last, let current = first.slots["response"]?.node,
+                  let bottom = earlierRows.last, let currentResponse = first.slots["response"]?.node,
                   let label = first.slots["speaker"]?.node, label.text.contains("Turn 4  ·  Summary"),
-                  current.text == fixture.latest, bottom.rect.maxY < label.rect.minY, label.rect.maxY < current.rect.minY,
+                  currentResponse.text == fixture.latest, bottom.rect.maxY < label.rect.minY,
+                  label.rect.maxY < currentResponse.rect.minY,
                   first.slots.values.filter({ $0.node.text == fixture.latest }).count == 1 else {
                 throw failure("Earlier replies changed the draft, appeared out of order or repeated the current turn.")
             }
