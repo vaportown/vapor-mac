@@ -57,10 +57,18 @@ extension VaporScene {
         var chapterText: Passage?
         var completed: CompletedTurn?
         var responseText: Passage?
+        var responseIsSummary = false
         var chapterTitle: String?
         var titleText: Passage?
         var preview: Preview?
+        var summaryGap: Int?
         var canCheckSummaries = false
+
+        var firstSummary: Passage? {
+            if let chapterText, !chapter.isEmpty, !chapter.utf8.elementsEqual(latest.utf8) { return chapterText }
+            if let completed, completed.generated { return completed.passage }
+            return responseIsSummary ? responseText : nil
+        }
 
         func contains(_ passage: Passage) -> Bool {
             titleText === passage || chapterText === passage || completed?.passage === passage || responseText === passage ||
@@ -75,6 +83,7 @@ extension VaporScene {
                 && launchPrompt.utf8.elementsEqual(other.launchPrompt.utf8) && latest.utf8.elementsEqual(other.latest.utf8)
                 && outgoing.utf8.elementsEqual(other.outgoing.utf8)
                 && speaker.utf8.elementsEqual(other.speaker.utf8)
+                && summaryGap == other.summaryGap
                 && sourceLabel.utf8.elementsEqual(other.sourceLabel.utf8)
                 && latestLabel.utf8.elementsEqual(other.latestLabel.utf8)
                 && (composer?.draft ?? "").utf8.elementsEqual((other.composer?.draft ?? "").utf8)

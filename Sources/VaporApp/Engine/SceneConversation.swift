@@ -56,9 +56,65 @@ extension VaporScene {
         // must never survive in a scroll bookmark.
         private var reading: (id: ID, revision: UInt64?, start: CGFloat)?
 
+        // spec[impl session.timeline.chapter-reader]
+        // A tall reply can hide the whole summary at the live end. Keep the
+        // two destinations in the document so they cannot cover selected text.
+        // Retain only geometry and the passage revision across frames.
+        private var returnFrom: UInt64?
+        private var requestedJump: (revision: UInt64, latest: Bool)?
+
+        mutating func jump(toLatest: Bool, revision: UInt64) {
+            returnFrom = toLatest ? nil : revision
+            requestedJump = (revision, toLatest)
+        }
+
+        private mutating func navigate(_ data: Reader, body: CGRect, flow: inout [Node],
+                                       end: inout CGFloat) -> CGFloat? {
+            guard data.hasWindowHeader, body.height >= 100, let summary = data.firstSummary,
+                  let paragraph = flow.firstIndex(where: { $0.passage === summary }),
+                  end + 12 - flow[paragraph].rect.minY > body.height else {
+                returnFrom = nil
+                return nil
+            }
+            if returnFrom != summary.revision { returnFrom = nil }
+            var start = paragraph
+            // Bring the heading along when at least two lines of the summary
+            // will still fit. A tall title stays reachable by scrolling up.
+            let returnRow: CGFloat = 33
+            let text = flow[paragraph].rect
+            let room = body.height - 6 - returnRow - min(38, text.height)
+            while start > 0, ["chapter.title", "turn.label", "speaker", "turn"].contains(flow[start - 1].id),
+                  text.minY - flow[start - 1].rect.minY <= room {
+                start -= 1
+            }
+            let width = min(104, body.width)
+            let y = flow[start].rect.minY
+            // Add the way back only for an explicit jump. Inserting it as a
+            // reply becomes a completed turn would push the reader down.
+            if returnFrom != nil {
+                for i in start..<flow.count { flow[i].rect.origin.y += returnRow }
+                let latest = CGRect(x: body.minX, y: y, width: width, height: 27)
+                flow.insert(.init(id: "reader.toLatest", rect: latest, clip: body, style: .button,
+                                  text: "Latest ↓", role: .button, label: "Go to latest", identifier: "vapor.reader.toLatest",
+                                  target: .init(id: "reader.toLatest", epoch: data.epoch, intent: .action("toLatest"),
+                                                edit: summary.revision, session: data.id)), at: start)
+            }
+            let last = flow[flow.count - 1].rect
+            let beside = last.maxX + 8 + width <= body.maxX
+            let earlier = CGRect(x: beside ? last.maxX + 8 : body.minX, y: beside ? last.minY : last.maxY + 6,
+                                 width: width, height: 27)
+            flow.append(.init(id: "reader.toSummary", rect: earlier, clip: body, style: .button,
+                              text: "Summary ↑", role: .button, label: "Go to summary", identifier: "vapor.reader.toSummary",
+                              target: .init(id: "reader.toSummary", epoch: data.epoch, intent: .action("toSummary"),
+                                            edit: summary.revision, session: data.id)))
+            end = max(last.maxY, earlier.maxY)
+            return max(0, y - body.minY - 6)
+        }
+
         mutating func scroll(_ delta: CGFloat) -> Bool {
             let next = min(limit, max(0, offset + delta))
             guard next != offset else { return false }
+            if next >= limit { returnFrom = nil }
             offset = next
             return true
         }
@@ -92,6 +148,8 @@ extension VaporScene {
 
         @MainActor mutating func place(_ data: Reader, in area: CGRect, submitted: Bool,
                             typeset: SetPassage? = nil, measure: Measure, into nodes: inout [Node]) {
+            let jump = requestedJump
+            requestedJump = nil
             let x = area.minX
             let width = area.width
             let inset = min(18, width / 10)
@@ -237,9 +295,12 @@ extension VaporScene {
                 if let reply = preview.response {
                     messages.append(("pending.response", reply.text, .body, "Response", reply))
                 }
+            } else if let turn = data.summaryGap {
+                let notice = "No summary yet for turn \(turn)."
+                messages.append(("summary.gap", notice, .muted, notice, nil))
             }
             for id in ["chapter.title", "chapter", "turn.label", "turn.summary", "speaker", "turn", "response",
-                       "pending.request", Self.pendingStatus, "pending.response"]
+                       "pending.request", Self.pendingStatus, "pending.response", "summary.gap"]
                 where !messages.contains(where: { $0.0 == id }) {
                 lines[id] = nil
             }
@@ -289,6 +350,7 @@ extension VaporScene {
                                                 intent: .action("summaries"), session: data.id)))
                 end = check.maxY
             }
+            let summaryStart = navigate(data, body: body, flow: &flow, end: &end)
             // A late chapter can move the whole reply. While the reader is
             // partway through a paragraph, keep that paragraph at the same
             // depth. The top and the live end keep their usual behavior.
@@ -298,7 +360,11 @@ extension VaporScene {
                 offset += (row.rect.minY - body.minY) - reading.start
             }
             limit = max(0, end + 12 - body.maxY)
-            offset = followsTail ? limit : min(max(0, offset), limit)
+            if let jump, let summaryStart, jump.revision == data.firstSummary?.revision {
+                offset = jump.latest ? limit : min(limit, summaryStart)
+            } else {
+                offset = followsTail ? limit : min(max(0, offset), limit)
+            }
             reading = nil
             for var node in flow {
                 let start = node.rect.minY - body.minY

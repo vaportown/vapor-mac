@@ -173,10 +173,9 @@ final class SessionSceneClip: NSView {
         let current = viewport.frame
         let next = nextFrame
         guard next != current else { return }
-        // The first shift after growth can expose a strip at either end
-        // while the display link is still asleep. A contained shrink can
-        // wait, as can ordinary movement once the height settles.
-        let shifted = grew && !next.isEmpty && !current.contains(next)
+        // A first shift after growth or a shrinking clip can expose a strip
+        // at either end. Keep contained shrinks and steady shifts on the clock.
+        let shifted = (grew || next.height < current.height) && !next.isEmpty && !current.contains(next)
         viewport.requestFrame(entering: current.isEmpty || next.height > current.height || shifted)
     }
 

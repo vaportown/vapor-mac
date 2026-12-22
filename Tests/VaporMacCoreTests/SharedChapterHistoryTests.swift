@@ -85,6 +85,7 @@ final class SharedChapterHistoryTests: XCTestCase, @unchecked Sendable {
         let read = try SharedChapterHistory.read(body, expand: 1)
         XCTAssertEqual(read, shared)
         XCTAssertTrue(read.pending)
+        XCTAssertEqual(read.firstMissingTurn, 4)
         XCTAssertEqual(read.latest, "Finished.")
         XCTAssertEqual(read.chapters.first?.turns, ["Checked the baseline.", "Compared the second sample."])
         XCTAssertTrue(read.permits(1))
@@ -97,6 +98,58 @@ final class SharedChapterHistoryTests: XCTestCase, @unchecked Sendable {
                       "Private request.", "The first turn has no generated summary.", "Read /private/home.",
                       "Read C:\\Users\\private.", "file:%2fprivate", "See ../secret.", "See ~/private."] {
             XCTAssertNil(try SharedChapterHistory(page(latest: value), prompt: row().prompt).latest, value)
+        }
+    }
+
+    // spec[verify summary.pending.original]
+    func testPendingNumberUsesLastSharedTurnEvenOnAnOlderPartialPage() throws {
+        func read(_ last: Int, pending: Bool = true) throws -> SharedChapterHistory {
+            // No latest text, optional offers or pending turn fields on the wire.
+            let body = #"{"chapters":[{"first":26,"last":\#(last)}],"pending":\#(pending)}"#
+            return try SharedChapterHistory.read(Data(body.utf8), expand: nil)
+        }
+        XCTAssertEqual(try read(29).firstMissingTurn, 30)
+        XCTAssertNil(try read(29, pending: false).firstMissingTurn)
+        XCTAssertEqual(try read(Int(UInt32.max) - 1).firstMissingTurn, Int(UInt32.max))
+        XCTAssertNil(try read(Int(UInt32.max)).firstMissingTurn)
+    }
+
+    func testChangingExpansionKeepsTheNewSummaryButOnlyTheRequestedTurns() throws {
+        let wire = #"{"chapters":[{"first":1,"last":1,"turns":["First."]},{"first":2,"last":4}],"latest":"Done.","pending":false}"#
+        let body = Data(wire.utf8)
+        let same = try SharedChapterHistory.read(body, requested: 1, displaying: 1)
+        XCTAssertEqual(same.chapters.first?.turns, ["First."])
+        for selection in [nil, 2] as [Int?] {
+            let changed = try SharedChapterHistory.read(body, requested: 1, displaying: selection)
+            XCTAssertEqual(changed.latest, "Done.")
+            XCTAssertFalse(changed.pending)
+            XCTAssertTrue(changed.chapters.allSatisfy { $0.turns == nil })
+            XCTAssertTrue(changed.permits(2))
+            XCTAssertFalse(changed.permits(3))
+            let waiting = try SharedChapterHistory.read(changed.encode(), requested: nil, displaying: 2)
+            XCTAssertEqual(waiting, changed)
+        }
+        XCTAssertThrowsError(try SharedChapterHistory.read(body, requested: 2, displaying: 1))
+        let invalid = Data(wire.replacingOccurrences(of: "First.", with: "Excerpt · private").utf8)
+        XCTAssertThrowsError(try SharedChapterHistory.read(invalid, requested: 1, displaying: nil))
+    }
+
+    func testSharedCorrectionsReplaceEquivalentUnicodeInEachVisibleField() throws {
+        let original = "Caf\u{e9}"
+        let replacement = "Cafe\u{301}"
+        XCTAssertEqual(original, replacement)
+        func read(_ fields: [String]) throws -> SharedChapterHistory {
+            let chapter = ["first": 1, "last": 2, "summary": fields[0], "turns": [fields[1]]] as [String: Any]
+            let data = try JSONSerialization.data(withJSONObject: ["chapters": [chapter], "latest": fields[2], "pending": false])
+            return try SharedChapterHistory.read(data, expand: 1)
+        }
+        let fields = Array(repeating: original, count: 3)
+        let before = try read(fields)
+        XCTAssertEqual(before, try read(fields))
+        for index in fields.indices {
+            var corrected = fields
+            corrected[index] = replacement
+            XCTAssertNotEqual(before, try read(corrected))
         }
     }
 
@@ -133,6 +186,10 @@ final class SharedChapterHistoryTests: XCTestCase, @unchecked Sendable {
         try phone.receive(bytes, for: request)
         XCTAssertEqual(phone.content, png)
 
+        let toggled = NearbyFilePreview.Reader()
+        toggled.update(received.preview)
+        toggled.open()
+        XCTAssertEqual(toggled.request, request)
         host.detach(visit)
         phone.update(nil)
         let resumed = try SharedChapterHistory.read(summaries.encode(), expand: 1)
@@ -143,6 +200,14 @@ final class SharedChapterHistoryTests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(phone.offer)
         XCTAssertNil(phone.content)
         XCTAssertNil(phone.request)
+
+        let collapsed = try SharedChapterHistory.read(summaries.encode(), requested: 1, displaying: nil)
+        XCTAssertNil(collapsed.chapters.first?.turns)
+        toggled.update(collapsed.preview)
+        try toggled.receive(bytes, for: request)
+        XCTAssertNil(toggled.offer)
+        XCTAssertNil(toggled.content)
+        XCTAssertNil(toggled.request)
     }
 
     @MainActor func testOnlyTheSecondCodeForThisExactLiveConversationCanOpenInlineInput() async throws {
@@ -176,6 +241,10 @@ final class SharedChapterHistoryTests: XCTestCase, @unchecked Sendable {
         }
         grant.hideInput(locator)
         XCTAssertNil(grant.input)
+        let removed = try SharedChapterHistory(page(), prompt: task.prompt, input: grant.input)
+        let collapsed = try SharedChapterHistory.read(removed.encode(), requested: 1, displaying: nil)
+        XCTAssertNil(collapsed.input)
+        XCTAssertNil(collapsed.chapters.first?.turns)
         grant.showInput(locator, for: task, until: until)
         grant.revoke()
         grant.showInput(locator, for: task, until: until)

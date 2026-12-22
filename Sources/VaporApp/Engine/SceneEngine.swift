@@ -247,6 +247,11 @@ extension VaporScene {
                 case .close: return reader.map(Command.close)
                 case .inspect: return reader.map(Command.inspect)
                 case .action("summaries"): return reader.map(Command.summaries)
+                case .action("toSummary"), .action("toLatest"):
+                    let latest = target.intent == .action("toLatest")
+                    document.jump(toLatest: latest, revision: target.edit)
+                    if focus == target.id { focus = latest ? "reader.toSummary" : "reader.toLatest" }
+                    needsFrame = true
                 case .action("review"): return .review(target)
                 case .action("menu"):
                     guard let key = target.session, let card = visible[key], let button = paint[target.id] else { return nil }
@@ -282,6 +287,9 @@ extension VaporScene {
             case let .select(id):
                 return visible[id]?.epoch == target.epoch && index[id] != nil
             case .close, .inspect: return reader?.id == target.session && reader?.epoch == target.epoch
+            case .action("toSummary"), .action("toLatest"):
+                return reader?.id == target.session && reader?.epoch == target.epoch &&
+                    reader?.firstSummary?.revision == target.edit
             case .action("summaries"):
                 return reader?.canCheckSummaries == true && reader?.id == target.session && reader?.epoch == target.epoch
             case .edit: return reader?.id == target.session && reader?.composer?.epoch == target.epoch

@@ -38,8 +38,8 @@ final class PromptShareTests: XCTestCase {
         return button
     }
 
-    // Launch can publish a hittable toolbar before the plus button stops
-    // moving. Use a single settled touch, as in the prompt history journey.
+    // XCTest can stall between checking a window coordinate and sending
+    // the gesture after relaunch. Keep the toolbar button as the target.
     private func openComposer(in app: XCUIApplication, after phase: String, noReview: String? = nil,
                               file: StaticString = #filePath, line: UInt = #line) {
         let button = newSession(in: app, after: phase)
@@ -47,7 +47,9 @@ final class PromptShareTests: XCTestCase {
             XCTAssertFalse(app.buttons["Review shared item"].exists, noReview, file: file, line: line)
         }
         XCTAssertEqual(app.state, .runningForeground, file: file, line: line)
-        tapSheetTarget(button, in: app, "New session", briefPress: true, file: file, line: line)
+        guard pressConfirmedButton(button, in: app, "New session", duration: 0.25, current: {
+            !app.textViews["vapor.compose.prompt"].exists
+        }, file: file, line: line) else { return }
     }
 
     private func compose() -> (XCUIApplication, String) {
@@ -170,6 +172,17 @@ final class PromptShareTests: XCTestCase {
         return waitForSave(max(0, deadline - now()))
     }
 
+    // The remote sheet can still list Vapor under a blank extension.
+    // Reuse only the unspent sheet time and never select the row again.
+    private func waitForColdShare(
+        until deadline: TimeInterval, now: () -> TimeInterval,
+        sameSheet: () -> Bool, waitForSave: (TimeInterval) -> Bool
+    ) -> Bool {
+        guard now() < deadline, sameSheet() else { return false }
+        let remaining = deadline - now()
+        return remaining > 0 && waitForSave(remaining) && now() <= deadline
+    }
+
     // spec[verify files.compose.system-share]
     func testOnlyAnUnchangedActivityRowGetsOneMoreSelection() {
         func choices(on attempt: Int?, sheet: [Bool] = [true, true], read: TimeInterval = 0,
@@ -239,7 +252,34 @@ final class PromptShareTests: XCTestCase {
         check(visible: [true, false], delay: 3)
         check(delay: 7)
         check(stalled: true)
+        checkColdShare()
         checkShareTiming()
+    }
+
+    private func checkColdShare() {
+        func cold(_ elapsed: TimeInterval, same: Bool = true, read: TimeInterval = 1,
+                  opensAfter: TimeInterval = 21, budget: TimeInterval? = nil, line: UInt = #line) -> Bool {
+            var time = elapsed
+            var waits: [TimeInterval] = []
+            let found = waitForColdShare(until: 140, now: { time }, sameSheet: {
+                time += read
+                return same
+            }, waitForSave: { remaining in
+                waits.append(remaining)
+                time += opensAfter
+                return true
+            })
+            XCTAssertEqual(waits, budget.map { [$0] } ?? [], line: line)
+            return found
+        }
+        // The sheet used nine seconds. The extension was still blank
+        // after both row observations and the ordinary forty seconds.
+        XCTAssertTrue(cold(49, budget: 90))
+        XCTAssertTrue(cold(118, budget: 21))
+        XCTAssertFalse(cold(119, budget: 20))
+        XCTAssertFalse(cold(49, same: false))
+        XCTAssertFalse(cold(138, read: 3))
+        XCTAssertFalse(cold(140))
     }
 
     private enum Sample: String {
@@ -271,6 +311,7 @@ final class PromptShareTests: XCTestCase {
         }
         let bounds = window.frame
         sourcePoint.tap()
+        let deadline = ProcessInfo.processInfo.systemUptime + 100 + launchTimeout
         let loaded = waitForActivityChoices(
             now: { ProcessInfo.processInfo.systemUptime },
             waitForChoices: { destinations.firstMatch.waitForExistence(timeout: $0) },
@@ -330,6 +371,13 @@ final class PromptShareTests: XCTestCase {
                 print("\(phase) still on the original Vapor activity. Selecting it once more.")
                 point.tap()
             }
+        ) || waitForColdShare(
+            until: deadline, now: { ProcessInfo.processInfo.systemUptime },
+            sameSheet: {
+                app.state == .runningForeground && window.exists && window.frame == bounds &&
+                    !app.alerts.firstMatch.exists && (remote.exists || save.exists)
+            },
+            waitForSave: { save.waitForExistence(timeout: $0) }
         )
         guard found else {
             let failure = "\(phase) extension did not open from \(route)."
@@ -563,7 +611,12 @@ final class PromptShareTests: XCTestCase {
         app.terminate()
         app.launch()
         openComposer(in: app, after: "add-link")
-        XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        guard prompt.waitForExistence(timeout: 8) else {
+            let failure = "New session did not reopen the prompt after adding the shared link."
+            diagnoseShare(failure, in: app)
+            if app.state == .runningForeground { capture("failed-share-add-link-editor") }
+            return XCTFail(failure)
+        }
         XCTAssertEqual(prompt.value as? String, combined)
         XCTAssertFalse(add.exists)
         XCTAssertTrue(disclosure.exists)

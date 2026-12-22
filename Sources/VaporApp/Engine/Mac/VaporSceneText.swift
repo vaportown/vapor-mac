@@ -66,7 +66,7 @@ struct VaporSceneAppearance: Equatable {
 /// A wheel movement changes which lines intersect the clip, not their layout.
 @MainActor
 struct VaporSceneText {
-    let width: CGFloat
+    private(set) var width: CGFloat
     let step: CGFloat
     let inset: CGFloat
     let centered: Bool
@@ -181,6 +181,16 @@ struct VaporSceneText {
             }
         }
         return result
+    }
+
+    /// A plain caption has one range at every width. Let Core Animation
+    /// truncate the same text again, even if the new clip hides the line.
+    mutating func resizeCaption(to span: CGFloat, line: CATextLayer?) {
+        width = max(1, span)
+        if let line {
+            line.frame.size.width = width
+            line.setNeedsDisplay()
+        }
     }
 
     private func topInset(height: CGFloat, scale: CGFloat) -> CGFloat {

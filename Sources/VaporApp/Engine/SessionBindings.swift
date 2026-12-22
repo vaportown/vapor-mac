@@ -212,6 +212,9 @@ final class SessionBindings {
                                       status: display.progress ?? SessionMarkView.spokenState(TaskPresentation.mark(for: task)),
                                       launchPrompt: SessionFacts.hasPrompt(task) ? task.prompt : "")
         result.speaker = task.provider.displayName
+        // The host may have indexed more turns without returning a live
+        // original. Only the verified batch can name the first missing turn.
+        if let summary, summary.pendingTurn == nil { result.summaryGap = summary.pendingFrom }
         result.canCheckSummaries = SessionSummaryReview.offered(task, store: store, summary: summary)
         // spec[impl session.title.generated+2] spec[impl session.title.regenerated]
         result.chapterTitle = outline.currentTitle(excluding: display.title)
@@ -228,7 +231,8 @@ final class SessionBindings {
         } else if let turn = outline.latest {
             result.latest = turn.summary
             result.latestLabel = "Latest turn \(turn.turn)"
-            result.sourceLabel = SessionChapters.isGenerated(turn.summary) ? "Summary" : result.latestLabel
+            result.responseIsSummary = SessionChapters.isGenerated(turn.summary)
+            result.sourceLabel = result.responseIsSummary ? "Summary" : result.latestLabel
         } else if outline.preview == nil, let text = SessionDisplay.authoredHeadline(task, status: display.status) {
             result.latest = text.source
             result.latestLabel = "Last result"

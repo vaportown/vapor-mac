@@ -1,6 +1,7 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import Combine
 import CoreGraphics
 import CryptoKit
 import Foundation
@@ -1318,6 +1319,7 @@ struct SessionSlotLoader: ViewModifier {
     final class Publication {
         private var value = VaporSessionSlotProjection()
         private var display = VaporSessionSlotProjection()
+        private var grantsRevision = 0
         @ObservationIgnored private var bindings: [String: VaporSessionSlotProjection.Source] = [:]
         @ObservationIgnored private var ticket: UUID?
         @ObservationIgnored private var mode: RelayConnectionMode?
@@ -1331,6 +1333,18 @@ struct SessionSlotLoader: ViewModifier {
         #if DEBUG
         @ObservationIgnored private(set) var filterPasses = 0
         #endif
+
+        func currentRequest(_ input: Input) -> Request {
+            request(input, grants: grantsRevision)
+        }
+
+        // A retained action can run before SwiftUI starts the replacement task.
+        // Revoke its controls and the ticket for the previous read together.
+        func grantsChanged(for input: Input?) {
+            guard let input else { return }
+            grantsRevision &+= 1
+            _ = begin(currentRequest(input))
+        }
 
         func request(_ input: Input, grants: Int) -> Request {
             guard let boundRevision, SessionIdentity.same(host, input.host) else {
@@ -1428,6 +1442,11 @@ struct SessionSlotLoader: ViewModifier {
             return (ticket, fallback)
         }
 
+        func startCurrent(_ request: Request) -> (ticket: UUID, previous: VaporSessionSlotProjection.Fallback)? {
+            guard request.grants == grantsRevision else { return nil }
+            return start(request)
+        }
+
         func admitHostRead(_ id: UUID, now: () -> ContinuousClock.Instant = { .now },
                            sleepUntil: (ContinuousClock.Instant) async throws -> Void = {
                                try await ContinuousClock().sleep(until: $0)
@@ -1454,6 +1473,12 @@ struct SessionSlotLoader: ViewModifier {
         }
     }
 
+    static func grantChanges(for mode: RelayConnectionMode?, notifications: NotificationCenter = .default)
+        -> some Publisher<Void, Never> {
+        notifications.publisher(for: .vaporDeviceExtensionsChanged).map { _ in () }
+            .merge(with: HostExtensionInstall.changes(for: mode))
+    }
+
     let client: VaporClient?
     let input: Input?
 
@@ -1472,12 +1497,11 @@ struct SessionSlotLoader: ViewModifier {
     }
 
     @State private var publication = Publication()
-    @State private var grantsRevision = 0
     func body(content: Content) -> some View {
-        let request = input.map { publication.request($0, grants: grantsRevision) }
+        let request = input.map(publication.currentRequest)
         content
             .environment(\.vaporSessionSlotProjection, request.map(publication.presented) ?? .init())
-            .onReceive(NotificationCenter.default.publisher(for: .vaporDeviceExtensionsChanged)) { _ in grantsRevision &+= 1 }
+            .onReceive(Self.grantChanges(for: client?.mode)) { publication.grantsChanged(for: input) }
             .task(id: request) {
                 guard !Task.isCancelled else { return }
                 guard let request else {
@@ -1485,7 +1509,7 @@ struct SessionSlotLoader: ViewModifier {
                     return
                 }
                 let input = request.input
-                var read = publication.start(request)
+                guard var read = publication.startCurrent(request) else { return }
                 repeat {
                     #if os(macOS)
                     if client?.mode.isLocalLoopback == true {

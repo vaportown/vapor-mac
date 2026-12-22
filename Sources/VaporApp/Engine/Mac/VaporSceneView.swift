@@ -131,10 +131,19 @@ final class VaporSceneView: NSView {
 
     // A paused display link schedules no callbacks. Requests during a callback
     // belong to the next tick, including a second wheel or application edit.
+    private func beginFrameRequest() {
+        frameRequested = true
+        if didPresent != nil { requestedAt = CACurrentMediaTime() }
+    }
+
+    func requestFrameNow() {
+        if !frameRequested { beginFrameRequest() }
+        flushFrame()
+    }
+
     func requestFrame(entering: Bool = false) {
         if !frameRequested {
-            frameRequested = true
-            if didPresent != nil { requestedAt = CACurrentMediaTime() }
+            beginFrameRequest()
             if !entering { arm() }
         }
         // Fill newly exposed rows after the bounds change even if the
@@ -604,6 +613,14 @@ final class VaporSceneView: NSView {
         // Check before changing responders, which can commit marked text.
         guard acceptsScenePoint(at), let target = scene?.hit(at), acceptsAction(target) else { return }
         if editor?.target == target, let editor { window?.makeFirstResponder(editor.textView); return }
+        // A pointer jump scrolls the conversation. Leave the native draft
+        // and its input method in place until the person moves focus.
+        if target.intent == .action("toSummary") || target.intent == .action("toLatest"),
+           let editor, window?.firstResponder === editor.textView {
+            pressed = target
+            pressPoint = at
+            return
+        }
         window?.makeFirstResponder(self)
         pressed = target
         pressPoint = at

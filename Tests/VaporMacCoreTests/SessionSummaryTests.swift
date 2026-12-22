@@ -433,6 +433,71 @@ final class SessionSummaryChapterTests: SessionSummaryFixture {
         XCTAssertNil(try query.read(response([])).first?.head)
     }
 
+    // spec[verify markdown.source.utf8] spec[verify session.timeline.live-history]
+    func testChapterReaderRetiresCanonicallyEquivalentTextAndExchangeIDs() throws {
+        let modern = DaemonFeatures(version: nil, features: features.features + [
+            "history-reply-excerpt-v1", "history-turn-original-v1"
+        ], host: "studio")
+        let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [task()], features: modern, local: true))
+        let reader = try XCTUnwrap(SessionChapterRequest(task: task(), features: modern, local: true))
+        let before = "Caf\u{e9}", after = "Cafe\u{301}"
+        XCTAssertEqual(before, after)
+        for (field, key) in [
+            ("chapter", "title"), ("chapter", "summary"), ("latest_turn", "exchange_id"), ("latest_turn", "summary"),
+            ("pending_turn", "exchange_id"), ("pending_turn", "request"), ("pending_turn", "response"),
+            ("reply_excerpt", "exchange_id"), ("reply_excerpt", "summary")
+        ] {
+            let name = "\(field).\(key)"
+            func read(_ text: String) throws -> (SessionSummary, SessionChapters) {
+                var value = row
+                if field == "reply_excerpt" {
+                    value["pending_turn"] = nil
+                    value[field] = ["turn": 5, "exchange_id": "e5", "summary": "Finished the check."]
+                }
+                var object = try XCTUnwrap(value[field] as? [String: Any])
+                object[key] = text
+                value[field] = object
+                let summary = try XCTUnwrap(batch.read(response([value])).first)
+                value["host_id"] = "studio"
+                value["state"] = "ready"
+                value["reply_excerpt"] = nil
+                var query = reader
+                var chapter = try XCTUnwrap(value["chapter"] as? [String: Any])
+                if key == "summary" || field == "pending_turn" {
+                    query.expand = 2
+                    let last = try XCTUnwrap(value.removeValue(forKey: "latest_turn"))
+                    chapter["turns"] = [["turn": 2, "exchange_id": "e2", "summary": "Second."], last]
+                }
+                value["chapters"] = [["first_turn": 1, "last_turn": 1, "summary": "First."], chapter]
+                return (summary, try XCTUnwrap(query.read(JSONSerialization.data(withJSONObject: value))))
+            }
+            let (old, delayed) = try read(before)
+            let (fresh, page) = try read(after)
+            XCTAssertNotEqual(old.head, fresh.head, name)
+            XCTAssertNil(SessionChapterDisplay(summary: fresh, history: delayed, displayedHead: old.head).history, name)
+            let late = SessionChapterDisplay(summary: fresh, history: delayed, displayedHead: fresh.head)
+            if field == "chapter" || field == "latest_turn" {
+                XCTAssertNil(late.history, name)
+            } else if field == "pending_turn" {
+                XCTAssertEqual(late.history?.current?.turns?.count, 2, name)
+                XCTAssertNil(late.preview, name)
+                let expired = fresh.withoutPreview()
+                let kept = SessionChapterDisplay(summary: expired, history: page, displayedHead: expired.head)
+                XCTAssertNotNil(kept.history, name)
+                XCTAssertNil(kept.preview, name)
+            }
+            let current = SessionChapterDisplay(summary: fresh, history: page, displayedHead: fresh.head)
+            XCTAssertNotNil(current.history, name)
+            XCTAssertEqual(current.preview, fresh.pendingTurn, name)
+            if field == "latest_turn", key == "exchange_id" {
+                let latest = try XCTUnwrap(current.history?.latestTurn)
+                XCTAssertEqual(Array(try XCTUnwrap(reader.original(latest)).exchange.utf8), Array(after.utf8))
+            } else if field == "reply_excerpt", key == "exchange_id" {
+                XCTAssertEqual(Array(try XCTUnwrap(reader.originalReply(fresh)).exchange.utf8), Array(after.utf8))
+            }
+        }
+    }
+
     // spec[verify session.timeline.live-history]
     func testEarlierChapterRetryKeepsOnlyTheNumberWhenHistoryIsBehind() throws {
         let task = bound(task())

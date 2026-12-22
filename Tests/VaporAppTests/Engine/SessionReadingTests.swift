@@ -71,6 +71,10 @@ final class SessionReadingTests: XCTestCase {
         XCTAssertEqual(rows.map(\.id), ids)
         XCTAssertEqual(rows.map(\.text), ["The cover fits.", "Turn 3  ·  Summary", "Signed the proof.",
                                            "\(task.provider.displayName)  ·  Reply preview", "Uploaded the proof."])
+        let gap = try XCTUnwrap(frame.nodes.first { $0.id == "summary.gap" })
+        XCTAssertEqual(gap.text, "No summary yet for turn 4.")
+        XCTAssertEqual(gap.label, gap.text)
+        XCTAssertLessThan(try XCTUnwrap(rows.last).rect.maxY, gap.rect.minY)
         let digest = try XCTUnwrap(rows.first { $0.id == "turn.summary" }?.passage)
         let reply = try XCTUnwrap(rows.last?.passage)
         let target = try XCTUnwrap(frame.nodes.first { $0.link?.passage === digest }?.target)
@@ -102,12 +106,15 @@ final class SessionReadingTests: XCTestCase {
         XCTAssertFalse(bindings.permits(reply))
         let pending = try summary("Cover ready.", reply: nil)
         let preview = try draw(pending)
+        XCTAssertFalse(preview.nodes.contains { $0.id == "summary.gap" })
         XCTAssertFalse(preview.nodes.contains { $0.id == "turn.summary" })
         let temporary = try XCTUnwrap(preview.nodes.first { $0.id == "pending.response" }?.passage)
         let expired = try draw(pending.withoutPreview())
         XCTAssertFalse(bindings.permits(temporary))
+        XCTAssertEqual(expired.nodes.first { $0.id == "summary.gap" }?.text, gap.text)
         XCTAssertEqual(expired.nodes.filter { $0.text == "Cover ready." }.map(\.id), ["response"])
         let withdrawn = try draw(nil)
+        XCTAssertFalse(withdrawn.nodes.contains { $0.id == "summary.gap" })
         XCTAssertFalse(withdrawn.nodes.contains { $0.passage != nil })
     }
 

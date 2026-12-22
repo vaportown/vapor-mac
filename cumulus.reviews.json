@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-22",
-    "evidence": "In 600dba3757 the offscreen conversation inserts scene-excerpt.png after the missing answer. The fixture supplies a first-turn fallback and checks the recovery action, draft, selection and editor before publishing the generated chapter. The new action edit reopens review and the image substitution breaks the ordered list.",
-    "fingerprint": "d05783651e4f133765455da2a39d6dc7610f63e8a413e073c65bfaa4d566d8a7"
+    "evidence": "The pinned 0.9.3 map lists 13 conversation checkpoints and nine settings checkpoints. The same offscreen reader now visits the verified summary above a 40-line original, checks the final painted line on returning, then retires the controls on withdrawal. It verifies the selected text, unsent draft and focus throughout. The short chat and narrow settings cases identify the first missing turn and preserve the first-turn rule. The phone checks the gap before rollover. I checked the changed captures and existing output paths against the map. All 18 isolated engine tests passed, including the 196-point panel. The three mutation groups passed 635, 73 and 27 cases. Full display and phone coverage run in CI.",
+    "fingerprint": "8eab7a8a2aea43096c579e4f64b993d4e24fce3c18824482c027e24d43051c2f"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -116,8 +116,8 @@
   "review.scope": {
     "assessment": "supported",
     "date": "2026-12-22",
-    "evidence": "At 600dba3757 the shared scan passed 635 cases. The independent runner passed 68 checkpoint edits and 27 document edits. Its count check failed on the extra case and passed after requiring the excerpt image. Coverage retained all three documents.",
-    "fingerprint": "5d8f2a7abb4d26d3016e2585a9b425be615e007b416cdc2f974ca75f8b8b2eb4"
+    "evidence": "The edited Mac and iPhone journey cases remain registered. The review commands include selector inspection, coverage against the base and individual map probes. I compared coverage with the projected 0.14.111 release, inspected candidates and found no lost coverage or exclusions. The same check ran 635 shared cases, 73 map probes and 27 document probes, including the new action, image and wording edits.",
+    "fingerprint": "04222275e128c4141586551f373c1ba8d1f6e7631254808171d743723c9e2fbc"
   },
   "rex.requirements": {
     "assessment": "supported",
@@ -146,8 +146,8 @@
   "share.draft": {
     "assessment": "supported",
     "date": "2026-12-22",
-    "evidence": "Verified and inspected the three captures in artifact 17491674012 from simulator job 157201785801. Save stages a link, Add to draft appears above the unchanged writing, and the relaunched draft shows that writing with exactly one link. The map, runner and capture calls agree. All 38 unchanged Mac inbox and draft tests passed in job 157198090044, including recovery before and after writing, replacement and a second pairing. Job 157217431552 observed a confirmed staged Save and dismissal just after the wait limit. The Swift timing replay now checks both controls are gone and the foreground editor is hittable once within the remaining check allowance. Failed waits, wrong selection, missing editor and late confirmation stop. All 11 share controls passed and all 22 UI sources typechecked for iOS 17 and 18. A fresh system share replay runs in CI.",
-    "fingerprint": "9de40a944eb247f72d6d782cca859576fb07974b531a12cf3e40385b073e9d23"
+    "evidence": "The three captures in artifact 17515470811 on cef48194 show review before adding and the exact original draft with one link after relaunch. The app and extension paths are unchanged. In job 157417597819 the sheet was still blank when Save was due. The new fixture spends only unused sheet time on a read of that same foreground sheet. It cannot select the activity a third time. All six clock cases, 12 focused checks and the Swift parse passed. The same draft, save, cancel and duplicate assertions remain in the simulator journey for CI.",
+    "fingerprint": "b3e9728e79b7c0e36b6c7623d3ae6add19117224eb614e7321b66f79ee107a27"
   },
   "shortcut.notation": {
     "assessment": "supported",

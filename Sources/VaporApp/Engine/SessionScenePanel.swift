@@ -15,6 +15,16 @@ struct SessionSummaryReview: Equatable {
     private let access: UInt64
     private let window: UInt64
 
+    // Keep changing turn information out of the visit identity. A new reply
+    // can update the notice without restarting the form or its policy read.
+    @MainActor func context(for task: TaskRecord, store: PoolStore) -> SessionSummaryContext? {
+        guard store.canReadLocalChapters, connection == AutomaticSummarySettings.Connection.current(store),
+              access == store.sessionApprovalRevision, window == store.windowToolVisit,
+              let features = store.daemonFeatures, selection.canReadBatch(on: features),
+              selection == SessionSummaryRequest.Selection(task, host: connection.name) else { return nil }
+        return SessionSummaryContext(store.summaries.summary(task))
+    }
+
     @MainActor static func offered(_ task: TaskRecord, store: PoolStore, summary: SessionSummary?) -> Bool {
         store.isMainWindowOpen && SessionSummarySetup.offered(provider: task.provider, host: task.hostId,
             localHost: store.confirmedApprovalHost, summary: summary) &&
@@ -86,7 +96,7 @@ struct SessionScenePanel: View {
                     VaporSmoothScrollView(keepsTopVisible: true) {
                         AutomaticSummarySettings(store: store, sessionProvider: task.provider, reviewingSession: {
                             route.review == review && SessionSummaryReview.current(store, model) == review
-                        })
+                        }, sessionContext: review.context(for: task, store: store))
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(MainWindowMetrics.detailPadding)
                     }
@@ -210,18 +220,28 @@ final class SessionReaderDriver: SessionSurfaceDriver {
                 view?.requestFrame()
                 return
             }
+            var installed = false
             await bindings.refresh { [weak self] in
-                // Queue is usable even while the host checks for a newer
-                // prompt. Give the first editor the same entry frame as a
-                // newly visible row. Typing stays on the display clock.
+                // The read runs in its own main-actor task, outside SwiftUI's
+                // update. Attach the first editor here, before another grid
+                // layout can get ahead of it. Let unsettled bounds catch up.
                 guard let self, !Task.isCancelled, self.offer == key,
                       let session = self.session, self.model.panelSelection == session,
                       let view = self.view, view.editor == nil,
                       view.window != nil, !view.bounds.isEmpty else { return }
                 self.dirty = true
-                view.requestFrame(entering: true)
+                guard view.scene?.size == view.bounds.size,
+                      let target = view.slots["reader"]?.node.target,
+                      target.session == session, target.epoch == key.epoch else {
+                    view.requestFrame(entering: true)
+                    return
+                }
+                view.requestFrameNow()
+                installed = view.editor != nil
             }
-            guard !Task.isCancelled, offer == key else { return }
+            // The installed frame observes any later change from Queue to
+            // Reply. Failed reads and unmounted editors still need a tick.
+            guard !installed, !Task.isCancelled, offer == key else { return }
             dirty = true
             view?.requestFrame()
         }

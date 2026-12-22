@@ -135,6 +135,57 @@ final class SessionGridAppTests: XCTestCase {
         }
     }
 
+    // spec[verify ui.chip.project-label]
+    func testProjectLabelsFollowChangesAcrossResizesWithTheSameMarks() throws {
+        func task(_ name: String, host: String) -> TaskRecord {
+            TaskRecord(id: name, prompt: "Build", title: "", provider: .codex, cwd: "/fixture",
+                       project: "Studio-\(name)-Workspace", rexSession: name, state: .working, headline: "Reading",
+                       createdAtSecs: 1, updatedAtSecs: 2, hostId: host)
+        }
+        let north = task("North", host: "\u{e9}")
+        let south = task("South", host: "e\u{301}")
+        let east = task("East", host: "\u{e9}")
+        let west = task("West", host: String(repeating: "host", count: 80))
+        var state = PoolState(tasks: [north, south, east, west], selectedHostId: north.hostId)
+        var marks = SessionMarks()
+        marks.update(north, nowMs: 3) { $0.archivedAtMs = 3 }
+        let original = SessionMarks.Lookup(marks)
+        var lookup = original
+        func labels(_ archived: Bool = false, _ width: CGFloat = 500) -> [String: String] {
+            SessionGridView.projectLabels(state, marks: lookup, archived: archived, window: width, grid: 0)
+        }
+        let bridge = VaporAppCoreBridge.shared
+        let compact = bridge.labels(for: [east], width: 500)
+        let regular = bridge.labels(for: [east], width: 700)
+        XCTAssertEqual(Set(compact.keys), [east.project])
+        for width in [500, 620, 650, 619, 501] {
+            XCTAssertEqual(labels(false, CGFloat(width)), width < 620 ? compact : regular)
+        }
+        XCTAssertEqual(Set(labels(true).keys), [north.project])
+        state.selectedHostId = south.hostId
+        XCTAssertTrue(labels(true).isEmpty)
+        XCTAssertEqual(Set(labels().keys), [south.project])
+        state.selectedHostId = west.hostId
+        XCTAssertEqual(Set(labels().keys), [west.project])
+        state.selectedHostId = north.hostId
+        XCTAssertEqual(labels(), compact)
+        marks.update(east, nowMs: 4) { $0.archivedAtMs = 4 }
+        lookup = SessionMarks.Lookup(marks)
+        XCTAssertTrue(labels().isEmpty)
+        XCTAssertEqual(Set(labels(true).keys), [north.project, east.project])
+        lookup = original
+        XCTAssertEqual(labels(), compact)
+
+        let saved = state
+        let index = try XCTUnwrap(state.tasks.firstIndex { $0.id == east.id })
+        state.tasks[index].hostId = south.hostId
+        XCTAssertTrue(labels().isEmpty)
+        state = saved
+        XCTAssertEqual(labels(), compact)
+        state.tasks[index] = task("Lake", host: "\u{e9}")
+        XCTAssertEqual(Set(labels().keys), ["Studio-Lake-Workspace"])
+    }
+
     func testProjectedCopyActionRequiresPromptText() {
         let node = VaporViewNode.actionButton(id: "session.copy_prompt", label: "Copy")
         let empty = VaporSessionMenu.items(node: node, defaults: [], hasPrompt: false) { _ in }

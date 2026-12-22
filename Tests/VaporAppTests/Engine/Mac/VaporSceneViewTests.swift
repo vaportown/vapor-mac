@@ -260,9 +260,10 @@ final class VaporSceneViewTests: XCTestCase {
         XCTAssertFalse(view.frameRequested)
         XCTAssertNil(view.window)
 
-        // A shrinking clip can use the existing paint until the next tick.
+        // A contained shrink can use the existing paint until the next tick.
         section.setFrameOrigin(.init(x: 0, y: 250))
         section.scrolled()
+        await Task.yield()
         XCTAssertTrue(view.frameRequested)
         view.flushFrame()
         XCTAssertEqual(heights, [15, 45, 30])
@@ -318,6 +319,44 @@ final class VaporSceneViewTests: XCTestCase {
         }
     }
 
+    // spec[ref session.grid.scale]
+    func testShrinkingSectionFillsAnExposedEdgeBeforeTheDisplayPulse() async {
+        // The return sweep crosses the top by 3 points. Scrolling the other
+        // way exposes 13 points at the bottom of the same 376-point section.
+        let steps: [(start: CGFloat, offsets: [CGFloat], top: CGFloat, height: CGFloat)] = [
+            (33, [18, 3, -12], 0, 333), (-12, [3, 18, 33], 33, 343)
+        ]
+        for step in steps {
+            let root = VaporSceneView(frame: CGRect(x: 0, y: 0, width: bounds.width, height: 345))
+            root.clipsToBounds = true
+            let section = SessionSceneClip(frame: CGRect(x: 0, y: -step.start, width: bounds.width, height: 376))
+            root.addSubview(section)
+            let view = section.viewport
+            defer { view.reset() }
+            var clips = [CGRect]()
+            view.onFrame = { [weak section] in
+                if let section { clips.append(section.align()) }
+            }
+            view.requestFrame()
+            view.flushFrame()
+            for offset in step.offsets {
+                let before = clips.count
+                view.requestFrame()
+                section.setFrameOrigin(.init(x: 0, y: -offset))
+                section.scrolled()
+                section.scrolled()
+                XCTAssertEqual(clips.count, before)
+                let deadline = ContinuousClock.now + .seconds(1)
+                while clips.count == before && ContinuousClock.now < deadline { await Task.yield() }
+                XCTAssertEqual(clips.count, before + 1)
+                XCTAssertEqual(view.frame, section.nextFrame)
+                XCTAssertFalse(view.frameRequested)
+            }
+            XCTAssertEqual(view.frame, CGRect(x: 0, y: step.top, width: bounds.width, height: step.height))
+            XCTAssertNil(view.window)
+        }
+    }
+
     func testRetiredOrAlreadyDrawnEntryCannotConsumeTheFollowingRequest() async {
         let views = (0..<3).map { _ in SessionSceneClip(frame: bounds) }
         var calls = [0, 0, 0]
@@ -336,6 +375,43 @@ final class VaporSceneViewTests: XCTestCase {
         XCTAssertTrue(views[0].viewport.frameRequested)
         XCTAssertTrue(views[1].viewport.frameRequested)
         XCTAssertFalse(views[2].viewport.frameRequested)
+    }
+
+    // spec[verify session.grid.layout]
+    func testNarrowingBesideReaderRetainsSingleLineCardInkUntilContentChanges() throws {
+        try render { view, _ in
+            var card = VaporScene.Card(id: "proof", epoch: 1, title: "A field guide to shore birds",
+                                       status: "Reviewing café", model: "Proof", host: "Studio")
+            let key = "state." + VaporScene.Card.key(card.id)
+            var frames = VaporScene.FrameBuilder()
+            @MainActor func place(_ width: CGFloat) throws -> VaporSceneLayer {
+                var nodes = [VaporScene.Node]()
+                card.place(CGRect(x: 0, y: 0, width: width, height: 120), clip: bounds,
+                           selected: false, hovered: false, into: &nodes)
+                let next = try XCTUnwrap(frames.publish(nodes, size: bounds.size))
+                view.apply(next)
+                return try XCTUnwrap(view.slots[key])
+            }
+            let slot = try place(460)
+            let line = try XCTUnwrap(slot.lines[0])
+            let ink = try XCTUnwrap(line.string as? NSAttributedString)
+            for width: CGFloat in [280, 332.5, 460] {
+                let resized = try place(width)
+                XCTAssertTrue(slot === resized)
+                XCTAssertTrue(resized.lines[0] === line)
+                XCTAssertEqual(line.frame.width, resized.node.rect.width)
+                XCTAssertEqual(resized.layout?.width, resized.node.rect.width)
+                XCTAssertEqual(line.truncationMode, .end)
+                XCTAssertEqual(line.string as? NSAttributedString, ink)
+            }
+            // An equivalent spelling with different bytes must replace the ink.
+            card.status = "Reviewing cafe\u{301}"
+            let replaced = try place(280)
+            XCTAssertNil(line.superlayer)
+            let next = try XCTUnwrap(replaced.lines[0]?.string as? NSAttributedString)
+            XCTAssertTrue(next.string.utf8.elementsEqual(replaced.node.text.utf8))
+            XCTAssertFalse(ink.string.utf8.elementsEqual(next.string.utf8))
+        }
     }
 
     func testChangingSectionClipRetainsLayoutAndFocusButNarrowerCardsReflow() throws {
@@ -494,6 +570,70 @@ final class VaporSceneViewTests: XCTestCase {
             XCTAssertFalse(old.accessibilityPerformPress())
             XCTAssertTrue(try XCTUnwrap(view.slots[send.id]?.element).accessibilityPerformPress())
             XCTAssertEqual(events.last, .activate(next))
+        }
+    }
+
+    // spec[verify ui.focus.navigation] spec[verify session.timeline.chapter-reader]
+    func testClickingSummaryAndLatestKeepsTheDraftSelectionAndMarkedText() throws {
+        try render { view, window in
+            let engine = VaporScene.Engine()
+            let draft = "Check the cover."
+            let report = (1...40).map { "Plate \($0)." }.joined(separator: "\n")
+            var reader = VaporScene.Reader(id: "book", epoch: 4, title: "Cover",
+                chapter: "The cover fits.", latest: "Send a proof.",
+                composer: .init(epoch: 5, draft: draft, canSubmit: true), hasWindowHeader: true,
+                speaker: "Codex", sourceLabel: "Summary",
+                preview: .init(turn: 4, request: nil, response: .init(revision: 8, text: report, runs: [])))
+            reader.chapterText = .init(revision: 6, text: reader.chapter, runs: [])
+            reader.responseText = .init(revision: 7, text: reader.latest, runs: [])
+            engine.resize(bounds.size, surface: .reader)
+            engine.show(reader)
+            var events = [VaporScene.Input]()
+            view.onInput = { event in
+                events.append(event)
+                _ = engine.input(event)
+            }
+            view.apply(try view.readerFrame(engine))
+            let editor = try XCTUnwrap(view.editor?.textView)
+            XCTAssertTrue(window.makeFirstResponder(editor))
+            let range = (draft as NSString).range(of: "cover")
+            editor.setSelectedRange(range)
+            view.editor?.changed()
+            view.apply(try view.readerFrame(engine))
+            XCTAssertEqual(engine.selection, range)
+
+            @MainActor func click(_ id: String) throws {
+                let slot = try XCTUnwrap(view.slots[id])
+                let target = try XCTUnwrap(slot.node.target)
+                let point = view.convert(CGPoint(x: slot.clip.frame.midX, y: slot.clip.frame.midY), to: nil)
+                @MainActor func mouse(_ kind: NSEvent.EventType) throws -> NSEvent {
+                    try XCTUnwrap(NSEvent.mouseEvent(with: kind, location: point, modifierFlags: [], timestamp: 1,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1))
+                }
+                events.removeAll()
+                view.mouseDown(with: try mouse(.leftMouseDown))
+                XCTAssertTrue(window.firstResponder === editor)
+                view.mouseUp(with: try mouse(.leftMouseUp))
+                XCTAssertEqual(events, [.activate(target)])
+                view.apply(try view.readerFrame(engine))
+                XCTAssertTrue(window.firstResponder === editor && view.editor?.textView === editor)
+                XCTAssertEqual(engine.focus, VaporScene.Conversation.editorID)
+                XCTAssertEqual(engine.reader?.composer?.draft, draft)
+            }
+            for composing in [false, true] {
+                if composing {
+                    editor.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0), replacementRange: range)
+                }
+                let text = editor.string, selection = editor.selectedRange(), marked = editor.markedRange()
+                for id in ["reader.toSummary", "reader.toLatest"] {
+                    try click(id)
+                    XCTAssertEqual(view.slots["chapter"] != nil, id == "reader.toSummary")
+                    XCTAssertEqual(editor.string, text)
+                    XCTAssertEqual(editor.selectedRange(), selection)
+                    XCTAssertEqual(editor.hasMarkedText(), composing)
+                    XCTAssertEqual(editor.markedRange(), marked)
+                }
+            }
         }
     }
 

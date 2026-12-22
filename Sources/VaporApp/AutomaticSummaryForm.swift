@@ -5,11 +5,61 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
+/// Retain only the selected turn numbers and a known outcome. Neither the
+/// reply text nor this Mac's last helper check explains a missing summary.
+// spec[impl summary.reader.recovery] spec[impl summary.final.fallback]
+enum SessionSummaryContext: Equatable {
+    case unknown
+    case gap(Int, reply: Int?)
+    case excerpt(Int)
+    case activity(Int)
+    case status(Int, SessionChapters.SummaryStatus)
+
+    init?(_ summary: SessionSummary?) {
+        guard let summary else { self = .unknown; return }
+        guard summary.pendingTurn == nil else { return nil }
+        if let first = summary.pendingFrom {
+            self = .gap(first, reply: summary.replyTurn?.turn)
+        } else if let reply = summary.replyTurn {
+            self = .excerpt(reply.turn)
+        } else if !summary.hasDigest {
+            self = .activity(summary.latest.turn)
+        } else if let status = SessionChapters.SummaryStatus(rawValue: summary.latest.summary) {
+            self = .status(summary.latest.turn, status)
+        } else if SessionChapters.isExcerpt(summary.latest.summary) {
+            self = .excerpt(summary.latest.turn)
+        } else {
+            return nil
+        }
+    }
+
+    var text: String {
+        switch self {
+        case .unknown: return "Vapor can’t tell why this session has no summary."
+        case .gap(let turn, let reply):
+            let missing = "Turn \(turn) has no summary."
+            guard let reply else { return missing }
+            return missing + " Chat previews the reply to turn \(reply)."
+        case .excerpt(let turn): return "Chat shows an excerpt of the reply to turn \(turn). No generated summary is available for that turn."
+        case .activity(let turn): return "Vapor recorded activity for turn \(turn) without a generated summary."
+        case .status(let turn, let status):
+            switch status {
+            case .failed: return "Turn \(turn) failed before Vapor could summarize it."
+            case .interrupted: return "Turn \(turn) was interrupted before Vapor could summarize it."
+            case .oversized: return "Turn \(turn) was too large to summarize."
+            case .fuel: return "The estimated cost to summarize turn \(turn) exceeded the per-turn fuel limit."
+            case .original, .first: return "No generated summary is available for turn \(turn)."
+            }
+        }
+    }
+}
+
 /// The same host-bound decision is shown in setup, Settings, and the session
 /// reader. The preview is local sample text. Only the named button can enroll.
 // spec[impl summary.turn.automatic] spec[impl helper.vendor-setting]
 struct AutomaticSummaryForm: View {
     var sessionProvider: ProviderKind?
+    var sessionContext: SessionSummaryContext?
     let run: AutomaticSummaries.Run
     let advance: (() -> Void)?
     let openLogins: () -> Void
@@ -17,10 +67,12 @@ struct AutomaticSummaryForm: View {
     @State private var editing = false
     @State private var custom = false
 
-    init(sessionProvider: ProviderKind? = nil, host: String? = nil, catalog: Bool = false,
+    init(sessionProvider: ProviderKind? = nil, sessionContext: SessionSummaryContext? = nil,
+         host: String? = nil, catalog: Bool = false,
          advance: (() -> Void)? = nil, openLogins: @escaping () -> Void = {},
          run: @escaping AutomaticSummaries.Run) {
         self.sessionProvider = sessionProvider
+        self.sessionContext = sessionContext
         self.advance = advance
         self.openLogins = openLogins
         self.run = run
@@ -29,6 +81,14 @@ struct AutomaticSummaryForm: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
+            if let sessionContext {
+                Text(verbatim: sessionContext.text)
+                    .foregroundStyle(VaporTheme.ink)
+                    .accessibilityIdentifier("vapor.summaries.session.context")
+                Text("Settings on this Mac")
+                    .font(VaporFont.bold(13)).foregroundStyle(VaporTheme.ink)
+                    .accessibilityAddTraits(.isHeader)
+            }
             if let policy = model.policy {
                 if !policy.enabled || !editing, let sessionProvider, let notice = policy.sourceNotice(for: sessionProvider) {
                     Text(notice)
@@ -80,6 +140,13 @@ struct AutomaticSummaryForm: View {
         if !Task.isCancelled, !model.busy { await model.readModels(run: run) }
     }
 
+    // The host reports the settings time, not the selected conversation’s first turn.
+    private func showsSessionCutoff(_ policy: AutomaticSummaries.Policy) -> Bool {
+        guard policy.since > 0, let sessionProvider, policy.sourceNotice(for: sessionProvider) == nil else { return false }
+        if case .unknown = sessionProvider { return false }
+        return true
+    }
+
     @ViewBuilder private func current(_ policy: AutomaticSummaries.Policy) -> some View {
         Text("Claude Sonnet · \(policy.reasoning.capitalized) effort")
             .font(VaporFont.regular(13)).foregroundStyle(VaporTheme.ink)
@@ -89,6 +156,11 @@ struct AutomaticSummaryForm: View {
         if policy.since > 0 {
             let start = Date(timeIntervalSince1970: Double(policy.since)).formatted(date: .abbreviated, time: .standard)
             Text("The first turn must start after \(start).")
+            if showsSessionCutoff(policy) {
+                Text("If the first turn started at that second or earlier, later replies won’t get summaries. Start a new conversation to use these settings.")
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("vapor.summaries.session.cutoff")
+            }
         }
         SummaryFuelUsage(policy: policy)
         if let date = policy.lastGenerated {
@@ -195,9 +267,12 @@ struct AutomaticSummaryForm: View {
                      : "The selected model or effort is unavailable. Vapor keeps your replies and won’t switch models.")
                 Button("Check models again") { Task { await model.readModels(run: run) } }
             }
-        } else if policy.enabled && !editing,
-                  let notice = policy.lastCheckNotice ?? policy.firstTurnTip(for: sessionProvider) {
-            Text(notice)
+        } else if policy.enabled && !editing {
+            if let notice = policy.lastCheckNotice {
+                Text(notice)
+            } else if !showsSessionCutoff(policy), let tip = policy.firstTurnTip(for: sessionProvider) {
+                Text(tip)
+            }
         }
     }
 

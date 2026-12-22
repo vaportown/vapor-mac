@@ -36,6 +36,51 @@ final class DevicePackageConsentTests: XCTestCase {
         XCTAssertTrue(try row(device("phone")).isEmpty)
     }
 
+    // spec[verify plugin.permission.scopes] spec[verify plugin.region.compose-data]
+    func testSignedSessionCardFollowsEachDevicesOwnGrant() throws {
+        let key = Curve25519.Signing.PrivateKey()
+        let publisher = key.publicKey.rawRepresentation.map { String(format: "%02x", $0) }.joined()
+        let source = #"export default definePlugin({id:"example/reader",slots:{"session.detail.body_cards":{mode:"replace",render(){return {kind:"action_button",id:"session.copy_prompt",label:"Copy request"};}}}});"#
+        let permissions = #"{"storage":false,"facets_read":[],"facets_write":[],"ml":[],"network":[],"ui_slots":["session.detail.body_cards"]}"#
+        let (bytes, package) = try signed(id: "example/reader", key: key, publisher: publisher, permissions: permissions, source: source)
+        let mac = try VaporAppCoreBridge(surface: SurfaceCore.open(deviceId: "mac", path: nil))
+        let phone = try VaporAppCoreBridge(surface: SurfaceCore.open(deviceId: "phone", path: nil))
+        let task = VaporTask(id: "proof", prompt: "Review", title: "Reading", provider: .codex, cwd: "/work",
+                             project: "app", rexSession: "app", state: .working, headline: "", createdAtSecs: 1, updatedAtSecs: 2)
+        let input = VaporAppCoreBridge.SessionSlotInput(task, using: JSONEncoder())
+        func cards(_ device: VaporAppCoreBridge) throws -> [VaporSlotId: VaporViewNode] {
+            try XCTUnwrap(device.evaluateTaskSlots([.sessionDetailBodyCards, .sessionDetailFooter], input: input))
+        }
+        let expected: [VaporSlotId: VaporViewNode] = [.sessionDetailBodyCards: .actionButton(id: "session.copy_prompt", label: "Copy request")]
+        for device in [mac, phone] {
+            try device.stagePackage(bytes, package: package)
+            XCTAssertTrue(try cards(device).isEmpty)
+        }
+        let macReview = try mac.previewLocalPackage(package)
+        XCTAssertEqual(try macReview.grants().map(\.scope), [VaporSlotId.sessionDetailBodyCards.rawValue])
+        XCTAssertThrowsError(try phone.installReviewedLocalPackage(macReview))
+        try mac.installReviewedLocalPackage(macReview)
+        XCTAssertEqual(try cards(mac), expected)
+        XCTAssertTrue(try cards(phone).isEmpty)
+        let phoneReview = try phone.previewLocalPackage(package)
+        try phone.installReviewedLocalPackage(phoneReview)
+        XCTAssertEqual(try cards(phone), expected)
+
+        // The renderer stays identical. Only this device accepts an update dropping the slot.
+        let noSlots = #"{"storage":false,"facets_read":[],"facets_write":[],"ml":[],"network":[],"ui_slots":[]}"#
+        let (update, revised) = try signed(id: package.id, key: key, publisher: publisher, permissions: noSlots,
+                                           source: source, version: "1.1.0")
+        try phone.stagePackage(update, package: revised)
+        let withdrawal = try phone.previewLocalPackage(revised)
+        XCTAssertTrue(try withdrawal.grants().isEmpty)
+        XCTAssertEqual(try cards(phone), expected)
+        try phone.installReviewedLocalPackage(withdrawal)
+        XCTAssertTrue(try cards(phone).isEmpty)
+        XCTAssertThrowsError(try phone.installReviewedLocalPackage(phoneReview))
+        XCTAssertTrue(try cards(phone).isEmpty)
+        XCTAssertEqual(try cards(mac), expected)
+    }
+
     func testPairedDeviceRequiresOwnApprovalAndKeepsItAfterRestart() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: false)
@@ -103,15 +148,15 @@ final class DevicePackageConsentTests: XCTestCase {
     }
 
     private func signed(id: String, key: Curve25519.Signing.PrivateKey, publisher: String, permissions: String,
-                        source: String) throws -> (Data, RegistryPackage) {
+                        source: String, version: String = "1.0.0") throws -> (Data, RegistryPackage) {
         let coder = JSONEncoder()
         coder.outputFormatting = [.withoutEscapingSlashes]
         let quoted = String(decoding: try coder.encode(source), as: UTF8.self)
-        let message = "[\"vapor-vpkg-v1\",\"\(id)\",\"1.0.0\"," + permissions + "," + quoted + "]"
+        let message = "[\"vapor-vpkg-v1\",\"\(id)\",\"\(version)\"," + permissions + "," + quoted + "]"
         let sig = try key.signature(for: Data(message.utf8)).map { String(format: "%02x", $0) }.joined()
-        let raw = Data(("{\"id\":\"\(id)\",\"version\":\"1.0.0\",\"permissions\":" + permissions + ",\"source\":" + quoted + ",\"signature\":\"" + sig + "\"}").utf8)
+        let raw = Data(("{\"id\":\"\(id)\",\"version\":\"\(version)\",\"permissions\":" + permissions + ",\"source\":" + quoted + ",\"signature\":\"" + sig + "\"}").utf8)
         let digest = SHA256.hash(data: raw).map { String(format: "%02x", $0) }.joined()
-        let record = RegistryPackage(id: id, version: "1.0.0", publisher: publisher, sha256: digest, bytes: Int64(raw.count))
+        let record = RegistryPackage(id: id, version: version, publisher: publisher, sha256: digest, bytes: Int64(raw.count))
         return (raw, record)
     }
 
