@@ -2,6 +2,16 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.114
+
+- Hide app cards to make more room for Chat, then show them again without moving the cursor. Cards explain when an action is unavailable or there’s no prompt to copy.
+- The session grid displays link captions and emphasized words in summaries and replies.
+- Chat keeps a completed summary and a newer reply separate, even when their words match. You can open either original.
+- History shows which turn still needs a summary, even when the chapter list is unavailable. Retry chapter history checks just this session.
+- When a conversation may predate automatic summaries, Check summaries can open the prompt editor without sending anything.
+- Chat reuses the conversation layout as you scroll and keeps the summary visible in shorter windows.
+- Leaving session details on iPhone closes a shared turn, even if the scan is still opening.
+
 ## 0.14.113
 
 - Read up to 32 earlier turns from the current chapter without leaving Chat. Open History for older turns.
