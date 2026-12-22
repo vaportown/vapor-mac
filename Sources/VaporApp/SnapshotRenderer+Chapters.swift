@@ -43,14 +43,17 @@ extension SnapshotRenderer {
         final class History {
             var current = false
             var compactReads = 0
+            var pageReads = 0
         }
         let history = History()
         let check = SessionSummaryCache.ReaderCheck(revision: 0, eligible: true, retry: {
             history.compactReads += 1
-            guard history.current, store.summaries.summary(task) == nil else { return }
+            guard history.current, store.summaries.summary(task) == nil else { return false }
             store.summaries.installFixture(complete.rows, store: store)
+            return false
         })
         let view = ChapterReader(store: store, features: features, check: check) { scope, _ in
+            history.pageReads += 1
             // After withdrawal, the history read deliberately returns the old page.
             var base = scope
             base.expand = nil
@@ -139,14 +142,15 @@ extension SnapshotRenderer {
 
             // History alone could not restore the withdrawn text. This click
             // must obtain fresh confirmation without a foreground clock tick.
+            let pages = history.pageReads
             guard history.compactReads == 0, recover.accessibilityPerformPress?() == true else {
                 throw failure("Expected one explicit request for a missing summary.")
             }
             try checkOrder(["Current chapter", "Verified the download and its signing key.",
                             "Latest turn 4", "Confirmed the release signature.", "Previous chapters"])
             try rejectChapterText(preview + ["checksum", "Retry chapter history", "Chapter history is unavailable"], in: host)
-            guard history.compactReads == 1 else {
-                throw failure("Retry did not confirm the selected summary exactly once.")
+            guard history.compactReads == 1, history.pageReads == pages + 1 else {
+                throw failure("Retry must confirm one summary and load one page for the selected session.")
             }
             try writePNG(host, to: recovered, size: size)
 

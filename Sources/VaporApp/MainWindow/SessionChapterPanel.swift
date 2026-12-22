@@ -21,7 +21,7 @@ struct SessionChapterPanel: View {
     @State private var failed = false
     @State private var unavailable = false
     @State private var retry = 0
-    @State private var retrySummary: (@MainActor () async -> Void)?
+    @State private var retrySummary: (@MainActor () async -> Bool)?
     @State private var reading = false
     @State private var rejectedOverview: ReadKey?
 
@@ -68,12 +68,16 @@ struct SessionChapterPanel: View {
                 Text(failed ? "Couldn’t load chapter history." : unavailableText)
                     .font(VaporFont.reading(11)).foregroundStyle(VaporTheme.inkMuted)
                 Button("Retry chapter history") {
+                    if request.tracksSummary, summary == nil {
+                        guard let retry = check?.retry else { return }
+                        retrySummary = retry
+                    }
                     // A malformed page or a replaced conversation needs a fresh overview.
                     if failed { expanded = nil }
-                    retrySummary = request.tracksSummary && summary == nil ? check?.retry : nil
                     retry += 1
                 }
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                .disabled(reading || (request.tracksSummary && summary == nil && check?.retry == nil))
             }
         }
         .foregroundStyle(VaporTheme.ink)
@@ -100,17 +104,17 @@ struct SessionChapterPanel: View {
                 result = nil
                 displayedHead = nil
             }
-            failed = false
-            unavailable = false
             do {
                 if let retrySummary {
                     self.retrySummary = nil
                     if read.head == nil {
-                        await retrySummary()
+                        guard await retrySummary() else { return }
                         try Task.checkCancellation()
                         guard read == key else { return }
                     }
                 }
+                failed = false
+                unavailable = false
                 let query = try read.request.localHistory(expanding: read.position)
                 let reply = try await load(query)
                 try Task.checkCancellation()

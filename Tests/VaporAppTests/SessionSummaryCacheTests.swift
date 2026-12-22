@@ -55,7 +55,7 @@ final class SessionSummaryCacheTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let paths = try SnapshotRenderer.renderChapterChanges(to: folder)
         var expected: [(name: String, width: Int, height: Int)] = []
-        for state in ["pending", "complete", "withdrawn", "rebound", "waiting", "delayed", "newer-reply"] {
+        for state in ["pending", "complete", "withdrawn", "rebound", "waiting", "delayed", "recovered", "newer-reply"] {
             expected.append(("session-chapters-\(state)", 640, 1280))
         }
         for width in [320, 410] {
@@ -794,11 +794,13 @@ final class SessionSummaryCacheTests: XCTestCase {
         let original = try XCTUnwrap(cache.summary(neighbor))
         ready = true
         let check = cache.readerCheck(for: selected, active: true, retryWhile: { true })
-        await check.retry?()
+        let afterPublication = await check.retry?()
+        XCTAssertEqual(afterPublication, false, "Only the new summary can start the next history read")
         XCTAssertEqual(calls, [["book"], ["other"], ["book"], ["book"]])
         XCTAssertEqual(cache.summary(selected)?.latest.summary, "The packages passed.")
         XCTAssertEqual(cache.summary(neighbor), original)
-        await check.retry?()
+        let afterUpdate = await check.retry?()
+        XCTAssertEqual(afterUpdate, false, "An old button cannot load history for an updated row")
         XCTAssertEqual(calls.count, 4, "A verified row needs only the history read")
         clock += .seconds(18)
         cache.recheckIfDue { true }
@@ -831,21 +833,25 @@ final class SessionSummaryCacheTests: XCTestCase {
         show(false)
         show(true)
         await cache.refresh?.value
-        await old.retry?()
-        await cache.readerCheck(for: other, active: true, retryWhile: { true }).retry?()
-        await cache.readerCheck(for: task("book", session: "different"), active: true, retryWhile: { true }).retry?()
+        let rebound = await old.retry?()
+        XCTAssertEqual(rebound, false)
+        XCTAssertNil(cache.readerCheck(for: other, active: true, retryWhile: { true }).retry)
+        XCTAssertNil(cache.readerCheck(for: task("book", session: "different"), active: true, retryWhile: { true }).retry)
         let check = cache.readerCheck(for: selected, active: true, retryWhile: { active })
         active = false
-        await check.retry?()
+        let inactive = await check.retry?()
+        XCTAssertEqual(inactive, false)
         XCTAssertEqual(calls, 2)
         active = true
         onRead = { active = false }
-        await check.retry?()
+        let deactivated = await check.retry?()
+        XCTAssertEqual(deactivated, false)
         XCTAssertEqual(calls, 3)
         XCTAssertNil(cache.summary(selected))
         active = true
         onRead = { show(false) }
-        await check.retry?()
+        let detached = await check.retry?()
+        XCTAssertEqual(detached, false)
         XCTAssertEqual(calls, 4)
         XCTAssertNil(cache.summary(selected))
         XCTAssertNil(cache.chapterTitle(selected))
@@ -857,6 +863,31 @@ final class SessionSummaryCacheTests: XCTestCase {
         XCTAssertEqual(historyOnly.eligible, true)
         XCTAssertNil(historyOnly.retry)
         XCTAssertEqual(calls, 4)
+    }
+
+    func testExplicitHistoryRetryAllowsHistoryOnlyForAConfirmedMiss() async throws {
+        let selected = task("book", session: "one")
+        let host = DaemonFeatures(version: nil, features: ["history-chapters-v1",
+            SessionSummaryRequest.boundFeature], host: "studio")
+        var calls = 0
+        let cache = SessionSummaryCache(read: { request in
+            calls += 1
+            switch calls {
+            case 1, 2: return try self.data(request, omitting: ["book"])
+            case 3: throw URLError(.timedOut)
+            case 4: return try self.data(request, wrongTrail: true)
+            default: return try self.data(request)
+            }
+        }, wait: { _ in })
+        cache.setVisible([selected.hostIdentity], in: UUID(), reading: true)
+        cache.update(local: true, features: host, tasks: [selected])
+        await cache.refresh?.value
+        let check = cache.readerCheck(for: selected, active: true, retryWhile: { true })
+        var outcomes: [Bool?] = []
+        for _ in 0..<4 { outcomes.append(await check.retry?()) }
+        XCTAssertEqual(outcomes, [true, false, false, false])
+        XCTAssertEqual(cache.summary(selected)?.latest.summary, "The packages passed.")
+        XCTAssertEqual(calls, 5)
     }
 
     // spec[verify summary.pending.original]
@@ -879,7 +910,8 @@ final class SessionSummaryCacheTests: XCTestCase {
         cache.setVisible([selected.hostIdentity], in: UUID(), reading: true)
         cache.update(local: true, features: host, tasks: [selected])
         await cache.refresh?.value
-        await cache.readerCheck(for: selected, active: true, retryWhile: { true }).retry?()
+        let afterPublication = await cache.readerCheck(for: selected, active: true, retryWhile: { true }).retry?()
+        XCTAssertEqual(afterPublication, false)
         XCTAssertEqual(cache.summary(selected)?.pendingFrom, 4)
         XCTAssertNil(cache.summary(selected)?.pendingTurn)
         clock += .seconds(2)

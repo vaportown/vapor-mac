@@ -309,7 +309,7 @@ final class SessionReadingTests: XCTestCase {
         let url = try XCTUnwrap(URL(string: "https://example.invalid/status"))
         func paint() throws {
             engine.show(try XCTUnwrap(bindings.reader()))
-            view.apply(try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure)))
+            view.apply(try view.readerFrame(engine))
         }
         func review() throws -> SessionLinkReview {
             let item = try XCTUnwrap(view.slots.values.first { $0.node.id.hasPrefix("response.link.") })

@@ -7,6 +7,18 @@ import XCTest
 @testable import VaporApp
 
 @MainActor
+extension VaporSceneView {
+    // Keep the view callbacks on the main actor, outside XCTest’s autoclosure.
+    func readerFrame(_ engine: VaporScene.Engine, file: StaticString = #filePath,
+                     line: UInt = #line) throws -> VaporScene.Frame {
+        let frame = engine.draw(card: { _ in nil }, typeset: { [self] passage, style, width in
+            typeset(passage, style: style, width: width)
+        }, measure: measure)
+        return try XCTUnwrap(frame, file: file, line: line)
+    }
+}
+
+@MainActor
 final class VaporSceneViewTests: XCTestCase {
     private let bounds = CGRect(x: 0, y: 0, width: 480, height: 280)
 
@@ -542,7 +554,7 @@ final class VaporSceneViewTests: XCTestCase {
             let engine = VaporScene.Engine()
             engine.resize(CGSize(width: 250, height: bounds.height), surface: .reader)
             engine.show(reader)
-            let first = try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure))
+            let first = try view.readerFrame(engine)
             view.apply(first)
             let node = try XCTUnwrap(first.nodes.first { $0.role == .link })
             let target = try XCTUnwrap(node.target)
@@ -574,7 +586,7 @@ final class VaporSceneViewTests: XCTestCase {
             XCTAssertEqual(events, [.activate(target), .activate(target)])
             XCTAssertNil(engine.input(.focus(target)))
             XCTAssertEqual(engine.input(.key(.enter)), .review(target))
-            view.apply(try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure)))
+            view.apply(try view.readerFrame(engine))
             for code: UInt16 in [36, 76, 49] {
                 let activation = try key(code)
                 XCTAssertTrue(view.handlesActivation(activation))
@@ -622,7 +634,7 @@ final class VaporSceneViewTests: XCTestCase {
             ])
             engine.show(reader)
             XCTAssertNil(engine.input(.activate(target)))
-            view.apply(try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure)))
+            view.apply(try view.readerFrame(engine))
             view.mouseUp(with: try mouse(.leftMouseUp, at))
             XCTAssertTrue(events.isEmpty)
             XCTAssertFalse(element.accessibilityPerformPress())
@@ -658,7 +670,7 @@ final class VaporSceneViewTests: XCTestCase {
             engine.resize(size, surface: .reader)
             @MainActor func paint() throws {
                 engine.show(reader)
-                view.apply(try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure)))
+                view.apply(try view.readerFrame(engine))
             }
             try paint()
             let order = ["chapter.title", "chapter", "speaker", "response", "pending.request",
@@ -732,7 +744,7 @@ final class VaporSceneViewTests: XCTestCase {
                 let size = CGSize(width: width, height: 550)
                 window.setContentSize(size)
                 engine.resize(size, surface: .reader)
-                let frame = try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure))
+                let frame = try view.readerFrame(engine)
                 view.apply(frame)
                 XCTAssertEqual(frame.nodes.filter { $0.role == .link }.count, 2)
                 XCTAssertEqual(frame.nodes.filter { $0.text == response }.map(\.id), ["response"])
@@ -777,7 +789,7 @@ final class VaporSceneViewTests: XCTestCase {
             engine.resize(bounds.size, surface: .reader)
             engine.show(reader)
             @MainActor func paint() throws -> VaporScene.Frame {
-                let next = try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure))
+                let next = try view.readerFrame(engine)
                 view.apply(next)
                 return next
             }

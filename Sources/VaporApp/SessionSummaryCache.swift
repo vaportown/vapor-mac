@@ -365,7 +365,9 @@ final class SessionSummaryCache {
     struct ReaderCheck {
         let revision: UInt64
         let eligible: Bool
-        var retry: (@MainActor () async -> Void)? = nil
+        // Only a confirmed miss in the same visit can continue reading
+        // history with an empty head. A publication starts its own read.
+        var retry: (@MainActor () async -> Bool)? = nil
     }
 
     func readerCheck(for id: String, active: Bool) -> ReaderCheck {
@@ -385,32 +387,33 @@ final class SessionSummaryCache {
               request.tasks.count == 1, request.tasks.first == SessionSummaryRequest.Selection(task, host: request.hostID)
         else { return check }
         check.retry = { [weak self] in
-            await self?.retryReader(request, visit: visit, identity: id, while: current)
+            await self?.retryReader(request, visit: visit, identity: id, while: current) ?? false
         }
         return check
     }
 
     private func retryReader(_ request: SessionSummaryRequest, visit: UInt64, identity: String,
-                             while current: @MainActor () -> Bool) async {
+                             while current: @MainActor () -> Bool) async -> Bool {
         let id = request.tasks[0].taskID
         func allowed() -> Bool {
             !Task.isCancelled && readerVisit == visit && plan?.reader == id && plan?.requests.first == request
                 && rows[id] == nil && surfaces.values.contains { $0.reading && $0.visible.contains(identity) }
                 && current()
         }
-        guard allowed(), readingNow == nil else { return }
+        guard allowed(), readingNow == nil else { return false }
         if let earliestRead {
             let delay = now().duration(to: earliestRead)
             if delay > .zero {
-                do { try await wait(delay) } catch { return }
+                do { try await wait(delay) } catch { return false }
             }
         }
-        guard allowed(), readingNow == nil else { return }
+        guard allowed(), readingNow == nil else { return false }
         let live = conversation(request)
         let loaded = try? await live.load.value
-        guard readingNow?.load == live.load else { return }
+        guard readingNow?.load == live.load else { return false }
         readingNow = nil
-        guard allowed(), let row = loaded?.first else { return }
+        guard allowed(), let loaded else { return false }
+        guard let row = loaded.first else { return true }
         let timely = now() < live.deadline
         if row.pendingTurn != nil {
             if timely { deadlines[id] = live.deadline }
@@ -422,6 +425,7 @@ final class SessionSummaryCache {
         titles[id] = Title(row)
         rows[id] = timely ? row : row.withoutPreview()
         scheduleExpiry()
+        return false
     }
 
     // spec[impl session.grid.activity] spec[impl session.summary.generated+2]
