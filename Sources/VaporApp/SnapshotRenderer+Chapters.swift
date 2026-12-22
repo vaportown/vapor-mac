@@ -40,9 +40,17 @@ extension SnapshotRenderer {
         store.summaries.installFixture(pending.rows, store: store)
         let size = CGSize(width: 320, height: 640)
         // Simulate a chapter read that lags one batch behind the live row.
-        final class History { var current = false }
+        final class History {
+            var current = false
+            var compactReads = 0
+        }
         let history = History()
-        let view = ChapterReader(store: store, features: features) { scope, _ in
+        let check = SessionSummaryCache.ReaderCheck(revision: 0, eligible: true, retry: {
+            history.compactReads += 1
+            guard history.current, store.summaries.summary(task) == nil else { return }
+            store.summaries.installFixture(complete.rows, store: store)
+        })
+        let view = ChapterReader(store: store, features: features, check: check) { scope, _ in
             // After withdrawal, the history read deliberately returns the old page.
             var base = scope
             base.expand = nil
@@ -57,6 +65,7 @@ extension SnapshotRenderer {
             folder.appendingPathComponent("session-chapters-" + $0 + ".png")
         }
         let delayed = folder.appendingPathComponent("session-chapters-delayed.png")
+        let recovered = folder.appendingPathComponent("session-chapters-recovered.png")
         let waiting = folder.appendingPathComponent("session-chapters-waiting.png")
         try renderPNG(view: view, to: paths[3], size: size) { host in
             let originals = ["Check the signature too.", "The signature matches the release key."]
@@ -123,10 +132,23 @@ extension SnapshotRenderer {
 
             store.summaries.installFixture([], store: store)
             _ = try element(in: host, text: "Chapter history is unavailable for this session.")
-            _ = try element(in: host, text: "Retry chapter history", enabled: true)
+            let recover = try element(in: host, text: "Retry chapter history", enabled: true)
             let prior = preview + [first, "Verified", "Confirmed", "checksum", "Latest turn"]
             try rejectChapterText(prior, in: host)
             try writePNG(host, to: paths[2], size: size)
+
+            // History alone could not restore the withdrawn text. This click
+            // must obtain fresh confirmation without a foreground clock tick.
+            guard history.compactReads == 0, recover.accessibilityPerformPress?() == true else {
+                throw failure("Expected one explicit request for a missing summary.")
+            }
+            try checkOrder(["Current chapter", "Verified the download and its signing key.",
+                            "Latest turn 4", "Confirmed the release signature.", "Previous chapters"])
+            try rejectChapterText(preview + ["checksum", "Retry chapter history", "Chapter history is unavailable"], in: host)
+            guard history.compactReads == 1 else {
+                throw failure("Retry did not confirm the selected summary exactly once.")
+            }
+            try writePNG(host, to: recovered, size: size)
 
             history.current = false
             store.summaries.installFixture(pending.rows, store: store)
@@ -178,7 +200,7 @@ extension SnapshotRenderer {
             }
             return [path.path, paused.path]
         }
-        return paths.map(\.path) + [waiting.path, delayed.path, newer.path] + menuPaths.flatMap { $0 }
+        return paths.map(\.path) + [waiting.path, delayed.path, recovered.path, newer.path] + menuPaths.flatMap { $0 }
             + (try renderOriginal(in: folder, row: task, sample: complete))
     }
 
@@ -599,6 +621,7 @@ private struct ChapterMenuRow: View {
 private struct ChapterReader: View {
     let store: PoolStore
     let features: DaemonFeatures
+    var check: SessionSummaryCache.ReaderCheck? = nil
     private let model = MainWindowModel(defaults: nil)
     let page: (SessionChapterRequest, SessionSummary?) -> Data
 
@@ -608,7 +631,7 @@ private struct ChapterReader: View {
             let summary = store.summaries.summary(task)
             VStack(alignment: .leading, spacing: 12) {
                 SessionDetailView(task: task, store: store, model: model).statusBlock()
-                SessionChapterPanel(request: scope, updatedAt: task.updatedAtSecs, summary: summary) { request in
+                SessionChapterPanel(request: scope, updatedAt: task.updatedAtSecs, summary: summary, check: check) { request in
                     try request.read(page(request, summary))
                 }.id(scope)
             }

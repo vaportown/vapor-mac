@@ -282,7 +282,9 @@ bunx --package "$vlint_package" vlint walk review-session-input
 # For edit-live-conversation, use macOS 14 or later with full Xcode and Metal.
 # Start with Last result and Check summaries. Verify the title and chapter appear
 # above a single labeled answer. Inspect both sides of turn 4 while it is being
-# summarized and check that the originals leave when the summary arrives.
+# summarized. In scene-newer-reply.png check that the completed turn 3
+# remains above the later reply after the original preview expires. Turn 4
+# replaces those two lines when its summary arrives.
 # Check History, Reply inside the field and the correction below the prompt.
 # The editor, draft and selection must survive the first chapter and the next answer.
 # Keep activation prohibited. Review the full address for the printer’s proof,
@@ -301,7 +303,7 @@ The Settings replay draws the same rows used in General. Run `bash scripts/check
 
 Run `bunx --package "$vlint_package" vlint walk onboarding-first-run` offscreen on a Mac with Xcode and Metal. Check the separate OpenCode commands in Welcome and the narrow copy failure and retry. In General, choose a project. Switch to Logins and back. Check that the previous buttons can’t start setup, then choose the folder again and review both services. Check a pending charge before choosing Ollama. Lose a reply and leave General. Check that Welcome and General both ask you to check Terminal before you can copy a command or start setup again. Confirm that you looked, then try an older CLI. The replay supplies a private clipboard, folder and terminal responses. It never opens a picker or terminal. Run `bash scripts/check-apple.sh debug VaporAppTests.OpenCodeTerminalTests` to check the fixed arguments, project identity and ambiguous replies with disposable scripts.
 
-The Home replay renders all of its views in one pass. Inspect the same directory for `read-session-chapters`, `session-grid`, `compose-prompt-history`, `selected-attachment-preview`, `recovery-actionable-errors`, `menu-bar-opens-app`, and `public-workflow-reference`. Use the offscreen `read-session-chapters` checkpoints to compare Thinking, Waiting for client status, and Searching while the fourth turn is summarized. Check the chapter before the latest turn, the original text during an update, and Send at the narrowest width. Verify that hiding setup leaves both Find on this Mac and Add login available.
+The Home replay renders all of its views in one pass. Inspect the same directory for `read-session-chapters`, `session-grid`, `compose-prompt-history`, `selected-attachment-preview`, `recovery-actionable-errors`, `menu-bar-opens-app`, and `public-workflow-reference`. Use the offscreen `read-session-chapters` checkpoints to compare Thinking, Waiting for client status, and Searching while the fourth turn is summarized. Check the chapter before the latest turn, the original text during an update, and Send at the narrowest width. After the summary disappears, choose Retry chapter history. Compare `session-chapters-withdrawn.png` with `session-chapters-recovered.png`. The host must confirm turn 4 again before the reader shows it. Verify that hiding setup leaves both Find on this Mac and Add login available.
 
 The compact replays press controls in hidden windows. Review an answer to a Mission without sending it. Type above a busy grid, expand the editor, and read an earlier draft. The prompt and selection must survive both actions. Run `CompactJourneyTests` for these checks without rendering the other journeys.
 

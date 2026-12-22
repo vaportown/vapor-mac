@@ -140,6 +140,7 @@ final class SessionSummaryCache {
     @ObservationIgnored private var readingNow: ConversationRead?
     @ObservationIgnored private var needsReader = false
     private var readerRevision: UInt64 = 0
+    private var readerVisit: UInt64 = 0
     @ObservationIgnored private(set) var refresh: Task<Void, Never>?
     @ObservationIgnored private let read: Read
     @ObservationIgnored private let wait: Wait
@@ -364,11 +365,63 @@ final class SessionSummaryCache {
     struct ReaderCheck {
         let revision: UInt64
         let eligible: Bool
+        var retry: (@MainActor () async -> Void)? = nil
     }
 
     func readerCheck(for id: String, active: Bool) -> ReaderCheck {
         ReaderCheck(revision: readerRevision, eligible: active && readerCheckAt != nil &&
             surfaces.values.contains { $0.visible.contains(id) })
+    }
+
+    // The history page needs a matching compact row. A manual retry can
+    // recover that row without restarting the grid or moving its deadline.
+    // spec[impl summary.reader.recovery]
+    func readerCheck(for task: TaskRecord, active: Bool,
+                     retryWhile current: @escaping @MainActor () -> Bool) -> ReaderCheck {
+        let visit = readerVisit
+        let id = task.hostIdentity
+        var check = readerCheck(for: id, active: active)
+        guard check.eligible, let plan, plan.reader == task.id, let request = plan.requests.first,
+              request.tasks.count == 1, request.tasks.first == SessionSummaryRequest.Selection(task, host: request.hostID)
+        else { return check }
+        check.retry = { [weak self] in
+            await self?.retryReader(request, visit: visit, identity: id, while: current)
+        }
+        return check
+    }
+
+    private func retryReader(_ request: SessionSummaryRequest, visit: UInt64, identity: String,
+                             while current: @MainActor () -> Bool) async {
+        let id = request.tasks[0].taskID
+        func allowed() -> Bool {
+            !Task.isCancelled && readerVisit == visit && plan?.reader == id && plan?.requests.first == request
+                && rows[id] == nil && surfaces.values.contains { $0.reading && $0.visible.contains(identity) }
+                && current()
+        }
+        guard allowed(), readingNow == nil else { return }
+        if let earliestRead {
+            let delay = now().duration(to: earliestRead)
+            if delay > .zero {
+                do { try await wait(delay) } catch { return }
+            }
+        }
+        guard allowed(), readingNow == nil else { return }
+        let live = conversation(request)
+        let loaded = try? await live.load.value
+        guard readingNow?.load == live.load else { return }
+        readingNow = nil
+        guard allowed(), let row = loaded?.first else { return }
+        let timely = now() < live.deadline
+        if row.pendingTurn != nil {
+            if timely { deadlines[id] = live.deadline }
+            if let next = recheck, !next.early {
+                let at = min(next.at, now().advanced(by: .seconds(2)))
+                recheck = (at, true, PartialRead(needed: [id], due: next.at))
+            }
+        }
+        titles[id] = Title(row)
+        rows[id] = timely ? row : row.withoutPreview()
+        scheduleExpiry()
     }
 
     // spec[impl session.grid.activity] spec[impl session.summary.generated+2]
@@ -473,6 +526,7 @@ final class SessionSummaryCache {
                 || previous?.requests.first != next?.requests.first
         } ?? true
         if readerChanged {
+            if previous?.reader != nil || next?.reader != nil { readerVisit &+= 1 }
             readingNow?.load.cancel()
             readingNow = nil
             needsReader = next?.reader != nil

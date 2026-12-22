@@ -1,0 +1,1 @@
+- Use Retry chapter history to check for a missing summary in the open session.

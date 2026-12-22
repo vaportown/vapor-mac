@@ -21,6 +21,7 @@ struct SessionChapterPanel: View {
     @State private var failed = false
     @State private var unavailable = false
     @State private var retry = 0
+    @State private var retrySummary: (@MainActor () async -> Void)?
     @State private var reading = false
     @State private var rejectedOverview: ReadKey?
 
@@ -69,6 +70,7 @@ struct SessionChapterPanel: View {
                 Button("Retry chapter history") {
                     // A malformed page or a replaced conversation needs a fresh overview.
                     if failed { expanded = nil }
+                    retrySummary = request.tracksSummary && summary == nil ? check?.retry : nil
                     retry += 1
                 }
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
@@ -101,6 +103,14 @@ struct SessionChapterPanel: View {
             failed = false
             unavailable = false
             do {
+                if let retrySummary {
+                    self.retrySummary = nil
+                    if read.head == nil {
+                        await retrySummary()
+                        try Task.checkCancellation()
+                        guard read == key else { return }
+                    }
+                }
                 let query = try read.request.localHistory(expanding: read.position)
                 let reply = try await load(query)
                 try Task.checkCancellation()
