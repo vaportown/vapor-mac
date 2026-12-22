@@ -12,7 +12,7 @@ final class VaporSceneView: NSView {
     var onFrame: (() -> Void)?
     /// A compact list can tick all its row surfaces from the same display link.
     var enqueueFrame: ((VaporSceneView) -> Void)?
-    var permitsCopy: ((VaporScene.Passage) -> Bool)?
+    var permitsCopy: ((VaporScene.Node, VaporScene.Target) -> Bool)?
     var cancelReview: (() -> Void)?
     var onTextFocus: (() -> Void)?
     var passesWheelToViewport = false
@@ -29,6 +29,7 @@ final class VaporSceneView: NSView {
     var palette = VaporSceneAppearance() {
         didSet {
             typesetLines.removeAll(keepingCapacity: true)
+            measuredRequest = nil
             // A font change can wrap a clipped caption back into view.
             // Keep its paragraph and hit regions together until layout.
             if scene?.nodes.contains(where: { $0.passage != nil || $0.link != nil }) == true,
@@ -61,7 +62,7 @@ final class VaporSceneView: NSView {
     private var pressedFragment: CGRect?
     private(set) var activatedFragment: CGRect?
     private var dragging: VaporScene.Target?
-    private var clock: CADisplayLink?
+    private(set) var clock: CADisplayLink?
     private var latest: UInt64?
     private var rejected: VaporScene.Target?
     private var reading: VaporSceneReading?
@@ -77,6 +78,9 @@ final class VaporSceneView: NSView {
     // A completed result and a pending answer can share the same typeface.
     // Keep one layout per passage, bounded even when publication is skipped.
     private var typesetLines = [ObjectIdentifier: (VaporScene.Passage, VaporScene.Style, VaporSceneText)]()
+    // Plain request bubbles have no passage identity. Keep just the last
+    // measurement until this frame is painted, including a skipped revision.
+    private var measuredRequest: (text: String, layout: VaporSceneText)?
 
     override var isFlipped: Bool { true }
     var isDecoration = false {
@@ -104,7 +108,13 @@ final class VaporSceneView: NSView {
 
     func measure(_ text: String, style: VaporScene.Style, width: CGFloat) -> CGFloat {
         guard width.isFinite, width > 0 else { return 0 }
-        return VaporSceneText(text, style: style, width: width, limit: 0, appearance: palette).height
+        guard style == .request else {
+            return VaporSceneText(text, style: style, width: width, limit: 0, appearance: palette).height
+        }
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            measuredRequest = (text, VaporSceneText(text, style: style, width: width, limit: 0, appearance: palette))
+        }
+        return measuredRequest?.layout.height ?? 0
     }
 
     /// Share shaped lines between measurement and paint in this transaction.
@@ -124,6 +134,11 @@ final class VaporSceneView: NSView {
     }
 
     func prepared(_ node: VaporScene.Node) -> VaporSceneText? {
+        if node.style == .request, node.passage == nil, node.role == .text,
+           node.maxLines == 0, node.ornament == nil, let request = measuredRequest,
+           request.layout.width == node.rect.width, request.text.utf8.elementsEqual(node.text.utf8) {
+            return request.layout
+        }
         guard let passage = node.passage, let entry = typesetLines[ObjectIdentifier(passage)],
               entry.0 === passage, entry.1 == node.style, entry.2.width == node.rect.width else { return nil }
         return entry.2
@@ -165,10 +180,35 @@ final class VaporSceneView: NSView {
         }
     }
 
+    // The link follows the view, but a 60 Hz preference also follows it
+    // when moving to a faster display with the same backing scale.
+    static func frameRates(maximum: Int?) -> CAFrameRateRange {
+        guard let maximum, maximum > 0 else { return .default }
+        let limit = Float(min(120, maximum))
+        return CAFrameRateRange(minimum: min(60, limit), maximum: limit, preferred: limit)
+    }
+
+    @objc private func screenChanged(_ note: Notification) {
+        guard let clock else { return }
+        let rates = Self.frameRates(maximum: window?.screen?.maximumFramesPerSecond)
+        if clock.preferredFrameRateRange.maximum != rates.maximum {
+            clock.preferredFrameRateRange = rates
+        }
+    }
+
+    private func retireClock() {
+        guard let clock else { return }
+        clock.invalidate()
+        self.clock = nil
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSWindow.didChangeScreenNotification, object: window)
+        center.removeObserver(self, name: NSApplication.didChangeScreenParametersNotification, object: nil)
+    }
+
     private func arm() {
-        guard frameRequested, window != nil else { return }
+        guard frameRequested, let host = window else { return }
         if let enqueueFrame { enqueueFrame(self); return }
-        if drawsOnDisplay, let host = window, host.isVisible, host.occlusionState.contains(.visible) {
+        if drawsOnDisplay, host.isVisible, host.occlusionState.contains(.visible) {
             if let display, display.request(on: host, size: pendingSize?() ?? bounds.size) {
                 clock?.isPaused = true
                 return
@@ -189,10 +229,13 @@ final class VaporSceneView: NSView {
             let proxy = Tick()
             proxy.owner = self
             let link = displayLink(target: proxy, selector: #selector(Tick.fire))
-            if let hz = window?.screen?.maximumFramesPerSecond, hz > 0 {
-                let limit = Float(min(120, hz))
-                link.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, limit), maximum: limit, preferred: limit)
-            }
+            // Rows that borrow a shared clock need no observers of their own.
+            let center = NotificationCenter.default
+            center.addObserver(self, selector: #selector(screenChanged(_:)),
+                               name: NSWindow.didChangeScreenNotification, object: host)
+            center.addObserver(self, selector: #selector(screenChanged(_:)),
+                               name: NSApplication.didChangeScreenParametersNotification, object: nil)
+            link.preferredFrameRateRange = Self.frameRates(maximum: host.screen?.maximumFramesPerSecond)
             link.add(to: .main, forMode: .common)
             clock = link
         }
@@ -265,8 +308,7 @@ final class VaporSceneView: NSView {
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
-        clock?.invalidate()
-        clock = nil
+        retireClock()
         display?.invalidate()
         refresh()
         arm()
@@ -278,6 +320,7 @@ final class VaporSceneView: NSView {
     }
 
     private func refresh() {
+        measuredRequest = nil
         // Scale and color changes can arrive between font selection and
         // layout. Never redraw the previous link positions with new glyphs.
         guard !awaitingFontMetrics else { return }
@@ -294,8 +337,7 @@ final class VaporSceneView: NSView {
         attemptedMetal = false
         display?.invalidate()
         display = nil
-        clock?.invalidate()
-        clock = nil
+        retireClock()
         frameRequested = false
         awaitingFontMetrics = false
         latest = nil
@@ -304,6 +346,7 @@ final class VaporSceneView: NSView {
         let hadReader = reading != nil
         reading = nil
         typesetLines.removeAll()
+        measuredRequest = nil
         setAccessibilityCustomActions(nil)
         scene = nil
         selection.clear()
@@ -332,7 +375,10 @@ final class VaporSceneView: NSView {
     // Every frame is complete. A skipped revision needs the full snapshot
     // because its predecessor's changed IDs may never have been presented.
     func apply(_ frame: VaporScene.Frame) {
-        defer { typesetLines.removeAll(keepingCapacity: true) }
+        defer {
+            typesetLines.removeAll(keepingCapacity: true)
+            measuredRequest = nil
+        }
         if !awaitingFontMetrics, rejected != nil, frame.revision == latest, let scene {
             rejected = nil
             present(scene, rebuild: false)
@@ -506,7 +552,7 @@ final class VaporSceneView: NSView {
 
     private func acceptsAction(_ target: VaporScene.Target) -> Bool {
         if target.intent == .action("summaries"), editor?.textView.hasMarkedText() == true { return false }
-        guard target.intent == .send else { return true }
+        guard target.intent == .send || target.intent == .action("steer") else { return true }
         guard let editor, editor.target.epoch == target.epoch, editor.target.session == target.session,
               let field = slots[editor.target.id]?.node, field.target == editor.target else { return false }
         return editor.containsCommittedText(field.text)
@@ -772,9 +818,11 @@ final class VaporSceneView: NSView {
 
     @discardableResult
     func copySelection(_ write: (String) -> Void) -> Bool {
-        if let passage = selection.slot?.node.passage, permitsCopy?(passage) != true {
-            selection.clear()
-            return false
+        if let node = selection.slot?.node, reading != nil || node.passage != nil {
+            guard let target = reading?.target, permitsCopy?(node, target) == true else {
+                selection.clear()
+                return false
+            }
         }
         return selection.copy(write)
     }

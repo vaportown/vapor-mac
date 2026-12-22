@@ -432,6 +432,9 @@ final class SessionSummaryCache {
     struct ReaderCheck {
         let revision: UInt64
         let eligible: Bool
+        // Scope a manual lookup and its result to the visible summary, even
+        // when a replacement uses the same turn number and wording.
+        var visit: UInt64 = 0
         // Continue history only after confirming the same head or absence.
         // A publication or withdrawal starts its own read.
         var retry: (@MainActor () async -> Bool)? = nil
@@ -451,6 +454,7 @@ final class SessionSummaryCache {
         let visit = readerVisit
         let id = task.hostIdentity
         var check = readerCheck(for: id, active: active)
+        check.visit = visit
         guard check.eligible, let plan, plan.reader == task.id, let request = plan.requests.first,
               request.tasks.count == 1, request.tasks.first == SessionSummaryRequest.Selection(task, host: request.hostID)
         else { return check }

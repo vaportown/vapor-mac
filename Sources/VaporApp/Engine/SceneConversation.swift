@@ -9,6 +9,9 @@ extension VaporScene {
     /// geometry drives hit testing, native input and the visible scene.
     enum ReplyLayout {
         static let minimumReaderHeight: CGFloat = 224
+        static func fits(_ size: CGSize, steering: Bool) -> Bool {
+            size.width >= (steering ? 300 : 196) && size.height >= minimumReaderHeight
+        }
         static let leading: CGFloat = 29
         static let trailing: CGFloat = 11
         static let top: CGFloat = 10
@@ -27,6 +30,20 @@ extension VaporScene {
         static func sendBox(_ field: CGRect) -> CGRect {
             CGRect(x: field.maxX - 86, y: field.maxY - 35, width: 74, height: 27)
         }
+    }
+
+    // A new offer needs the ordinary reader. A resize of the same editor
+    // can use the remaining room without discarding AppKit's marked text.
+    static func fitsEditor(_ size: CGSize, reader: Reader, mounted: Target?) -> Bool {
+        guard let draft = reader.composer else { return false }
+        if ReplyLayout.fits(size, steering: draft.steers) { return true }
+        guard draft.steers, reader.hasWindowHeader, mounted?.session == reader.id,
+              mounted?.intent == .edit, mounted?.epoch == draft.epoch else { return false }
+        // Both actions, their gaps, a byte count and the usual gutters.
+        let bar: CGFloat = 80 + 74 + 2 * 6 + 54 + 2 * 12 + 2 * 18
+        // Keep History scrollable above a one-line field and any correction.
+        let below: CGFloat = draft.note.isEmpty ? 10 : 60 + 16
+        return size.width >= bar && size.height >= 8 + 27 + 12 + 10 + 72 + below
     }
 
     /// Only the current reader has a text cache. A session or permission
@@ -202,7 +219,7 @@ extension VaporScene {
         }
 
         @MainActor mutating func place(_ data: Reader, in area: CGRect, submitted: Bool,
-                            typeset: SetPassage? = nil, measure: Measure, into nodes: inout [Node]) {
+                            mounted: Target? = nil, typeset: SetPassage? = nil, measure: Measure, into nodes: inout [Node]) {
             let jump = requestedJump
             requestedJump = nil
             let x = area.minX
@@ -237,7 +254,7 @@ extension VaporScene {
             var bottom = area.maxY
             var footer: [Node] = []
             defer { nodes.append(contentsOf: footer) }
-            if let draft = data.composer, width >= 196, area.height >= ReplyLayout.minimumReaderHeight {
+            if let draft = data.composer, VaporScene.fitsEditor(area.size, reader: data, mounted: mounted) {
                 let contentWidth = available - ReplyLayout.leading - ReplyLayout.trailing - 2 * ReplyLayout.padding
                 let natural = measured(Self.editorID, draft.draft, .editor, contentWidth, measure: measure)
                 let noteHeight: CGFloat
@@ -256,18 +273,29 @@ extension VaporScene {
                                    identifier: "vapor.session.input.editor",
                                    target: .init(id: Self.editorID, epoch: draft.epoch, intent: .edit, session: data.id)))
                 let send = ReplyLayout.sendBox(box)
-                let left = CGRect(x: box.minX + 12, y: send.minY, width: send.minX - box.minX - 18, height: send.height)
+                let enabled = draft.canSubmit && !submitted
+                var left = CGRect(x: box.minX + 12, y: send.minY, width: send.minX - box.minX - 18, height: send.height)
+                if draft.steers {
+                    let steer = CGRect(x: send.minX - 86, y: send.minY, width: 80, height: send.height)
+                    left.size.width = steer.minX - left.minX - 6
+                    footer.append(.init(id: "composer.steer", rect: steer, clip: box, style: .button,
+                                       text: "Steer now", role: .button, label: "Steer now",
+                                       identifier: "vapor.session.input.steer",
+                                       target: .init(id: "composer.steer", epoch: draft.epoch, intent: .action("steer"),
+                                                     edit: draft.edit, session: data.id),
+                                       enabled: enabled))
+                }
                 let count = draft.draft.utf8.count
                 if let limit = draft.byteLimit, limit - count < 80 {
                     footer.append(.init(id: "composer.bytes", rect: left, clip: box, style: .muted,
                                        text: "\(count)/\(limit)", role: .text, label: "\(count) of \(limit) bytes",
                                        identifier: "vapor.session.input.bytes"))
-                } else if draft.queues && left.width >= 148 {
+                } else if draft.queues && left.width >= (draft.steers ? 82 : 148) {
+                    let limit = left.width >= 148 ? "Queue waits up to 1h" : "Queue 1h max"
                     footer.append(.init(id: "composer.wait", rect: left, clip: box, style: .muted,
-                                       text: "Waits up to 1 hour", role: .text,
-                                       label: "Waits up to 1 hour for an empty prompt."))
+                                       text: draft.steers ? limit : "Waits up to 1 hour", role: .text,
+                                       label: "Queue waits up to 1 hour for an empty prompt."))
                 }
-                let enabled = draft.canSubmit && !submitted
                 footer.append(.init(id: "composer.send", rect: send, clip: box,
                                    style: enabled ? .primaryButton : .button,
                                    text: draft.action + "  ↵", role: .button, label: draft.action,

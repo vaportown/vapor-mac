@@ -405,7 +405,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/edit-live-conversation/run", "equals": ["scripts/replay-home.sh"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/edit-live-conversation/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/edit-live-conversation/steps", "each": "/expect"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/edit-live-conversation/steps", "each": "/image", "equals": ["scene-sessions.png", "scene-missing.png", "scene-excerpt.png", "scene-reply.png", "scene-review.png", "scene-pending.png", "scene-newer-reply.png", "scene-summary-gap.png", "scene-live.png", "scene-original-retry.png", "scene-original.png", "scene-turns-retry.png", "scene-turns.png", "scene-withdrawn.png", "scene-reopened.png", "scene-submitted.png", "scene-review-compact.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/edit-live-conversation/steps", "each": "/image", "equals": ["scene-sessions.png", "scene-missing.png", "scene-excerpt.png", "scene-reply.png", "scene-review.png", "scene-pending.png", "scene-newer-reply.png", "scene-summary-gap.png", "scene-live.png", "scene-original-retry.png", "scene-original.png", "scene-turns-retry.png", "scene-turns.png", "scene-withdrawn.png", "scene-reopened.png", "scene-submitted.png", "scene-review-compact.png", "scene-steer-320.png", "scene-steered-320.png", "scene-steer-560.png", "scene-steered-560.png"]},
         {"path": "Sources/VaporApp/SnapshotRenderer.swift", "line": "writtenPaths.append(contentsOf: try renderSessionScenes(to: dirURL))"},
         {"path": "Sources/VaporApp/SnapshotRenderer+Scene.swift"},
         {"path": "Sources/VaporApp/SnapshotRenderer+SceneFixture.swift"},

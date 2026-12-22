@@ -13,7 +13,80 @@ extension SnapshotRenderer {
     static func renderSessionScenes(to folder: URL) throws -> [String] {
         let wide = try renderSessionScenes(in: folder, size: CGSize(width: 1210, height: 790), reviewOnly: false)
         let narrow = try renderSessionScenes(in: folder, size: CGSize(width: 390, height: 780), reviewOnly: true)
-        return wide + narrow
+        let compact = try renderSteer(in: folder, width: 320)
+        let regular = try renderSteer(in: folder, width: 560)
+        return wide + narrow + compact + regular
+    }
+
+    // spec[verify session.live.steer] spec[verify session.live.revocation]
+    private static func renderSteer(in folder: URL, width: Int) throws -> [String] {
+        let fixture = try SceneFixture(count: 1, steerTurn: String(repeating: "c", count: 32))
+        defer { fixture.close() }
+        let store = fixture.store
+        let model = MainWindowModel(defaults: nil)
+        model.select(fixture.selected, store: store)
+        try fixture.reply(0)
+        let panel = SessionScenePanel(task: fixture.task, store: store, model: model)
+            .environment(\.sessionSceneSnapshot, fixture)
+            .environment(\.accessibilityEnabled, true)
+            .environment(\.scenePhase, .background)
+            .transaction { $0.disablesAnimations = true }
+            .preferredColorScheme(snapshotAppearance == .aqua ? .light : .dark)
+        let size = CGSize(width: width, height: 620)
+        let offered = folder.appendingPathComponent("scene-steer-\(width).png")
+        let sent = folder.appendingPathComponent("scene-steered-\(width).png")
+        try renderPNG(view: panel, to: sent, size: size) { root in
+            guard let window = root.window, let mount = store.inputMount(fixture.task) else {
+                throw failure("No synthetic session input.")
+            }
+            let editor = store.sessionInputs.editor(mount)
+            @MainActor func wait(_ label: String, for check: (VaporSceneView) -> Bool) throws -> VaporSceneView {
+                let deadline = ContinuousClock.now + .seconds(6)
+                repeat {
+                    guard !window.isVisible, !window.isKeyWindow else { throw failure("Expected a hidden reader.") }
+                    root.layoutSubtreeIfNeeded()
+                    if let reader = flushScenes(in: root).first(where: { $0.slots["response"]?.node.text == fixture.latest }),
+                       check(reader) { return reader }
+                    RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+                } while ContinuousClock.now < deadline
+                throw failure("Missing " + label + " in the \(width)-point reader.")
+            }
+            let scene = try wait("the active turn") { $0.editor != nil && $0.slots["composer.steer"] != nil }
+            let text = "Keep the heron in place."
+            guard let field = scene.editor?.textView, window.makeFirstResponder(field) else {
+                throw failure("The working session lost focus.")
+            }
+            field.insertText(text, replacementRange: NSRange(location: 0, length: 0))
+            _ = try wait("the first Steer offer") { $0 === scene && $0.slots["composer.steer"]?.node.enabled == true }
+            guard let stale = scene.slots["composer.steer"]?.element, editor.draft == text else {
+                throw failure("Missing the original steering choice.")
+            }
+            // The shared editor can refresh on another surface while Chat is open.
+            fixture.steerTurn = String(repeating: "d", count: 32)
+            let change = Task { await editor.read { model.panelSelection == fixture.selected } }
+            defer { change.cancel() }
+            _ = try wait("the replacement turn") {
+                $0 === scene && editor.steerIntent?.steerTurn == fixture.steerTurn &&
+                    $0.slots["composer.steer"]?.element !== stale && $0.slots["composer.steer"]?.node.enabled == true
+            }
+            guard !stale.accessibilityPerformPress(), fixture.attempts == 0,
+                  let current = scene.slots["composer.steer"]?.element, scene.editor?.textView.string == text,
+                  scene.slots["composer.send"]?.node.label == "Queue", scene.slots["composer.send"]?.node.enabled == true,
+                  scene.slots["speaker"]?.node.text.contains("Summary") == true else {
+                throw failure("A retired turn could steer or the draft, summary or Queue disappeared.")
+            }
+            try writePNG(root, to: offered, size: size)
+            guard current.accessibilityPerformPress() else { throw failure("The current turn could not be steered.") }
+            _ = current.accessibilityPerformPress()
+            _ = try wait("one confirmed instruction") {
+                $0 === scene && editor.draft.isEmpty && $0.slots["outgoing"]?.node.text == text &&
+                    $0.editor?.textView.string == "" && fixture.submissions == [text]
+            }
+            guard fixture.attempts == 1, !current.accessibilityPerformPress() else {
+                throw failure("Steer did not retire after one send.")
+            }
+        }
+        return [offered.path, sent.path]
     }
 
     private static func renderSessionScenes(in folder: URL, size: CGSize, reviewOnly: Bool) throws -> [String] {

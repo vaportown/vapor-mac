@@ -16,6 +16,7 @@ extension VaporScene {
         case review(Target)
         case edit(Reader, String)
         case submit(Reader)
+        case steer(Reader)
         case moveOutside(backwards: Bool)
     }
 
@@ -194,6 +195,8 @@ extension VaporScene {
                     reader?.earlier?.last != next?.earlier?.last || reader?.chapterAnchor !== next?.chapterAnchor {
                     focus = nil
                 }
+            } else if focus == "composer.steer", editingChanged || revised || next?.composer?.steers != true {
+                focus = nil
             } else if editingChanged {
                 // Preserve an eligible summary action across a late editor offer.
                 if switched || next?.canCheckSummaries != true ||
@@ -264,6 +267,7 @@ extension VaporScene {
                     return .select(card)
                 case .edit: focus = target.id; needsFrame = true
                 case .send: return submit()
+                case .action("steer"): return submit(steering: true)
                 case .close: return reader.map(Command.close)
                 case .inspect: return reader.map(Command.inspect)
                 case .action("summaries"): return reader.map(Command.summaries)
@@ -290,11 +294,12 @@ extension VaporScene {
             return nil
         }
 
-        private func submit() -> Command? {
-            guard !sent, let reader, reader.composer?.canSubmit == true else { return nil }
+        private func submit(steering: Bool = false) -> Command? {
+            guard !sent, let reader, reader.composer?.canSubmit == true,
+                  !steering || reader.composer?.steers == true else { return nil }
             sent = true
             needsFrame = true
-            return .submit(reader)
+            return steering ? .steer(reader) : .submit(reader)
         }
 
         /// Only the owner of a rejected, never-enqueued action may rearm it.
@@ -321,7 +326,7 @@ extension VaporScene {
             case .action("summaries"):
                 return reader?.canCheckSummaries == true && reader?.id == target.session && reader?.epoch == target.epoch
             case .edit: return reader?.id == target.session && reader?.composer?.epoch == target.epoch
-            case .send:
+            case .send, .action("steer"):
                 return reader?.id == target.session && reader?.composer?.epoch == target.epoch
                     && reader?.composer?.edit == target.edit
             case .action("review"):
@@ -390,7 +395,8 @@ extension VaporScene {
             if gridDirty { buildGrid(card) }
             var next = gridNodes
             if let reader, !layout.reader.isEmpty {
-                document.place(reader, in: layout.reader, submitted: sent, typeset: typeset, measure: measure, into: &next)
+                document.place(reader, in: layout.reader, submitted: sent, mounted: paint[Conversation.editorID]?.target,
+                               typeset: typeset, measure: measure, into: &next)
             }
             let frame = paint.publish(next, size: layout.size, focus: focus, selection: selection, repaint: repaint)
             repaint = false

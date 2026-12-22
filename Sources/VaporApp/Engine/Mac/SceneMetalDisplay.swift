@@ -147,9 +147,9 @@ final class SceneMetalDisplay: NSObject, @preconcurrency CAMetalDisplayLinkDeleg
             timer.resume()
             rescue = timer
         }
-        let fps = Float(max(1, min(120, window.screen?.maximumFramesPerSecond ?? 60)))
-        if clock?.preferredFrameRateRange.maximum != fps {
-            clock?.preferredFrameRateRange = CAFrameRateRange(minimum: min(60, fps), maximum: fps, preferred: fps)
+        let rates = VaporSceneView.frameRates(maximum: window.screen?.maximumFramesPerSecond)
+        if clock?.preferredFrameRateRange.maximum != rates.maximum {
+            clock?.preferredFrameRateRange = rates
         }
         flights.request(at: CACurrentMediaTime())
         setDeadline()

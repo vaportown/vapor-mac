@@ -29,6 +29,103 @@ final class SessionEngineTests: XCTestCase {
         try XCTUnwrap(frame.nodes.first { $0.id == id }?.target)
     }
 
+    // spec[verify session.live.steer] spec[verify ui.action.check-before-repeat]
+    func testSteeringIsExplicitAndSharesOneSendWithQueue() throws {
+        XCTAssertFalse(Scene.ReplyLayout.fits(.init(width: 299, height: 620), steering: true))
+        XCTAssertFalse(Scene.ReplyLayout.fits(.init(width: 320, height: 223), steering: true))
+        XCTAssertTrue(Scene.ReplyLayout.fits(.init(width: 300, height: 224), steering: true))
+        for width: CGFloat in [320, 560] {
+            let engine = Scene.Engine()
+            engine.resize(.init(width: width, height: 224), surface: .reader)
+            var row = conversation
+            row.composer?.action = "Queue"
+            row.composer?.queues = true
+            engine.show(row)
+            let first = try draw(engine)
+            XCTAssertFalse(first.nodes.contains { $0.id == "composer.steer" })
+            let field = try target("composer.editor", first)
+            let cursor = NSRange(location: 2, length: 0)
+            _ = engine.input(.draft(field, "Café", cursor))
+            row.composer?.steers = true
+            row.composer?.edit = 2
+            engine.show(row)
+            let frame = try draw(engine)
+            XCTAssertEqual(frame.selection, cursor)
+            XCTAssertEqual(try target("composer.editor", frame), field)
+            let steer = try target("composer.steer", frame)
+            let queue = try target("composer.send", frame)
+            let action = try XCTUnwrap(frame.nodes.first { $0.target == steer })
+            XCTAssertEqual(action.identifier, "vapor.session.input.steer")
+            XCTAssertEqual(action.label, "Steer now")
+            XCTAssertEqual(action.visibleRect, action.rect)
+            let hint = try XCTUnwrap(frame.nodes.first { $0.id == "composer.wait" })
+            XCTAssertLessThan(hint.rect.maxX, action.rect.minX)
+            XCTAssertEqual(frame.hit(.init(x: action.rect.midX, y: action.rect.midY)), steer)
+            XCTAssertLessThan(action.rect.maxX, try XCTUnwrap(frame.nodes.first { $0.target == queue }).rect.minX)
+            XCTAssertEqual(engine.input(.submit(field)), .submit(row))
+            XCTAssertNil(engine.input(.activate(steer)))
+            engine.refused(row)
+            _ = engine.input(.focus(steer))
+            XCTAssertEqual(try draw(engine).focus, steer.id)
+            row.composer?.edit = 3
+            row.composer?.byteLimit = 80
+            engine.show(row)
+            XCTAssertNil(engine.input(.activate(steer)))
+            let next = try draw(engine)
+            XCTAssertNil(next.focus)
+            XCTAssertNil(engine.input(.key(.enter)))
+            XCTAssertLessThan(try XCTUnwrap(next.nodes.first { $0.id == "composer.bytes" }).rect.maxX, action.rect.minX)
+            let fresh = try target("composer.steer", next)
+            XCTAssertNil(engine.input(.activate(steer)))
+            XCTAssertEqual(engine.input(.activate(fresh)), .steer(row))
+            XCTAssertNil(engine.input(.submit(field)))
+            XCTAssertNil(engine.input(.activate(try target("composer.send", next))))
+            XCTAssertFalse(try draw(engine).nodes.contains { $0.id.hasPrefix("composer.") && $0.role == .button && $0.enabled })
+        }
+    }
+
+    // spec[verify session.live.steer] spec[verify ui.focus.navigation]
+    func testSteeringResizeRetainsOnlyTheMountedOffer() throws {
+        let engine = Scene.Engine()
+        var row = conversation
+        row.hasWindowHeader = true
+        row.composer?.action = "Queue"
+        row.composer?.queues = true
+        row.composer?.steers = true
+        row.composer?.byteLimit = 80
+        engine.show(row)
+        let narrow = CGSize(width: 299, height: 460)
+        engine.resize(narrow, surface: .reader)
+        XCTAssertFalse(try draw(engine).nodes.contains { $0.role == .editor })
+        engine.resize(.init(width: 320, height: 460), surface: .reader)
+        let field = try target("composer.editor", draw(engine))
+        let selection = NSRange(location: 2, length: 1)
+        _ = engine.input(.draft(field, "Café", selection))
+        for size in [narrow, .init(width: 560, height: 223), .init(width: 560, height: 180),
+                     .init(width: 560, height: 460), narrow] {
+            engine.resize(size, surface: .reader)
+            let frame = try draw(engine)
+            XCTAssertEqual(try target("composer.editor", frame), field)
+            XCTAssertEqual(frame.focus, field.id)
+            XCTAssertEqual(frame.selection, selection)
+            let box = try XCTUnwrap(frame.nodes.first { $0.role == .editor }).rect
+            let area = CGRect(origin: .zero, size: size)
+            XCTAssertTrue(area.contains(box))
+            var right = box.minX
+            for key in ["composer.bytes", "composer.steer", "composer.send"] {
+                let action = try XCTUnwrap(frame.nodes.first { $0.id == key })
+                XCTAssertTrue(box.contains(action.rect))
+                XCTAssertGreaterThan(action.rect.minX, right)
+                XCTAssertLessThan(Scene.ReplyLayout.textBox(box).maxY, action.rect.minY)
+                right = action.rect.maxX
+            }
+        }
+        row.composer = .init(epoch: field.epoch + 1, draft: "Fresh", canSubmit: true, queues: true, steers: true)
+        engine.show(row)
+        XCTAssertFalse(try draw(engine).nodes.contains { $0.role == .editor })
+        XCTAssertNil(engine.input(.submit(field)))
+    }
+
     // spec[verify session.grid.scale]
     func testPublishedIndexFollowsReorderingAndRetiresReplacedActions() throws {
         var frames = Scene.FrameBuilder()

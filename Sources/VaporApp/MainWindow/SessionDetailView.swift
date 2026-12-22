@@ -675,8 +675,11 @@ struct SessionHeaderView: View {
     var body: some View {
         // A session’s title comes from the task. Keep the controls mounted
         // while replies change in the reader and its grid card.
+        let observe = model.observeReaderLayout
+        observe?("headerBodyBegin")
+        defer { observe?("headerBodyEnd") }
         let display = SessionDisplay(task)
-        HStack(spacing: 8) {
+        return HStack(spacing: 8) {
             if case let .sessionAvatar(id, size, status) = slots.node(.sessionDetailHeaderVisual, task: task) {
                 let topic = model.sessionMap.topic(for: task, store: store, model: model)
                 VaporSlotRenderer.sessionAvatar(id: id, size: size, status: status, topic: topic,

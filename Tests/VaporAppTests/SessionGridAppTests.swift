@@ -662,6 +662,42 @@ final class SessionGridAppTests: XCTestCase {
         XCTAssertEqual(model.panelPending(s)?.id, "queue")
     }
 
+    func testTheWindowOwnsTheWorkspaceSizeAcrossCompactAndSplitSessions() throws {
+        let app = NSApplication.shared
+        let policy = app.activationPolicy()
+        if policy != .prohibited { _ = app.setActivationPolicy(.prohibited) }
+        defer { if policy != .prohibited { _ = app.setActivationPolicy(policy) } }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("The window must stay offscreen") }
+        let s = store(2)
+        let model = MainWindowModel(defaults: nil)
+        let first = try XCTUnwrap(model.drawn(s).first)
+        let root = MainWindowView(store: s, model: model, overlayCoordinator: VaporOverlayCoordinator(),
+                                  canCheckForUpdates: false, onCheckForUpdates: {}, onQuit: {})
+        let hosting = NSHostingView(rootView: root)
+        MainWindowController.configureContent(hosting)
+        XCTAssertTrue(hosting.sizingOptions.isEmpty)
+        let start = MainWindowMetrics.defaultSize
+        let window = NSWindow(contentRect: CGRect(origin: .zero, size: start),
+                              styleMask: [.titled, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer {
+            XCTAssertFalse(window.isVisible || window.isKeyWindow)
+            window.contentView = nil
+            window.close()
+        }
+        window.contentView = hosting
+        window.contentMinSize = MainWindowMetrics.minimumSize
+        hosting.layoutSubtreeIfNeeded()
+        model.select(first.hostIdentity, store: s, pushCompactDetail: true)
+        for size in [start, MainWindowMetrics.minimumSize, MainWindowMetrics.compactPreviewSize, start] {
+            window.setContentSize(size)
+            hosting.layoutSubtreeIfNeeded()
+            XCTAssertEqual(hosting.bounds.size, size)
+            XCTAssertEqual(window.contentMinSize, MainWindowMetrics.minimumSize)
+            XCTAssertEqual(model.selectedTask(s)?.hostIdentity, first.hostIdentity)
+        }
+    }
+
     // spec[verify session.archive.stop-before-close]
     func testNarrowingDuringAnArrowMoveShowsTheCurrentCommandTarget() throws {
         let s = store(2)

@@ -281,6 +281,11 @@ final class VaporSceneElement: NSAccessibilityElement {
         setAccessibilityIdentifier(node.identifier)
         setAccessibilityRole(node.role == .text ? .staticText : (node.role == .link ? .link : .button))
         if node.role == .link { setAccessibilityHelp("Review the full address before opening") }
+        if node.target?.intent == .action("steer") {
+            setAccessibilityHelp("Send this instruction to the running turn.")
+        } else if node.target?.intent == .send {
+            setAccessibilityHelp(node.label == "Queue" ? "Return queues a reply for the next turn." : "Return sends your reply.")
+        }
         setAccessibilityLabel(node.label.isEmpty ? node.text : node.label)
         setAccessibilityValue(node.role == .text ? node.text : nil)
         if node.role == .text { setAccessibilityNumberOfCharacters(node.text.utf16.count) }

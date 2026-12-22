@@ -132,5 +132,6 @@ extension VaporScene {
         var edit: UInt64 = 0
         var byteLimit: Int?
         var queues = false
+        var steers = false
     }
 }

@@ -182,18 +182,27 @@ final class SessionReaderSlotsTests: XCTestCase {
         XCTAssertNil(VaporSessionSlot(.sessionRowTitle, task: task).renderer(in: slots).detailActions)
     }
 
-    // spec[verify plugin.region.compose-data]
+    private func attention(for task: TaskRecord) async -> VaporSessionSlotProjection {
+        await VaporSessionSlotProjection.resolve(tasks: [task], hostId: task.hostId, remote: true,
+                                                 runtime: VaporAppCoreBridge()) { _, _, _ in
+            [task.id: [VaporSlotId.sessionDetailAttentionCard.rawValue: .object([
+                "kind": .string("action_button"), "id": .string("session.copy_prompt"), "label": .string("Copy for review")
+            ])]]
+        }
+    }
+
+    // spec[verify plugin.region.compose-data] spec[verify plugin.permission.scopes]
     func testAttentionCardCannotReuseACopyAfterWithdrawalAndRestoration() async throws {
         let task = row()
         let slot = VaporSlotId.sessionDetailAttentionCard
         let copy = "session.copy_prompt"
-        let offer = await VaporSessionSlotProjection.resolve(tasks: [task], hostId: task.hostId, remote: true,
-                                                             runtime: VaporAppCoreBridge()) { _, _, _ in
-            [task.id: [slot.rawValue: .object([
-                "kind": .string("action_button"), "id": .string(copy), "label": .string("Copy request")
-            ])]]
-        }
+        let offer = await attention(for: task)
         let store = SnapshotRenderer.makeStore(nowSecs: 100, tasks: [task], mode: .local(.defaultLocal))
+        store.isMainWindowOpen = true
+        defer { store.isMainWindowOpen = false }
+        let model = MainWindowModel(defaults: nil)
+        model.select(task.hostIdentity, store: store)
+        let reader = SessionReaderSlots(task: task, store: store, model: model)
         var copies = [String]()
         let handle = SessionActions.slotHandler(for: task, store: store, copyPrompt: { copies.append($0) })
         let card = VaporSessionSlot(slot, task: task, onAction: handle)
@@ -201,19 +210,26 @@ final class SessionReaderSlotsTests: XCTestCase {
         let request = publication.request(.init(pool: store.state, mode: store.connectionMode), grants: 0)
         let ticket = publication.begin(request)
         let live = publication.presented(request)
+        XCTAssertFalse(task.needsYou)
+        XCTAssertNil(reader.cardVisit(in: live))
         publication.publish(offer, ticket: ticket)
+        let visit = try XCTUnwrap(reader.cardVisit(in: live))
         let original = try XCTUnwrap(card.renderer(in: live).onAction)
         publication.publish(offer, ticket: ticket)
         original(copy)
         XCTAssertEqual(copies, [task.prompt])
         publication.publish(.init(), ticket: ticket)
+        XCTAssertNil(reader.cardVisit(in: live))
         original(copy)
         publication.publish(offer, ticket: ticket)
+        XCTAssertEqual(reader.cardVisit(in: live), visit)
         original(copy)
         XCTAssertEqual(copies, [task.prompt])
         let restored = try XCTUnwrap(card.renderer(in: live).onAction)
         restored(copy)
         _ = publication.begin(publication.request(request.input, grants: 1))
+        publication.publish(offer, ticket: ticket)
+        XCTAssertNil(reader.cardVisit(in: live))
         restored(copy)
         XCTAssertEqual(copies, [task.prompt, task.prompt])
     }
@@ -510,7 +526,7 @@ final class SessionReaderSlotsTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(reader.bounds.height, box.height * 2 / 3)
         }
         @MainActor func checkNoControls() {
-            for label in ["View proof", "Copy request"] {
+            for label in ["View proof", "Copy request", "Copy for review"] {
                 XCTAssertNil(try? SnapshotRenderer.element(in: host, text: label, timeout: .zero), label)
             }
         }
@@ -545,8 +561,17 @@ final class SessionReaderSlotsTests: XCTestCase {
         XCTAssertLessThan(reader.bounds.height, box.height)
         try capture("reader-footer")
         checkEditor()
+
+        // The app can move its only action into an attention card on an ordinary row.
+        let review = await attention(for: task)
+        publication.publish(review, ticket: ticket)
+        try await expectControls(["Copy for review"])
+        XCTAssertNil(try? SnapshotRenderer.element(in: host, text: "Copy request", timeout: .zero))
+        XCTAssertNil(disclosure())
+        checkEditor()
         publication.publish(both, ticket: ticket)
         try await expectControls(["View proof", "Copy request"])
+        XCTAssertNil(try? SnapshotRenderer.element(in: host, text: "Copy for review", timeout: .zero))
         _ = try await wait(for: "the disclosure") { _ in disclosure("Hide app cards") != nil }
         let openHeight = reader.bounds.height
         try capture("reader-card")
@@ -558,8 +583,11 @@ final class SessionReaderSlotsTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(reader.bounds.height - openHeight, SessionReaderLayout.foldedHeight)
         try capture("reader-folded")
         checkEditor()
-        publication.publish(both, ticket: ticket)
+        publication.publish(review, ticket: ticket)
         try await toggle("Show app cards")
+        try await expectControls(["Copy for review"])
+        checkEditor()
+        publication.publish(both, ticket: ticket)
         try await expectControls(["View proof", "Copy request"])
         _ = try await wait { $0.bounds.height == openHeight }
         checkEditor()
@@ -600,6 +628,7 @@ final class SessionReaderSlotsTests: XCTestCase {
 
         // A changed grant withdraws both controls before a new host reply.
         publication.grantsChanged(for: request.input)
+        publication.publish(review, ticket: nextTicket)
         publication.publish(both, ticket: nextTicket)
         publication.publish(both, ticket: ticket)
         _ = try await wait { $0.bounds.height == box.height }
@@ -607,6 +636,7 @@ final class SessionReaderSlotsTests: XCTestCase {
         XCTAssertNil(disclosure())
         XCTAssertEqual(projection.node(.sessionDetailFooter, task: task), .defaultSlot)
         XCTAssertEqual(projection.node(.sessionDetailBodyCards, task: task), .defaultSlot)
+        XCTAssertEqual(renewed.node(.sessionDetailAttentionCard, task: task), .defaultSlot)
         XCTAssertEqual(renewed.node(.sessionDetailFooter, task: task), .defaultSlot)
         XCTAssertEqual(renewed.node(.sessionDetailBodyCards, task: task), .defaultSlot)
         try capture("reader-revoked")

@@ -208,10 +208,11 @@ final class SessionBindings {
         if store.allowConnections && task.state.isActive && editor == nil { return nil }
         if let editor {
             guard task.acceptsSessionInput, !editor.needsStatusCheck, editor.receiptError == nil,
-                  editor.browserAttachment == nil, !editor.offersSteering else { return nil }
+                  editor.browserAttachment == nil,
+                  !editor.offersSteering || task.state == .working else { return nil }
             for item in editor.items {
                 let sending = item.id == editor.sending && editor.operation(item) == .send
-                guard !item.steering, !item.hasBrowserContext,
+                guard !item.hasBrowserContext,
                       item.phase == .submitted || (sending && item.phase == .unknown) else { return nil }
             }
         }
@@ -281,18 +282,25 @@ final class SessionBindings {
                 field = nil
                 return result
             }
-            if let id = editor.submittedReplyID, id != previousSubmission, let item = editor.items.last,
-               item.id == id { result.outgoing = item.text }
+            result.outgoing = submittedText(current) ?? ""
         }
         guard let editor = current.editor, refreshed == key(current, visit, editor),
               let token = editor.browserIntent, let timing = editor.timing else {
             field = nil
             return result
         }
+        // spec[impl session.live.steer]
+        // A second offer may add Steer without changing the draft or the
+        // Queue target. Keep the editor and retire the displayed actions.
+        let steer = editor.steerIntent
         if field?.editor !== editor || field?.token != token || field?.timing != timing ||
-            field?.keyboard.intent != editor.intent {
-            field = Field(epoch: next(), editor: editor, keyboard: SessionInput.Keyboard(editor),
-                          token: token, timing: timing, edit: next())
+            field?.visit != model.forumImageVisit {
+            field = Field(epoch: next(), editor: editor, visit: model.forumImageVisit,
+                          keyboard: SessionInput.Keyboard(editor), steer: steer, token: token, timing: timing, edit: next())
+        } else if field?.steer != steer || field?.keyboard.intent != editor.intent {
+            field?.keyboard = SessionInput.Keyboard(editor)
+            field?.steer = steer
+            field?.edit = next()
         }
         if let field {
             let queue = timing == .queue
@@ -303,6 +311,7 @@ final class SessionBindings {
                                     note: editor.draft.isEmpty ? "" : (editor.draftCorrection ?? ""), edit: field.edit)
             result.composer?.byteLimit = editor.remainingDraftBytes
             result.composer?.queues = queue
+            result.composer?.steers = editor.offersSteering
         }
         return result
     }
@@ -325,10 +334,18 @@ final class SessionBindings {
     private struct Field {
         let epoch: UInt64
         let editor: SessionInput
-        let keyboard: SessionInput.Keyboard
+        let visit: UInt64
+        var keyboard: SessionInput.Keyboard
+        var steer: SessionInput.Intent?
         var token: UUID?
         let timing: SessionInput.Timing
         var edit: UInt64
+
+        @MainActor func intent(steering: Bool) -> SessionInput.Intent? {
+            guard let normal = keyboard.intent else { return nil }
+            if !steering { return normal }
+            return steer == editor.steerIntent ? steer : nil
+        }
     }
 
     // The shared editor's token changes on a read or any edit, including a
@@ -336,7 +353,8 @@ final class SessionBindings {
     private func validated(_ reader: VaporScene.Reader, handoff: Bool = false) -> Field? {
         guard sending == nil, let panel, reader.id == panel.source.id, reader.epoch == panel.epoch,
               let composer = reader.composer, let field, composer.epoch == field.epoch,
-              composer.edit == field.edit, let current = current(handoff: handoff), current.source == panel.source,
+              field.visit == model.forumImageVisit, composer.edit == field.edit,
+              let current = current(handoff: handoff), current.source == panel.source,
               current.editor === field.editor, refreshed == key(current, panel, field.editor),
               field.token != nil, field.token == field.editor.browserIntent,
               field.editor.timing == field.timing, SessionIdentity.same(composer.draft, field.editor.draft) else { return nil }
@@ -348,22 +366,24 @@ final class SessionBindings {
         field.keyboard.type(text)
         if field.token != field.editor.browserIntent {
             field.token = field.editor.browserIntent
+            field.steer = field.editor.steerIntent
             field.edit = next()
             self.field = field
         }
         return true
     }
 
-    func submit(_ reader: VaporScene.Reader) -> Bool {
-        guard reader.composer?.canSubmit == true, let field = validated(reader, handoff: true),
-              let intent = field.keyboard.intent else { return false }
+    func submit(_ reader: VaporScene.Reader, steering: Bool = false) -> Bool {
+        guard reader.composer?.canSubmit == true, !steering || reader.composer?.steers == true,
+              let field = validated(reader, handoff: true),
+              let intent = field.intent(steering: steering) else { return false }
         let request = next()
         sending = request
         Task { [weak self] in
             guard let self, sending == request else { return }
             sending = nil
             await field.editor.send(intent) {
-                self.validated(reader, handoff: true)?.keyboard.intent == intent
+                self.validated(reader, handoff: true)?.intent(steering: steering) == intent
             }
         }
         return true
@@ -453,6 +473,40 @@ final class SessionBindings {
         }
         guard let revision = current() else { return }
         passages.originals.activate(control, revision: revision, recheck: recheck, next: next, read: readOriginal, current: current)
+    }
+
+    private func submittedText(_ current: Panel) -> String? {
+        // bind retires the submission on completion. Copy can arrive first.
+        guard observed != .working || current.task.state == .working,
+              let editor = current.editor, editor.sending == nil, let id = editor.submittedReplyID,
+              id != previousSubmission, let item = editor.items.last, item.id == id else { return nil }
+        return item.text
+    }
+
+    // spec[impl session.live.revocation]
+    /// The opening request, last result and submitted reply come from the
+    /// session itself. They do not require permission to read chapters.
+    func permitsCopy(_ node: VaporScene.Node, in reader: VaporScene.Target) -> Bool {
+        guard let panel, reader.session == panel.source.id, reader.epoch == panel.epoch else { return false }
+        if let passage = node.passage { return permits(passage) }
+        guard let current = current(handoff: true), current.source == panel.source,
+              !needsRecovery(current, panel) else { return false }
+        let task = current.task
+        let summary = store.canReadLocalChapters || !store.allowConnections ? store.summaries.summary(task) : nil
+        switch node.id {
+        case "prompt", "outgoing":
+            guard !SessionIdentity.same(summary?.pendingTurn?.request, node.text) else { return false }
+            if node.id == "prompt" { return SessionFacts.hasPrompt(task) && SessionIdentity.same(task.prompt, node.text) }
+            return SessionIdentity.same(submittedText(current), node.text)
+        case "response":
+            guard summary?.replyTurn == nil, summary?.hasDigest != true, summary?.pendingTurn == nil,
+                  let result = SessionDisplay.authoredHeadline(task, status: store.display(task).status) else { return false }
+            return SessionIdentity.same(result.source, node.text)
+        case "reader.title":
+            return SessionIdentity.same(store.display(task).title, node.text)
+        default:
+            return true
+        }
     }
 
     /// Re-read through the live handoff path even when a pending display

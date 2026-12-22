@@ -493,6 +493,48 @@ def clip_summary(groups):
     return lines
 
 
+def opening_builders(view):
+    # Nested callbacks share the main-thread clock. Attribute each interval
+    # to the innermost measured builder, including repeated evaluations.
+    trace = view.get("layoutTrace")
+    if not (isinstance(trace, dict) and type(trace.get("version")) is int and trace["version"] == 1 and
+            type(trace.get("dropped")) is int and trace["dropped"] == 0):
+        return None
+    events = trace.get("events")
+    if not isinstance(events, list) or not events or not isinstance(events[0], dict) or events[0].get("name") != "select":
+        return None
+    costs = [0, 0, 0]
+    parts = {"headerBody": 0, "sidebarBody": 1, "sidebarContent": 1}
+    stack, seen = [], set()
+    start, last = None, 0
+    for event in events:
+        if not isinstance(event, dict):
+            return None
+        name, at = event.get("name"), event.get("cpuMs")
+        if not isinstance(name, str) or type(at) not in (int, float) or not math.isfinite(at) or at < last:
+            return None
+        if start is not None:
+            costs[parts[stack[-1]] if stack else 2] += at - last
+        last = at
+        if name == "mount":
+            if start is None or stack or not {"headerBody", "sidebarContent"} <= seen:
+                return None
+            if at > sum(view["mainThreadMs"][:view["editorReadyIndex"]]) + .05:
+                return None
+            return at - start, *costs
+        if name == "hostLayoutBegin" and start is None:
+            start = at
+        if start is None:
+            continue
+        if name.endswith("Begin") and name[:-5] in parts:
+            stack.append(name[:-5])
+            seen.add(stack[-1])
+        elif name.endswith("End") and name[:-3] in parts:
+            if not stack or stack.pop() != name[:-3]:
+                return None
+    return None
+
+
 def scene_summary(groups):
     runs = [run for _, samples in groups for run in samples]
     if not any("sceneVersion" in run for run in runs):
@@ -588,6 +630,17 @@ def scene_summary(groups):
                   "Layouts | Layout CPU ms | Window host CPU ms |",
                   "|---|---|---:|---:|---:|---:|---:|---:|"]
         append_work("windowHost", HOST_WORK)
+    builders = [(f"{group} {i}", opening_builders(run["sceneWindow"]))
+                for group, samples in groups for i, run in enumerate(samples, 1)]
+    if any(cost for _, cost in builders):
+        lines += ["", "### Window builders before reader mount", "",
+                  "Main-thread CPU from the first window layout start to reader mount. "
+                  "Header and sidebar cover their view builders only. Other includes work outside "
+                  "those calls, including later sizing. These intervals overlap the host and grid tables.",
+                  "", "| Process | Total ms | Header ms | Sidebar ms | Other ms |", "|---|---:|---:|---:|---:|"]
+        for process, cost in builders:
+            values = [f"{v:.2f}" for v in cost] if cost else ["n/a"] * 4
+            lines.append("| " + " | ".join([process, *values]) + " |")
     return lines
 
 

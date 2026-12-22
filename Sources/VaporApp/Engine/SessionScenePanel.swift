@@ -38,6 +38,21 @@ struct SessionSummaryReview: Equatable {
         model.request(.pane(.newSession), store: store)
     }
 
+    // Look only for the selected session's saved result. This uses the
+    // History reader's one-row read, independent of the settings client.
+    // spec[impl summary.reader.recovery] spec[impl session.live.revocation]
+    @MainActor func savedSummary(for task: TaskRecord, store: PoolStore, model: MainWindowModel,
+                                 while reviewing: @escaping @MainActor () -> Bool) -> SessionSummaryCache.ReaderCheck? {
+        guard context(for: task, store: store) != nil else { return nil }
+        let check = store.summaries.readerCheck(for: task, active: true) {
+            reviewing() && Self.current(store, model) == self &&
+                model.showsPanel(compact: model.compactLayout, store: store) &&
+                store.sessionsCurrent && !store.selectionNeedsSessionList &&
+                self.context(for: task, store: store) != nil
+        }
+        return check.checkingSummary || check.retry != nil ? check : nil
+    }
+
     @MainActor static func offered(_ task: TaskRecord, store: PoolStore, summary: SessionSummary?) -> Bool {
         store.isMainWindowOpen && SessionSummarySetup.offered(provider: task.provider, host: task.hostId,
             localHost: store.confirmedApprovalHost, summary: summary) &&
@@ -111,7 +126,10 @@ struct SessionScenePanel: View {
                     VaporSmoothScrollView(keepsTopVisible: true) {
                         AutomaticSummarySettings(store: store, sessionProvider: task.provider, reviewingSession: {
                             route == .summaries(review, visit: visit) && SessionSummaryReview.current(store, model) == review
-                        }, sessionContext: review.context(for: task, store: store), openPrompt: {
+                        }, sessionContext: review.context(for: task, store: store),
+                           sessionCheck: review.savedSummary(for: task, store: store, model: model) {
+                            route == .summaries(review, visit: visit) && NSApp?.isActive == true
+                        }, openPrompt: {
                             review.openPrompt(from: route, visit: visit, task: task, store: store, model: model)
                         })
                         .id(visit)
@@ -145,6 +163,7 @@ struct SessionScenePanel: View {
 @MainActor
 final class SessionReaderDriver: SessionSurfaceDriver {
     private var session: String?
+    private var copyVisit: UInt64?
     private var route: ((SessionScenePanel.Route) -> Void)?
     private var offer: SessionBindings.RefreshKey?
     private var read: Task<Void, Never>?
@@ -167,7 +186,10 @@ final class SessionReaderDriver: SessionSurfaceDriver {
 
     override func attach(_ view: VaporSceneView) {
         super.attach(view)
-        view.permitsCopy = { [weak self] passage in self?.bindings.permits(passage) == true }
+        view.permitsCopy = { [weak self] node, target in
+            guard let self, copyVisit == model.forumImageVisit else { return false }
+            return bindings.permitsCopy(node, in: target)
+        }
         view.cancelReview = { [weak self] in self?.dismissReview() }
         // spec[impl ui.focus.navigation]
         // Text and buttons share one responder. Retire the button's focus
@@ -284,6 +306,10 @@ final class SessionReaderDriver: SessionSurfaceDriver {
                 self.view?.requestFrame()
             }
         }
+        if copyVisit != model.forumImageVisit {
+            view?.selection.clear()
+            copyVisit = model.forumImageVisit
+        }
         engine.show(reader)
         updateOffer(key)
     }
@@ -293,7 +319,9 @@ final class SessionReaderDriver: SessionSurfaceDriver {
         if dirty { observe() }
         // Never keep a frame from a prior host on screen while the window
         // switches from a plain conversation to approval or recovery.
-        guard engine.reader?.id == session, model.panelSelection == session else {
+        guard let reader = engine.reader, reader.id == session, model.panelSelection == session,
+              reader.composer?.steers != true || view.bounds.isEmpty ||
+                  VaporScene.fitsEditor(view.bounds.size, reader: reader, mounted: view.editor?.target) else {
             view.reset()
             if model.panelSelection == session && model.selection == session { route(.controls) }
             return
@@ -325,11 +353,13 @@ final class SessionReaderDriver: SessionSurfaceDriver {
             // callback. Adopt the accepted bytes and edit serial immediately.
             engine.show(project())
             dirty = true
-        case .submit(let reader):
+        case .submit(let reader), .steer(let reader):
+            let steering: Bool
+            if case .steer = command { steering = true } else { steering = false }
             if let editor = view.editor, let composer = reader.composer,
                editor.target.epoch == composer.epoch, editor.target.session == reader.id,
                editor.containsCommittedText(composer.draft) {
-                if !bindings.submit(reader) { engine.refused(reader) }
+                if !bindings.submit(reader, steering: steering) { engine.refused(reader) }
             } else {
                 engine.refused(reader)
             }
