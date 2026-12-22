@@ -334,12 +334,18 @@ def count_sequence(tokens, sequence):
     return sum(1 for at in range(len(tokens) - width + 1) if tokens[at:at + width] == sequence)
 
 
+@functools.lru_cache(maxsize=None)
+def web_view_tokens(data):
+    # count_sequence compares list slices. Treat the cached list as read-only.
+    if b"WKWebView" not in data:
+        return []
+    return swift_tokens(data.decode("utf-8", "replace"))
+
+
 def scan_web_views(files):
     problems = []
     for path in sorted(files):
-        if b"WKWebView" not in files[path]:
-            continue
-        tokens = swift_tokens(files[path].decode("utf-8", "replace"))
+        tokens = web_view_tokens(files[path])
         if "WKWebView" not in tokens:
             continue
         pins = WEB_VIEW_PINS.get(path)
@@ -596,6 +602,11 @@ def facts(data):
     return families, flags, names, hands_environment, URL_OPEN.search(data) is not None
 
 
+@functools.lru_cache(maxsize=None)
+def defaults_keys(data):
+    return frozenset(a.decode() or b.decode() for a, b in DEFAULTS_KEY.findall(data))
+
+
 # The speech service's start-up: core dumps off, then `xpc_main`, and nothing else first. A core
 # file would hold the recording key and plain audio.
 SERVICE_MAIN = re.compile(rb"func vaporSpeechServiceMain\(\) -> Never \{\s*guard disableCoreDumps\(\) else \{ _exit\(71\) \}\s*xpc_main \{")
@@ -651,7 +662,7 @@ def scan_sources(files):
     problems += scan_service_main(files)
     # The keys each defaults reader reads.
     keys = {f"{path}: {key}" for path, fact in known.items() if "defaults" in fact[0]
-            for key in (a.decode() or b.decode() for a, b in DEFAULTS_KEY.findall(files[path]))}
+            for key in defaults_keys(files[path])}
     compare(problems, "defaults keys", keys, {f"{path}: {key}" for path, pinned in DEFAULTS_KEYS.items() for key in pinned})
     # Names in every file that reads the environment or subscripts or takes an environment
     # dictionary (a reader may hand its dictionary to a pure helper).
