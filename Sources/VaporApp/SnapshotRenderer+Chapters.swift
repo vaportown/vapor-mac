@@ -33,6 +33,8 @@ extension SnapshotRenderer {
 
         let pending = try ChapterSample(request, turn: 3, chapter: "The archive matches the published checksum.",
                                        latest: "Verified the package checksum.", preview: true)
+        let behind = pending.rows.map { $0.withoutPreview() }
+        let gap = "No summary yet for turn 4."
         let complete = try ChapterSample(request, turn: 4, chapter: "Verified the download and its signing key.",
                                         latest: "Confirmed the release signature.")
         let activity = "1 finished turn with 1 usage record and 2 tool actions recorded."
@@ -49,7 +51,8 @@ extension SnapshotRenderer {
         let history = History()
         let check = SessionSummaryCache.ReaderCheck(revision: 0, eligible: true, retry: {
             history.compactReads += 1
-            guard history.current, store.summaries.summary(task) == nil else { return false }
+            guard history.current else { return false }
+            if let cached = store.summaries.summary(task), cached.head != behind.first?.head { return false }
             store.summaries.installFixture(complete.rows, store: store)
             return false
         })
@@ -70,6 +73,8 @@ extension SnapshotRenderer {
         }
         let delayed = folder.appendingPathComponent("session-chapters-delayed.png")
         let recovered = folder.appendingPathComponent("session-chapters-recovered.png")
+        let older = folder.appendingPathComponent("session-chapters-older.png")
+        let caughtUp = folder.appendingPathComponent("session-chapters-confirmed.png")
         let waiting = folder.appendingPathComponent("session-chapters-waiting.png")
         try renderPNG(view: view, to: paths[3], size: size) { host in
             let originals = ["Check the signature too.", "The signature matches the release key."]
@@ -80,6 +85,7 @@ extension SnapshotRenderer {
             @MainActor func checkPending() throws {
                 try checkOrder(["The archive matches the published checksum.", "Latest turn 3",
                                 "Verified the package checksum.", originals[0], "Summarizing turn 4", originals[1]])
+                try rejectChapterText([gap], in: host)
                 for (role, text) in zip(["Request", "Response"], originals) {
                     let group = try element(in: host, text: role)
                     guard chapterText(in: group).contains(text) else { throw CocoaError(.fileReadCorruptFile) }
@@ -140,7 +146,7 @@ extension SnapshotRenderer {
             store.summaries.installFixture([], store: store)
             _ = try element(in: host, text: "Chapter history is unavailable for this session.")
             _ = try element(in: host, text: "Retry chapter history", enabled: true)
-            let prior = preview + [first, "Verified", "Confirmed", "checksum", "Latest turn"]
+            let prior = preview + [first, "Verified", "Confirmed", "checksum", "Latest turn", gap]
             try rejectChapterText(prior, in: host)
             try writePNG(host, to: paths[2], size: size)
 
@@ -162,6 +168,27 @@ extension SnapshotRenderer {
                 throw failure("Retry must confirm one summary and load one page for the selected session.")
             }
             try writePNG(host, to: recovered, size: size)
+
+            // This time the history has advanced ahead of the visible row.
+            // The newer page alone must not expose the unconfirmed signature.
+            store.summaries.installFixture(behind, store: store)
+            _ = try element(in: host, text: "Chapter history is unavailable for this session.")
+            try checkOrder(["The archive matches the published checksum.", "Latest turn 3",
+                            "Verified the package checksum.", gap])
+            try rejectChapterText(["Latest turn 4", "signature", "signing key", "Previous chapters"], in: host)
+            try writePNG(host, to: older, size: size)
+            let advance = try element(in: host, text: "Retry chapter history", enabled: true)
+            let before = history.pageReads
+            guard history.compactReads == 1, advance.accessibilityPerformPress?() == true else {
+                throw failure("An older summary needs one explicit retry.")
+            }
+            _ = try element(in: host, id: chapterID, text: heading, enabled: true)
+            try checkOrder([heading, "Latest turn 4", "Confirmed the release signature.", "Previous chapters"])
+            try rejectChapterText(["Latest turn 3", "checksum", gap, "Retry chapter history"], in: host)
+            guard history.compactReads == 2, history.pageReads == before + 1 else {
+                throw failure("Retry did not refresh exactly one summary and one chapter page.")
+            }
+            try writePNG(host, to: caughtUp, size: size)
 
             history.current = false
             store.summaries.installFixture(pending.rows, store: store)
@@ -224,7 +251,8 @@ extension SnapshotRenderer {
             }
             return [path.path, paused.path]
         }
-        return paths.map(\.path) + [waiting.path, delayed.path, recovered.path, newer.path] + menuPaths.flatMap { $0 }
+        return paths.map(\.path) + [waiting.path, delayed.path, recovered.path, older.path, caughtUp.path,
+                                    newer.path] + menuPaths.flatMap { $0 }
             + (try renderOriginal(in: folder, row: task, sample: complete))
     }
 

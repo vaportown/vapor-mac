@@ -1529,7 +1529,9 @@ final class MainWindowModel {
         filterFocusRequest = nil
         showsMissions = false
         hasMissionInput = false
-        pendingNavigation = nil
+        // Ordinary card clicks have no exit prompt. Assigning nil again
+        // would wake every reader of this non-Equatable request.
+        if pendingNavigation != nil { pendingNavigation = nil }
     }
 
     private func present(_ destination: Navigation.Destination, store: PoolStore) {

@@ -20,6 +20,7 @@ struct IOSSharedTurn: View {
     let scope: SharedChapterScope
     let visit: UUID
     let kind: NearbyTurn.Kind
+    var detailVisible: (@MainActor () -> Bool)?
     @State private var presented = false
 
     private var fixture: Bool {
@@ -31,7 +32,8 @@ struct IOSSharedTurn: View {
     }
 
     private var current: Bool {
-        guard !store.isPreview || fixture, store.accountVisit == visit, store.isSignedIn,
+        guard (store.isPreview ? fixture : detailVisible?() == true),
+              store.accountVisit == visit, store.isSignedIn,
               store.selectedTab == .tasks, !store.state.subscriptionRequired, !store.updateRequired,
               store.sessionActivity.isCurrent(task), store.macChoices.permitsMissionSession(task.hostId),
               let resolved = scope.resolve(in: store.state),
@@ -240,8 +242,14 @@ struct IOSSharedTurn: View {
         private func scanned(_ value: String, scanner: UUID) {
             guard scanning, self.scanner == scanner, scene == .active, current() else { return }
             guard value.utf8.count <= 128 else { stop(ended); return }
+            // The queued scan must retire with this pane, even before .task runs.
+            store.chapterAccess?.revoke()
+            let id = UUID()
+            let grant = SharedChapterAccess(scope: scope) { if attempt == id { stop(ended) } }
+            access = grant
+            store.chapterAccess = grant
             code = value
-            attempt = UUID()
+            attempt = id
         }
 
         private func confirmation(for preview: NearbyTurn.Reader.Preview) -> String {
@@ -271,12 +279,8 @@ struct IOSSharedTurn: View {
 
         private func run(_ id: UUID, code: String) async {
             func live() -> Bool { attempt == id && current() && scene == .active && !Task.isCancelled }
-            guard live() else { return }
-            store.chapterAccess?.revoke()
-            let grant = SharedChapterAccess(scope: scope) { if attempt == id { stop(ended) } }
+            guard live(), let grant = access, store.chapterAccess === grant else { return }
             let reader = NearbyTurn.Reader(kind: kind)
-            access = grant
-            store.chapterAccess = grant
             self.reader = reader
             do {
                 if fixture {

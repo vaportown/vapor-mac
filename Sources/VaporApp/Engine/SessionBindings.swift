@@ -79,16 +79,25 @@ final class SessionBindings {
         let visit = cards[id].flatMap { $0.visit.source == source && $0.target == target ? $0.visit : nil }
             ?? Visit(source: source, epoch: next())
         cards[id] = (visit, target)
-        let display = store.display(row)
+        let (display, entry) = store.gridDisplay(row)
         // A question or pending preview can move the result to the second
         // line. A pull request can occupy that same line on a later frame.
-        let latest = display.latestTurn.map(TaskPresentation.oneLine)
-            ?? display.replyExcerpt.map { SessionDisplay.Supplement.reply($0).text }
-            ?? ""
+        let latest = entry?.result ?? display.latestTurn ?? ""
+        var detail = display.status ?? ""
+        var supplement = display.supplement?.text ?? ""
+        if let result = entry?.result {
+            switch display.supplement {
+            case .turn, .reply: supplement = result
+            case .report, nil: detail = result
+            }
+        }
+        if display.showingPreview, let pending = entry?.pending {
+            detail = (display.prose?.prefix ?? "") + pending
+        }
         return VaporScene.Card(id: id, epoch: visit.epoch, title: display.title, project: row.project,
                                status: display.progress ?? SessionMarkView.spokenState(TaskPresentation.mark(for: row)),
-                               detail: display.status ?? "", latestResult: latest, hasProgress: display.progress != nil,
-                               needsYou: row.needsYou, supplement: display.supplement?.text ?? "")
+                               detail: detail, latestResult: latest, hasProgress: display.progress != nil,
+                               needsYou: row.needsYou, supplement: supplement)
     }
 
     func decoratedCard(_ row: TaskRecord, slots: VaporSessionSlotProjection,

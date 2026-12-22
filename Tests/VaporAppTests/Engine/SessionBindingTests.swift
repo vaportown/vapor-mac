@@ -20,6 +20,8 @@ final class SessionBindingTests: XCTestCase {
     @MainActor private final class Host {
         enum Summary { case current, waiting, newerReply, preview, caughtUp }
         var summary = Summary.current
+        var pendingText = "Signed."
+        var replyText = "Uploaded the package."
         var fallback: String?
         var calls = [String]()
         var duringRead: (() -> Void)?
@@ -94,9 +96,9 @@ final class SessionBindingTests: XCTestCase {
                }
                if host.summary != .current && host.summary != .caughtUp { response["pending_from"] = 4 }
                if host.summary == .newerReply {
-                   response["reply_excerpt"] = ["turn": 5, "exchange_id": "e5", "summary": "Uploaded the package."]
+                   response["reply_excerpt"] = ["turn": 5, "exchange_id": "e5", "summary": host.replyText]
                } else if host.summary == .preview {
-                   response["pending_turn"] = ["turn": 4, "exchange_id": "e4", "request": "Sign it.", "response": "Signed."]
+                   response["pending_turn"] = ["turn": 4, "exchange_id": "e4", "request": "Sign it.", "response": host.pendingText]
                }
                return try JSONSerialization.data(withJSONObject: ["host_id": batch.hostID, "sessions": [response]])
            })
@@ -160,6 +162,106 @@ final class SessionBindingTests: XCTestCase {
             XCTAssertTrue(try XCTUnwrap(bindings.reader()).chapter.isEmpty)
             XCTAssertNil(bindings.reader()?.chapterTitle)
             XCTAssertTrue(host.calls.isEmpty)
+        }
+    }
+
+    // spec[verify session.grid.activity] spec[verify markdown.rich.shared]
+    func testFirstCardFrameUsesTheCurrentReplyAndRetiresItsOldAccessibleLabel() async throws {
+        try await withPanel { bindings, store, _, host in
+            let task = row()
+            let surface = UUID()
+            store.summaries.setVisible([task.hostIdentity], in: surface)
+            defer { store.summaries.setVisible([], in: surface) }
+            host.summary = .preview
+            for (input, line) in [
+                ("The new **cover** clears the trim.", "The new cover clears the trim."),
+                ("Read [the proof](https://press.invalid/guide). Ready?", "Read the proof. Ready?"),
+                ("", "Sign it.")
+            ] {
+                host.pendingText = input
+                store.summaries.update(store: store, force: true)
+                let deadline = ContinuousClock.now + .seconds(3)
+                while store.summaries.summary(task)?.pendingTurn?.response != input, ContinuousClock.now < deadline {
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+                let card = try XCTUnwrap(bindings.card(task))
+                XCTAssertEqual(card.status, "Summarizing")
+                XCTAssertEqual(card.detail, line)
+                XCTAssertEqual(card.latestResult, "Checks passed.")
+                XCTAssertEqual(store.summaries.summary(task)?.pendingTurn?.response, input)
+                var nodes = [VaporScene.Node]()
+                let box = CGRect(x: 0, y: 0, width: 296, height: 120)
+                card.place(box, clip: box, selected: true, hovered: false, into: &nodes)
+                let key = VaporScene.Card.key(card.id)
+                XCTAssertEqual(nodes.first { $0.id == "detail." + key }?.text, line)
+                let ax = try XCTUnwrap(nodes.first { $0.id == key }?.label)
+                XCTAssertTrue(ax.contains(line))
+                XCTAssertFalse(ax.contains("**") || ax.contains("press.invalid"))
+                if input.isEmpty { XCTAssertFalse(ax.contains("the proof")) }
+            }
+        }
+    }
+
+    // spec[verify summary.reader.recovery] spec[verify ui.focus.navigation]
+    func testOnlyTheOpenSummaryReviewCanFocusThePromptAndBothDraftsSurvive() async throws {
+        for compact in [false, true] {
+            try await withPanel { bindings, store, model, host in
+                let task = row()
+                let features = [SessionApprovalMount.feature, SessionInput.feature,
+                                "history-session-summaries-v2", "history-auto-summaries-v1"]
+                store.daemonFeatures = .init(version: "fixture", features: features, host: "studio")
+                model.compactLayout = compact
+                model.select(task.hostIdentity, store: store, pushCompactDetail: compact)
+                store.summaries.update(store: store)
+                let focus = store.promptFocusRequest
+                let visit = UUID()
+                @MainActor func press(_ review: SessionSummaryReview, from route: SessionScenePanel.Route? = nil) {
+                    review.openPrompt(from: route ?? .summaries(review, visit: visit), visit: visit,
+                                      task: task, store: store, model: model)
+                }
+                press(try XCTUnwrap(SessionSummaryReview.current(store, model)))
+                XCTAssertEqual(store.promptFocusRequest, focus)
+
+                store.daemonFeatures = .init(version: "fixture", features: features + ["history-auto-summaries-v2"], host: "studio")
+                let review = try XCTUnwrap(SessionSummaryReview.current(store, model))
+                press(review, from: .history)
+                press(review, from: .summaries(review))
+                XCTAssertEqual(store.promptFocusRequest, focus)
+                store.state.tasks = [row(native: "2")]
+                press(review)
+                XCTAssertEqual(store.promptFocusRequest, focus)
+                store.state.tasks = [task]
+
+                // Leave and return before SwiftUI can replace the old button.
+                let held = try XCTUnwrap(SessionSummaryReview.current(store, model))
+                model.select("another", store: store, pushCompactDetail: compact)
+                model.select(task.hostIdentity, store: store, pushCompactDetail: compact)
+                let current = try XCTUnwrap(SessionSummaryReview.current(store, model))
+                XCTAssertNotEqual(current, held)
+                press(held)
+                XCTAssertEqual(store.promptFocusRequest, focus)
+                XCTAssertEqual(model.pane, .sessions)
+
+                // Reselecting the same row and refreshing keep this visit.
+                model.select(task.hostIdentity, store: store, pushCompactDetail: compact)
+                store.summaries.update(store: store)
+                await bindings.refresh()
+                let reader = try XCTUnwrap(bindings.reader())
+                XCTAssertTrue(bindings.edit(reader, text: "Keep my reply"))
+                let editor = store.sessionInputs.editor(try XCTUnwrap(store.inputMount(task, listed: true)))
+                store.dispatchPrompt = "My separate draft"
+                let target = store.attachmentTarget
+                XCTAssertEqual(SessionSummaryReview.current(store, model), current)
+                press(current)
+                XCTAssertEqual(store.promptFocusRequest, focus + 1)
+                XCTAssertEqual(model.pane, compact ? .newSession : .sessions)
+                XCTAssertFalse(model.compactShowsDetail)
+                if !compact { XCTAssertEqual(model.panelSelection, task.hostIdentity) }
+                XCTAssertEqual(store.attachmentTarget, target)
+                XCTAssertEqual(store.dispatchPrompt, "My separate draft")
+                XCTAssertEqual(editor.draft, "Keep my reply")
+                XCTAssertEqual(host.calls, ["read"])
+            }
         }
     }
 
@@ -288,9 +390,19 @@ final class SessionBindingTests: XCTestCase {
 
     // spec[verify summary.reader.disclosure] spec[verify session.live.revocation]
     func testOriginalUsesItsOwnExchangeAndOnlyItsLiveTextCanBeCopied() async throws {
+        try await checkOriginalExchanges(reply: "Uploaded the package.")
+    }
+
+    // spec[verify summary.reader.disclosure] spec[verify summary.final.fallback]
+    func testIdenticalSummaryAndLaterReplyKeepSeparateOriginals() async throws {
+        try await checkOriginalExchanges(reply: "Checks passed.")
+    }
+
+    private func checkOriginalExchanges(reply text: String) async throws {
         try await withPanel { bindings, store, model, host in
             let task = row()
             host.summary = .newerReply
+            host.replyText = text
             model.select(task.hostIdentity, store: store)
             let surface = UUID()
             store.summaries.setVisible([task.hostIdentity], in: surface, reading: true)
@@ -312,6 +424,9 @@ final class SessionBindingTests: XCTestCase {
             let earlier = try XCTUnwrap(first.original(for: first.completed?.passage))
             let latest = try XCTUnwrap(first.original(for: first.responseText))
             XCTAssertEqual([earlier.turn, latest.turn], [3, 5])
+            XCTAssertEqual(earlier.parent.text, "Checks passed.")
+            XCTAssertEqual(latest.parent.text, text)
+            XCTAssertFalse(earlier.parent === latest.parent)
             XCTAssertTrue(exchanges.isEmpty)
             bindings.original(first, latest)
             bindings.original(first, latest)
@@ -583,7 +698,8 @@ final class SessionBindingTests: XCTestCase {
             let review = try XCTUnwrap(SessionSummaryReview.current(store, model))
             XCTAssertEqual(review.context(for: task, store: store), .unknown)
             driver.receive(.activate(action))
-            XCTAssertEqual(destinations, [.summaries(review)])
+            XCTAssertEqual(destinations.count, 1)
+            XCTAssertEqual(destinations.first?.review, review)
             driver.detach()
             await bindings.refresh()
             XCTAssertEqual(bindings.reader()?.composer?.draft, "Read again")

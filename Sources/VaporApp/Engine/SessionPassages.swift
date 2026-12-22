@@ -40,8 +40,9 @@ final class SessionPassages {
         // digest can supply an additional turn before it.
         static func completed(_ summary: SessionSummary) -> Self? {
             let turn = summary.latest
-            guard summary.hasDigest, let reply = summary.replyTurn,
-                  !turn.summary.utf8.elementsEqual(reply.summary.utf8) else { return nil }
+            // A verified reply belongs to a later exchange. Matching words
+            // do not make its Original interchangeable with this turn’s.
+            guard summary.hasDigest, summary.replyTurn != nil else { return nil }
             return Self(origin: .turn(turn.turn, Data(turn.exchangeID.utf8), reply: false), text: turn.summary)
         }
 

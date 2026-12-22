@@ -1389,13 +1389,15 @@ class CIScopeTests(unittest.TestCase):
         # Run image replacements separately to leave room for new journeys in
         # the shared JSON scan. Wording edits must reopen the review only.
         images = {name for name, edit in cases.items() if edit["pointer"].endswith("/image")}
-        self.assertEqual(len(images), 73)
+        self.assertEqual(len(images), 74)
+        self.assertIn("replay.session-behind", images)
         self.assertTrue({"replay.scene-turns", "replay.scene-turns-retry"} <= images)
         self.assertTrue({"replay.scene-original", "replay.scene-original-retry"} <= images)
         self.assertTrue({"replay.scene-summary-gap", "replay.session-summary-cutoff"} <= images)
         self.assertEqual(cases.keys() - images, {
             "replay.ios-large-prompt", "replay.ios-summary-gap",
             "replay.session-summary-cutoff-expect", "replay.scene-summary-gap-action",
+            "replay.session-confirm-action",
         })
         for edit in cases.values():
             self.assertEqual(edit["expect"], ["journeys.replay"])
@@ -2561,6 +2563,34 @@ class CIScopeTests(unittest.TestCase):
                       'capture("ios-history-rollover")', "XCTAssertFalse(latest.exists)",
                       'capture("ios-history-reconnect")'):
             position = body.index(check, position) + len(check)
+
+    def test_replacing_the_session_pane_closes_its_reader_before_the_next_frame(self):
+        folder = ROOT / "Sources/VaporIOS"
+        store = (folder / "IOSPoolStore.swift").read_text()
+        selection = store.split("var sessionSelection = CompanionSessionSelection()", 1)[1].split("var inspectedTaskIdentity", 1)[0]
+        self.assertIn("sessionSelection.detail != oldValue.detail || sessionSelection.reader != nil", selection)
+        self.assertIn("chapterAccess?.revoke()", selection)
+        mission = store.split("func beginMission()", 1)[1].split("\n    }", 1)[0]
+        self.assertLess(mission.index("chapterAccess?.revoke()"), mission.index("navigation.beginMission()"))
+        sessions = (folder / "IOSSessionsView.swift").read_text()
+        composer = sessions.split("case .newSession(let focus):", 1)[1].split("\n        }", 1)[0]
+        self.assertLess(composer.index("store.chapterAccess?.revoke()"), composer.index("showNewTaskSheet = true"))
+        self.assertIn("!showNewTaskSheet && mission == nil && store.sessionSelection.reader == nil", sessions)
+        self.assertIn("files: files, detailVisible: readingVisible", sessions)
+        history = (folder / "IOSChapterHistory.swift").read_text()
+        self.assertIn("store.selectedTab == .tasks, detailVisible()", history)
+        for kind in ["reply", "png"]:
+            self.assertIn(f"kind: .{kind}, detailVisible: detailVisible", history)
+        turn = (folder / "IOSSharedTurn.swift").read_text()
+        self.assertIn("store.isPreview ? fixture : detailVisible?() == true", turn)
+        # Navigation can cover and restore a pane between a scan and .task.
+        for reader, worker in [(history, "read"), (turn, "run")]:
+            scan = reader.split("private func scanned(", 1)[1].split("private func ", 1)[0]
+            self.assertIn("store.chapterAccess = grant", scan)
+            self.assertLess(scan.index("store.chapterAccess = grant"), scan.index("attempt = id"))
+            body = reader.split(f"private func {worker}(", 1)[1].split("let binding = try await", 1)[0]
+            self.assertIn("let grant = access, store.chapterAccess === grant", body)
+            self.assertNotIn("store.chapterAccess?.revoke()", body)
 
     def test_changing_expansion_still_applies_live_summary_and_offer_withdrawals(self):
         source = (ROOT / "Sources/VaporIOS/IOSChapterHistory.swift").read_text()

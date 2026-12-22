@@ -17,6 +17,7 @@ struct IOSChapterHistory: View {
     @Binding var input: IOSPairedInput.Invitation?
     let reading: NearbyReading.Reader
     let files: NearbyFilePreview.Reader
+    let detailVisible: @MainActor () -> Bool
     @Environment(\.scenePhase) private var scene
     @State private var scanning = false
     @State private var message: String?
@@ -36,7 +37,7 @@ struct IOSChapterHistory: View {
 
     private var current: Bool {
         guard store.accountVisit == visit, store.isSignedIn, !store.isPreview,
-              !store.state.subscriptionRequired, !store.updateRequired, store.selectedTab == .tasks,
+              !store.state.subscriptionRequired, !store.updateRequired, store.selectedTab == .tasks, detailVisible(),
               store.macChoices.permitsMissionSession(task.hostId), store.sessionActivity.isCurrent(task),
               let row = store.sessionSelection.inspected(in: store.state.filteredTasks),
               row.hasSameArchiveBinding(as: task), SharedChapterScope(row) == scope else { return false }
@@ -78,8 +79,8 @@ struct IOSChapterHistory: View {
                     }
                     .buttonStyle(.ios(.secondary, fill: true))
                     .accessibilityIdentifier("ios.history.read")
-                    IOSSharedTurn(store: store, task: task, scope: scope, visit: visit, kind: .reply)
-                    IOSSharedTurn(store: store, task: task, scope: scope, visit: visit, kind: .png)
+                    IOSSharedTurn(store: store, task: task, scope: scope, visit: visit, kind: .reply, detailVisible: detailVisible)
+                    IOSSharedTurn(store: store, task: task, scope: scope, visit: visit, kind: .png, detailVisible: detailVisible)
                 }
             }
         }
@@ -102,6 +103,7 @@ struct IOSChapterHistory: View {
 
     private func stop(_ reason: String? = nil) {
         attempt = nil
+        access?.revoke()
         access = nil
         scanning = false
         code = nil
@@ -121,26 +123,32 @@ struct IOSChapterHistory: View {
         stop("Scanning requires a supported camera. Check camera access in Settings and try again.")
     }
 
+    private var ended: String {
+        "Sharing ended. Check both devices use the same vapor.town account and local network, then scan a new code."
+    }
+
     private func scanned(_ value: String) {
         guard scanning, scene == .active, current else { return }
+        // Leaving the pane can cancel this scan before SwiftUI starts its task.
+        store.chapterAccess?.revoke()
+        let id = UUID()
+        let grant = SharedChapterAccess(scope: scope) { if attempt == id { stop(ended) } }
+        access = grant
+        store.chapterAccess = grant
         scanning = false
         code = value
-        attempt = UUID()
+        attempt = id
     }
 
     private func read(_ id: UUID, code: String) async {
         func live() -> Bool {
             attempt == id && !Task.isCancelled && scene == .active && current
         }
-        let ended = "Sharing ended. Check both devices use the same vapor.town account and local network, then scan a new code."
         do {
-            guard live(), let token = store.cloudToken else { throw CancellationError() }
-            store.chapterAccess?.revoke()
-            let grant = SharedChapterAccess(scope: scope) { if attempt == id { stop(ended) } }
-            access = grant
-            store.chapterAccess = grant
+            guard live(), let grant = access, store.chapterAccess === grant,
+                  let token = store.cloudToken else { throw CancellationError() }
             let binding = try await scope.binding(owner: store.client.fetchCurrentDeviceUserId(token: token))
-            guard live() else { throw CancellationError() }
+            guard live(), store.chapterAccess === grant else { throw CancellationError() }
             let link = try NearbyHistoryViewer(binding: binding, code: code)
             link.onClose = { if attempt == id { stop(ended) } }
             viewer = link

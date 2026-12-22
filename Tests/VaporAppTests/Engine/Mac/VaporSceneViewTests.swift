@@ -575,18 +575,24 @@ final class VaporSceneViewTests: XCTestCase {
 
     // spec[verify ui.focus.navigation] spec[verify session.timeline.chapter-reader]
     func testClickingSummaryAndLatestKeepsTheDraftSelectionAndMarkedText() throws {
+        try checkSummaryClicks(size: bounds.size, status: "")
+        try checkSummaryClicks(size: .init(width: 320, height: 230), status: "Working")
+    }
+
+    private func checkSummaryClicks(size: CGSize, status: String) throws {
         try render { view, window in
+            window.setContentSize(size)
             let engine = VaporScene.Engine()
             let draft = "Check the cover."
             let report = (1...40).map { "Plate \($0)." }.joined(separator: "\n")
-            var reader = VaporScene.Reader(id: "book", epoch: 4, title: "Cover",
+            var reader = VaporScene.Reader(id: "book", epoch: 4, title: "Cover", status: status,
                 chapter: "The cover fits.", latest: "Send a proof.",
                 composer: .init(epoch: 5, draft: draft, canSubmit: true), hasWindowHeader: true,
                 speaker: "Codex", sourceLabel: "Summary",
                 preview: .init(turn: 4, request: nil, response: .init(revision: 8, text: report, runs: [])))
             reader.chapterText = .init(revision: 6, text: reader.chapter, runs: [])
             reader.responseText = .init(revision: 7, text: reader.latest, runs: [])
-            engine.resize(bounds.size, surface: .reader)
+            engine.resize(size, surface: .reader)
             engine.show(reader)
             var events = [VaporScene.Input]()
             view.onInput = { event in

@@ -89,7 +89,7 @@ actor MarkdownPreview {
     }
 
     // spec[impl markdown.rich.shared] spec[impl markdown.remote.no-fetch]
-    private nonisolated static func project(_ input: Input) -> Row {
+    fileprivate nonisolated static func project(_ input: Input) -> Row {
         var spans = [MarkdownParagraph.Span]()
         var bytes = 0
         var clipped = false
@@ -156,6 +156,15 @@ public struct VaporMarkdownPreview: View {
     /// Retained labels must defer the same titles to the rich, interactive renderer.
     package static func literalTitle(_ source: String) -> String? {
         MarkdownPreview.Input(source).plainText
+    }
+
+    // spec[impl markdown.rich.shared] spec[impl markdown.remote.no-fetch]
+    /// A retained card is one button. Use the inline reader's visible runs,
+    /// including captions, without carrying any link actions into that button.
+    package nonisolated static func cardText(_ source: String) -> String {
+        let input = MarkdownPreview.Input(source)
+        if let plain = input.plainText { return plain }
+        return MarkdownPreview.project(input).spans.map(\.run.text).joined()
     }
 
     public enum Role: Sendable {

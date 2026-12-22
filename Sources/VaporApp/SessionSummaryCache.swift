@@ -58,13 +58,24 @@ final class SessionSummaryCache {
         let digest: Bool
         let latest: Int
         let exchange: Data
+        let aligned: Bool
 
         init?(_ row: SessionSummary) {
-            guard let pending = row.pendingFrom else { return nil }
-            turn = pending
+            if let pending = row.pendingFrom {
+                turn = pending
+            } else if !row.hasDigest, let reply = row.replyTurn, reply.turn == 1 {
+                // Inference can end before the first digest is published.
+                // Its indexed reply has no pending_from. Only a matching
+                // preview witnessed in this read can trigger one final check.
+                turn = reply.turn
+            } else {
+                return nil
+            }
             digest = row.hasDigest
             latest = row.latest.turn
             exchange = Data(row.latest.exchangeID.utf8)
+            aligned = row.pendingTurn?.turn != row.latest.turn ||
+                SessionIdentity.same(row.pendingTurn?.exchangeID, row.latest.exchangeID)
         }
     }
 
@@ -144,7 +155,9 @@ final class SessionSummaryCache {
     @ObservationIgnored private var unreadReplies: Set<String> = []
     @ObservationIgnored private var readerCheckAt: Instant?
     @ObservationIgnored private var earliestRead: Instant?
-    @ObservationIgnored private var readingNow: ConversationRead?
+    // The selected History reader observes both edges of a check. A result
+    // with the same head does not otherwise notify the Retry button.
+    private var readingNow: ConversationRead?
     private enum ReaderStart { case ordinary, opening, completion }
     @ObservationIgnored private var readerStart: ReaderStart?
     private var readerRevision: UInt64 = 0
@@ -176,7 +189,7 @@ final class SessionSummaryCache {
     @ObservationIgnored private(set) var expiry: Task<Void, Never>?
     // Each row observes its own slot, including an empty one. A publication,
     // withdrawal, or preview expiry elsewhere must leave this row alone.
-    @ObservationIgnored private var values: [String: SessionSummary] = [:]
+    @ObservationIgnored private var values: [String: SessionGridSummary] = [:]
     // A row can be withdrawn and republished between display callbacks.
     // Revoke any retired address synchronously, before publishing the row.
     @ObservationIgnored private let readers = NSHashTable<SessionPassages>.weakObjects()
@@ -185,7 +198,7 @@ final class SessionSummaryCache {
         readers.add(passages)
     }
 
-    private subscript(row id: String) -> SessionSummary? {
+    private subscript(row id: String) -> SessionGridSummary? {
         access(keyPath: \.[row: id])
         return values[id]
     }
@@ -208,13 +221,16 @@ final class SessionSummaryCache {
             && SessionIdentity.same(old.replyExcerpt, next.replyExcerpt)
     }
 
-    private var rows: [String: SessionSummary] {
+    private var rows: [String: SessionGridSummary] {
         get { values }
         set {
             let readers = readers.allObjects
-            for id in Set(values.keys).union(newValue.keys) where !Self.unchanged(values[id], newValue[id]) {
+            for id in Set(values.keys).union(newValue.keys) where !Self.unchanged(values[id]?.summary, newValue[id]?.summary) {
+                // A manual retry belongs to one visible head. Even a withdrawal
+                // and identical replacement before the next frame retire it.
+                if plan?.reader == id { readerVisit &+= 1 }
                 for reader in readers where reader.taskID == id {
-                    reader.replacing(values[id], with: newValue[id])
+                    reader.replacing(values[id]?.summary, with: newValue[id]?.summary)
                 }
                 withMutation(keyPath: \.[row: id]) { values[id] = newValue[id] }
             }
@@ -263,10 +279,30 @@ final class SessionSummaryCache {
         self.sleepUntil = sleepUntil
     }
 
-    // The CLI can finish after a scroll has cancelled its request.
-    @concurrent static func decode(_ data: Data, for request: SessionSummaryRequest) async throws -> [SessionSummary] {
+    // Hand the existing decoder only the requested rows. The CLI can finish
+    // after a scroll, a withdrawal, or the original reply's deadline.
+    private func previousRows(_ request: SessionSummaryRequest) -> [String: SessionGridSummary] {
+        guard !Task.isCancelled else { return [:] }
+        var prior = [String: SessionGridSummary]()
+        let instant = now()
+        for selection in request.tasks {
+            let id = selection.taskID
+            guard let entry = values[id] else { continue }
+            prior[id] = deadlines[id].map { $0 <= instant } == true ? entry.withoutPreview() : entry
+        }
+        return prior
+    }
+
+    @concurrent static func decode(_ data: Data, for request: SessionSummaryRequest,
+                                   previous: [String: SessionGridSummary] = [:], visible: Set<String>? = nil,
+                                   timely: Bool = true, final: Set<String> = []) async throws -> [SessionGridSummary] {
         try Task.checkCancellation()
-        return try request.read(data)
+        return try request.read(data).map { row in
+            try Task.checkCancellation()
+            return SessionGridSummary(row, replacing: previous[row.taskID],
+                                      visible: visible?.contains(row.taskID) ?? true,
+                                      includePreview: timely && !final.contains(row.taskID))
+        }
     }
 
     // Keep the per-conversation hashes off the main actor in both directions.
@@ -279,7 +315,11 @@ final class SessionSummaryCache {
     }
 
     func summary(_ task: TaskRecord) -> SessionSummary? {
-        guard let row = self[row: task.id], row.matches(task) else { return nil }
+        gridSummary(task)?.summary
+    }
+
+    func gridSummary(_ task: TaskRecord) -> SessionGridSummary? {
+        guard let row = self[row: task.id], row.summary.matches(task) else { return nil }
         // The main actor may have been busy when the expiry timer fired.
         if let deadline = deadlines[task.id], now() >= deadline { return row.withoutPreview() }
         return row
@@ -392,9 +432,10 @@ final class SessionSummaryCache {
     struct ReaderCheck {
         let revision: UInt64
         let eligible: Bool
-        // Only a confirmed miss in the same visit can continue reading
-        // history with an empty head. A publication starts its own read.
+        // Continue history only after confirming the same head or absence.
+        // A publication or withdrawal starts its own read.
         var retry: (@MainActor () async -> Bool)? = nil
+        var checkingSummary = false
     }
 
     func readerCheck(for id: String, active: Bool) -> ReaderCheck {
@@ -413,6 +454,10 @@ final class SessionSummaryCache {
         guard check.eligible, let plan, plan.reader == task.id, let request = plan.requests.first,
               request.tasks.count == 1, request.tasks.first == SessionSummaryRequest.Selection(task, host: request.hostID)
         else { return check }
+        if readingNow != nil {
+            check.checkingSummary = true
+            return check
+        }
         check.retry = { [weak self] in
             await self?.retryReader(request, visit: visit, identity: id, while: current) ?? false
         }
@@ -424,7 +469,8 @@ final class SessionSummaryCache {
         let id = request.tasks[0].taskID
         func allowed() -> Bool {
             !Task.isCancelled && readerVisit == visit && plan?.reader == id && plan?.requests.first == request
-                && rows[id] == nil && surfaces.values.contains { $0.reading && $0.visible.contains(identity) }
+                && rows[id]?.summary.pendingTurn == nil
+                && surfaces.values.contains { $0.reading && $0.visible.contains(identity) }
                 && current()
         }
         guard allowed(), readingNow == nil else { return false }
@@ -439,20 +485,27 @@ final class SessionSummaryCache {
         let loaded = try? await live.load.value
         guard readingNow?.load == live.load else { return false }
         readingNow = nil
-        guard allowed(), let loaded else { return false }
-        guard let row = loaded.first else { return true }
+        guard allowed() else { return false }
+        guard let row = loaded?.first else {
+            // An empty, unreadable or withdrawn result retires the prior
+            // compact row. Never start a new page with its old head.
+            guard rows[id] != nil else { return loaded != nil }
+            titles[id] = nil
+            rows[id] = nil
+            return false
+        }
         let timely = now() < live.deadline
-        if row.pendingTurn != nil {
+        if row.summary.pendingTurn != nil {
             if timely { deadlines[id] = live.deadline }
             if let next = readerRecheck, !next.early {
                 let at = min(next.at, now().advanced(by: .seconds(2)))
                 readerRecheck = (at, true, PartialRead(needed: [id], due: next.at))
             }
         }
-        titles[id] = Title(row)
+        titles[id] = Title(row.summary)
         rows[id] = timely ? row : row.withoutPreview()
         scheduleExpiry()
-        return false
+        return readerVisit == visit
     }
 
     // spec[impl session.grid.activity] spec[impl session.summary.generated+2]
@@ -587,7 +640,7 @@ final class SessionSummaryCache {
         let arriving = next.firstReplies(replies, since: previous, unread: unreadReplies)
         unreadReplies = arriving
         let shown = rows.filter { id, row in
-            next.visible.contains(id) && retained[id] != nil && (row.replyExcerpt == nil || replies.contains(id))
+            next.visible.contains(id) && retained[id] != nil && (row.summary.replyExcerpt == nil || replies.contains(id))
         }
         if shown != rows { rows = shown }
         // The wrapper can report an empty prompt before Trail sees the final
@@ -616,7 +669,7 @@ final class SessionSummaryCache {
                 guard interrupted?.needed.contains(id) != true,
                       let revision = next.revisions[id], revision == previous.revisions[id],
                       revision.state == .idle || revision.state == .exited,
-                      let row = shown[id], row.pendingFrom == nil, row.pendingTurn == nil else { return false }
+                      let row = shown[id]?.summary, row.pendingFrom == nil, row.pendingTurn == nil else { return false }
                 return row.hasDigest || row.replyExcerpt != nil
             }
             if !settled.isEmpty {
@@ -635,20 +688,22 @@ final class SessionSummaryCache {
     private struct ConversationRead {
         let request: SessionSummaryRequest
         let deadline: Instant
-        let load: Task<[SessionSummary], Error>
+        let load: Task<[SessionGridSummary], Error>
     }
 
-    private func conversation(_ request: SessionSummaryRequest) -> ConversationRead {
+    private func conversation(_ request: SessionSummaryRequest, final: Set<String> = []) -> ConversationRead {
         if let current = readingNow, current.request == request { return current }
         readingNow?.load.cancel()
         let start = now()
         earliestRead = start.advanced(by: Self.gridDelay)
-        let load = Task { [read] in
+        let deadline = start.advanced(by: Self.lifetime)
+        let load = Task { [weak self, read, now] in
             try Task.checkCancellation()
             let data = try await read(request)
-            return try await Self.decode(data, for: request)
+            return try await Self.decode(data, for: request, previous: self?.previousRows(request) ?? [:],
+                                         timely: now() < deadline, final: final)
         }
-        let next = ConversationRead(request: request, deadline: start.advanced(by: Self.lifetime), load: load)
+        let next = ConversationRead(request: request, deadline: deadline, load: load)
         readingNow = next
         return next
     }
@@ -780,20 +835,21 @@ final class SessionSummaryCache {
                     // renew permission for a preview the host has withdrawn.
                     if !reader { opening?.started.continuation.finish() }
                     let front = next.reader != nil && request == next.requests.first
-                    let live = front ? self?.conversation(request) : nil
+                    let live = front ? self?.conversation(request, final: publicationOnly) : nil
                     let deadline = live?.deadline ?? now().advanced(by: Self.lifetime)
-                    let loaded: [SessionSummary]
+                    let loaded: [SessionGridSummary]
                     do {
                         if let live {
                             loaded = try await live.load.value
                         } else {
                             let data = try await read(request)
-                            loaded = try await Self.decode(data, for: request)
+                            loaded = try await Self.decode(data, for: request, previous: self?.previousRows(request) ?? [:],
+                                                           visible: next.visible, timely: now() < deadline, final: publicationOnly)
                         }
                         // An indexed reply or a chapter behind the latest
                         // turn can also beat publication. A live preview
                         // already has its own follow-up below.
-                        if allowEarlyCheck, front, attempt == 0, let row = loaded.first, arriving.contains(row.taskID),
+                        if allowEarlyCheck, front, attempt == 0, let row = loaded.first?.summary, arriving.contains(row.taskID),
                            row.pendingTurn == nil, !row.hasDigest || row.pendingFrom != nil {
                             early.insert(row.taskID)
                         }
@@ -801,13 +857,13 @@ final class SessionSummaryCache {
                             for selection in request.tasks where next.visible.contains(selection.taskID) {
                                 let id = selection.taskID
                                 let finished = attempt == 0 && completed.contains(id)
-                                let shown = self?.rows[id]
+                                let shown = self?.rows[id]?.summary
                                 let firstRead = attempt == 0 && arriving.contains(id)
                                 guard finished || firstRead || shown?.hasDigest == true else { continue }
                                 // The final reply can reach the index before
                                 // the first summary. Keep it visible and check
                                 // once, as for a missing or unchanged result.
-                                if let received = loaded.first(where: { $0.taskID == id }) {
+                                if let received = loaded.first(where: { $0.summary.taskID == id })?.summary {
                                     if finished, received.replyExcerpt != nil || shown?.showsSameTurn(as: received) == true {
                                         early.insert(id)
                                     }
@@ -851,11 +907,12 @@ final class SessionSummaryCache {
                         self.deadlines[selection.taskID] = nil
                     }
                     let timely = now() < deadline
-                    for row in loaded {
+                    for entry in loaded {
+                        let row = entry.summary
                         admitted[row.taskID] = Title(row)
                         guard next.visible.contains(row.taskID) else { continue }
                         let final = publicationOnly.contains(row.taskID)
-                        updated[row.taskID] = timely && !final ? row : row.withoutPreview()
+                        updated[row.taskID] = timely && !final ? entry : entry.withoutPreview()
                         guard !final, let receipt = Publication(row) else { continue }
                         if row.pendingTurn != nil {
                             // A late reply may signal work in progress. Keep
@@ -868,7 +925,7 @@ final class SessionSummaryCache {
                             awaitPublication.insert(row.taskID)
                         }
                     }
-                    self.observeMapRead(request, loaded)
+                    if self.mapWatch != nil { self.observeMapRead(request, loaded.map(\.summary)) }
                     if admitted != self.titles { self.titles = admitted }
                     // The setter compares the displayed bytes of each row.
                     // Dictionary equality can hide a same-turn correction.
@@ -899,8 +956,8 @@ final class SessionSummaryCache {
 
     func installFixture(_ values: [SessionSummary], store: PoolStore) {
         guard !store.allowConnections else { return }
-        rows = Dictionary(uniqueKeysWithValues: values.map { ($0.taskID, $0) })
-        titles = rows.mapValues(Title.init)
+        rows = Dictionary(uniqueKeysWithValues: values.map { ($0.taskID, SessionGridSummary($0)) })
+        titles = rows.mapValues { Title($0.summary) }
     }
 }
 
@@ -911,8 +968,13 @@ extension PoolStore {
     }
 
     func display(_ task: TaskRecord) -> SessionDisplay {
+        gridDisplay(task).display
+    }
+
+    func gridDisplay(_ task: TaskRecord) -> (display: SessionDisplay, entry: SessionGridSummary?) {
         let local = !allowConnections || canReadLocalChapters
-        return SessionDisplay(task, summary: local ? summaries.summary(task) : nil,
-                              current: !allowConnections || (sessionsLoaded && summaries.accessScope.available))
+        let entry = local ? summaries.gridSummary(task) : nil
+        return (SessionDisplay(task, summary: entry?.summary,
+                               current: !allowConnections || (sessionsLoaded && summaries.accessScope.available)), entry)
     }
 }

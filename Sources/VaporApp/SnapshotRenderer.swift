@@ -552,7 +552,7 @@ enum SnapshotRenderer {
             guard reads == 0, toggle.accessibilityPerformPress?() == true else { throw CocoaError(.userCancelled) }
             _ = try element(in: host, text: "Send to Claude Sonnet", enabled: true)
             _ = try element(in: host, text: "Off on this Mac. After turning summaries on, wait one second and start a new conversation.")
-            try rejectChapterText(["Summaries recommended", "Last summary on this Mac"], in: host)
+            try rejectChapterText(["Summaries recommended", "Last summary on this Mac", "Open new prompt"], in: host)
             guard reads == 1 else { throw CocoaError(.userCancelled) }
         }
         let cutoff = folder.appendingPathComponent("session-summary-cutoff.png")
@@ -565,8 +565,9 @@ enum SnapshotRenderer {
         let status = ["history", "auto-summaries", "status"]
         let models = ["history", "auto-summaries", "models"]
         var calls: [[String]] = []
+        var opened = 0
         let form = AutomaticSummaryForm(sessionProvider: .codex, sessionContext: .gap(4, reply: 5),
-                                        host: "studio", catalog: true) { arguments in
+                                        host: "studio", catalog: true, openPrompt: { opened += 1 }) { arguments in
             calls.append(arguments)
             if arguments == models {
                 return Data(#"{"host_id":"studio","availability":"ready","models":[{"model":"claude-sonnet-4-6","efforts":["low"]}]}"#.utf8)
@@ -594,6 +595,10 @@ enum SnapshotRenderer {
             _ = try element(in: host, id: "vapor.settings.summaries.fuel")
             _ = try element(in: host, text: "Refresh", enabled: true)
             try rejectChapterText(["Wait one second", "Checking available models", "Change limits"], in: host)
+            let prompt = try element(in: host, id: "vapor.summaries.session.prompt", text: "Open new prompt", enabled: true)
+            guard opened == 0, prompt.accessibilityPerformPress?() == true, opened == 1 else {
+                throw failure("Expected one explicit request to open the prompt.")
+            }
         }
         guard calls == [status, models] else { throw failure("Expected only a policy and model check.") }
     }

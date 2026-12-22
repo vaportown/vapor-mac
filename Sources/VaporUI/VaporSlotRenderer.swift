@@ -238,6 +238,7 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
     public var fallbackSeed: String?
     public var providerSlot: Int
     public var onAction: (@MainActor (String) -> Void)?
+    var detailActions: SessionDetailActions?
     @ViewBuilder public let defaultContent: () -> DefaultContent
 
     public init(
@@ -252,6 +253,28 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
         self.providerSlot = providerSlot
         self.onAction = onAction
         self.defaultContent = defaultContent
+    }
+
+    func rendering(_ node: VaporViewNode) -> Self {
+        var child = Self(node: node, fallbackSeed: fallbackSeed, providerSlot: providerSlot,
+                         onAction: onAction, defaultContent: defaultContent)
+        child.detailActions = detailActions
+        return child
+    }
+
+    @ViewBuilder
+    private func actionButton(_ label: String, id: String, variant: VaporButtonVariant) -> some View {
+        if let reason = detailActions?.unavailableReason(for: id) {
+            Text(verbatim: "\(reason) · \(label)")
+                .font(VaporFont.regular(12))
+                .foregroundStyle(VaporTheme.inkMuted)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityLabel(Text(verbatim: "\(label). \(reason)"))
+        } else {
+            Button(label) { onAction?(id) }
+                .buttonStyle(VaporActionButtonStyle(variant: variant, compact: true))
+        }
     }
 
     public var body: some View {
@@ -275,8 +298,7 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
             )
             .overlay(alignment: .bottomTrailing) {
                 if let child {
-                    VaporSlotRenderer(node: child, fallbackSeed: fallbackSeed, providerSlot: providerSlot,
-                                      onAction: onAction, defaultContent: defaultContent)
+                    rendering(child)
                 } else if wraps && statusMark == nil {
                     defaultContent()
                 }
@@ -290,25 +312,13 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
             case .horizontal:
                 HStack(spacing: CGFloat(spacingPt)) {
                     ForEach(Array(children.enumerated()), id: \.offset) { _, child in
-                        VaporSlotRenderer(
-                            node: child,
-                            fallbackSeed: fallbackSeed,
-                            providerSlot: providerSlot,
-                            onAction: onAction,
-                            defaultContent: defaultContent
-                        )
+                        rendering(child)
                     }
                 }
             case .vertical:
                 VStack(alignment: .leading, spacing: CGFloat(spacingPt)) {
                     ForEach(Array(children.enumerated()), id: \.offset) { _, child in
-                        VaporSlotRenderer(
-                            node: child,
-                            fallbackSeed: fallbackSeed,
-                            providerSlot: providerSlot,
-                            onAction: onAction,
-                            defaultContent: defaultContent
-                        )
+                        rendering(child)
                     }
                 }
             }
@@ -322,13 +332,7 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
                             dotColor: section.dotTone.flatMap(Self.color(for:))
                         )
                         ForEach(Array(section.rows.enumerated()), id: \.offset) { _, row in
-                            VaporSlotRenderer(
-                                node: row,
-                                fallbackSeed: fallbackSeed,
-                                providerSlot: providerSlot,
-                                onAction: onAction,
-                                defaultContent: defaultContent
-                            )
+                            rendering(row)
                             .modifier(ForumIndexRow(row: row))
                         }
                     }
@@ -341,7 +345,7 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
                 posts: posts,
                 questions: questions,
                 decisions: decisions,
-                onAction: onAction
+                onAction: detailActions == nil ? onAction : nil
             )
 
         // spec[impl field.forum.discussions] spec[impl markdown.rich.shared]
@@ -421,10 +425,7 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
                 .fixedSize(horizontal: false, vertical: true)
 
                 if let actionLabel, let actionId {
-                    Button(actionLabel) {
-                        onAction?(actionId)
-                    }
-                    .buttonStyle(VaporActionButtonStyle(variant: tone == .warn ? .inverted : .secondary, compact: true))
+                    actionButton(actionLabel, id: actionId, variant: tone == .warn ? .inverted : .secondary)
                 }
             }
             .padding(12)
@@ -445,10 +446,7 @@ public struct VaporSlotRenderer<DefaultContent: View>: View {
             case "destructive": .destructive
             default: .secondary
             }
-            Button(label) {
-                onAction?(id)
-            }
-            .buttonStyle(VaporActionButtonStyle(variant: styleVariant, compact: true))
+            actionButton(label, id: id, variant: styleVariant)
 
         case .canvas2D(let widthPt, let heightPt, let commands):
             VaporCanvas2DView(widthPt: CGFloat(widthPt), heightPt: CGFloat(heightPt), commands: commands)
@@ -961,6 +959,15 @@ public struct VaporSessionSlotProjection: Equatable, Sendable {
             let reply = snapshot.sessions[key]
             row.live?.update(reply?.source == row.source ? reply?.slots ?? [:] : [:])
         }
+    }
+
+    /// A new wrapper or grant replaces the row's controls. A routine
+    /// publication only updates fields on the existing object.
+    @MainActor
+    package func controlIdentity(for task: VaporTask) -> ObjectIdentifier? {
+        guard let row = sessions[task.hostIdentity], row.source == Source(task),
+              let controls = row.live else { return nil }
+        return ObjectIdentifier(controls)
     }
 
     /// A replacement can restore the same value before the next frame.
@@ -1552,6 +1559,7 @@ public struct VaporSessionSlot<Content: View>: View {
     let task: VaporTask?
     let providerSlot: Int
     let action: (@MainActor (String) -> Void)?
+    var detailActions: SessionDetailActions?
     let content: () -> Content
 
     public init(_ slot: VaporSlotId, task: VaporTask? = nil, providerSlot: Int = 1,
@@ -1561,6 +1569,7 @@ public struct VaporSessionSlot<Content: View>: View {
         self.providerSlot = providerSlot
         self.action = onAction
         self.content = content
+        detailActions = SessionDetailActions(slot: slot, task: task, hasHandler: onAction != nil)
     }
 
     // spec[impl plugin.region.compose-data]
@@ -1569,7 +1578,7 @@ public struct VaporSessionSlot<Content: View>: View {
     func renderer(in projection: VaporSessionSlotProjection) -> VaporSlotRenderer<Content> {
         let node = projection.node(slot, task: task)
         var handler = action
-        if let task, let action, slot == .sessionDetailBodyCards || slot == .sessionDetailFooter {
+        if let task, let action, detailActions != nil {
             let revision = projection.actionRevision(slot, task: task)
             handler = { [slot] id in
                 guard node != .defaultSlot, projection.actionRevision(slot, task: task) == revision,
@@ -1577,8 +1586,10 @@ public struct VaporSessionSlot<Content: View>: View {
                 action(id)
             }
         }
-        return VaporSlotRenderer(node: node, fallbackSeed: task?.id, providerSlot: providerSlot,
-                                 onAction: handler, defaultContent: content)
+        var renderer = VaporSlotRenderer(node: node, fallbackSeed: task?.id, providerSlot: providerSlot,
+                                         onAction: handler, defaultContent: content)
+        renderer.detailActions = detailActions
+        return renderer
     }
 
     public var body: some View {

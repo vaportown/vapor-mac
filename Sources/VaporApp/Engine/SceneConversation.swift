@@ -50,6 +50,9 @@ extension VaporScene {
             let captions: [Caption]
         }
         private var lines: [ID: Line] = [:]
+        // Keep the active conversation in document coordinates. Scrolling
+        // clips it against the viewport without rebuilding the message list.
+        private var page: (body: CGRect, nodes: [Node])?
         private var offset: CGFloat = 0
         private var openedReply: UInt64?
         private var earlierRevision: UInt64?
@@ -67,13 +70,18 @@ extension VaporScene {
         private var requestedJump: (revision: UInt64, latest: Bool)?
 
         mutating func jump(toLatest: Bool, revision: UInt64) {
+            page = nil
             returnFrom = toLatest ? nil : revision
             requestedJump = (revision, toLatest)
         }
 
         private mutating func navigate(_ data: Reader, body: CGRect, flow: inout [Node],
                                        end: inout CGFloat) -> CGFloat? {
-            guard data.hasWindowHeader, body.height >= 100, let summary = data.firstSummary,
+            let gap: CGFloat = 6
+            let button: CGFloat = 27
+            let returnRow = button + gap
+            let twoLines: CGFloat = 38
+            guard data.hasWindowHeader, body.height >= gap + returnRow + twoLines, let summary = data.firstSummary,
                   let paragraph = flow.firstIndex(where: { $0.passage === summary }),
                   end + 12 - flow[paragraph].rect.minY > body.height else {
                 returnFrom = nil
@@ -83,9 +91,8 @@ extension VaporScene {
             var start = paragraph
             // Bring the heading along when at least two lines of the summary
             // will still fit. A tall title stays reachable by scrolling up.
-            let returnRow: CGFloat = 33
             let text = flow[paragraph].rect
-            let room = body.height - 6 - returnRow - min(38, text.height)
+            let room = body.height - gap - returnRow - min(twoLines, text.height)
             var y = text.minY
             while start > 0 {
                 let key = flow[start - 1].id
@@ -107,7 +114,7 @@ extension VaporScene {
             // reply becomes a completed turn would push the reader down.
             if returnFrom != nil {
                 for i in start..<flow.count { flow[i].rect.origin.y += returnRow }
-                let latest = CGRect(x: body.minX, y: y, width: width, height: 27)
+                let latest = CGRect(x: body.minX, y: y, width: width, height: button)
                 flow.insert(.init(id: "reader.toLatest", rect: latest, clip: body, style: .button,
                                   text: "Latest ↓", role: .button, label: "Go to latest", identifier: "vapor.reader.toLatest",
                                   target: .init(id: "reader.toLatest", epoch: data.epoch, intent: .action("toLatest"),
@@ -115,26 +122,34 @@ extension VaporScene {
             }
             let last = flow[flow.count - 1].rect
             let beside = last.maxX + 8 + width <= body.maxX
-            let earlier = CGRect(x: beside ? last.maxX + 8 : body.minX, y: beside ? last.minY : last.maxY + 6,
-                                 width: width, height: 27)
+            let earlier = CGRect(x: beside ? last.maxX + 8 : body.minX, y: beside ? last.minY : last.maxY + gap,
+                                 width: width, height: button)
             flow.append(.init(id: "reader.toSummary", rect: earlier, clip: body, style: .button,
                               text: "Summary ↑", role: .button, label: "Go to summary", identifier: "vapor.reader.toSummary",
                               target: .init(id: "reader.toSummary", epoch: data.epoch, intent: .action("toSummary"),
                                             edit: summary.revision, session: data.id)))
             end = max(last.maxY, earlier.maxY)
-            return max(0, y - body.minY - 6)
+            return max(0, y - body.minY - gap)
         }
 
         mutating func scroll(_ delta: CGFloat) -> Bool {
             let next = min(limit, max(0, offset + delta))
             guard next != offset else { return false }
-            if next >= limit { returnFrom = nil }
+            if next >= limit, returnFrom != nil {
+                returnFrom = nil
+                page = nil
+            }
             visibleEarlier = nil
             offset = next
             return true
         }
 
-        mutating func clearMeasurements() { lines.removeAll(keepingCapacity: true) }
+        mutating func readerChanged() { page = nil }
+
+        mutating func clearMeasurements() {
+            page = nil
+            lines.removeAll(keepingCapacity: true)
+        }
 
         @MainActor private mutating func measured(_ id: ID, _ text: String, _ style: Style, _ width: CGFloat,
                                        passage: Passage? = nil, typeset: SetPassage? = nil,
@@ -273,6 +288,11 @@ extension VaporScene {
             let body = CGRect(x: x + inset, y: top + header, width: available,
                               height: max(0, bottom - top - header))
             guard !body.isEmpty else { return }
+            if let page, page.body == body {
+                visibleEarlier = nil
+                project(page.nodes, in: body, data: data, into: &nodes)
+                return
+            }
             var flow: [Node] = []
             var y = body.minY + 6
             let pendingRequest = data.preview?.originalRequest ?? data.preview?.request?.text
@@ -464,9 +484,19 @@ extension VaporScene {
             } else {
                 offset = followsTail ? limit : min(max(0, offset), limit)
             }
+            page = (body, flow)
+            project(flow, in: body, data: data, into: &nodes)
+        }
+
+        private mutating func project(_ flow: [Node], in body: CGRect, data: Reader, into nodes: inout [Node]) {
             reading = nil
-            for var node in flow {
-                let start = node.rect.minY - body.minY
+            let visible = body.offsetBy(dx: 0, dy: offset)
+            for index in flow.indices {
+                // Check geometry before copying the passage, label and action.
+                let rect = flow[index].rect
+                guard rect.maxY >= visible.minY, rect.minY <= visible.maxY else { continue }
+                var node = flow[index]
+                let start = rect.minY - body.minY
                 node.rect.origin.y -= offset
                 guard node.rect.intersects(body) else { continue }
                 if node.id == Earlier.key, let offer = data.earlier, offer.rows.isEmpty {

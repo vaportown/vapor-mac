@@ -181,7 +181,7 @@ package final class FieldQuoteRecovery {
     package var markers: Set<UUID> { Set(items.values.map { $0.draft.id }) }
 
     package func discard() {
-        items.removeAll()
+        if !items.isEmpty { items.removeAll() }
         subject = nil
         scope = nil
         record = nil

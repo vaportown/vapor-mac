@@ -100,6 +100,63 @@ final class SessionCompactChapterTests: XCTestCase {
         }
     }
 
+    func testWorkingLabelDoesNotHideASummaryJumpThatFitsWithTheEditor() throws {
+        for correction in [false, true] {
+            let engine = Scene.Engine()
+            var copy = reader(long: true)
+            copy.status = "Working"
+            copy.canCheckSummaries = true
+            let draft = correction ? "Which\nblue?" : "Which blue?"
+            copy.composer?.draft = draft
+            copy.composer?.canSubmit = !correction
+            copy.composer?.note = correction ? "Keep the reply on one line." : ""
+            let selection = NSRange(location: 6, length: 4)
+            engine.resize(.init(width: 320, height: 224), surface: .reader)
+            engine.show(copy)
+            let editor = try XCTUnwrap(node("composer.editor", draw(engine)).target)
+            XCTAssertNil(engine.input(.draft(editor, draft, selection)))
+            for height: CGFloat in [224, 229, 230, 236, 237, 250, 320] {
+                let context = "height \(height), correction \(correction)"
+                engine.resize(.init(width: 320, height: height), surface: .reader)
+                let live = try draw(engine)
+                func check(_ frame: Scene.Frame) throws {
+                    XCTAssertEqual(frame.focus, editor.id, context)
+                    XCTAssertEqual(frame.selection, selection, context)
+                    let box = try node(editor.id, frame)
+                    XCTAssertEqual(box.text, draft, context)
+                    XCTAssertEqual(try node("composer.send", frame).enabled, !correction, context)
+                    let actions = frame.nodes.filter { $0.role == .button }
+                    for (index, action) in actions.enumerated() {
+                        XCTAssertEqual(action.visibleRect, action.rect, context)
+                        if action.id != "composer.send" { XCTAssertLessThanOrEqual(action.rect.maxY, box.rect.minY, context) }
+                        for next in actions.dropFirst(index + 1) {
+                            XCTAssertFalse(action.rect.intersects(next.rect), context)
+                        }
+                    }
+                }
+                try check(live)
+                XCTAssertEqual(live.nodes.contains { $0.id == "reader.status" }, height >= 230, context)
+                XCTAssertEqual(live.nodes.contains { $0.id == "composer.note" }, correction, context)
+                let up = live.nodes.first { $0.id == "reader.toSummary" }
+                if correction && (230..<237).contains(height) {
+                    XCTAssertNil(up, context)
+                    continue
+                }
+                XCTAssertNil(engine.input(.activate(try XCTUnwrap(up?.target, context))))
+                let top = try draw(engine)
+                try check(top)
+                let down = try node("reader.toLatest", top)
+                let summary = try node("response", top)
+                XCTAssertGreaterThanOrEqual(summary.visibleRect.height, 38, context)
+                XCTAssertGreaterThanOrEqual(summary.rect.minY, down.rect.maxY, context)
+                XCTAssertNil(engine.input(.activate(try XCTUnwrap(down.target))))
+                let tail = try draw(engine)
+                try check(tail)
+                XCTAssertEqual(try node("reader.toSummary", tail).rect, up?.rect, context)
+            }
+        }
+    }
+
     func testWheelWhileLoadingKeepsThePlaceInTheLongReply() throws {
         let engine = Scene.Engine()
         engine.resize(.init(width: 320, height: 400), surface: .reader)

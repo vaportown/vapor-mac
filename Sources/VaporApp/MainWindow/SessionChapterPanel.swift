@@ -21,7 +21,8 @@ struct SessionChapterPanel: View {
     @State private var failed = false
     @State private var unavailable = false
     @State private var retry = 0
-    @State private var retrySummary: (@MainActor () async -> Bool)?
+    @State private var compactBehind = false
+    @State private var retrySummary: (head: SessionSummary.Head?, load: @MainActor () async -> Bool)?
     @State private var reading = false
     @State private var rejectedOverview: ReadKey?
 
@@ -49,12 +50,25 @@ struct SessionChapterPanel: View {
         SessionChapterDisplay(summary: summary, history: page, displayedHead: head, request: request)
     }
 
+    // The request has already checked the selected session and conversation.
+    // Only a rejected digest that could be newer warrants a compact recheck.
+    static func compactMayLag(_ summary: SessionSummary?, behind page: SessionChapters?) -> Bool {
+        guard let summary, summary.pendingTurn == nil, let page, page.source == .summaries,
+              let turn = page.latestTurn, SessionIdentity.same(summary.selection.trailID, page.trailSessionID)
+        else { return false }
+        return !summary.hasDigest || turn.turn >= summary.latest.turn
+    }
+
+    private var recheckCompact: Bool {
+        request.tracksSummary && (summary == nil || (compactBehind && displayedHead == summary?.head))
+    }
+
     // spec[impl session.timeline.chapter-reader] spec[impl session.timeline.live-history]
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             let display = project(result, head: displayedHead)
             if display.history != nil || (!conversationChanged &&
-                (display.chapter != nil || display.preview != nil || summary?.replyExcerpt != nil)) {
+                (display.chapter != nil || display.preview != nil || display.pendingFrom != nil || summary?.replyExcerpt != nil)) {
                 let compact = CurrentChapterText(display: display, fallbackTitle: fallbackTitle, request: request,
                                                  reply: LastReply(summary, request: request))
                 SessionChapterList(result: display.history, request: request, expanded: $expanded, preview: display.preview,
@@ -65,19 +79,21 @@ struct SessionChapterPanel: View {
                 let unavailableText = expanded == nil
                     ? "Chapter history is unavailable for this session."
                     : "Earlier chapters are catching up."
-                Text(failed ? "Couldn’t load chapter history." : unavailableText)
+                let checking = recheckCompact && check?.checkingSummary == true
+                let issue = failed ? "Couldn’t load chapter history." : unavailableText
+                Text(checking ? "Checking chapter history…" : issue)
                     .font(VaporFont.reading(11)).foregroundStyle(VaporTheme.inkMuted)
                 Button("Retry chapter history") {
-                    if request.tracksSummary, summary == nil {
+                    if recheckCompact {
                         guard let retry = check?.retry else { return }
-                        retrySummary = retry
+                        retrySummary = (summary?.head, retry)
                     }
                     // A malformed page or a replaced conversation needs a fresh overview.
                     if failed { expanded = nil }
                     retry += 1
                 }
                 .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
-                .disabled(reading || (request.tracksSummary && summary == nil && check?.retry == nil))
+                .disabled(reading || (recheckCompact && check?.retry == nil))
             }
         }
         .foregroundStyle(VaporTheme.ink)
@@ -107,14 +123,15 @@ struct SessionChapterPanel: View {
             do {
                 if let retrySummary {
                     self.retrySummary = nil
-                    if read.head == nil {
-                        guard await retrySummary() else { return }
+                    if retrySummary.head == read.head {
+                        guard await retrySummary.load() else { return }
                         try Task.checkCancellation()
                         guard read == key else { return }
                     }
                 }
                 failed = false
                 unavailable = false
+                compactBehind = false
                 let query = try read.request.localHistory(expanding: read.position)
                 let reply = try await load(query)
                 try Task.checkCancellation()
@@ -141,6 +158,7 @@ struct SessionChapterPanel: View {
                 displayedHead = read.head
                 unavailable = page == nil
                 if page == nil {
+                    compactBehind = Self.compactMayLag(summary, behind: reply)
                     // The compact batch can arrive before the corresponding history.
                     // Retain the requested number only. Retry still reads all text anew.
                     let first = query.earlier == nil ? query.expand : nil
@@ -175,6 +193,11 @@ struct SessionChapterPanel: View {
             }
         }
     }
+}
+
+@MainActor private func summaryGap(_ turn: Int) -> some View {
+    Text("No summary yet for turn \(turn).")
+        .font(VaporFont.reading(11)).foregroundStyle(VaporTheme.inkMuted)
 }
 
 struct SessionChapterList: View {
@@ -251,8 +274,7 @@ struct SessionChapterList: View {
         if let pending = result.pendingTurn, pending == preview {
             OriginalTurn(turn: pending)
         } else if let pending = result.pendingFrom {
-            Text("No summary yet for turn \(pending).")
-                .font(VaporFont.reading(11)).foregroundStyle(VaporTheme.inkMuted)
+            summaryGap(pending).accessibilityIdentifier("vapor.chapter.gap")
         }
         if result.chapters.count > 1 || result.earlier?.isEmpty == false {
             let readingPrevious = expanded.map { $0.earlier != nil || $0.first != result.current?.first } ?? false
@@ -466,7 +488,11 @@ struct CurrentChapterText: View {
                 .vaporListRow("latest.\(latest.turn).\(latest.exchangeID)")
         }
         if let reply { reply.vaporListRow(reply.rowID) }
-        if let pending = display.preview { OriginalTurn(turn: pending) }
+        if let pending = display.preview {
+            OriginalTurn(turn: pending)
+        } else if let first = display.pendingFrom {
+            summaryGap(first)
+        }
     }
 }
 

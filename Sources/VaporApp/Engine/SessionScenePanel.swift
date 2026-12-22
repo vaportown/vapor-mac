@@ -14,6 +14,7 @@ struct SessionSummaryReview: Equatable {
     private let selection: SessionSummaryRequest.Selection
     private let access: UInt64
     private let window: UInt64
+    private let panel: UInt64
 
     // Keep changing turn information out of the visit identity. A new reply
     // can update the notice without restarting the form or its policy read.
@@ -23,6 +24,18 @@ struct SessionSummaryReview: Equatable {
               let features = store.daemonFeatures, selection.canReadBatch(on: features),
               selection == SessionSummaryRequest.Selection(task, host: connection.name) else { return nil }
         return SessionSummaryContext(store.summaries.summary(task))
+    }
+
+    // spec[impl summary.reader.recovery] spec[impl ui.focus.navigation]
+    @MainActor func openPrompt(from route: SessionScenePanel.Route, visit: UUID,
+                               task: TaskRecord, store: PoolStore, model: MainWindowModel) {
+        guard route == .summaries(self, visit: visit), Self.current(store, model) == self,
+              model.showsPanel(compact: model.compactLayout, store: store),
+              context(for: task, store: store)?.suggestsNewPrompt == true,
+              !store.isPopoverOpen, let features = store.daemonFeatures,
+              features.features.contains(DaemonCapabilitySet.automaticSummaries),
+              features.features.contains(DaemonCapabilitySet.summarySelection) else { return }
+        model.request(.pane(.newSession), store: store)
     }
 
     @MainActor static func offered(_ task: TaskRecord, store: PoolStore, summary: SessionSummary?) -> Bool {
@@ -41,7 +54,7 @@ struct SessionSummaryReview: Equatable {
               let selection = SessionSummaryRequest.Selection(task, host: connection.name),
               offered(task, store: store, summary: store.summaries.summary(task)) else { return nil }
         return Self(connection: connection, selection: selection,
-                    access: store.sessionApprovalRevision, window: store.windowToolVisit)
+                    access: store.sessionApprovalRevision, window: store.windowToolVisit, panel: model.forumImageVisit)
     }
 }
 
@@ -53,10 +66,12 @@ struct SessionScenePanel: View {
     let model: MainWindowModel
 
     enum Route: Equatable {
-        case conversation, controls, history, summaries(SessionSummaryReview)
+        case conversation, controls, history
+        // Back to chat and a second press can reopen the same selected row.
+        case summaries(SessionSummaryReview, visit: UUID = UUID())
 
         var review: SessionSummaryReview? {
-            if case let .summaries(value) = self { return value }
+            if case let .summaries(value, _) = self { return value }
             return nil
         }
     }
@@ -92,11 +107,14 @@ struct SessionScenePanel: View {
                         .padding(.vertical, 8)
                     VaporHairline(subtle: true)
                 }
-                if let review = route.review, !task.needsYou {
+                if case let .summaries(review, visit) = route, !task.needsYou {
                     VaporSmoothScrollView(keepsTopVisible: true) {
                         AutomaticSummarySettings(store: store, sessionProvider: task.provider, reviewingSession: {
-                            route.review == review && SessionSummaryReview.current(store, model) == review
-                        }, sessionContext: review.context(for: task, store: store))
+                            route == .summaries(review, visit: visit) && SessionSummaryReview.current(store, model) == review
+                        }, sessionContext: review.context(for: task, store: store), openPrompt: {
+                            review.openPrompt(from: route, visit: visit, task: task, store: store, model: model)
+                        })
+                        .id(visit)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(MainWindowMetrics.detailPadding)
                     }

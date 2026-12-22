@@ -1,4 +1,6 @@
 {
+  "replay.session-behind": {"path": "vlint.journeys.json", "pointer": "/journeys/read-session-chapters/steps/7/image", "value": "session-chapters-confirmed.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.session-confirm-action": {"path": "vlint.journeys.json", "pointer": "/journeys/read-session-chapters/steps/8/action", "value": "Keep rereading just the old page.", "expect": ["journeys.replay"], "expectBroken": []},
   "replay.ios-large-prompt": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/5/expect", "value": "Larger Text hides Cancel while typing.", "expect": ["journeys.replay"], "expectBroken": []},
   "replay.mac-session-tabs-approval": {"path": "vlint.journeys.json", "pointer": "/journeys/share-session-tabs/steps/1/image", "value": "layout-review-320.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
   "replay.ios-session-tabs-withdrawal": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-tabs/steps/1/image", "value": "ios-layout-review.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
