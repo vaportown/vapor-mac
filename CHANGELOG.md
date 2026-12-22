@@ -2,6 +2,14 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.113
+
+- Read up to 32 earlier turns from the current chapter without leaving Chat. Open History for older turns.
+- Read the original reply beneath a turn summary in Chat. Your draft and selection stay in place. If the reply is unavailable, the summary stays visible and you can try again.
+- Pick up a newly finished summary when you open a session from the grid.
+- On iPhone, open turn summaries while a shared file or article is still loading.
+- Keep session controls responsive while scrolling by reusing the same drawing data for keyboard and pointer input.
+
 ## 0.14.112
 
 - Jump from a long reply to its summary and back to the latest message without losing your draft.
