@@ -133,6 +133,19 @@ extension SnapshotRenderer {
                 _ = try type(earlyDraft, in: original)
                 field.setSelectedRange(earlySelection)
                 try capture("scene-missing")
+                fixture.showFallback()
+                try wait("the excerpt in place of the first summary") { _ in
+                    original.slots["response"]?.node.text == "Excerpt · The cover needs another 2 mm of bleed."
+                }
+                guard original.slots["reader.summaries"] != nil,
+                      original.slots["speaker"]?.node.text.contains("Latest turn 1") == true,
+                      original.slots["chapter.title"] == nil, original.slots["chapter"] == nil,
+                      original.slots["pending.status"] == nil,
+                      original.editor?.textView === field, window.firstResponder === field,
+                      field.string == earlyDraft, field.selectedRange() == earlySelection, fixture.submissions.isEmpty else {
+                    throw failure("The excerpt took over the chapter, lost recovery or interrupted typing.")
+                }
+                try capture("scene-excerpt")
                 try fixture.reply(0, withProof: true)
             }
             let first = try reader()

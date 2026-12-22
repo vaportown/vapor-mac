@@ -20,6 +20,7 @@ final class SessionBindingTests: XCTestCase {
     @MainActor private final class Host {
         enum Summary { case current, waiting, newerReply, preview, caughtUp }
         var summary = Summary.current
+        var fallback: String?
         var calls = [String]()
         var duringRead: (() -> Void)?
         var idle = true
@@ -86,6 +87,11 @@ final class SessionBindingTests: XCTestCase {
                    "chapter": ["first_turn": 1, "last_turn": last, "title": "Private title", "summary": "Verified the package."],
                    "latest_turn": ["turn": last, "exchange_id": "e\(last)", "summary": "Checks passed."]
                ]
+               if let fallback = host.fallback {
+                   response["chapter"] = ["first_turn": 1, "last_turn": 1, "title": "Summary unavailable",
+                                          "summary": "The first turn has no generated summary."]
+                   response["latest_turn"] = ["turn": 1, "exchange_id": "e1", "summary": fallback]
+               }
                if host.summary != .current && host.summary != .caughtUp { response["pending_from"] = 4 }
                if host.summary == .newerReply {
                    response["reply_excerpt"] = ["turn": 5, "exchange_id": "e5", "summary": "Uploaded the package."]
@@ -153,6 +159,46 @@ final class SessionBindingTests: XCTestCase {
             XCTAssertNotEqual(before.epoch, bindings.card(other)?.epoch)
             XCTAssertTrue(try XCTUnwrap(bindings.reader()).chapter.isEmpty)
             XCTAssertNil(bindings.reader()?.chapterTitle)
+            XCTAssertTrue(host.calls.isEmpty)
+        }
+    }
+
+    // spec[verify summary.turn.automatic] spec[verify summary.final.fallback]
+    func testCheckSummariesStaysAvailableForAnExcerptOrStatusInTheDigest() async throws {
+        try await withPanel { bindings, store, model, host in
+            let task = row()
+            model.select(task.hostIdentity, store: store)
+            let surface = UUID()
+            store.summaries.setVisible([task.hostIdentity], in: surface, reading: true)
+            defer { store.summaries.setVisible([], in: surface) }
+
+            for fallback in ["Excerpt · Checked the sample.", "Summary unavailable. Open the original reply.",
+                             "Summary unavailable. This turn exceeds the helper fuel limit."] {
+                host.fallback = fallback
+                store.summaries.update(store: store, force: true)
+                await store.summaries.refresh?.value
+                let summary = try XCTUnwrap(store.summaries.summary(task))
+                XCTAssertTrue(summary.hasDigest)
+                XCTAssertNil(summary.pendingFrom)
+                let reader = try XCTUnwrap(bindings.reader())
+                XCTAssertNil(reader.chapterTitle)
+                XCTAssertTrue(reader.chapter.isEmpty)
+                XCTAssertNil(reader.chapterText)
+                XCTAssertEqual(reader.latest, fallback)
+                XCTAssertEqual(reader.sourceLabel, "Latest turn 1")
+                XCTAssertTrue(reader.canCheckSummaries)
+                XCTAssertNotNil(SessionSummaryReview.current(store, model))
+                XCTAssertFalse(SessionSummarySetup.offered(provider: .codex, host: "studio", localHost: "remote", summary: summary))
+                XCTAssertFalse(SessionSummarySetup.offered(provider: .unknown("future"), host: "studio", localHost: "studio", summary: summary))
+            }
+
+            host.fallback = nil
+            store.summaries.update(store: store, force: true)
+            await store.summaries.refresh?.value
+            let generated = try XCTUnwrap(bindings.reader())
+            XCTAssertEqual(generated.sourceLabel, "Summary")
+            XCTAssertFalse(generated.canCheckSummaries)
+            XCTAssertNil(SessionSummaryReview.current(store, model))
             XCTAssertTrue(host.calls.isEmpty)
         }
     }

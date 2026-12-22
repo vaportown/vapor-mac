@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-22",
-    "evidence": "The hidden reader checks the same paragraph before and after a chapter arrives, keeps a 40-point scroll while the chapter disappears, and verifies the opening prompt again. It checks painted text at six checkpoints, including both ends of a long request with a wrapped chapter title. The engine suite passed all 13 tests. The iPhone distinguishes a missing turn from an active summary and Mac checks sharing eligibility after a chapter is withdrawn.",
-    "fingerprint": "5d62492332c507e70dadf11fc995fe1a0e645bef0bd980635aab6f6c9065264c"
+    "evidence": "In 600dba3757 the offscreen conversation inserts scene-excerpt.png after the missing answer. The fixture supplies a first-turn fallback and checks the recovery action, draft, selection and editor before publishing the generated chapter. The new action edit reopens review and the image substitution breaks the ordered list.",
+    "fingerprint": "d05783651e4f133765455da2a39d6dc7610f63e8a413e073c65bfaa4d566d8a7"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -116,8 +116,8 @@
   "review.scope": {
     "assessment": "supported",
     "date": "2026-12-22",
-    "evidence": "The shared suite retains 634 edits. Five Mac image replacements moved intact into the per-edit probes alongside six new checkpoints for a changing reply. The harness requires 67 pointer edits, including 66 images, and 27 document probes. A missing failure, silent document change or unexpected probe status still fails the harness.",
-    "fingerprint": "49fad2156d56a0f87d11788066eca581bbcebe3594b69df073759bc4b48917d8"
+    "evidence": "At 600dba3757 the shared scan passed 635 cases. The independent runner passed 68 checkpoint edits and 27 document edits. Its count check failed on the extra case and passed after requiring the excerpt image. Coverage retained all three documents.",
+    "fingerprint": "5d8f2a7abb4d26d3016e2585a9b425be615e007b416cdc2f974ca75f8b8b2eb4"
   },
   "rex.requirements": {
     "assessment": "supported",

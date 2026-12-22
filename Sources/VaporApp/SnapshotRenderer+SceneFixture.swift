@@ -103,10 +103,17 @@ extension SnapshotRenderer {
             store.summaries.update(store: store, force: true)
         }
 
+        func showFallback() {
+            host.withholding = false
+            host.fallback = true
+            store.summaries.update(store: store, force: true)
+        }
+
         func reply(_ turn: Int, withProof: Bool = false, pending: Bool = false, excerpt: String? = nil) throws {
             guard (0...1_000).contains(turn), excerpt == nil || (includeReplyExcerpts && !pending)
             else { throw URLError(.badServerResponse) }
             host.withholding = false
+            host.fallback = false
             host.pending = pending
             host.excerpt = excerpt
             host.turn = turn
@@ -228,6 +235,7 @@ private final class PressHost {
     var turn = 0
     var withProof = false
     var withholding = false
+    var fallback = false
     var pending = false
     var excerpt: String?
     var emptyReads = 0
@@ -269,7 +277,12 @@ private final class PressHost {
                             "summary": chapter],
                 "latest_turn": ["turn": number, "exchange_id": "proof-\(number)", "summary": latest]
             ]
-            if pending {
+            if fallback {
+                row["chapter"] = ["first_turn": 1, "last_turn": 1, "title": "Summary unavailable",
+                                  "summary": "The first turn has no generated summary."]
+                row["latest_turn"] = ["turn": 1, "exchange_id": "proof-1",
+                                      "summary": "Excerpt · The cover needs another 2 mm of bleed."]
+            } else if pending {
                 row["pending_from"] = number + 1
                 row["pending_turn"] = [
                     "turn": number + 1, "exchange_id": "proof-\(number + 1)",

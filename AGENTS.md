@@ -284,7 +284,8 @@ bunx --package "$vlint_package" vlint walk share-session-question
 bunx --package "$vlint_package" vlint walk review-session-input
 
 # For edit-live-conversation, use macOS 14 or later with full Xcode and Metal.
-# Start with Last result and Check summaries. Verify the title and chapter appear
+# Check summaries stays beside Last result and the turn 1 excerpt. Check the
+# empty chapter stays hidden in scene-excerpt.png. Verify the title and chapter appear
 # above a single labeled answer. Inspect both sides of turn 4 while it is being
 # summarized. In scene-newer-reply.png check that the completed turn 3
 # remains above the later reply after the original preview expires. Turn 4

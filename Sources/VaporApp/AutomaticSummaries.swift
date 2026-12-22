@@ -454,9 +454,10 @@ struct SessionSummarySetup: View {
         guard let host, let localHost, !localHost.isEmpty, SessionIdentity.same(host, localHost),
               summary?.pendingTurn == nil else { return false }
         if case .unknown = provider { return false }
-        // A verified chapter can end before the latest reply. Keep the
-        // review available until the host catches up or shows a live preview.
-        return summary?.hasDigest != true || summary?.pendingFrom != nil
+        // A chapter can end before the latest reply or record an excerpt
+        // or status in place of a generated result.
+        guard let summary, summary.hasDigest else { return true }
+        return summary.pendingFrom != nil || !SessionChapters.isGenerated(summary.latest.summary)
     }
 
     var body: some View {

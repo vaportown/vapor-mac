@@ -624,15 +624,22 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
+    "replay.scene-excerpt-action": {
+      "path": "vlint.journeys.json",
+      "pointer": "/journeys/edit-live-conversation/steps/2/action",
+      "value": "Assume every result is a summary.",
+      "expect": ["journeys.replay"],
+      "expectBroken": []
+    },
     "replay.scene-action": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/edit-live-conversation/steps/4/action",
+      "pointer": "/journeys/edit-live-conversation/steps/5/action",
       "value": "Open the original request.",
       "expect": ["journeys.replay"]
     },
     "replay.scene-newer-reply-action": {
       "path": "vlint.journeys.json",
-      "pointer": "/journeys/edit-live-conversation/steps/5/action",
+      "pointer": "/journeys/edit-live-conversation/steps/6/action",
       "value": "Remove the last completed result.",
       "expect": ["journeys.replay"],
       "expectBroken": []

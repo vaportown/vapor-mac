@@ -30,7 +30,8 @@ final class SessionPassages {
         static func chapter(_ summary: SessionSummary) -> Self? {
             guard summary.hasDigest else { return nil }
             let value = summary.chapter
-            guard !value.summary.utf8.elementsEqual(summary.latest.summary.utf8),
+            guard SessionChapters.isGenerated(value.summary),
+                  !value.summary.utf8.elementsEqual(summary.latest.summary.utf8),
                   !SessionIdentity.same(value.summary, summary.replyExcerpt) else { return nil }
             return Self(origin: .chapter(value.first, value.last), text: value.summary)
         }
