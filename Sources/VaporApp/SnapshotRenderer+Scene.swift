@@ -27,6 +27,12 @@ extension SnapshotRenderer {
             menus = overlays
             owner = model
             model.density = .standard
+            model.observeReaderMount = { driver, id in
+                driver.bindings.earlierActive = { !reviewOnly && id == fixture.selected }
+                driver.bindings.readEarlier = { request in try fixture.readEarlier(request) }
+                driver.bindings.originalActive = { !reviewOnly && id == fixture.selected }
+                driver.bindings.readOriginal = { request, _ in try fixture.readOriginal(request) }
+            }
             model.request(.list(clearSelection: true), store: fixture.store)
         }
         .environment(\.openURL, OpenURLAction { url in
@@ -336,6 +342,90 @@ extension SnapshotRenderer {
                 throw failure("A live update replaced the editor, draft or selection.")
             }
             try capture("scene-live")
+
+            // spec[verify summary.reader.disclosure] spec[verify summary.reader.recovery]
+            fixture.restore(originals: true)
+            fixture.store.summaries.update(store: fixture.store, force: true)
+            let control = "response.original"
+            try wait("turn four's original reply control") { _ in
+                first.slots[control]?.node.text == "Original" && visible(control)
+            }
+            guard editing(), fixture.originalReads == 0,
+                  first.slots[control]?.node.label == "Show original reply for turn 4",
+                  first.slots[control]?.element?.accessibilityPerformPress() == true else {
+                throw failure("The reader fetched a reply before it was requested or lost its draft.")
+            }
+            try wait("a retry for the same turn") { _ in
+                first.slots[control]?.node.text == "Try again" && visible(control + ".label")
+            }
+            guard editing(), fixture.originalReads == 1, first.slots["response"]?.node.text == fixture.latest,
+                  first.slots[control + ".text"] == nil else {
+                throw failure("A failed original read hid the current summary.")
+            }
+            try capture("scene-original-retry")
+            guard first.slots[control]?.element?.accessibilityPerformPress() == true else {
+                throw failure("The original reply could not be requested again.")
+            }
+            try wait("the original below the summary") { _ in
+                first.slots[control + ".text"]?.node.text == fixture.originalReply && visible(control + ".text")
+            }
+            guard editing(), fixture.originalReads == 2, first.slots[control]?.node.text == "Hide",
+                  let summary = first.slots["response"]?.node, summary.text == fixture.latest,
+                  let full = first.slots[control + ".text"]?.node, summary.rect.maxY < full.rect.minY else {
+                throw failure("The original replaced its summary or interrupted the draft.")
+            }
+            try capture("scene-original")
+            guard first.slots[control]?.element?.accessibilityPerformPress() == true else {
+                throw failure("The reader could not close the original.")
+            }
+            try wait("the same summary after hiding the reply") { _ in
+                first.slots[control]?.node.text == "Original" && first.slots[control + ".text"] == nil
+            }
+            guard editing(), fixture.originalReads == 2, first.slots["response"]?.node.text == fixture.latest else {
+                throw failure("Closing the original read another reply or disturbed the draft.")
+            }
+            // spec[verify session.timeline.chapter-reader] spec[verify session.timeline.live-history]
+            let earlierKey = VaporScene.Earlier.key
+            guard editing(), fixture.earlierReads == 0,
+                  first.slots[earlierKey]?.node.text == "Show turns 1–3",
+                  first.slots[earlierKey]?.element?.accessibilityPerformPress() == true else {
+                throw failure("The earlier turns were read without a press or their control disappeared.")
+            }
+            try wait("the earlier turns retry") { _ in
+                first.slots[earlierKey]?.node.text == "Try again" && visible("earlier.status")
+            }
+            guard editing(), fixture.earlierReads == 1, first.slots["response"]?.node.text == fixture.latest,
+                  first.slots["chapter"] != nil, first.slots["earlier.body.1"] == nil else {
+                throw failure("An empty chapter read hid a known answer.")
+            }
+            try capture("scene-turns-retry")
+            guard first.slots[earlierKey]?.element?.accessibilityPerformPress() == true else {
+                throw failure("No current chapter retry.")
+            }
+            try wait("the earlier turns in the current chapter") { _ in
+                first.slots[earlierKey]?.node.text == "Hide turns 1–3" && visible("earlier.body.3")
+            }
+            let earlierRows = fixture.earlierAnswers.indices.compactMap { first.slots["earlier.body.\($0 + 1)"]?.node }
+            guard editing(), fixture.earlierReads == 2, fixture.originalReads == 2,
+                  earlierRows.map(\.text) == fixture.earlierAnswers,
+                  zip(earlierRows, earlierRows.dropFirst()).allSatisfy({ a, b in a.rect.maxY < b.rect.minY }),
+                  let bottom = earlierRows.last, let current = first.slots["response"]?.node,
+                  let label = first.slots["speaker"]?.node, label.text.contains("Turn 4  ·  Summary"),
+                  current.text == fixture.latest, bottom.rect.maxY < label.rect.minY, label.rect.maxY < current.rect.minY,
+                  first.slots.values.filter({ $0.node.text == fixture.latest }).count == 1 else {
+                throw failure("Earlier replies changed the draft, appeared out of order or repeated the current turn.")
+            }
+            try capture("scene-turns")
+            guard first.slots[earlierKey]?.element?.accessibilityPerformPress() == true else {
+                throw failure("The turn list could not close.")
+            }
+            try wait("the current turn on its own") { _ in
+                first.slots[earlierKey]?.node.text == "Show turns 1–3" &&
+                    first.slots.keys.allSatisfy { !$0.hasPrefix("earlier.") }
+            }
+            guard editing(), fixture.earlierReads == 2, first.slots["response"]?.node.text == fixture.latest else {
+                throw failure("Folding earlier turns changed the editor or read a new page.")
+            }
             let corrected = "Leave the heron where it is. Send a proof before printing."
             let stale = try type(corrected, in: first)
             guard !unavailable.accessibilityPerformPress(), fixture.submissions.isEmpty else {

@@ -63,16 +63,48 @@ extension VaporScene {
         var preview: Preview?
         var summaryGap: Int?
         var canCheckSummaries = false
+        var originals: [Original] = []
+        var earlier: Earlier?
+
+        func earlierTurns(_ target: Target) -> Earlier? {
+            guard target.id == Earlier.key, id == target.session, epoch == target.epoch,
+                  let earlier, earlier.revision == target.edit else { return nil }
+            return earlier
+        }
+
+        var chapterAnchor: Passage? { chapterText ?? completed?.passage ?? responseText }
+
+        func original(for passage: Passage?) -> Original? {
+            guard let passage else { return nil }
+            return originals.first { $0.parent === passage }
+        }
+
+        func disclosure(at key: ID) -> Original? {
+            switch key {
+            case "response.original": original(for: responseText)
+            case "turn.summary.original": original(for: completed?.passage)
+            default: nil
+            }
+        }
+
+        func disclosure(_ target: Target) -> Original? {
+            guard id == target.session, epoch == target.epoch,
+                  let offer = disclosure(at: target.id), offer.revision == target.edit else { return nil }
+            return offer
+        }
 
         var firstSummary: Passage? {
             if let chapterText, !chapter.isEmpty, !chapter.utf8.elementsEqual(latest.utf8) { return chapterText }
+            if let previous = earlier?.rows.first(where: { $0.generated }) { return previous.passage }
             if let completed, completed.generated { return completed.passage }
             return responseIsSummary ? responseText : nil
         }
 
         func contains(_ passage: Passage) -> Bool {
             titleText === passage || chapterText === passage || completed?.passage === passage || responseText === passage ||
-                preview?.request === passage || preview?.response === passage
+                preview?.request === passage || preview?.response === passage ||
+                earlier?.rows.contains { $0.passage === passage } == true ||
+                originals.contains { $0.passage === passage && ($0.parent === responseText || $0.parent === completed?.passage) }
         }
 
         func sameBytes(as other: Reader?) -> Bool {

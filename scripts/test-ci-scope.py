@@ -1389,7 +1389,9 @@ class CIScopeTests(unittest.TestCase):
         # Run image replacements separately to leave room for new journeys in
         # the shared JSON scan. Wording edits must reopen the review only.
         images = {name for name, edit in cases.items() if edit["pointer"].endswith("/image")}
-        self.assertEqual(len(images), 69)
+        self.assertEqual(len(images), 73)
+        self.assertTrue({"replay.scene-turns", "replay.scene-turns-retry"} <= images)
+        self.assertTrue({"replay.scene-original", "replay.scene-original-retry"} <= images)
         self.assertTrue({"replay.scene-summary-gap", "replay.session-summary-cutoff"} <= images)
         self.assertEqual(cases.keys() - images, {
             "replay.ios-large-prompt", "replay.ios-summary-gap",
@@ -2624,6 +2626,11 @@ class CIScopeTests(unittest.TestCase):
         source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
         find = source.split("private func sessionNotification(", 1)[1].split("    // spec[", 1)[0]
         activate = source.split("func testOpeningNotificationReturnsToAskingSession()", 1)[1].split('let open = home.buttons', 1)[0]
+        self.assertIn("for visit in 0..<2", find)
+        self.assertIn("let y: CGFloat = visit == 0 ? 0 : 0.01", find)
+        self.assertIn("let edge = home.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))", find)
+        self.assertEqual(find.count("edge.press(forDuration: 0.1, thenDragTo: bottom)"), 1)
+        self.assertNotIn(".tap()", find)
         self.assertIn("notificationFrame(item,", find)
         self.assertIn("notificationFrame(alert,", activate)
         self.assertNotIn("isHittable", activate)

@@ -51,6 +51,9 @@ extension VaporScene {
         }
         private var lines: [ID: Line] = [:]
         private var offset: CGFloat = 0
+        private var openedReply: UInt64?
+        private var earlierRevision: UInt64?
+        private var visibleEarlier: UInt64?
         private var limit: CGFloat = 0
         // Keep only the layout identity and position. A withdrawn paragraph
         // must never survive in a scroll bookmark.
@@ -83,12 +86,23 @@ extension VaporScene {
             let returnRow: CGFloat = 33
             let text = flow[paragraph].rect
             let room = body.height - 6 - returnRow - min(38, text.height)
-            while start > 0, ["chapter.title", "turn.label", "speaker", "turn"].contains(flow[start - 1].id),
-                  text.minY - flow[start - 1].rect.minY <= room {
-                start -= 1
+            var y = text.minY
+            while start > 0 {
+                let key = flow[start - 1].id
+                guard ["chapter.title", "turn.label", "speaker", "turn", Earlier.key, "earlier.status"].contains(key) ||
+                    key.hasPrefix("earlier.label.") else { break }
+                // Keep each disclosure with its heading or loading status.
+                var first = start - 1
+                var top = flow[first].rect.minY
+                if first > 0, key == "earlier.status" || flow[first - 1].target?.intent == .action("original") {
+                    first -= 1
+                    top = min(top, flow[first].rect.minY)
+                }
+                guard text.minY - top <= room else { break }
+                start = first
+                y = top
             }
             let width = min(104, body.width)
-            let y = flow[start].rect.minY
             // Add the way back only for an explicit jump. Inserting it as a
             // reply becomes a completed turn would push the reader down.
             if returnFrom != nil {
@@ -115,6 +129,7 @@ extension VaporScene {
             let next = min(limit, max(0, offset + delta))
             guard next != offset else { return false }
             if next >= limit { returnFrom = nil }
+            visibleEarlier = nil
             offset = next
             return true
         }
@@ -144,6 +159,31 @@ extension VaporScene {
             lines[id] = Line(text: text, width: width, style: style, passage: passage,
                              height: height, captions: captions)
             return height
+        }
+
+        typealias Message = (ID, String, Style, String, Passage?)
+
+        // spec[impl summary.reader.disclosure] spec[impl summary.reader.recovery]
+        private func turn(_ message: Message, original: Original?, excerpt: Bool = false,
+                          into messages: inout [Message]) {
+            // An excerpt stands in for the full text only while it is folded
+            // or loading. A generated summary stays above its original.
+            if !excerpt || original?.passage == nil { messages.append(message) }
+            guard let original else { return }
+            let id = message.0 + ".original"
+            let label: String
+            switch original.state {
+            case .folded: return
+            case .loading: label = "Loading reply…"
+            case .unavailable: label = "The original reply is unavailable."
+            case .expanded(let text, let count):
+                label = text == nil ? "Attachments in History" :
+                    (count > 0 ? "Original reply  ·  Attachments in History" : "Original reply")
+            }
+            messages.append((id + ".label", label, .muted, label, nil))
+            if let passage = original.passage {
+                messages.append((id + ".text", passage.text, .body, "Original reply for turn \(original.turn)", passage))
+            }
         }
 
         @MainActor mutating func place(_ data: Reader, in area: CGRect, submitted: Bool,
@@ -256,9 +296,10 @@ extension VaporScene {
             let labeled = data.hasWindowHeader && !data.speaker.isEmpty
             let hasAnswer = !data.latest.isEmpty
             let chapter = data.chapter.utf8.elementsEqual(data.latest.utf8) ? "" : data.chapter
-            let source = hasAnswer ? data.sourceLabel : "Summary"
+            let replacesPreview = !data.responseIsSummary && data.original(for: data.responseText)?.passage != nil
+            let source = replacesPreview ? "" : (hasAnswer ? data.sourceLabel : "Summary")
             let speaker = source.isEmpty ? data.speaker : data.speaker + "  ·  " + source
-            var messages: [(ID, String, Style, String, Passage?)] = []
+            var messages: [Message] = []
             if let title = data.chapterTitle, title != data.chapter, title != data.latest,
                title != data.completed?.passage.text {
                 messages.append(("chapter.title", title, .title, "Current chapter", data.titleText))
@@ -266,12 +307,23 @@ extension VaporScene {
             if hasAnswer, !chapter.isEmpty {
                 messages.append(("chapter", chapter, labeled ? .context : .label, "Chapter summary", data.chapterText))
             }
+            // Retire cached text and link geometry immediately when the
+            // chapter folds, the grant ends or a different page arrives.
+            let changed = earlierRevision != data.earlier?.revision
+            if changed {
+                earlierRevision = data.earlier?.revision
+                for id in Array(lines.keys) where id.hasPrefix("earlier.") { lines[id] = nil }
+            }
+            let revealEarlier = changed && visibleEarlier != nil && visibleEarlier == data.earlier?.binding
+            visibleEarlier = nil
+            data.earlier?.append(to: &messages)
             // spec[impl session.timeline.live-history] spec[impl summary.final.fallback]
             if let completed = data.completed {
                 let turn = "Turn \(completed.number)"
                 let label = completed.generated ? turn + "  ·  Summary" : turn
                 messages.append(("turn.label", label, .muted, label, nil))
-                messages.append(("turn.summary", completed.passage.text, .body, turn, completed.passage))
+                self.turn(("turn.summary", completed.passage.text, .body, turn, completed.passage),
+                          original: data.original(for: completed.passage), into: &messages)
             }
             if labeled, hasAnswer || !chapter.isEmpty {
                 messages.append(("speaker", speaker, .muted, speaker, nil))
@@ -279,7 +331,8 @@ extension VaporScene {
                 messages.append(("turn", data.latestLabel, .muted, "Latest turn", nil))
             }
             if hasAnswer {
-                messages.append(("response", data.latest, .body, data.latestLabel.isEmpty ? "Response" : data.latestLabel, data.responseText))
+                turn(("response", data.latest, .body, data.latestLabel.isEmpty ? "Response" : data.latestLabel, data.responseText),
+                     original: data.original(for: data.responseText), excerpt: !data.responseIsSummary, into: &messages)
             } else if !chapter.isEmpty {
                 messages.append(("chapter", chapter, labeled ? .body : .label, "Chapter summary", data.chapterText))
             }
@@ -300,17 +353,50 @@ extension VaporScene {
                 messages.append(("summary.gap", notice, .muted, notice, nil))
             }
             for id in ["chapter.title", "chapter", "turn.label", "turn.summary", "speaker", "turn", "response",
-                       "pending.request", Self.pendingStatus, "pending.response", "summary.gap"]
+                       "pending.request", Self.pendingStatus, "pending.response", "summary.gap",
+                       "turn.summary.original.label", "turn.summary.original.text",
+                       "response.original.label", "response.original.text"]
                 where !messages.contains(where: { $0.0 == id }) {
                 lines[id] = nil
             }
             for (id, value, style, label, passage) in messages {
+                if id == Earlier.key, let offer = data.earlier {
+                    let width = min(182, body.width)
+                    let compact = width < 156 && value.utf8.count > 13 || width < 178 && value.utf8.count > 18
+                    let box = CGRect(x: body.minX, y: y, width: width, height: compact ? 42 : 27)
+                    flow.append(.init(id: id, rect: box, clip: body, style: .button, text: value,
+                                      maxLines: compact ? 2 : 1, role: .button, label: label,
+                                      identifier: "vapor.reader.earlier",
+                                      target: .init(id: id, epoch: data.epoch, intent: .action("earlier"),
+                                                    edit: offer.revision, session: data.id)))
+                    y = box.maxY + 9
+                    continue
+                }
                 guard !value.isEmpty else { lines[id] = nil; continue }
                 let text = passage?.text ?? value
                 let request = style == .request
-                let w = request ? max(40, min(body.width - 24, body.width * 0.84)) : body.width
+                let original: Original?
+                switch id {
+                case "turn.label": original = data.original(for: data.completed?.passage)
+                case "turn", "speaker": original = data.original(for: data.responseText)
+                default: original = nil
+                }
+                let beside = original != nil && body.width >= 230
+                let w = request ? max(40, min(body.width - 24, body.width * 0.84)) : body.width - (beside ? 92 : 0)
                 let h = measured(id, text, style, w, passage: passage, typeset: typeset, measure: measure)
                 var rect = CGRect(x: body.minX, y: y, width: w, height: h)
+                if let original {
+                    let key = (id == "turn.label" ? "turn.summary" : "response") + ".original"
+                    let button = CGRect(x: beside ? body.maxX - 84 : body.minX, y: beside ? y : rect.maxY + 3,
+                                        width: min(84, body.width), height: 27)
+                    let action = original.control
+                    flow.append(.init(id: key, rect: button, clip: body, style: .button, text: action.title,
+                                      role: .button, label: action.spoken, identifier: "vapor.reader." + key,
+                                      target: .init(id: key, epoch: data.epoch, intent: .action("original"),
+                                                    edit: original.revision, session: data.id)))
+                    if beside { rect.origin.y += max(0, (button.height - h) / 2) }
+                    y = button.maxY + 4
+                }
                 if request {
                     let bubble = CGRect(x: body.maxX - w - 24, y: y, width: w + 24, height: h + 16)
                     flow.append(.init(id: "pending.bubble", rect: bubble, clip: body, style: .requestBubble))
@@ -319,7 +405,7 @@ extension VaporScene {
                 flow.append(.init(id: id, rect: rect, clip: body, style: style, text: text,
                                   maxLines: 0, role: .text,
                                   label: label, identifier: "vapor.reader." + id, passage: passage))
-                y = rect.maxY + (request ? 20 : (style == .muted || style == .title ? 3 : 12))
+                y = max(y, rect.maxY + (request ? 20 : (style == .muted || style == .title ? 3 : 12)))
             }
             if !data.outgoing.isEmpty, pendingRequest?.utf8.elementsEqual(data.outgoing.utf8) != true {
                 let w = max(40, min(body.width - 24, body.width * 0.84))
@@ -360,8 +446,21 @@ extension VaporScene {
                 offset += (row.rect.minY - body.minY) - reading.start
             }
             limit = max(0, end + 12 - body.maxY)
+            // Opening a long reply at the live end should reveal its first
+            // line. From the next wheel event the usual paragraph anchor wins.
+            let opened = data.originals.first { $0.passage != nil }?.passage
+            let reveal = opened?.revision != openedReply
+            openedReply = opened?.revision
             if let jump, let summaryStart, jump.revision == data.firstSummary?.revision {
                 offset = jump.latest ? limit : min(limit, summaryStart)
+            } else if revealEarlier, let control = flow.first(where: { $0.id == Earlier.key }) {
+                // Keep Cancel, Retry or Hide in reach even in a short reader.
+                offset = min(limit, max(0, control.rect.minY - body.minY - 6))
+            } else if reveal, let opened, let row = flow.first(where: { $0.passage === opened }) {
+                let start = row.rect.minY - body.minY
+                let high = max(0, start - 82)
+                let low = max(0, start + min(72, row.rect.height) - body.height)
+                offset = min(limit, max(low, min(offset, high)))
             } else {
                 offset = followsTail ? limit : min(max(0, offset), limit)
             }
@@ -370,6 +469,9 @@ extension VaporScene {
                 let start = node.rect.minY - body.minY
                 node.rect.origin.y -= offset
                 guard node.rect.intersects(body) else { continue }
+                if node.id == Earlier.key, let offer = data.earlier, offer.rows.isEmpty {
+                    visibleEarlier = offer.binding
+                }
                 // A label can move to a newer reply without changing its
                 // name. Anchor to the paragraph and its specific revision.
                 if offset > 0, offset < limit, reading == nil, node.role == .text,

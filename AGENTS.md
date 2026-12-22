@@ -292,6 +292,11 @@ bunx --package "$vlint_package" vlint walk review-session-input
 # moving the selection or sending the draft. In scene-newer-reply.png check that the completed turn 3
 # remains above the later reply after the original preview expires. Check that
 # scene-summary-gap.png keeps turn 3 when the host withdraws the later reply.
+# In scene-original-retry.png a timed-out read leaves turn 4 and the draft intact.
+# In scene-original.png check the summary and full reply together, then Hide.
+# In scene-turns-retry.png the earlier turns are unavailable but turn 4 remains.
+# In scene-turns.png read turns 1 to 3, then hide them without changing the draft.
+# The offscreen fixture serves only the requested exchange or chapter. It never calls the CLI.
 # The notice names turn 4 and disappears as soon as that summary arrives.
 # Check History, Reply inside the field and the correction below the prompt.
 # The editor, draft and selection must survive the first chapter and the next answer.

@@ -144,18 +144,26 @@ struct IOSChapterHistory: View {
             let link = try NearbyHistoryViewer(binding: binding, code: code)
             link.onClose = { if attempt == id { stop(ended) } }
             viewer = link
-            while live() {
-                if let request = files.pending {
-                    let bytes = try await link.update(expand: request.index)
-                    guard live() else { throw CancellationError() }
-                    try files.receive(bytes, for: request)
+            var refresh: SharedChapterRefresh?
+            while live(), store.chapterAccess === grant {
+                let file = files.pending, article = reading.pending
+                switch refresh?.next(at: .now, expand: expand, revision: revision,
+                                     transferring: file != nil || article != nil) ?? .page {
+                case .wait:
+                    try await Task.sleep(for: .milliseconds(150))
                     continue
-                }
-                if let request = reading.pending {
-                    let bytes = try await link.update(expand: request.index)
-                    guard live() else { throw CancellationError() }
-                    try reading.receive(bytes, for: request)
+                case .block:
+                    if let request = file {
+                        let bytes = try await link.update(expand: request.index)
+                        guard live(), store.chapterAccess === grant else { throw CancellationError() }
+                        try files.receive(bytes, for: request)
+                    } else if let request = article {
+                        let bytes = try await link.update(expand: request.index)
+                        guard live(), store.chapterAccess === grant else { throw CancellationError() }
+                        try reading.receive(bytes, for: request)
+                    }
                     continue
+                case .page: break
                 }
                 let first = expand
                 let issued = ContinuousClock.now
@@ -184,11 +192,7 @@ struct IOSChapterHistory: View {
                 // Fold rapid activity into one read per second. A generated
                 // summary can arrive without a corresponding activity event.
                 let idle = !next.pending && reading.offer == nil && !files.available
-                let deadline = ContinuousClock.now + .seconds(idle ? 5 : 2)
-                while files.pending == nil && reading.pending == nil && expand == first && live() && ContinuousClock.now < deadline {
-                    if sent != revision && ContinuousClock.now >= issued + .seconds(1) { break }
-                    try await Task.sleep(for: .milliseconds(150))
-                }
+                refresh = SharedChapterRefresh(expand: first, revision: sent, issued: issued, received: .now, idle: idle)
             }
         } catch { /* Terminate this read. Another attempt may already be open. */ }
         if attempt == id { stop(ended) }

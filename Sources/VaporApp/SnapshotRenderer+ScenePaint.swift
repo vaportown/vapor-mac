@@ -18,6 +18,10 @@ extension SnapshotRenderer {
             required = [("turn.summary", 1), ("response", 1), ("summary.gap", 1), ("reader.summaries", 1)]
         case "scene-summary-gap.png": required = [("response", 1), ("summary.gap", 1), ("reader.summaries", 1)]
         case "scene-live.png", "scene-reopened.png": required = [("response", 1)]
+        case "scene-original-retry.png": required = [("response", 1), ("response.original.label", 1)]
+        case "scene-original.png": required = [("response", 1), ("response.original.text", 1)]
+        case "scene-turns-retry.png": required = [("response", 1), ("earlier.status", 1)]
+        case "scene-turns.png": required = [("earlier.body.", 3), ("response", 1)]
         case "scene-submitted.png": required = [("outgoing", 1)]
         case "reply-position.png", "reply-chapter.png", "reply-withdrawn.png": required = [("response", 1)]
         case "reply-start.png": required = [("prompt", 1), ("response", 1)]
@@ -46,6 +50,9 @@ extension SnapshotRenderer {
                 return
             }
             for slot in scene.slots.values where slot.node.id.hasPrefix(key) {
+                // A disclosure under response.original can paint correctly
+                // even when the summary itself is completely missing.
+                if key == "response", slot.node.id != key { continue }
                 guard slot.layout != nil, !slot.node.text.isEmpty else { continue }
                 let clip = slot.clip.frame.intersection(scene.visibleRect).intersection(scene.bounds)
                 guard clip.width > 36, clip.height >= 12, !clip.isInfinite else { continue }

@@ -1,6 +1,7 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import AppKit
 import Foundation
 import VaporMacCore
 import VaporUI
@@ -14,6 +15,7 @@ final class SessionBindings {
     private static var serial: UInt64 = 0
     private var cards: [String: (visit: Visit, target: GridMenu.Target)] = [:]
     private let passages = SessionPassages()
+    private let earlierTurns = SessionEarlier()
     private var previousSubmission: String?
     private var observed: TaskState?
     private var panel: Visit?
@@ -28,10 +30,12 @@ final class SessionBindings {
         self.model = model
     }
 
-    private func next() -> UInt64 {
-        Self.serial += 1
-        return Self.serial
+    private static func issue() -> UInt64 {
+        serial += 1
+        return serial
     }
+
+    private func next() -> UInt64 { Self.issue() }
 
     // hostIdentity identifies a location in the grid. A different wrapper,
     // account or native conversation can occupy it, even in the same second.
@@ -119,7 +123,7 @@ final class SessionBindings {
     // Keep one proven unique row. A single replacement preserves the set of
     // host-qualified IDs even when it reorders the feed. A new list, a missed
     // revision or a handoff requires a fresh uniqueness check.
-    private func live(_ id: String, handoff: Bool) -> TaskRecord? {
+    private func live(_ id: String, matching listed: TaskRecord, handoff: Bool) -> TaskRecord? {
         let state = store.gridPresentation
         let revision = state.sessionListRevision
         if !handoff, let retained, retained.task.hostIdentity == id {
@@ -130,8 +134,18 @@ final class SessionBindings {
                 return task
             }
         }
-        var matches = state.tasks.lazy.filter { $0.hostIdentity == id }.makeIterator()
-        guard let row = matches.next(), matches.next() == nil else { return nil }
+        // The displayed row may lag the feed. Use only its exact key parts
+        // to find a unique live row without encoding every other key.
+        guard listed.hostIdentity == id else { return nil }
+        let tasks = state.tasks
+        var index: Int?
+        for i in tasks.indices where SessionIdentity.same(tasks[i].id, listed.id)
+            && SessionIdentity.same(tasks[i].hostId, listed.hostId) {
+            guard index == nil else { return nil }
+            index = i
+        }
+        guard let index else { return nil }
+        let row = tasks[index]
         retained = (revision, row)
         return row
     }
@@ -139,7 +153,7 @@ final class SessionBindings {
     /// Only a currently displayed card can resolve to an action target.
     func resolve(_ card: VaporScene.Card) -> TaskRecord? {
         guard let bound = cards[card.id], bound.visit.epoch == card.epoch,
-              let row = live(card.id, handoff: true), source(row) == bound.visit.source,
+              let row = live(card.id, matching: bound.target.task, handoff: true), source(row) == bound.visit.source,
               bound.target == GridMenu.Target(task: row),
               GridMenu.isCurrent(row, store: store, model: model) else { return nil }
         return row
@@ -148,7 +162,9 @@ final class SessionBindings {
     func select(_ card: VaporScene.Card) -> Bool {
         guard let row = resolve(card) else { return false }
         if panel?.source != cards[card.id]?.visit.source { retirePanel() }
-        GridMenu.open(row, store: store, model: model)
+        // resolve just ran GridMenu.isCurrent on this actor. Repeating the
+        // check in GridMenu.open would project the entire grid again.
+        model.request(.row(.session(row), fromMenu: false, reveal: false), store: store)
         return model.panelSelection == card.id && model.selection == card.id && !model.sessionsCovered
     }
 
@@ -163,7 +179,7 @@ final class SessionBindings {
     private func current(handoff: Bool = false) -> Panel? {
         guard model.pane == .sessions, model.sessionMissions.panel == nil, model.fieldDrafts.isEmpty,
               let id = model.panelSelection, model.selection == id,
-              let task = live(id, handoff: handoff), model.gridDocument(store)[id] != nil,
+              let listed = model.gridDocument(store)[id], let task = live(id, matching: listed, handoff: handoff),
               let source = source(task), !task.needsYou, task.browserNeed == nil,
               store.sessionRequests[row: Data(task.id.utf8)].isEmpty, store.forumSource(for: task) == nil else { return nil }
         // Older local hosts may serve chapters only through the full reader.
@@ -201,6 +217,7 @@ final class SessionBindings {
         let visit = bind(current)
         guard !needsRecovery(current, visit) else {
             passages.clear()
+            earlierTurns.clear()
             field = nil
             return nil
         }
@@ -239,6 +256,16 @@ final class SessionBindings {
             result.sourceLabel = "Last result"
         }
         passages.update(&result, from: summary, in: store.summaries, next: next)
+        if let opened = earlierTurns.project(&result, task: task, summary: summary, store: store, model: model, next: next) {
+            earlier(result, opened, recheck: true)
+        }
+        if result.earlier != nil, result.responseIsSummary, let turn = outline.latest {
+            result.sourceLabel = "Turn \(turn.turn)  ·  Summary"
+        }
+        if let opened = passages.originals.project(&result, task: task, summary: summary, store: store,
+                                                  visit: model.forumImageVisit, next: next) {
+            original(result, opened, recheck: true)
+        }
         if let editor = current.editor {
             if editor.sending != nil {
                 result.status = "Sending reply…"
@@ -377,6 +404,48 @@ final class SessionBindings {
         }
     }
 
+    var readEarlier: SessionEarlier.Read = { try await SessionChapterPanel.read($0) }
+    var earlierActive: @MainActor () -> Bool = { NSApp?.isActive == true }
+    var earlierRead: Task<Void, Never>? { earlierTurns.pending }
+
+    // spec[impl session.live.revocation] spec[impl summary.reader.recovery]
+    func earlier(_ reader: VaporScene.Reader, _ control: VaporScene.Earlier, recheck: Bool = false) {
+        let id = reader.id, epoch = reader.epoch
+        guard reader.earlier == control else { return }
+        earlierTurns.activate(control, recheck: recheck, next: Self.issue, read: readEarlier) { [weak self] in
+            guard let self, earlierActive(), let panel, panel.epoch == epoch, panel.source.id == id,
+                  let live = current(handoff: true), live.source == panel.source,
+                  !needsRecovery(live, panel) else { return nil }
+            return earlierTurns.revision(id, summary: store.summaries.summary(live.task), store: store,
+                                         visit: model.forumImageVisit)
+        }
+    }
+
+    var readOriginal: SessionOriginals.Read = { try await OriginalReplyView.fetch($0, timeout: $1) }
+    var originalActive: @MainActor () -> Bool = { NSApp?.isActive == true }
+    var originalRead: Task<Void, Never>? { passages.originals.pending }
+
+    private func originalRevision(_ id: String) -> UInt64? {
+        guard passages.originals.visit == model.forumImageVisit, originalActive(), store.canReadLocalChapters,
+              let host = store.confirmedApprovalHost, let features = store.daemonFeatures,
+              SessionIdentity.same(features.host, host), features.features.contains("history-turn-original-v1") else { return nil }
+        let check = store.summaries.readerCheck(for: id, active: true)
+        return check.eligible ? check.revision : nil
+    }
+
+    // spec[impl summary.reader.disclosure] spec[impl session.live.revocation]
+    func original(_ reader: VaporScene.Reader, _ control: VaporScene.Original, recheck: Bool = false) {
+        let id = reader.id, epoch = reader.epoch, parent = control.parent
+        guard reader.originals.contains(control), reader.responseText === parent || reader.completed?.passage === parent else { return }
+        let current: @MainActor () -> UInt64? = { [weak self] in
+            guard let self, panel?.epoch == epoch, panel?.source.id == id,
+                  let revision = originalRevision(id), permits(parent) else { return nil }
+            return revision
+        }
+        guard let revision = current() else { return }
+        passages.originals.activate(control, revision: revision, recheck: recheck, next: next, read: readOriginal, current: current)
+    }
+
     /// Re-read through the live handoff path even when a pending display
     /// callback has not yet retired the old paragraph or its disclosure.
     func permits(_ passage: VaporScene.Passage, target: VaporScene.Target? = nil) -> Bool {
@@ -387,11 +456,19 @@ final class SessionBindings {
         }
         guard let current = current(handoff: true), current.source == panel.source,
               !needsRecovery(current, panel), store.canReadLocalChapters || !store.allowConnections else { return false }
-        return passages.permits(passage, owner: panel.epoch, summary: store.summaries.summary(current.task))
+        let summary = store.summaries.summary(current.task)
+        if passages.permits(passage, owner: panel.epoch, summary: summary) { return true }
+        if earlierActive(), let revision = earlierTurns.revision(panel.source.id, summary: summary, store: store,
+                                                                visit: model.forumImageVisit),
+           earlierTurns.permits(passage, revision: revision) { return true }
+        guard let revision = originalRevision(panel.source.id),
+              let parent = passages.originals.parent(of: passage, revision: revision) else { return false }
+        return passages.permits(parent, owner: panel.epoch, summary: summary)
     }
 
     private func retirePanel() {
         passages.clear()
+        earlierTurns.clear()
         panel = nil
         previousSubmission = nil
         observed = nil

@@ -18,6 +18,7 @@ struct SessionGridView: View {
 
     var body: some View {
         GeometryReader { geo in
+            let _ = model.observeReaderLayout?("gridPrepareBegin")
             let width = Self.contentWidth(geo.size.width)
             let snapshot = store.gridPresentation
             let rows = model.gridDocument(store)
@@ -30,6 +31,7 @@ struct SessionGridView: View {
             let columns = density.fittedColumns(count: rows.openCount, width: width, height: geo.size.height)
             let missionDensity = model.compactLayout ? GridDensity.list :
                 (density.isTile || model.chosenDensity == nil ? GridDensity.standard.effective(width: width) : density)
+            let _ = model.observeReaderLayout?("gridPrepareEnd")
             SessionGridDocument(store: store, model: model, overlayCoordinator: overlayCoordinator, rows: rows,
                                 pending: pending,
                                 snapshot: PoolState(accounts: snapshot.accounts, leases: snapshot.leases,

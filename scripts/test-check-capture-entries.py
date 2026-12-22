@@ -4,16 +4,25 @@
 
 """Tests for check-capture-entries.py: the repository passes, and planted ways in fail."""
 
-import importlib.util
 import pathlib
+import runpy
 import sys
 import tempfile
+import types
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("check_capture_entries", ROOT / "scripts" / "check-capture-entries.py")
-entries = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(entries)
+SCANNER = str(ROOT / "scripts" / "check-capture-entries.py")
+entries = types.SimpleNamespace(**runpy.run_path(SCANNER))
+
+# Read the scanner from source and run its normal repository check first.
+# The tests read the tree again. Only identical bytes reuse the scanner's
+# process-local token and fact caches across the two passes.
+if __name__ == "__main__" and sys.argv[1:2] == ["--check"]:
+    del sys.argv[1]
+    status = entries.main([SCANNER])
+    if status:
+        sys.exit(status)
 
 # The speech service's pinned capture symbols, as `nm -u -j` lists them.
 SERVICE = "_AVAudioEngineConfigurationChangeNotification\n_OBJC_CLASS_$_AVAudioEngine\n"

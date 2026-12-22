@@ -242,7 +242,10 @@ final class CompanionRecoveryTests: XCTestCase {
             if visit > 0 { XCUIDevice.shared.press(.home) }
             _ = home.icons.firstMatch.waitForExistence(timeout: 6)
             let x: CGFloat = visit == 0 ? 0.22 : 0.13
-            let edge = home.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0))
+            // A drag from the exact display boundary can leave Home visible.
+            // Start the second visit just inside the left status bar.
+            let y: CGFloat = visit == 0 ? 0 : 0.01
+            let edge = home.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
             let bottom = home.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.82))
             edge.press(forDuration: 0.1, thenDragTo: bottom)
             if let card = findCard() { return card }

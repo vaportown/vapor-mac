@@ -114,6 +114,41 @@ final class SharedChapterHistoryTests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(try read(Int(UInt32.max)).firstMissingTurn)
     }
 
+    // spec[verify session.timeline.live-history]
+    func testChapterChecksKeepTheirDeadlinesDuringAPreview() {
+        let start = ContinuousClock.now
+        let page = SharedChapterRefresh(expand: nil, revision: 1, issued: start, received: start, idle: false)
+        var preview = page
+        for block in 0..<3 {
+            let now = start + .milliseconds(block * 750)
+            XCTAssertEqual(preview.next(at: now, expand: nil, revision: 1, transferring: true), .block)
+        }
+        XCTAssertEqual(preview.next(at: start + .milliseconds(2250), expand: nil, revision: 1, transferring: true), .page)
+        // A fast transfer still checks the host immediately after the last block.
+        var fast = page
+        XCTAssertEqual(fast.next(at: start, expand: nil, revision: 1, transferring: true), .block)
+        XCTAssertEqual(fast.next(at: start, expand: nil, revision: 1, transferring: false), .page)
+        var quiet = SharedChapterRefresh(expand: nil, revision: 1, issued: start, received: start, idle: true)
+        XCTAssertEqual(quiet.next(at: start + .seconds(4), expand: nil, revision: 1, transferring: false), .wait)
+        XCTAssertEqual(quiet.next(at: start + .seconds(5), expand: nil, revision: 1, transferring: false), .page)
+    }
+
+    func testChapterSelectionAndActivityShareOneReadStreamWithAPreview() {
+        let start = ContinuousClock.now
+        var preview = SharedChapterRefresh(expand: 3, revision: 1, issued: start, received: start, idle: false)
+        XCTAssertEqual(preview.next(at: start, expand: 3, revision: 1, transferring: true), .block)
+        XCTAssertEqual(preview.next(at: start + .milliseconds(999), expand: 3, revision: 2, transferring: true), .block)
+        XCTAssertEqual(preview.next(at: start + .seconds(1), expand: 3, revision: 2, transferring: true), .page)
+        // Even if the person changes chapters during every page request, each
+        // response lets the preview advance once before checking the new selection.
+        for first in [nil, 1, 3] as [Int?] {
+            let now = start + .seconds(3)
+            var page = SharedChapterRefresh(expand: 2, revision: 2, issued: start, received: now, idle: false)
+            XCTAssertEqual(page.next(at: now, expand: first, revision: 2, transferring: true), .block)
+            XCTAssertEqual(page.next(at: now, expand: first, revision: 2, transferring: true), .page)
+        }
+    }
+
     func testChangingExpansionKeepsTheNewSummaryButOnlyTheRequestedTurns() throws {
         let wire = #"{"chapters":[{"first":1,"last":1,"turns":["First."]},{"first":2,"last":4}],"latest":"Done.","pending":false}"#
         let body = Data(wire.utf8)

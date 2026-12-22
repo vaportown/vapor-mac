@@ -72,6 +72,8 @@ final class MainWindowModel {
 
     /// The synthetic window can observe the reader before its first host read.
     @ObservationIgnored var observeReaderMount: ((SessionReaderDriver, String) -> Void)?
+    /// Only the display test supplies a clock. Layout can also run off the main thread.
+    @ObservationIgnored var observeReaderLayout: (@Sendable (String) -> Void)?
 
     func useCompatibilityFixture(_ store: PoolStore) {
         precondition(!store.allowConnections)

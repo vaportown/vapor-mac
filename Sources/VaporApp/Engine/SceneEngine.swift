@@ -11,6 +11,8 @@ extension VaporScene {
         case close(Reader)
         case inspect(Reader)
         case summaries(Reader)
+        case original(Reader, Original)
+        case earlier(Reader, Earlier)
         case review(Target)
         case edit(Reader, String)
         case submit(Reader)
@@ -37,7 +39,7 @@ extension VaporScene {
         private(set) var selection: NSRange?
         private(set) var needsFrame = true
         private(set) var visible: [ID: Card] = [:]
-        var last: Frame? { frames.last }
+        var last: Frame? { paint.last }
         private var pendingReveal = false
         private(set) var hovered: ID?
 
@@ -49,8 +51,7 @@ extension VaporScene {
         }
 
         private var sent = false
-        private var frames = FrameBuilder()
-        private var paint: [ID: Node] { frames.paint }
+        private var paint = FrameBuilder()
         private var document = Conversation()
         private var repaint = true
         private var gridDirty = true
@@ -175,13 +176,27 @@ extension VaporScene {
             let switched = reader?.id != next?.id || reader?.epoch != next?.epoch
             let editingChanged = switched || reader?.composer?.epoch != next?.composer?.epoch
             if switched { document = Conversation() }
-            if editingChanged {
-                // A late editor offer does not retire the focused summary
-                // action. Keep Return on the button the person tabbed to.
+            // Return may follow a disclosure through loading and retry.
+            // A renewed grant can show the same paragraph and turn number.
+            if let key = focus, let previous = reader?.disclosure(at: key) {
+                let replacement = next?.disclosure(at: key)
+                if switched || previous.parent !== replacement?.parent || previous.binding != replacement?.binding {
+                    focus = nil
+                }
+            } else if focus == Earlier.key {
+                if switched || reader?.earlier?.binding != next?.earlier?.binding ||
+                    reader?.earlier?.first != next?.earlier?.first ||
+                    reader?.earlier?.last != next?.earlier?.last || reader?.chapterAnchor !== next?.chapterAnchor {
+                    focus = nil
+                }
+            } else if editingChanged {
+                // Preserve an eligible summary action across a late editor offer.
                 if switched || next?.canCheckSummaries != true ||
                     focus.flatMap({ paint[$0]?.target?.intent }) != .action("summaries") {
                     focus = nil
                 }
+            }
+            if editingChanged {
                 selection = nil
                 sent = false
             } else if revised {
@@ -247,6 +262,12 @@ extension VaporScene {
                 case .close: return reader.map(Command.close)
                 case .inspect: return reader.map(Command.inspect)
                 case .action("summaries"): return reader.map(Command.summaries)
+                case .action("original"):
+                    guard let reader, let offer = reader.disclosure(target) else { return nil }
+                    return .original(reader, offer)
+                case .action("earlier"):
+                    guard let reader, let offer = reader.earlierTurns(target) else { return nil }
+                    return .earlier(reader, offer)
                 case .action("toSummary"), .action("toLatest"):
                     let latest = target.intent == .action("toLatest")
                     document.jump(toLatest: latest, revision: target.edit)
@@ -290,6 +311,8 @@ extension VaporScene {
             case .action("toSummary"), .action("toLatest"):
                 return reader?.id == target.session && reader?.epoch == target.epoch &&
                     reader?.firstSummary?.revision == target.edit
+            case .action("original"): return reader?.disclosure(target) != nil
+            case .action("earlier"): return reader?.earlierTurns(target) != nil
             case .action("summaries"):
                 return reader?.canCheckSummaries == true && reader?.id == target.session && reader?.epoch == target.epoch
             case .edit: return reader?.id == target.session && reader?.composer?.epoch == target.epoch
@@ -364,9 +387,9 @@ extension VaporScene {
             if let reader, !layout.reader.isEmpty {
                 document.place(reader, in: layout.reader, submitted: sent, typeset: typeset, measure: measure, into: &next)
             }
-            let frame = frames.publish(next, size: layout.size, focus: focus, selection: selection, repaint: repaint)
+            let frame = paint.publish(next, size: layout.size, focus: focus, selection: selection, repaint: repaint)
             repaint = false
-            focus = frames.last?.focus
+            focus = paint.last?.focus
             return frame
         }
 

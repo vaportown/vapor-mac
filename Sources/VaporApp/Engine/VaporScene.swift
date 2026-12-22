@@ -98,30 +98,41 @@ enum VaporScene {
         }
     }
 
+    // spec[impl session.grid.scale]
     /// Every surface compares against the last published image, including
     /// exact UTF-8 content, ordering and removed controls. Skipped offers
     /// never advance the revision or replace the baseline used for input.
     struct FrameBuilder {
         private(set) var last: Frame?
-        private(set) var paint: [ID: Node] = [:]
+        // Keep one copy of the drawn nodes for paint and input.
+        private var offsets: [ID: Int] = [:]
+
+        subscript(_ id: ID) -> Node? {
+            guard let index = offsets[id] else { return nil }
+            return last?.nodes[index]
+        }
 
         mutating func publish(_ next: [Node], size: CGSize, focus: ID? = nil,
                               selection: NSRange? = nil, repaint: Bool = false) -> Frame? {
-            var drawn: [ID: Node] = [:]
+            var drawn = [ID: Int](minimumCapacity: next.count)
             var changed: Set<ID> = []
-            for node in next {
-                drawn[node.id] = node
-                if repaint || paint[node.id]?.displays(node) != true { changed.insert(node.id) }
+            for i in next.indices {
+                let node = next[i]
+                drawn[node.id] = i
+                if repaint || self[node.id]?.displays(node) != true { changed.insert(node.id) }
             }
-            let removed = Set(paint.keys.filter { drawn[$0] == nil })
-            let focused: ID? = focus.flatMap { drawn[$0]?.target == nil ? nil : $0 }
+            let removed = Set(offsets.keys.filter { drawn[$0] == nil })
+            let focused: ID? = focus.flatMap { id in
+                guard let index = drawn[id], next[index].target != nil else { return nil }
+                return id
+            }
             guard !changed.isEmpty || !removed.isEmpty || last?.size != size ||
                 last?.focus != focused || last?.selection != selection ||
-                last?.nodes.map(\.id) != next.map(\.id) else { return nil }
+                last?.nodes.elementsEqual(next, by: { $0.id == $1.id }) != true else { return nil }
             let frame = Frame(revision: (last?.revision ?? 0) &+ 1, size: size, nodes: next, changed: changed,
                               removed: removed, focus: focused, selection: selection, caret: nil)
             last = frame
-            paint = drawn
+            offsets = drawn
             return frame
         }
     }

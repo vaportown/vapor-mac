@@ -613,9 +613,10 @@ final class VaporSceneView: NSView {
         // Check before changing responders, which can commit marked text.
         guard acceptsScenePoint(at), let target = scene?.hit(at), acceptsAction(target) else { return }
         if editor?.target == target, let editor { window?.makeFirstResponder(editor.textView); return }
-        // A pointer jump scrolls the conversation. Leave the native draft
-        // and its input method in place until the person moves focus.
-        if target.intent == .action("toSummary") || target.intent == .action("toLatest"),
+        // Reading in place leaves the native draft and its input method
+        // alone until the person explicitly moves focus.
+        if target.intent == .action("toSummary") || target.intent == .action("toLatest") ||
+           target.intent == .action("original") || target.intent == .action("earlier"),
            let editor, window?.firstResponder === editor.textView {
             pressed = target
             pressPoint = at

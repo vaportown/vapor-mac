@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-22",
-    "evidence": "The pinned 0.9.3 map lists 13 conversation checkpoints and nine settings checkpoints. The same offscreen reader now visits the verified summary above a 40-line original, checks the final painted line on returning, then retires the controls on withdrawal. It verifies the selected text, unsent draft and focus throughout. The short chat and narrow settings cases identify the first missing turn and preserve the first-turn rule. The phone checks the gap before rollover. I checked the changed captures and existing output paths against the map. All 18 isolated engine tests passed, including the 196-point panel. The three mutation groups passed 635, 73 and 27 cases. Full display and phone coverage run in CI.",
-    "fingerprint": "8eab7a8a2aea43096c579e4f64b993d4e24fce3c18824482c027e24d43051c2f"
+    "evidence": "I traced all 17 steps through renderSessionScenes and its synthetic driver. After opening and hiding the original reply, the same edited text remains selected as the first request for this chapter returns no page. Try again reads the verified current page, shows three distinct replies in order above the fourth turn and keeps one copy of the latest summary. Hide returns to the same editor without another read. The final steps still cover withdrawing the editor, reopening it, submitting once and keeping access to History at a narrow width. The map uses the existing hidden Mac window and independent picture checks. I verified the source and the journey probes locally. The Mac CI runner renders the images.",
+    "fingerprint": "45f061538767df114bf89e46873b36253720cc9b0b22d4c8fb5b9ad18b9fbfe7"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -116,8 +116,8 @@
   "review.scope": {
     "assessment": "supported",
     "date": "2026-12-22",
-    "evidence": "The edited Mac and iPhone journey cases remain registered. The review commands include selector inspection, coverage against the base and individual map probes. I compared coverage with the projected 0.14.111 release, inspected candidates and found no lost coverage or exclusions. The same check ran 635 shared cases, 73 map probes and 27 document probes, including the new action, image and wording edits.",
-    "fingerprint": "04222275e128c4141586551f373c1ba8d1f6e7631254808171d743723c9e2fbc"
+    "evidence": "I checked the 17 ordered actions, visible results and images in edit-live-conversation against the capture fixture and the registered files. The two new picture substitutions must each fail. A failed earlier-turn read must not borrow the successful photo, and the opened list must not borrow a retry picture. The later withdrawal still has its own image. The Cumulus 0.16.0 runner passed all 635 shared cases, 77 journey mutations and 27 document probes. The three changed documents had zero possible gaps against 70851c87. I verified the installed runner against the pin and reviewed the candidate lines separately.",
+    "fingerprint": "1a4c91ec97f38fdb1574ff2f12a2317af7be0b3553a5d4448e6e70af91a61a7e"
   },
   "rex.requirements": {
     "assessment": "supported",

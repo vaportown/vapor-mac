@@ -29,6 +29,36 @@ final class SessionEngineTests: XCTestCase {
         try XCTUnwrap(frame.nodes.first { $0.id == id }?.target)
     }
 
+    // spec[verify session.grid.scale]
+    func testPublishedIndexFollowsReorderingAndRetiresReplacedActions() throws {
+        var frames = Scene.FrameBuilder()
+        let area = CGRect(origin: .zero, size: wide)
+        var first = Scene.Node(id: "first", rect: area, clip: area, style: .button,
+                               role: .button, label: "Café", target: .init(id: "first", epoch: 1, intent: .close))
+        let second = Scene.Node(id: "second", rect: area, clip: area, style: .button, role: .button,
+                                target: .init(id: "second", epoch: 2, intent: .inspect))
+        let original = try XCTUnwrap(frames.publish([first, second], size: wide, focus: first.id))
+        XCTAssertNil(frames.publish([first, second], size: wide, focus: first.id))
+        XCTAssertEqual(frames.last?.revision, original.revision)
+        let reordered = try XCTUnwrap(frames.publish([second, first], size: wide, focus: first.id))
+        XCTAssertTrue(reordered.changed.isEmpty)
+        XCTAssertTrue(reordered.removed.isEmpty)
+        XCTAssertEqual(reordered.hit(CGPoint(x: 20, y: 20)), frames[first.id]?.target)
+        XCTAssertEqual(frames[second.id]?.target, second.target)
+
+        first.label = "Cafe\u{301}"
+        let spelling = try XCTUnwrap(frames.publish([second, first], size: wide, focus: first.id))
+        XCTAssertEqual(spelling.changed, [first.id])
+        XCTAssertEqual(frames[first.id]?.label.utf16.count, 5)
+        first.target = nil
+        let removed = try XCTUnwrap(frames.publish([first], size: wide, focus: first.id))
+        XCTAssertEqual(removed.removed, [second.id])
+        XCTAssertNil(removed.focus)
+        XCTAssertNil(frames[second.id])
+        XCTAssertNil(frames[first.id]?.target)
+        XCTAssertEqual(original.hit(CGPoint(x: 20, y: 20)), second.target)
+    }
+
     func testOrderChangesKeepTheSameRowAtTheSamePixelAndDoNotInheritHits() throws {
         let engine = Scene.Engine()
         engine.resize(wide, columns: 2)

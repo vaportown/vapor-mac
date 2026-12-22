@@ -316,6 +316,12 @@ final class SessionReaderDriver: SessionSurfaceDriver {
                 engine.refused(reader)
             }
             dirty = true
+        case .earlier(let reader, let control):
+            bindings.earlier(reader, control)
+            dirty = true
+        case .original(let reader, let control):
+            bindings.original(reader, control)
+            dirty = true
         case .summaries(let reader):
             guard view.editor?.textView.hasMarkedText() != true,
                   let current = project(), reader.id == current.id, reader.epoch == current.epoch,
