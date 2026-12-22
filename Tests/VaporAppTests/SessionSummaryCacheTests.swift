@@ -55,7 +55,7 @@ final class SessionSummaryCacheTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let paths = try SnapshotRenderer.renderChapterChanges(to: folder)
         var expected: [(name: String, width: Int, height: Int)] = []
-        for state in ["pending", "complete", "withdrawn", "rebound", "waiting", "delayed"] {
+        for state in ["pending", "complete", "withdrawn", "rebound", "waiting", "delayed", "newer-reply"] {
             expected.append(("session-chapters-\(state)", 640, 1280))
         }
         for width in [320, 410] {
@@ -408,6 +408,84 @@ final class SessionSummaryCacheTests: XCTestCase {
             _ = try SnapshotRenderer.element(in: host, text: "Turn 2 interrupted")
             try SnapshotRenderer.rejectChapterText(["0 usage", "0 tool", "Latest activity", "Recorded activity",
                                                     "Current chapter"], in: host)
+        }
+    }
+
+    // spec[verify session.timeline.chapter-reader] spec[verify summary.final.fallback]
+    func testHistoryKeepsTheLastSummarizedTurnWhenANewerReplyArrives() throws {
+        let app = NSApplication.shared
+        let previous = app.activationPolicy()
+        if previous != .prohibited { _ = app.setActivationPolicy(.prohibited) }
+        defer { if previous != .prohibited { _ = app.setActivationPolicy(previous) } }
+        guard app.activationPolicy() == .prohibited else { return XCTFail("Expected a hidden test") }
+        let features = DaemonFeatures(version: nil, features: ["history-chapters-v1", "history-session-summaries-v2",
+            "history-reply-excerpt-v1"], host: "studio")
+        let selected = task("proof", session: "pane")
+        let batch = try XCTUnwrap(SessionSummaryRequest(tasks: [selected], features: features, local: true))
+        let trail = try XCTUnwrap(batch.tasks.first?.trailID)
+        let request = try XCTUnwrap(SessionChapterRequest(task: selected, features: features, local: true))
+        for last in [1, 3] {
+            let turns: [[String: Any]] = (1...last).map { number in
+                ["turn": number, "exchange_id": "e\(number)", "summary": "Checked page \(number)."]
+            }
+            let chapter: [String: Any] = ["first_turn": 1, "last_turn": last, "summary": "Reviewed the layout."]
+            let scope: [String: Any] = ["task_id": selected.id, "session_id": "pane", "trail_session_id": trail,
+                                       "source": "supplied_digests", "pending_from": last + 1]
+            var row = scope
+            row["chapter"] = chapter
+            row["latest_turn"] = turns.last
+            row["reply_excerpt"] = ["turn": 5, "exchange_id": "e5", "summary": "Uploaded the proof."]
+            let data = try JSONSerialization.data(withJSONObject: ["host_id": batch.hostID, "sessions": [row]])
+            let summary = try XCTUnwrap(batch.read(data).first)
+            let idle = task("proof", session: "pane", headline: summary.latest.summary, state: .idle)
+            XCTAssertTrue(SessionDetailView.repeatsResult(idle.headline, for: idle, alongside: summary))
+            var reads = [Int?]()
+            let panel = SessionChapterPanel(request: request, updatedAt: 1, summary: summary) { query in
+                reads.append(query.expand)
+                var page = scope
+                page["state"] = "ready"
+                page["host_id"] = batch.hostID
+                var current = chapter
+                if query.expand == 1 { current["turns"] = turns } else { page["latest_turn"] = turns.last }
+                page["chapters"] = [current]
+                return try query.read(JSONSerialization.data(withJSONObject: page))
+            }
+            try inspect(panel, width: 440) { host in
+                _ = try SnapshotRenderer.element(in: host, text: "No summary yet for turn \(last + 1).")
+                let current = SnapshotRenderer.chapterText(in: host)
+                XCTAssertEqual(current.filter { $0 == "Checked page \(last)." }.count, 1)
+                XCTAssertEqual(current.filter { $0 == "Uploaded the proof." }.count, 1)
+                XCTAssertEqual(current.filter { $0.contains("Summary") }.count, 1)
+                let digest = try SnapshotRenderer.element(in: host, text: "Turn \(last)")
+                let reply = try SnapshotRenderer.element(in: host, text: "Latest reply")
+                XCTAssertGreaterThan(try XCTUnwrap(digest.accessibilityFrame?()).minY,
+                                     try XCTUnwrap(reply.accessibilityFrame?()).maxY)
+                if last > 1 {
+                    let open = try SnapshotRenderer.element(in: host, id: "vapor.chapter.1", enabled: true)
+                    XCTAssertEqual(open.accessibilityPerformPress?(), true)
+                    _ = try SnapshotRenderer.element(in: host, text: "Checked page 1.")
+                }
+                let visible = SnapshotRenderer.chapterText(in: host)
+                for number in 1...last {
+                    XCTAssertEqual(visible.filter { $0 == "Checked page \(number)." }.count, 1)
+                }
+                XCTAssertEqual(visible.filter { $0 == "Uploaded the proof." }.count, 1)
+                XCTAssertEqual(reads, last == 1 ? [nil] : [nil, 1])
+            }
+            let compact = CurrentChapterText(display: SessionChapterDisplay(summary: summary), request: request,
+                                             reply: LastReply(summary, request: request))
+            try inspect(compact) { host in
+                _ = try SnapshotRenderer.element(in: host, text: "Checked page \(last).")
+                _ = try SnapshotRenderer.element(in: host, text: "Uploaded the proof.")
+            }
+        }
+        // A reply on an activity-only page belongs to the same exchange.
+        let indexed = try XCTUnwrap(batch.read(data(batch, replies: batch.replyIDs)).first)
+        let compact = CurrentChapterText(display: SessionChapterDisplay(summary: indexed), request: request,
+                                         reply: LastReply(indexed, request: request))
+        try inspect(compact) { host in
+            _ = try SnapshotRenderer.element(in: host, text: "The package passed.")
+            try SnapshotRenderer.rejectChapterText(["Completed.", "Turn 3"], in: host)
         }
     }
 

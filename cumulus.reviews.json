@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-21",
-    "evidence": "Pinned vlint 0.9.3 listed 96 journeys and 702 steps. Version 2 of that map failed. The four session-extension-cards paths and order match the activation-prohibited SessionReaderSlotsTests replay with the real editor, publication changes, marked text and withdrawal. The runner writes into VLINT_WALK_DIR. The other 95 maps were unchanged. Cumulus 0.16.0 passed 633 cases, 56 image probes and 27 document probes, including action, screenshot and neighboring edits. Dedicated runners cover the full Apple app.",
-    "fingerprint": "c42c82ae91f8a74a4580c9aae6fd36533e1cb554610fbdd7c22cb955fa643c8c"
+    "evidence": "Using vlint 0.9.3, map read-session-chapters showed the new eighth checkpoint at 320 points and map --summary listed 96 journeys with 703 steps. Version 2 failed. SnapshotRenderer renders the chapter in the existing home replay, which uses VLINT_WALK_DIR. In the new scene the earlier result, the checksum summary and the latest reply each appear once when expanded. The unit test expects the new filename and 640 by 1280 pixels. The runner and the other 95 journeys are unchanged. All 635 shared cases, 56 iPhone probes and 27 document probes passed, including the new action and screenshot edits. Full replay needs a Mac with Xcode.",
+    "fingerprint": "c68c0650803873a29128b8544228dd1b85269c479a0d459c1ec358362410436a"
   },
   "mac.minimum": {
     "assessment": "supported",

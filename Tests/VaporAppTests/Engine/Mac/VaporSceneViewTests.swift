@@ -656,7 +656,7 @@ final class VaporSceneViewTests: XCTestCase {
             let size = CGSize(width: 320, height: 640)
             window.setContentSize(size)
             engine.resize(size, surface: .reader)
-            func paint() throws {
+            @MainActor func paint() throws {
                 engine.show(reader)
                 view.apply(try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: view.typeset, measure: view.measure)))
             }

@@ -1,0 +1,1 @@
+- Open History to read the last turn summary alongside a newer reply that still needs a summary.

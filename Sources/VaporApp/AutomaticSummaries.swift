@@ -449,11 +449,14 @@ struct SessionSummarySetup: View {
     let run: AutomaticSummaries.Run
     @State private var expanded = false
 
+    // spec[impl summary.turn.automatic] spec[impl summary.final.fallback]
     static func offered(provider: ProviderKind, host: String?, localHost: String?, summary: SessionSummary?) -> Bool {
         guard let host, let localHost, !localHost.isEmpty, SessionIdentity.same(host, localHost),
-              summary?.hasDigest != true, summary?.pendingTurn == nil else { return false }
+              summary?.pendingTurn == nil else { return false }
         if case .unknown = provider { return false }
-        return true
+        // A verified chapter can end before the latest reply. Keep the
+        // review available until the host catches up or shows a live preview.
+        return summary?.hasDigest != true || summary?.pendingFrom != nil
     }
 
     var body: some View {

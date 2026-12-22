@@ -18,6 +18,8 @@ private final class NoBindingNetwork: URLProtocol, @unchecked Sendable {
 @MainActor
 final class SessionBindingTests: XCTestCase {
     @MainActor private final class Host {
+        enum Summary { case current, waiting, newerReply, preview, caughtUp }
+        var summary = Summary.current
         var calls = [String]()
         var duringRead: (() -> Void)?
         var idle = true
@@ -77,12 +79,19 @@ final class SessionBindingTests: XCTestCase {
         ], loadCloudToken: { nil }, connectionModeOverride: .local(.defaultLocal), locateRex: { nil },
            sessionInputs: inputs, summaryRead: { batch in
                let selection = try XCTUnwrap(batch.tasks.first)
-               let response: [String: Any] = [
+               let last = host.summary == .caughtUp ? 5 : 3
+               var response: [String: Any] = [
                    "task_id": selection.taskID, "session_id": "wrapper",
                    "trail_session_id": try XCTUnwrap(selection.trailID), "source": "supplied_digests",
-                   "chapter": ["first_turn": 1, "last_turn": 3, "title": "Private title", "summary": "Verified the package."],
-                   "latest_turn": ["turn": 3, "exchange_id": "e3", "summary": "Checks passed."]
+                   "chapter": ["first_turn": 1, "last_turn": last, "title": "Private title", "summary": "Verified the package."],
+                   "latest_turn": ["turn": last, "exchange_id": "e\(last)", "summary": "Checks passed."]
                ]
+               if host.summary != .current && host.summary != .caughtUp { response["pending_from"] = 4 }
+               if host.summary == .newerReply {
+                   response["reply_excerpt"] = ["turn": 5, "exchange_id": "e5", "summary": "Uploaded the package."]
+               } else if host.summary == .preview {
+                   response["pending_turn"] = ["turn": 4, "exchange_id": "e4", "request": "Sign it.", "response": "Signed."]
+               }
                return try JSONSerialization.data(withJSONObject: ["host_id": batch.hostID, "sessions": [response]])
            })
         store.isMainWindowOpen = true
@@ -144,6 +153,59 @@ final class SessionBindingTests: XCTestCase {
             XCTAssertNotEqual(before.epoch, bindings.card(other)?.epoch)
             XCTAssertTrue(try XCTUnwrap(bindings.reader()).chapter.isEmpty)
             XCTAssertNil(bindings.reader()?.chapterTitle)
+            XCTAssertTrue(host.calls.isEmpty)
+        }
+    }
+
+    // spec[verify summary.turn.automatic] spec[verify summary.final.fallback]
+    func testCheckSummariesFollowsAGapAfterAVerifiedChapterUntilPreviewOrCompletion() async throws {
+        try await withPanel { bindings, store, model, host in
+            let task = row()
+            model.select(task.hostIdentity, store: store)
+            store.daemonFeatures = .init(version: "fixture", features: [
+                SessionApprovalMount.feature, SessionInput.feature, "history-session-summaries-v2", "history-reply-excerpt-v1"
+            ], host: "studio")
+            let surface = UUID()
+            store.summaries.setVisible([task.hostIdentity], in: surface, reading: true)
+            defer { store.summaries.setVisible([], in: surface) }
+            @MainActor func refresh(_ state: Host.Summary) async throws -> VaporScene.Reader {
+                host.summary = state
+                store.summaries.update(store: store, force: true)
+                await store.summaries.refresh?.value
+                return try XCTUnwrap(bindings.reader())
+            }
+            let waiting = try await refresh(.waiting)
+            XCTAssertEqual(waiting.chapter, "Verified the package.")
+            XCTAssertEqual(waiting.latest, "Checks passed.")
+            XCTAssertTrue(waiting.canCheckSummaries)
+            let review = try XCTUnwrap(SessionSummaryReview.current(store, model))
+            let reply = try await refresh(.newerReply)
+            XCTAssertEqual(reply.epoch, waiting.epoch)
+            XCTAssertEqual(reply.latest, "Uploaded the package.")
+            XCTAssertEqual(reply.chapter, waiting.chapter)
+            XCTAssertTrue(reply.canCheckSummaries)
+            XCTAssertEqual(SessionSummaryReview.current(store, model), review)
+            let summary = try XCTUnwrap(store.summaries.summary(task))
+            XCTAssertFalse(SessionSummarySetup.offered(provider: .codex, host: "studio", localHost: "remote", summary: summary))
+            XCTAssertFalse(SessionSummarySetup.offered(provider: .unknown("future"), host: "studio", localHost: "studio", summary: summary))
+
+            // A live preview schedules follow-up reads. Inspect the first
+            // publication and supersede the poll with the completed batch.
+            host.summary = .preview
+            store.summaries.update(store: store, force: true)
+            let deadline = ContinuousClock.now + .seconds(3)
+            while store.summaries.summary(task)?.pendingTurn == nil, ContinuousClock.now < deadline {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            let preview = try XCTUnwrap(bindings.reader())
+            XCTAssertEqual(preview.preview?.turn, 4)
+            XCTAssertFalse(preview.canCheckSummaries)
+            XCTAssertNil(SessionSummaryReview.current(store, model))
+            let current = try await refresh(.caughtUp)
+            XCTAssertEqual(current.chapter, waiting.chapter)
+            XCTAssertEqual(current.latestLabel, "Latest turn 5")
+            XCTAssertFalse(current.canCheckSummaries)
+            XCTAssertNil(SessionSummaryReview.current(store, model))
             XCTAssertTrue(host.calls.isEmpty)
         }
     }

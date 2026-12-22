@@ -425,7 +425,7 @@ struct SessionDetailView: View {
         if SessionIdentity.same(report, summary.replyExcerpt) { return true }
         guard summary.hasDigest else { return false }
         return SessionIdentity.same(report, summary.chapter.summary)
-            || (summary.replyExcerpt == nil && SessionIdentity.same(report, summary.latest.summary))
+            || SessionIdentity.same(report, summary.latest.summary)
     }
 
     func statusBlock(alongside summary: SessionSummary? = nil) -> some View {
