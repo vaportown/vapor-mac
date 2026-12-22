@@ -367,9 +367,11 @@ final class PromptShareTests: XCTestCase {
 
         func verify(_ after: [TimeInterval], staged: Bool = false, read: TimeInterval = 0,
                     action: ShareAction = .save, gone: Bool = true, editor: TimeInterval = 1,
+                    delay: TimeInterval = 0, immediate: Bool? = nil, probe: TimeInterval = 0,
                     budgets: [TimeInterval], result: ShareReturn, line: UInt = #line) {
             var time: TimeInterval = 0
             var samples = after.makeIterator(), waits: [TimeInterval] = []
+            var probes = 0
             func observe(_ duration: TimeInterval, _ budget: TimeInterval) -> Bool {
                 time += duration
                 waits.append(budget)
@@ -377,12 +379,18 @@ final class PromptShareTests: XCTestCase {
             }
             let actual = waitForShareReturn(
                 action, now: { time },
-                waitForDismissal: { seconds in observe(samples.next() ?? 100, seconds) },
+                waitForDismissal: { seconds in
+                    guard observe(samples.next() ?? 100, seconds) else { return false }
+                    time += delay
+                    return true
+                },
                 staged: { time += read; return staged }, bothGone: { gone },
+                editorReady: { probes += 1; time += probe; return immediate == true },
                 waitForEditor: { seconds in observe(editor, seconds) }
             )
             XCTAssertEqual(actual, result, line: line)
             XCTAssertEqual(waits, budgets, line: line)
+            XCTAssertEqual(probes, immediate == nil ? 0 : 1, line: line)
         }
         verify([5], budgets: [40, 35], result: .ready)
         verify([41], budgets: [40], result: .extensionOpen)
@@ -394,6 +402,17 @@ final class PromptShareTests: XCTestCase {
         verify([5], gone: false, budgets: [40], result: .extensionOpen)
         verify([21], staged: true, action: .cancel, budgets: [20], result: .extensionOpen)
         verify([2], action: .cancel, budgets: [20], result: .ready)
+
+        // The last accessibility read started in budget and returned success
+        // five seconds late. Only an editor that is already live can pass.
+        verify([41, 58], staged: true, delay: 6, immediate: true, budgets: [40, 59], result: .ready)
+        verify([41, 58], staged: true, delay: 6, immediate: false, budgets: [40, 59], result: .editorBlocked)
+        verify([41, 58], staged: true, delay: 6, immediate: true, probe: 4, budgets: [40, 59], result: .editorBlocked)
+        verify([41, 58], staged: true, gone: false, delay: 6, budgets: [40, 59], result: .extensionOpen)
+        verify([41, 58], staged: true, delay: 10, budgets: [40, 59], result: .extensionOpen)
+        verify([101], staged: true, budgets: [40], result: .extensionOpen)
+        verify([39], delay: 4, budgets: [40], result: .extensionOpen)
+        verify([19], action: .cancel, delay: 4, budgets: [20], result: .extensionOpen)
     }
 
     private enum ShareAction { case save, cancel }
@@ -404,7 +423,7 @@ final class PromptShareTests: XCTestCase {
     // Allow the remote service to finish that same handoff without another tap.
     private func waitForShareReturn(
         _ action: ShareAction, now: () -> TimeInterval, waitForDismissal: (TimeInterval) -> Bool,
-        staged: () -> Bool, bothGone: () -> Bool, waitForEditor: (TimeInterval) -> Bool
+        staged: () -> Bool, bothGone: () -> Bool, editorReady: () -> Bool, waitForEditor: (TimeInterval) -> Bool
     ) -> ShareReturn {
         let start = now()
         let timeout: TimeInterval = action == .save ? 40 : 20
@@ -418,10 +437,21 @@ final class PromptShareTests: XCTestCase {
             guard remaining > 0, waitForDismissal(remaining) else { return .extensionOpen }
             deadline = limit
         }
-        guard bothGone(), now() <= deadline else { return .extensionOpen }
+        // XCTest can return a positive final observation after its timeout.
+        // Only a staged Save can use the editor's eight seconds to confirm
+        // that result. Never start another wait after the dismissal limit.
+        let cutoff = deadline == limit ? limit + 8 : deadline
+        guard now() <= cutoff else { return .extensionOpen }
+        guard bothGone() else { return .extensionOpen }
+        let observed = now()
+        guard observed <= cutoff else { return .extensionOpen }
         // Cancel can leave the system share sheet open to choose another app.
         guard action == .save else { return .ready }
-        let remaining = deadline - now()
+        if deadline == limit, observed >= limit {
+            guard editorReady(), now() <= cutoff else { return .editorBlocked }
+            return .ready
+        }
+        let remaining = deadline - observed
         guard remaining > 0, waitForEditor(remaining), now() <= deadline else { return .editorBlocked }
         return .ready
     }
@@ -472,6 +502,7 @@ final class PromptShareTests: XCTestCase {
             waitForDismissal: { button.waitForNonExistence(timeout: $0) },
             staged: { shareSelection(excerpt, in: app, state: .staged) },
             bothGone: { !save.exists && !cancel.exists },
+            editorReady: { app.state == .runningForeground && prompt.exists && prompt.isHittable },
             waitForEditor: { prompt.wait(for: \.isHittable, toEqual: true, timeout: $0) }
         )
         guard result != .ready else { return true }

@@ -1578,6 +1578,25 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('phase: "Cancel link", excerpt: address', source)
         self.assertIn("checkShareTiming()", source.split("func testOnlyAnUnchangedActivityRowGetsOneMoreSelection()", 1)[1].split("\n    }", 1)[0])
 
+    def test_late_share_dismissal_requires_a_confirmed_save_and_an_immediate_live_editor(self):
+        source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
+        wait = source.split("private func waitForShareReturn(", 1)[1].split("\n    }", 1)[0]
+        checks = ["guard action == .save, now() < limit, staged()", "let remaining = limit - now()",
+                  "guard remaining > 0, waitForDismissal(remaining)", "deadline = limit",
+                  "let cutoff = deadline == limit ? limit + 8 : deadline", "guard now() <= cutoff",
+                  "guard bothGone()", "guard observed <= cutoff", "guard action == .save else",
+                  "if deadline == limit, observed >= limit", "guard editorReady(), now() <= cutoff",
+                  "waitForEditor(remaining), now() <= deadline"]
+        positions = [wait.index(check) for check in checks]
+        self.assertEqual(positions, sorted(positions))
+        self.assertEqual(wait.count("waitForDismissal("), 2)
+        self.assertEqual(wait.count("editorReady()"), 1)
+        self.assertEqual(wait.count("waitForEditor("), 1)
+        finish = source.split("private func finishShare(", 1)[1].split("\n    }", 1)[0]
+        self.assertIn("editorReady: { app.state == .runningForeground && prompt.exists && prompt.isHittable }", finish)
+        self.assertEqual(finish.count(".waitForNonExistence("), 1)
+        self.assertIn(r"waitForEditor: { prompt.wait(for: \.isHittable, toEqual: true, timeout: $0) }", finish)
+
     def test_share_link_supplies_one_url_and_separate_local_metadata(self):
         fixture = (ROOT / "Sources/VaporIOS/IOSSessionsView.swift").read_text()
         link = fixture.split('private struct SampleLinkSheet:', 1)[-1].split('#endif', 1)[0]

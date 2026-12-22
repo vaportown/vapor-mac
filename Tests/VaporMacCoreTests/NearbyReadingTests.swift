@@ -31,7 +31,8 @@ final class NearbyReadingTests: XCTestCase, @unchecked Sendable {
         XCTAssertTrue(try find().hits.isEmpty)
         query.text = "Introduction"
         query.meaning = true
-        let oversized = NearbyReading(summary: "", markdown: "Introduction " + String(repeating: "x", count: 32 * 1024))
+        let padding = String(decoding: Data(repeating: UInt8(ascii: "x"), count: 32 * 1024), as: UTF8.self)
+        let oversized = NearbyReading(summary: "", markdown: "Introduction " + padding)
         let matches = try oversized.matches(query) { _, _ in XCTFail("Too large for meaning search"); return nil }
         XCTAssertEqual(matches.mode, .fallback)
         XCTAssertEqual(matches.hits.map(\.id), [0])
@@ -123,7 +124,7 @@ final class NearbyReadingTests: XCTestCase, @unchecked Sendable {
         let publisher = NearbyReading.Publisher()
         let phone = NearbyReading.Reader()
         publisher.attach(visit, subject: subject)
-        let text = String(repeating: "a", count: 400_000)
+        let text = String(decoding: Data(repeating: UInt8(ascii: "a"), count: 400_000), as: UTF8.self)
         let article = try publisher.share(visit: visit, subject: subject, title: "Route", site: "example.org",
                                           pdf: false, summary: "A walk", markdown: text) {
             checks.count += 1

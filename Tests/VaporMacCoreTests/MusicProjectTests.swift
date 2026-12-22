@@ -49,7 +49,7 @@ final class MusicProjectTests: XCTestCase, @unchecked Sendable {
         XCTAssertThrowsError(try project("v19.A/A=1", model: "Private\nOwner"))
         let duplicate = Data(#"{"version":1,"score":"v19.First/A=1","sco\u0072e":"v19.Other/A=2","credits":[]}"#.utf8)
         XCTAssertThrowsError(try MusicProject(bytes: duplicate))
-        XCTAssertThrowsError(try project("v19.A/A=" + String(repeating: "1", count: 65_536)))
+        XCTAssertThrowsError(try project("v19.A/A=" + String(decoding: Data(repeating: UInt8(ascii: "1"), count: 65_536), as: UTF8.self)))
         XCTAssertThrowsError(try MusicProject(bytes: Data(repeating: 32, count: MusicProject.limit + 1)))
     }
 }

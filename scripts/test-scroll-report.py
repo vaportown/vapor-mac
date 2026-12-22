@@ -513,6 +513,39 @@ class ReportTests(unittest.TestCase):
             with self.subTest(key=key, index=index), self.assertRaises(ValueError):
                 report([sample])
 
+    def test_clip_lag_distinguishes_an_uncovered_edge_from_extra_area_and_missing_buttons(self):
+        sample = self.with_scenes()
+        view = sample["sceneWindow"]
+        self.assertNotIn("Grid clip coverage", report([sample]))
+        first = dict(step=1, section=1, visibleTop=0, visibleHeight=30,
+                     viewportTop=0, viewportHeight=15, hasButton=True)
+        view["clipLagDetails"] = [
+            first, dict(first, step=13, viewportHeight=45),
+            dict(first, step=13, section=2, viewportTop=15, viewportHeight=30, hasButton=False),
+            dict(first, step=24, viewportHeight=30, hasButton=False),
+        ]
+        text = report([sample], isolated_release=True)
+        self.assertIn("3/24", text)
+        self.assertIn("| Isolated 1 | 1 (1), 13 (2) | 13 (1) | 13 (2), 24 (1) |", text)
+        with self.assertRaisesRegex(ValueError, "mixed clip"):
+            report([sample, self.with_scenes()])
+        view.update(clipLagIndices=[], clipLagDetails=[])
+        self.assertIn("| Isolated 1 | none | none | none |", report([sample], isolated_release=True))
+
+    def test_clip_lag_requires_a_measured_reason_for_each_late_step(self):
+        sample = self.with_scenes()
+        view = sample["sceneWindow"]
+        view["clipLagIndices"] = [13]
+        row = dict(step=13, section=2, visibleTop=0, visibleHeight=30,
+                   viewportTop=0, viewportHeight=45, hasButton=True)
+        for details in (None, [], [row, row], [row, dict(row, section=1)], [dict(row, step=12)],
+                        [dict(row, step=True)], [dict(row, section=0)], [dict(row, viewportHeight=30)],
+                        [dict(row, visibleHeight=0)], [dict(row, viewportTop=float("nan"))],
+                        [dict(row, viewportHeight=-1)], [dict(row, hasButton=0)], [{"step": 13}]):
+            view["clipLagDetails"] = details
+            with self.subTest(details=details), self.assertRaisesRegex(ValueError, "clip"):
+                report([sample])
+
     def test_real_window_guards_activation_draft_reply_and_grid_reversal(self):
         for key, value in (("activePulses", True), ("icons", ["chip", "provider"]), ("states", ["launching"]),
                            ("submissions", False), ("submissions", 1), ("hostReads", 0), ("editorReadyIndex", 1),

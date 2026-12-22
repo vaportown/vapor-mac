@@ -233,6 +233,27 @@ def check_presentations(view):
     require(roles == {"reader", "grid"} and view.get("presentationMeasured") is measured, "presentation coverage")
 
 
+def check_clip_details(view):
+    details = view["clipLagDetails"]
+    require(isinstance(details, list), "clip details")
+    steps = set()
+    previous = (0, 0)
+    geometry = ("visibleTop", "visibleHeight", "viewportTop", "viewportHeight")
+    for row in details:
+        require(isinstance(row, dict) and row.keys() == {"step", "section", "hasButton", *geometry},
+                "clip fields")
+        step, section = row["step"], row["section"]
+        require(type(step) is int and type(section) is int and 1 <= section <= view["rows"]
+                and (step, section) > previous, "clip order")
+        previous = (step, section)
+        steps.add(step)
+        require(all(type(row[k]) in (int, float) and math.isfinite(row[k]) and row[k] >= 0 for k in geometry)
+                and row["visibleHeight"] > 0 and type(row["hasButton"]) is bool, "clip geometry")
+        require(row["viewportTop"] != row["visibleTop"] or row["viewportHeight"] != row["visibleHeight"]
+                or not row["hasButton"], "clip lag reason")
+    require(sorted(steps) == view["clipLagIndices"], "clip lag steps")
+
+
 def window_passes(view, hz):
     check_display(view, hz, "sessions window")
     require(view.get("renderer") == "sessions-window" and type(view.get("hostReads")) is int and
@@ -263,6 +284,8 @@ def window_passes(view, hz):
     lag = view.get("clipLagIndices")
     require(isinstance(lag, list) and all(type(i) is int and 1 <= i <= 24 for i in lag) and
             lag == sorted(set(lag)), "sessions window clip lag")
+    if "clipLagDetails" in view:
+        check_clip_details(view)
     return window_rows(view, pairs)
 
 
@@ -442,6 +465,31 @@ def presentation_summary(groups):
     return lines
 
 
+def clip_summary(groups):
+    lines = ["", "### Grid clip coverage", "",
+             "Each entry gives the wheel step and grid section in parentheses. Steps 13 through 24 scroll back. "
+             "An uncovered edge falls outside the viewport. Extra area means the viewport covers more than "
+             "the visible height. A section can also lack a button. These checks use vertical bounds and control "
+             "roles at the next callback. They cannot establish which pixels reached the display.",
+             "", "| Process | Uncovered edge | Extra area | No button |", "|---|---|---|---|"]
+    for group, samples in groups:
+        for index, sample in enumerate(samples, 1):
+            gaps, extra, missing = [], [], []
+            for row in sample["sceneWindow"]["clipLagDetails"]:
+                label = f"{row['step']} ({row['section']})"
+                top, height = row["visibleTop"], row["visibleHeight"]
+                start, size = row["viewportTop"], row["viewportHeight"]
+                if start > top or start + size < top + height:
+                    gaps.append(label)
+                elif start != top or size != height:
+                    extra.append(label)
+                if not row["hasButton"]:
+                    missing.append(label)
+            cells = [", ".join(items) or "none" for items in (gaps, extra, missing)]
+            lines.append(" | ".join([f"| {group} {index}", *cells]) + " |")
+    return lines
+
+
 def scene_summary(groups):
     runs = [run for _, samples in groups for run in samples]
     if not any("sceneVersion" in run for run in runs):
@@ -484,6 +532,9 @@ def scene_summary(groups):
             lines.append("| " + " | ".join([f"{group} {index}", *(f"{v:.2f}" for v in values),
                                             f"{len(view['clipLagIndices'])}/24", str(view["activePulses"]),
                                             estimate(view)]) + " |")
+    if any("clipLagDetails" in run["sceneWindow"] for run in runs):
+        require(all("clipLagDetails" in run["sceneWindow"] for run in runs), "mixed clip coverage")
+        lines += clip_summary(groups)
     if observed:
         lines += presentation_summary(groups)
     if any("readerOpening" in run["sceneWindow"] for run in runs):

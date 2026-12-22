@@ -198,6 +198,29 @@ private final class WindowHost: NSHostingView<AnyView> {
     }
 }
 
+/// Preserve one lag index per wheel step. Record the bounds of each late
+/// section so a shrinking clip can be distinguished from an uncovered edge.
+private struct WindowClipLag {
+    private(set) var indices = [Int]()
+    private var samples = [(step: Int, section: Int, visible: CGRect, viewport: CGRect, hasButton: Bool)]()
+
+    mutating func observe(step: Int, section: Int, visible: CGRect, viewport: CGRect, hasButton: Bool) {
+        guard !visible.isEmpty,
+              viewport.minY != visible.minY || viewport.height != visible.height || !hasButton else { return }
+        if indices.last != step { indices.append(step) }
+        samples.append((step, section, visible, viewport, hasButton))
+    }
+
+    // Build JSON only after the timed sweep.
+    var details: [[String: Any]] {
+        samples.map { sample in
+            ["step": sample.step, "section": sample.section, "hasButton": sample.hasButton,
+             "visibleTop": Double(sample.visible.minY), "visibleHeight": Double(sample.visible.height),
+             "viewportTop": Double(sample.viewport.minY), "viewportHeight": Double(sample.viewport.height)]
+        }
+    }
+}
+
 /// Only the existing opt-in display job supplies a visible window. Never
 /// force a layout or a frame inside a timed display callback.
 @MainActor
@@ -220,7 +243,7 @@ final class VaporSceneWindowPass: NSObject {
     private var action = [String]()
     private var wheelEvents = [NSEvent]()
     private var positions = [CGFloat]()
-    private var clipLag = [Int]()
+    private var clipLag = WindowClipLag()
     private var firstReply = false
     private var changedReply = false
     private var visible = true
@@ -460,13 +483,20 @@ final class VaporSceneWindowPass: NSObject {
             positions.append(list.contentView.bounds.minY)
             // A display link can run ahead of the section callback. Preserve
             // that ordering as evidence rather than forcing an update here.
-            let behind = grid.filter { section in
+            var sawVisibleSection = false
+            for (offset, section) in grid.enumerated() {
+                // A discarded section can have an empty visibleRect. Do not
+                // count a detached grid or an empty sample as a timely paint.
+                guard section.window === window, section.enclosingScrollView === list,
+                      section.viewport.superview === section else { throw Failure.wheel }
                 let rect = section.visibleRect.intersection(section.bounds)
-                guard !rect.isEmpty else { return false }
-                return section.viewport.frame.minY != rect.minY || section.viewport.frame.height != rect.height
-                    || !section.viewport.slots.values.contains { $0.node.role == .button }
+                guard !rect.isEmpty else { continue }
+                sawVisibleSection = true
+                let view = section.viewport
+                clipLag.observe(step: step, section: offset + 1, visible: rect, viewport: view.frame,
+                                hasButton: view.slots.values.contains { $0.node.role == .button })
             }
-            if !behind.isEmpty { clipLag.append(step) }
+            guard sawVisibleSection else { throw Failure.wheel }
             if step == wheelEvents.count {
                 presentations?.end = now
                 finished = true
@@ -584,7 +614,8 @@ final class VaporSceneWindowPass: NSObject {
             "selectionCostMs": selectionCost, "typingCostMs": inputCost, "replyCostMs": replyCost,
             "actions": action, "editorReadyIndex": mountAt, "draftRenderedIndex": editedAt,
             "readerOpening": readerTimes, "gridDocument": gridDocument.receipt, "windowHost": hostWork.receipt,
-            "firstWheelIndex": wheelAt, "positions": positions, "clipLagIndices": clipLag,
+            "firstWheelIndex": wheelAt, "positions": positions, "clipLagIndices": clipLag.indices,
+            "clipLagDetails": clipLag.details,
             "measuredIntervalsMs": timings.intervals, "mainThreadMs": timings.mainThreadMs
         ]
 #if DEBUG
@@ -671,6 +702,31 @@ final class VaporSceneWindowPass: NSObject {
 
 @MainActor
 final class VaporSceneWindowPassTests: XCTestCase {
+    func testClipLagCountsOnceAndRetainsEachLateSectionAtReversal() {
+        var lag = WindowClipLag()
+        let visible = CGRect(x: 0, y: 0, width: 320, height: 30)
+        lag.observe(step: 1, section: 1, visible: visible, viewport: visible, hasButton: true)
+        lag.observe(step: 1, section: 2, visible: .zero, viewport: visible, hasButton: false)
+        XCTAssertTrue(lag.indices.isEmpty)
+        XCTAssertTrue(lag.details.isEmpty)
+
+        lag.observe(step: 12, section: 2, visible: visible, viewport: .zero, hasButton: false)
+        lag.observe(step: 13, section: 1, visible: visible, viewport: visible.offsetBy(dx: 0, dy: 15), hasButton: true)
+        let larger = CGRect(x: 0, y: 0, width: 320, height: 45)
+        lag.observe(step: 13, section: 2, visible: visible, viewport: larger, hasButton: true)
+        lag.observe(step: 24, section: 1, visible: visible, viewport: visible, hasButton: false)
+        XCTAssertEqual(lag.indices, [12, 13, 24])
+        let details = lag.details
+        XCTAssertEqual(details.compactMap { $0["step"] as? Int }, [12, 13, 13, 24])
+        XCTAssertEqual(details.compactMap { $0["section"] as? Int }, [2, 1, 2, 1])
+        XCTAssertEqual(details.compactMap { $0["hasButton"] as? Bool }, [false, true, true, false])
+        XCTAssertEqual(details.compactMap { $0["visibleTop"] as? Double }, [0, 0, 0, 0])
+        XCTAssertEqual(details.compactMap { $0["visibleHeight"] as? Double }, [30, 30, 30, 30])
+        XCTAssertEqual(details.compactMap { $0["viewportTop"] as? Double }, [0, 15, 0, 0])
+        XCTAssertEqual(details.compactMap { $0["viewportHeight"] as? Double }, [0, 30, 45, 30])
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(details))
+    }
+
     func testWindowHintsFitWholeShortcutsThroughAResize() {
         let hints = WindowShortcutRow.Metrics([
             CGSize(width: 70, height: 14), CGSize(width: 45, height: 18), CGSize(width: 40, height: 16)
