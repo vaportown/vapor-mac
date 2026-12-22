@@ -146,7 +146,11 @@ extension SnapshotRenderer {
             guard history.compactReads == 0, recover.accessibilityPerformPress?() == true else {
                 throw failure("Expected one explicit request for a missing summary.")
             }
-            try checkOrder(["Current chapter", "Verified the download and its signing key.",
+            // The short heading belongs to the temporary compact row.
+            // Wait for the expandable history control from the confirmed page.
+            let heading = "Current chapter · Turns 2–4"
+            _ = try element(in: host, id: "vapor.chapter.2", text: heading, enabled: true)
+            try checkOrder([heading, "Verified the download and its signing key.",
                             "Latest turn 4", "Confirmed the release signature.", "Previous chapters"])
             try rejectChapterText(preview + ["checksum", "Retry chapter history", "Chapter history is unavailable"], in: host)
             guard history.compactReads == 1, history.pageReads == pages + 1 else {
