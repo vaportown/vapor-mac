@@ -79,23 +79,26 @@ final class SessionPassages {
                 return Entry(owner: owner, source: source,
                              passage: .init(revision: next(), text: TaskPresentation.oneLine(source.text), runs: []))
             }
-            let passage = ReaderMarkdown.read(source.text).map { spans -> VaporScene.Passage in
-                var text = "", runs: [VaporScene.Passage.Run] = []
-                var start = 0
-                for span in spans {
-                    let range = NSRange(location: start, length: span.text.utf16.count)
-                    text += span.text
-                    runs.append(.init(range: range, strong: span.strong, emphasis: span.emphasis,
-                                      strike: span.strike, code: span.code, address: span.address))
-                    start += range.length
-                }
-                return VaporScene.Passage(revision: next(), text: text, runs: runs)
-            }
-            return Entry(owner: owner, source: source,
-                         passage: passage ?? .init(revision: next(), text: source.text, runs: []))
+            return Entry(owner: owner, source: source, passage: SessionPassages.markdown(source.text, revision: next()))
         }
     }
 
+    nonisolated static func markdown(_ source: String, revision: UInt64) -> VaporScene.Passage {
+        ReaderMarkdown.read(source).map { spans -> VaporScene.Passage in
+            var text = "", runs: [VaporScene.Passage.Run] = []
+            var start = 0
+            for span in spans {
+                let range = NSRange(location: start, length: span.text.utf16.count)
+                text += span.text
+                runs.append(.init(range: range, strong: span.strong, emphasis: span.emphasis,
+                                  strike: span.strike, code: span.code, address: span.address))
+                start += range.length
+            }
+            return VaporScene.Passage(revision: revision, text: text, runs: runs)
+        } ?? .init(revision: revision, text: source, runs: [])
+    }
+
+    let originals = SessionOriginals()
     private var title: Entry?
     private var chapter: Entry?
     private var completed: Entry?
@@ -140,6 +143,7 @@ final class SessionPassages {
         if let chapter, !chapter.matches(Source.chapter(next), owner: chapter.owner) { self.chapter = nil }
         if let completed, !completed.matches(Source.completed(next), owner: completed.owner) { self.completed = nil }
         if let response, !response.matches(Source.response(next), owner: response.owner) { self.response = nil }
+        originals.keep(completed?.passage, response?.passage)
         if let pendingRequest, !pendingRequest.matches(Source.preview(next, request: true), owner: pendingRequest.owner) {
             self.pendingRequest = nil
         }
@@ -170,6 +174,7 @@ final class SessionPassages {
     }
 
     func clear() {
+        originals.clear()
         taskID = nil
         title = nil
         chapter = nil

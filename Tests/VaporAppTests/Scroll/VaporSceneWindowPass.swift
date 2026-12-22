@@ -176,12 +176,48 @@ private final class OpeningWork<Stage: Hashable & CaseIterable & RawRepresentabl
 
 extension OpeningWork: VaporDocumentObserver where Stage == VaporDocumentWork {}
 
+/// Main-thread CPU since the synthetic click, in callback order. Events
+/// can nest. Only matching begin/end marks delimit a measured operation.
+@MainActor
+private final class OpeningLayoutTrace {
+    private let clock: () -> UInt64
+    private var events = [(name: String, cpu: UInt64)]()
+    private var dropped = 0
+    private var finished = false
+
+    init(clock: @escaping () -> UInt64 = { clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) }) {
+        self.clock = clock
+        events.reserveCapacity(128)
+    }
+
+    func record(_ name: String) {
+        guard !finished else { return }
+        finished = name == "editor"
+        guard events.count < 127 || finished else { dropped += 1; return }
+        events.append((name, clock()))
+    }
+
+    // A SwiftUI Layout may be called on a worker. Its CPU clock has a
+    // different origin and dispatching to the main thread would add work.
+    nonisolated func observe(_ name: String) {
+        guard Thread.isMainThread else { return }
+        MainActor.assumeIsolated { record(name) }
+    }
+
+    var receipt: [String: Any] {
+        let start = events.first?.cpu ?? 0
+        let trace = events.map { ["name": $0.name, "cpuMs": Double($0.cpu - start) / 1_000_000] as [String: Any] }
+        return ["version": 1, "dropped": dropped, "events": trace]
+    }
+}
+
 /// Observe the existing window host without forcing a layout pass. An editor
 /// can arrive during either callback, so balance calls on the original meter.
 @MainActor
 private final class WindowHost: NSHostingView<AnyView> {
     enum Work: String, CaseIterable { case constraints, layout }
     weak var meter: OpeningWork<Work>?
+    weak var trace: OpeningLayoutTrace?
 
     override func updateConstraints() {
         let observer = meter
@@ -193,7 +229,9 @@ private final class WindowHost: NSHostingView<AnyView> {
     override func layout() {
         let observer = meter
         observer?.begin(.layout)
+        trace?.record("hostLayoutBegin")
         super.layout()
+        trace?.record("hostLayoutEnd")
         observer?.end()
     }
 }
@@ -264,6 +302,8 @@ final class VaporSceneWindowPass: NSObject {
     private weak var observedDriver: SessionReaderDriver?
     private weak var observedEditor: VaporSceneEditor?
     private weak var observedGrid: VaporOverlayScrollView?
+    private weak var observedComposer: VaporComposerScrollView?
+    private let trace = OpeningLayoutTrace()
     private let gridDocument = OpeningWork<VaporDocumentWork>()
     private let hostWork = OpeningWork<WindowHost.Work>()
     private var gridWidth: CGFloat = 0
@@ -325,6 +365,7 @@ final class VaporSceneWindowPass: NSObject {
         stopTracing()
 #endif
         model.observeReaderMount = nil
+        stopLayoutTrace()
         host.meter = nil
         if observedGrid?.documentObserver === gridDocument { observedGrid?.documentObserver = nil }
         NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: observedGrid)
@@ -333,9 +374,18 @@ final class VaporSceneWindowPass: NSObject {
         fixture.close()
     }
 
+    private func stopLayoutTrace() {
+        model.observeReaderLayout = nil
+        host.trace = nil
+        if let observedComposer {
+            NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: observedComposer)
+        }
+    }
+
     private func sampleOpening(_ event: String) {
         gridDocument.sample(event)
         hostWork.sample(event)
+        trace.record(event)
     }
 
     /// Wrap only this fixture's existing callback. Applying a frame includes
@@ -368,6 +418,7 @@ final class VaporSceneWindowPass: NSObject {
                     }
                     observedEditor = live
                     sampleOpening("editor")
+                    stopLayoutTrace()
                     host.meter = nil
                     observedGrid.documentObserver = nil
                 }
@@ -386,7 +437,14 @@ final class VaporSceneWindowPass: NSObject {
         NotificationCenter.default.removeObserver(self, name: NSView.frameDidChangeNotification, object: grid)
     }
 
+    @objc private func composerResized(_ note: Notification) {
+        if readerOpening.start != nil { trace.record("promptFrame") }
+    }
+
     private func surfaces(in parent: NSView) -> [VaporSceneView] {
+        if readerOpening.start == nil, observedComposer == nil, let composer = parent as? VaporComposerScrollView {
+            observedComposer = composer
+        }
         if let view = parent as? VaporSceneView {
             presentations?.observe(view)
             return [view]
@@ -431,6 +489,10 @@ final class VaporSceneWindowPass: NSObject {
         guard let grid = view.enclosingScrollView as? VaporOverlayScrollView else { return false }
         observedGrid = grid
         gridWidth = grid.frame.width
+        if let observedComposer, observedComposer.postsFrameChangedNotifications {
+            NotificationCenter.default.addObserver(self, selector: #selector(composerResized),
+                                                   name: NSView.frameDidChangeNotification, object: observedComposer)
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(gridResized),
                                                name: NSView.frameDidChangeNotification, object: grid)
         card = view
@@ -508,6 +570,9 @@ final class VaporSceneWindowPass: NSObject {
         if index == 0 {
             guard let card, card.window === window, let observedGrid, card.enclosingScrollView === observedGrid,
                   observedGrid.documentObserver == nil, host.meter == nil else { throw Failure.selection }
+            model.observeReaderLayout = trace.observe
+            host.trace = trace
+            trace.record("select")
             presentations?.start = now
             readerOpening.start = now
             observedGrid.documentObserver = gridDocument
@@ -624,6 +689,7 @@ final class VaporSceneWindowPass: NSObject {
             "selectionCostMs": selectionCost, "typingCostMs": inputCost, "replyCostMs": replyCost,
             "actions": action, "editorReadyIndex": mountAt, "draftRenderedIndex": editedAt,
             "readerOpening": readerTimes, "gridDocument": gridDocument.receipt, "windowHost": hostWork.receipt,
+            "layoutTrace": trace.receipt,
             "firstWheelIndex": wheelAt, "positions": positions, "clipLagIndices": clipLag.indices,
             "clipLagDetails": clipLag.details,
             "measuredIntervalsMs": timings.intervals, "mainThreadMs": timings.mainThreadMs
@@ -712,6 +778,31 @@ final class VaporSceneWindowPass: NSObject {
 
 @MainActor
 final class VaporSceneWindowPassTests: XCTestCase {
+    func testOpeningTraceKeepsNestedAndRepeatedEventsAndStopsWithTheEditor() throws {
+        var tick: UInt64 = 0
+        let trace = OpeningLayoutTrace {
+            tick += 1_000_000
+            return tick
+        }
+        let observe: @Sendable (String) -> Void = trace.observe
+        for event in ["select", "hostLayoutBegin", "mount", "promptFrame", "promptFrame", "hostLayoutEnd"] {
+            observe(event)
+        }
+        for _ in 0..<125 { trace.record("fit") }
+        trace.record("editor")
+        observe("late")
+        let receipt = trace.receipt
+        let events = try XCTUnwrap(receipt["events"] as? [[String: Any]])
+        XCTAssertEqual(events.count, 128)
+        XCTAssertEqual(receipt["dropped"] as? Int, 4)
+        XCTAssertEqual(events.prefix(6).compactMap { $0["name"] as? String },
+                       ["select", "hostLayoutBegin", "mount", "promptFrame", "promptFrame", "hostLayoutEnd"])
+        XCTAssertEqual(events.first?["cpuMs"] as? Double, 0)
+        XCTAssertEqual(events.last?["name"] as? String, "editor")
+        XCTAssertEqual(events.last?["cpuMs"] as? Double, 127)
+        XCTAssertTrue(JSONSerialization.isValidJSONObject(receipt))
+    }
+
     func testClipLagCountsOnceAndRetainsEachLateSectionAtReversal() {
         var lag = WindowClipLag()
         let visible = CGRect(x: 0, y: 0, width: 320, height: 30)
@@ -909,6 +1000,13 @@ final class VaporSceneWindowPassTests: XCTestCase {
         XCTAssertNotNil(times["offerReadMs"])
         XCTAssertNotNil(times["responseAppliedMs"])
         XCTAssertNotNil(times["editorInstalledMs"])
+        let trace = try XCTUnwrap(receipt["layoutTrace"] as? [String: Any])
+        let events = try XCTUnwrap(trace["events"] as? [[String: Any]])
+        XCTAssertEqual(events.first?["name"] as? String, "select")
+        XCTAssertEqual(events.last?["name"] as? String, "editor")
+        let cpu = events.compactMap { $0["cpuMs"] as? Double }
+        XCTAssertEqual(cpu.count, events.count)
+        XCTAssertEqual(cpu, cpu.sorted())
         let samples = try XCTUnwrap(receipt["gridDocument"] as? [String: [String: [String: Any]]])
         let host = try XCTUnwrap(receipt["windowHost"] as? [String: [String: [String: Any]]])
         XCTAssertEqual(Set(host.keys), Set(samples.keys))

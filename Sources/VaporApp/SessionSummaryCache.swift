@@ -145,7 +145,7 @@ final class SessionSummaryCache {
     @ObservationIgnored private var readerCheckAt: Instant?
     @ObservationIgnored private var earliestRead: Instant?
     @ObservationIgnored private var readingNow: ConversationRead?
-    private enum ReaderStart { case ordinary, completion }
+    private enum ReaderStart { case ordinary, opening, completion }
     @ObservationIgnored private var readerStart: ReaderStart?
     private var readerRevision: UInt64 = 0
     private var readerVisit: UInt64 = 0
@@ -566,7 +566,7 @@ final class SessionSummaryCache {
             if previous?.reader != nil || next?.reader != nil { readerVisit &+= 1 }
             readingNow?.load.cancel()
             readingNow = nil
-            readerStart = next?.reader == nil ? nil : .ordinary
+            readerStart = next?.reader.map { $0 == previous?.reader ? .ordinary : .opening }
         }
         guard let next else {
             unreadReplies.removeAll()
@@ -679,8 +679,11 @@ final class SessionSummaryCache {
         if refresh == nil { refresh = Refresh() }
         if lead {
             readerRecheck = nil
+            // Opening a grid row cancels its grid retry. Give the reader
+            // its own first check, even when the binding was already visible.
+            let first = readerStart == .opening ? next.requests[0].replyIDs : arriving
             refresh?.reader = worker(next, requests: [next.requests[0]], reader: true,
-                completed: readerFinished, arriving: arriving, partial: scheduled?.reader?.partial,
+                completed: readerFinished, arriving: first, partial: scheduled?.reader?.partial,
                 allowEarlyCheck: scheduled?.reader?.early != true, prioritize: prioritize,
                 opening: opening, while: allowed)
         }
@@ -786,6 +789,13 @@ final class SessionSummaryCache {
                         } else {
                             let data = try await read(request)
                             loaded = try await Self.decode(data, for: request)
+                        }
+                        // An indexed reply or a chapter behind the latest
+                        // turn can also beat publication. A live preview
+                        // already has its own follow-up below.
+                        if allowEarlyCheck, front, attempt == 0, let row = loaded.first, arriving.contains(row.taskID),
+                           row.pendingTurn == nil, !row.hasDigest || row.pendingFrom != nil {
+                            early.insert(row.taskID)
                         }
                         if allowEarlyCheck, loaded.count < request.tasks.count || (attempt == 0 && !completed.isEmpty) {
                             for selection in request.tasks where next.visible.contains(selection.taskID) {

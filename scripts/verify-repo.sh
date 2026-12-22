@@ -225,10 +225,9 @@ python3 scripts/test-host-install.py "$@"
 python3 scripts/test-speech-model-release.py
 python3 scripts/test-stage-browser-release.py
 python3 scripts/test-check-budgets.py
-python3 scripts/check-capture-entries.py
+python3 scripts/test-check-capture-entries.py --check
 python3 scripts/check-shortcut-notation.py
 python3 scripts/test-check-shortcut-notation.py
-python3 scripts/test-check-capture-entries.py
 python3 scripts/check-speech-service-bundle.py repo
 python3 scripts/test-check-speech-service-bundle.py
 python3 scripts/test-bundle-speech-service.py

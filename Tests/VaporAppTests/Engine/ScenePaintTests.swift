@@ -191,6 +191,18 @@ final class ScenePaintTests: XCTestCase {
             }
             hideText(false)
             XCTAssertFalse(try XCTUnwrap(root.window).isVisible)
+            // An original that still paints below a withdrawn summary must
+            // not satisfy the summary’s own lettering check by prefix.
+            let full = VaporScene.Node(id: "response.original.text", rect: CGRect(x: 12, y: 38, width: 262, height: 25),
+                                       clip: box, style: .body, text: "The cover clears the trim.", role: .text)
+            let expanded = folder.appendingPathComponent("scene-original.png")
+            view.apply(try XCTUnwrap(builder.publish([base, reply, full], size: box.size)))
+            try SnapshotRenderer.writePNG(root, to: expanded, size: size)
+            view.apply(try XCTUnwrap(builder.publish([base, full], size: box.size)))
+            XCTAssertThrowsError(try SnapshotRenderer.writePNG(root, to: expanded, size: size)) { error in
+                XCTAssertTrue(error.localizedDescription.contains("for response"))
+            }
+            view.apply(try XCTUnwrap(builder.publish([base, reply], size: box.size)))
             // A valid answer alone cannot stand in for the chapter above it.
             let incomplete = folder.appendingPathComponent("scene-reply.png")
             XCTAssertThrowsError(try SnapshotRenderer.writePNG(root, to: incomplete, size: size)) { error in

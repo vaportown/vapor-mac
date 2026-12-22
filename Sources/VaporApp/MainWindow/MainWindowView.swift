@@ -257,6 +257,9 @@ struct MainWindowView: View {
 
     // spec[impl session.panel.open]
     private func workspace(size: CGSize, compact: Bool) -> some View {
+        let observe = model.observeReaderLayout
+        observe?("workspaceBegin")
+        defer { observe?("workspaceEnd") }
         let width = size.width
         let panel = model.showsPanel(compact: compact, store: store)
         let key = model.splitKey
@@ -465,6 +468,7 @@ struct MainWindowView: View {
                 if let pending = model.panelPending(store) {
                     PendingDispatchHeaderView(pending: pending, store: store, model: model)
                 } else if store.isConnected, let task = model.panelTask(store) {
+                    let _ = model.observeReaderLayout?("headerRequested")
                     SessionHeaderView(task: task, store: store, model: model, overlayCoordinator: overlayCoordinator)
                 } else {
                     stripTitle("Sessions")
@@ -797,7 +801,7 @@ struct MainWindowView: View {
         let all = hints
         return VStack(spacing: 0) {
             VaporHairline(subtle: true)
-            WindowShortcutRow {
+            WindowShortcutRow(observe: model.observeReaderLayout) {
                 ForEach(Array(all.enumerated()), id: \.offset) { _, item in
                     ViewThatFits(in: .horizontal) {
                         VaporShortcutHint(keys: item.keys, label: item.label).fixedSize()
@@ -819,6 +823,8 @@ struct MainWindowView: View {
 /// Fit the longest prefix of whole shortcuts. Measure each hint once,
 /// even when changing the split moves several hints out of view.
 struct WindowShortcutRow: Layout {
+    var observe: (@Sendable (String) -> Void)?
+
     struct Metrics {
         let sizes: [CGSize]
         let prefixes: [CGSize]
@@ -851,7 +857,9 @@ struct WindowShortcutRow: Layout {
     }
 
     func makeCache(subviews: Subviews) -> Metrics {
-        Metrics(subviews.map { $0.sizeThatFits(.unspecified) })
+        observe?("shortcutsFitBegin")
+        defer { observe?("shortcutsFitEnd") }
+        return Metrics(subviews.map { $0.sizeThatFits(.unspecified) })
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Metrics) -> CGSize {
@@ -859,6 +867,8 @@ struct WindowShortcutRow: Layout {
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Metrics) {
+        observe?("shortcutsPlaceBegin")
+        defer { observe?("shortcutsPlaceEnd") }
         for (index, hint) in subviews.enumerated() {
             let frame = cache.frame(for: index, in: bounds)
             hint.place(at: frame.origin, anchor: .topLeading, proposal: ProposedViewSize(frame.size))

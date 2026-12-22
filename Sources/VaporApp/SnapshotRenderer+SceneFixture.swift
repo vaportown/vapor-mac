@@ -129,10 +129,58 @@ extension SnapshotRenderer {
             store.daemonFeatures = .init(version: "fixture", features: ["history-session-summaries-v2"], host: "studio")
         }
 
-        func restore() {
+        private(set) var earlierReads = 0
+        let earlierAnswers = ["Checked the cover.", "Corrected the page order.", "Measured the bleed."]
+
+        func readEarlier(_ request: SessionChapterRequest) throws -> SessionChapters? {
+            guard host.available, host.turn == 1, request.hostID == "studio", request.taskID == "press-proof",
+                  request.sessionID == "wrapper", request.expand == 1, request.timeline == nil, request.earlier == nil,
+                  let trail = SessionSummaryRequest.Selection(task, host: request.hostID)?.trailID
+            else { throw URLError(.badServerResponse) }
+            earlierReads += 1
+            if earlierReads == 1 { return nil }
+            let turns: [[String: Any]] = (earlierAnswers + [latest]).enumerated().map { index, answer in
+                ["turn": index + 1, "exchange_id": "proof-\(index + 1)", "summary": answer]
+            }
+            let chapter: [String: Any] = [
+                "first_turn": 1, "last_turn": 4, "title": "Field guide proof", "turns": turns,
+                "summary": "We checked the page order and the bird index against the print layout."
+            ]
+            let page: [String: Any] = [
+                "state": "ready", "source": "supplied_digests", "host_id": "studio", "task_id": "press-proof",
+                "session_id": "wrapper", "trail_session_id": trail, "chapters": [chapter]
+            ]
+            return try request.read(JSONSerialization.data(withJSONObject: page))
+        }
+
+        private(set) var originalReads = 0
+        let originalReply = "I added 2 mm above the trim. The heron and the title are still in place. The printer can use the new cover PDF."
+
+        // The hidden reader has no active app or local command. Certify the
+        // reply with the production decoder for this one synthetic exchange.
+        func readOriginal(_ request: OriginalTurnRequest) throws -> OriginalTurnRequest.Reply {
+            guard host.available, host.turn == 1,
+                  let trail = SessionSummaryRequest.Selection(task, host: "studio")?.trailID,
+                  request.identity == ["studio", "press-proof", "wrapper", trail, "4", "proof-4"].map({ Data($0.utf8) })
+            else { throw URLError(.badServerResponse) }
+            originalReads += 1
+            if originalReads == 1 { throw URLError(.timedOut) }
+            let response: [String: Any] = [
+                "host_id": "studio", "task_id": "press-proof", "session_id": "wrapper",
+                "trail_session_id": trail, "turn": 4, "exchange_id": "proof-4",
+                "state": "ready", "source_revision": String(repeating: "a", count: 64),
+                "response": originalReply, "attachments": []
+            ]
+            return try request.read(JSONSerialization.data(withJSONObject: response))
+        }
+
+        func restore() { restore(originals: false) }
+
+        func restore(originals: Bool) {
             host.available = true
             var features = [SessionApprovalMount.feature, SessionInput.feature, "history-session-summaries-v2"]
             if includeReplyExcerpts { features.append(SessionSummaryRequest.replyFeature) }
+            if originals { features += ["history-chapters-v1", "history-turn-original-v1"] }
             store.daemonFeatures = .init(version: "fixture", features: features, host: "studio")
         }
 

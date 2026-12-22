@@ -849,6 +849,49 @@ final class SessionSummaryCacheTests: XCTestCase {
     }
 
     // spec[verify summary.reader.recovery] spec[verify summary.final.fallback]
+    func testOpeningAGridSessionChecksOnceForALateSummary() async {
+        let selected = task("reader", session: "one", state: .idle)
+        let neighbor = task("quiet", session: "two", state: .idle)
+        for initial in ["missing", "activity", "reply", "behind", "current", "still missing"] {
+            let start = ContinuousClock.now
+            var now = start
+            var reads: [[String]] = []
+            let cache = SessionSummaryCache(read: { request in
+                reads.append(request.tasks.map(\.taskID))
+                if initial == "still missing" || (now == start && initial == "missing") {
+                    return try self.data(request, omitting: [selected.id])
+                }
+                if now > start { return try self.data(request, latest: 4) }
+                return try self.data(request, pending: initial == "behind", indexed: initial == "activity",
+                                     replies: initial == "reply" ? [selected.id] : [], following: [selected.id])
+            }, wait: { _ in }, now: { now })
+            cache.setVisible([selected.hostIdentity, neighbor.hostIdentity], in: UUID())
+            cache.update(local: true, features: localReplies, tasks: [selected, neighbor])
+            await cache.refresh?.value
+            cache.setVisible([selected.hostIdentity], in: UUID(), reading: true)
+            cache.update(local: true, features: localReplies, tasks: [selected, neighbor])
+            await cache.refresh?.value
+            XCTAssertEqual(reads.prefix(2).map { $0 }, [["reader", "quiet"], ["reader"]], initial)
+            if initial == "reply" { XCTAssertEqual(cache.summary(selected)?.replyExcerpt, "The package passed.") }
+            if initial == "behind" { XCTAssertEqual(cache.summary(selected)?.pendingFrom, 4) }
+            reads.removeAll()
+            now += .seconds(2)
+            cache.recheckIfDue { false }
+            await cache.refresh?.value
+            XCTAssertTrue(reads.isEmpty, initial)
+            for _ in 0..<2 {
+                cache.recheckIfDue { true }
+                await cache.refresh?.value
+                XCTAssertEqual(reads, initial == "current" ? [] : [["reader"]], initial)
+                now += .seconds(2)
+            }
+            XCTAssertEqual(cache.summary(selected)?.latest.turn,
+                           initial == "still missing" ? nil : initial == "current" ? 3 : 4, initial)
+            XCTAssertEqual(cache.summary(neighbor)?.latest.turn, 3, initial)
+        }
+    }
+
+    // spec[verify summary.reader.recovery] spec[verify summary.final.fallback]
     func testScrollingCannotRescheduleTheSelectedReadersNextCheck() async throws {
         let working = task("reader", session: "one")
         let idle = task("reader", session: "one", state: .idle)

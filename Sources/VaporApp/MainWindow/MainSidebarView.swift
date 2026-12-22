@@ -36,6 +36,7 @@ struct MainSidebarView: View {
                 MainNoticeBar(notice: notice) { store.dismissNotice() }
             }
             GeometryReader { geometry in
+                let _ = model.observeReaderLayout?("sidebarGeometry")
                 let height = geometry.size.height
                 let lower = historyHeight(in: height)
                 VStack(spacing: 0) {

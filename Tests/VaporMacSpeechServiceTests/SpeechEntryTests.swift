@@ -149,8 +149,9 @@ final class SpeechEntryTests: XCTestCase {
         for case .pinned(let label) in Self.entries.map(\.check) {
             XCTAssertTrue(script.contains("\(label)\""), label)
         }
-        XCTAssertTrue(try String(contentsOf: Self.repository.appendingPathComponent("scripts/verify-repo.sh"), encoding: .utf8)
-            .contains("python3 scripts/check-capture-entries.py\n"))
+        // The combined runner must check the repository before its mutation tests.
+        let verify = try String(contentsOf: Self.repository.appendingPathComponent("scripts/verify-repo.sh"), encoding: .utf8)
+        XCTAssertTrue(verify.split(separator: "\n").contains("python3 scripts/test-check-capture-entries.py --check"))
     }
 
     static var repository: URL {

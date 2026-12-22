@@ -4,16 +4,26 @@
 
 """Tests for check-capture-entries.py: the repository passes, and planted ways in fail."""
 
-import importlib.util
 import pathlib
+import runpy
+import subprocess
 import sys
 import tempfile
+import types
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-spec = importlib.util.spec_from_file_location("check_capture_entries", ROOT / "scripts" / "check-capture-entries.py")
-entries = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(entries)
+SCANNER = str(ROOT / "scripts" / "check-capture-entries.py")
+entries = types.SimpleNamespace(**runpy.run_path(SCANNER))
+
+# Read the scanner from source and run its normal repository check first.
+# The tests read the tree again. Only identical bytes reuse the scanner's
+# process-local token and fact caches across the two passes.
+if __name__ == "__main__" and sys.argv[1:2] == ["--check"]:
+    del sys.argv[1]
+    status = entries.main([SCANNER])
+    if status:
+        sys.exit(status)
 
 # The speech service's pinned capture symbols, as `nm -u -j` lists them.
 SERVICE = "_AVAudioEngineConfigurationChangeNotification\n_OBJC_CLASS_$_AVAudioEngine\n"
@@ -27,6 +37,23 @@ def problems_with(path, text):
 
 
 class CaptureEntryTests(unittest.TestCase):
+    def test_preflight_stops_at_a_failed_repository_scan(self):
+        command = "python3 scripts/test-check-capture-entries.py --check"
+        self.assertIn(command, (ROOT / "scripts/verify-repo.sh").read_text().splitlines())
+        with tempfile.TemporaryDirectory() as directory:
+            scripts = pathlib.Path(directory) / "scripts"
+            scripts.mkdir()
+            (scripts / pathlib.Path(__file__).name).write_bytes(pathlib.Path(__file__).read_bytes())
+            # A known exit code distinguishes a scanner failure from an import
+            # error. --help keeps a broken runner from recursively running tests.
+            (scripts / pathlib.Path(SCANNER).name).write_text(
+                "def main(argv):\n    return 73 if argv == [__file__] else 74\n"
+                "def sources():\n    return {}\n"
+            )
+            run = subprocess.run([sys.executable, *command.split()[1:], "--help"], cwd=directory,
+                                 capture_output=True, text=True, timeout=30)
+            self.assertEqual(run.returncode, 73, run.stderr)
+
     def test_the_repository_matches_its_pins(self):
         self.assertGreater(len(SOURCES), 150)
         self.assertEqual(entries.scan_sources(SOURCES), [])

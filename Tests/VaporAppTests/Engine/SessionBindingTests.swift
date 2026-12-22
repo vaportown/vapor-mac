@@ -275,6 +275,248 @@ final class SessionBindingTests: XCTestCase {
         }
     }
 
+    private static func certifiedReply(_ request: OriginalTurnRequest, text: String,
+                                       media: Bool = false) throws -> OriginalTurnRequest.Reply {
+        let query = try JSONEncoder().encode(request)
+        var object = try XCTUnwrap(JSONSerialization.jsonObject(with: query) as? [String: Any])
+        object["state"] = "ready"
+        object["source_revision"] = String(repeating: "a", count: 64)
+        object["response"] = text
+        object["attachments"] = media ? [["id": String(repeating: "b", count: 64), "kind": "image", "label": "Cover"]] : []
+        return try request.read(JSONSerialization.data(withJSONObject: object))
+    }
+
+    // spec[verify summary.reader.disclosure] spec[verify session.live.revocation]
+    func testOriginalUsesItsOwnExchangeAndOnlyItsLiveTextCanBeCopied() async throws {
+        try await withPanel { bindings, store, model, host in
+            let task = row()
+            host.summary = .newerReply
+            model.select(task.hostIdentity, store: store)
+            let surface = UUID()
+            store.summaries.setVisible([task.hostIdentity], in: surface, reading: true)
+            defer { store.summaries.setVisible([], in: surface) }
+            store.daemonFeatures = .init(version: "fixture", features: [
+                SessionApprovalMount.feature, SessionInput.feature, "history-session-summaries-v2",
+                "history-reply-excerpt-v1", "history-chapters-v1", "history-turn-original-v1"
+            ], host: "studio")
+            await store.summaries.refresh?.value
+            var exchanges = [String]()
+            bindings.originalActive = { true }
+            bindings.readOriginal = { request, timeout in
+                XCTAssertEqual(timeout, .seconds(20))
+                let exchange = String(decoding: try XCTUnwrap(request.identity.last), as: UTF8.self)
+                exchanges.append(exchange)
+                return try Self.certifiedReply(request, text: exchange == "e3" ? "" : "See https://press.invalid/cover", media: true)
+            }
+            let first = try XCTUnwrap(bindings.reader())
+            let earlier = try XCTUnwrap(first.original(for: first.completed?.passage))
+            let latest = try XCTUnwrap(first.original(for: first.responseText))
+            XCTAssertEqual([earlier.turn, latest.turn], [3, 5])
+            XCTAssertTrue(exchanges.isEmpty)
+            bindings.original(first, latest)
+            bindings.original(first, latest)
+            XCTAssertEqual(bindings.reader()?.original(for: latest.parent)?.state, .loading)
+            await bindings.originalRead?.value
+            let expanded = try XCTUnwrap(bindings.reader())
+            let reply = try XCTUnwrap(expanded.original(for: latest.parent)?.passage)
+            let link = VaporScene.Target(id: "review", epoch: expanded.epoch, intent: .action("review"),
+                                         edit: reply.revision, session: expanded.id)
+            XCTAssertEqual(reply.runs.compactMap(\.address), ["https://press.invalid/cover"])
+            XCTAssertTrue(bindings.permits(reply))
+            XCTAssertTrue(bindings.permits(reply, target: link))
+            XCTAssertEqual(exchanges, ["e5"])
+            bindings.original(expanded, earlier)
+            XCTAssertFalse(bindings.permits(reply))
+            XCTAssertFalse(bindings.permits(reply, target: link))
+            await bindings.originalRead?.value
+            let media = try XCTUnwrap(bindings.reader())
+            XCTAssertEqual(media.original(for: earlier.parent)?.state, .expanded(nil, media: 1))
+            XCTAssertEqual(media.original(for: latest.parent)?.state, .folded)
+            bindings.original(first, latest)
+            XCTAssertNil(bindings.originalRead)
+            XCTAssertEqual(exchanges, ["e5", "e3"])
+            XCTAssertTrue(host.calls.isEmpty)
+        }
+    }
+
+    // spec[verify summary.reader.disclosure] spec[verify summary.reader.recovery]
+    func testOriginalCrossingReaderClockConfirmsBeforeDisclosure() async throws {
+        try await withPanel { bindings, store, model, _ in
+            let task = row(), surface = UUID()
+            model.select(task.hostIdentity, store: store)
+            store.summaries.setVisible([task.hostIdentity], in: surface, reading: true)
+            defer { store.summaries.setVisible([], in: surface) }
+            store.daemonFeatures = .init(version: "fixture", features: [
+                SessionApprovalMount.feature, SessionInput.feature, "history-session-summaries-v2",
+                "history-chapters-v1", "history-turn-original-v1"
+            ], host: "studio")
+            await store.summaries.refresh?.value
+            var reader = try XCTUnwrap(bindings.reader())
+            let summary = try XCTUnwrap(store.summaries.summary(task))
+            let parent = try XCTUnwrap(reader.responseText)
+            // A second cache supplies only the real reader clock. With no
+            // rows to load it cannot launch any competing summary reads.
+            var now = ContinuousClock.now
+            let clock = SessionSummaryCache(read: { _ in throw CancellationError() }, now: { now })
+            let current: @MainActor () -> UInt64? = {
+                let check = clock.readerCheck(for: task.hostIdentity, active: true)
+                return check.eligible ? check.revision : nil
+            }
+            var serial: UInt64 = 100
+            func next() -> UInt64 { serial += 1; return serial }
+            enum Scenario: CaseIterable { case unchanged, replaced, failed, hidden, expired }
+            for scenario in Scenario.allCases {
+                clock.setVisible([task.hostIdentity], in: surface, reading: true)
+                clock.update(local: true, features: store.daemonFeatures, tasks: [])
+                let originals = SessionOriginals()
+                _ = originals.project(&reader, task: task, summary: summary, store: store, visit: 1, next: next)
+                let offer = try XCTUnwrap(reader.original(for: parent))
+                let start = try XCTUnwrap(current())
+                var deadlines = [Duration]()
+                originals.activate(offer, revision: start, recheck: false, next: next, read: { [reader] request, timeout in
+                    deadlines.append(timeout)
+                    if deadlines.count == 1 {
+                        now = now.advanced(by: .seconds(20))
+                        clock.recheckIfDue { true }
+                        XCTAssertNotEqual(current(), start)
+                        if scenario == .hidden { clock.setVisible([], in: surface) }
+                        if scenario == .failed { throw URLError(.timedOut) }
+                    } else {
+                        var waiting = reader
+                        _ = originals.project(&waiting, task: task, summary: summary, store: store, visit: 1, next: next)
+                        XCTAssertEqual(waiting.original(for: parent)?.state, .loading)
+                        if scenario == .expired {
+                            now = now.advanced(by: .seconds(20))
+                            clock.recheckIfDue { true }
+                        }
+                    }
+                    let text = scenario == .replaced && deadlines.count > 1 ? "Replacement" : "Original"
+                    return try Self.certifiedReply(request, text: text)
+                }, current: current)
+                await originals.pending?.value
+                let stopped = scenario == .hidden || scenario == .failed
+                XCTAssertEqual(deadlines, stopped ? [.seconds(20)] : [.seconds(20), .seconds(4)])
+                _ = originals.project(&reader, task: task, summary: summary, store: store, visit: 1, next: next)
+                let result = try XCTUnwrap(reader.original(for: parent))
+                if scenario == .unchanged {
+                    let text = try XCTUnwrap(result.passage)
+                    XCTAssertEqual(text.text, "Original")
+                    XCTAssertNil(originals.parent(of: text, revision: start))
+                    let confirmed = try XCTUnwrap(current())
+                    XCTAssertTrue(originals.parent(of: text, revision: confirmed) === parent)
+                } else {
+                    XCTAssertEqual(result.state, .unavailable)
+                }
+                XCTAssertNil(originals.pending)
+            }
+        }
+    }
+
+    // spec[verify summary.reader.disclosure] spec[verify summary.reader.recovery]
+    func testFoldWithdrawalAndRebindingRetireOriginalPressesAndLateAnswers() async throws {
+        try await withPanel { bindings, store, model, host in
+            let task = row()
+            model.select(task.hostIdentity, store: store)
+            let surface = UUID()
+            store.summaries.setVisible([task.hostIdentity], in: surface, reading: true)
+            defer { store.summaries.setVisible([], in: surface) }
+            let base = [SessionApprovalMount.feature, SessionInput.feature, "history-session-summaries-v2", "history-chapters-v1"]
+            let supported = DaemonFeatures(version: "fixture", features: base + ["history-turn-original-v1"], host: "studio")
+            let denied = DaemonFeatures(version: "fixture", features: base, host: "studio")
+            store.daemonFeatures = denied
+            await store.summaries.refresh?.value
+            let hidden = try XCTUnwrap(bindings.reader())
+            XCTAssertNotNil(hidden.responseText)
+            XCTAssertTrue(hidden.originals.isEmpty)
+            store.daemonFeatures = supported
+            bindings.originalActive = { true }
+            var attempts = 0
+            bindings.readOriginal = { request, _ in
+                attempts += 1
+                if attempts == 1 { throw URLError(.timedOut) }
+                if attempts == 2 {
+                    // Change only the capability and restore it before a frame.
+                    store.daemonFeatures = denied
+                    store.daemonFeatures = supported
+                }
+                return try Self.certifiedReply(request, text: "The signed copy.")
+            }
+            defer { bindings.readOriginal = { _, _ in throw CancellationError() } }
+            let first = try XCTUnwrap(bindings.reader())
+            let show = try XCTUnwrap(first.originals.first)
+            bindings.original(first, show)
+            let loading = try XCTUnwrap(bindings.reader())
+            let cancel = try XCTUnwrap(loading.originals.first)
+            XCTAssertNotEqual(show.binding, 0)
+            XCTAssertEqual(cancel.binding, show.binding)
+            let inFlight = try XCTUnwrap(bindings.originalRead)
+            bindings.original(loading, cancel)
+            await inFlight.value
+            XCTAssertEqual(attempts, 0)
+            let folded = try XCTUnwrap(bindings.reader())
+            bindings.original(folded, try XCTUnwrap(folded.originals.first))
+            await bindings.originalRead?.value
+            let failed = try XCTUnwrap(bindings.reader())
+            let retry = try XCTUnwrap(failed.originals.first)
+            XCTAssertEqual(retry.state, .unavailable)
+            XCTAssertEqual(retry.binding, show.binding)
+            XCTAssertNil(bindings.originalRead)
+            bindings.original(failed, retry)
+            await bindings.originalRead?.value
+            let restored = try XCTUnwrap(bindings.reader())
+            let fresh = try XCTUnwrap(restored.originals.first)
+            XCTAssertEqual(fresh.state, .folded)
+            XCTAssertNotEqual(fresh.revision, retry.revision)
+            XCTAssertTrue(fresh.parent === retry.parent)
+            XCTAssertNotEqual(fresh.binding, retry.binding)
+            bindings.original(failed, retry)
+            XCTAssertNil(bindings.originalRead)
+            bindings.original(restored, fresh)
+            await bindings.originalRead?.value
+            let visible = try XCTUnwrap(bindings.reader())
+            let text = try XCTUnwrap(visible.originals.first?.passage)
+            XCTAssertEqual(visible.originals.first?.binding, fresh.binding)
+            XCTAssertTrue(bindings.permits(text))
+            model.selection = row("other").hostIdentity
+            model.selection = task.hostIdentity
+            XCTAssertFalse(bindings.permits(text))
+            bindings.original(visible, try XCTUnwrap(visible.originals.first))
+            let rebound = try XCTUnwrap(bindings.reader()?.originals.first)
+            XCTAssertEqual(rebound.state, .folded)
+            XCTAssertNotEqual(rebound.binding, fresh.binding)
+            XCTAssertEqual(attempts, 3)
+            XCTAssertTrue(host.calls.isEmpty)
+        }
+    }
+
+    // spec[verify session.live.revocation] spec[verify summary.reader.disclosure]
+    func testWithdrawingTheLastSummaryLeavesNoOriginalForThePublicHeadline() async throws {
+        let fixture = try SnapshotRenderer.SceneFixture(count: 1)
+        defer { fixture.close() }
+        let store = fixture.store
+        let model = MainWindowModel(defaults: nil)
+        model.select(fixture.selected, store: store)
+        let bindings = SessionBindings(store: store, model: model)
+        defer { bindings.detach() }
+        fixture.restore(originals: true)
+        await store.summaries.refresh?.value
+        bindings.originalActive = { true }
+        bindings.readOriginal = { _, _ in
+            XCTFail("A public headline cannot authorize an original.")
+            throw CancellationError()
+        }
+        let previous = try XCTUnwrap(bindings.reader())
+        let offer = try XCTUnwrap(previous.originals.first)
+        fixture.withholdSummary()
+        await store.summaries.refresh?.value
+        bindings.original(previous, offer)
+        XCTAssertNil(bindings.originalRead)
+        let empty = try XCTUnwrap(bindings.reader())
+        XCTAssertEqual(empty.latest, fixture.task.headline)
+        XCTAssertNil(empty.responseText)
+        XCTAssertTrue(empty.originals.isEmpty)
+    }
+
     // spec[verify summary.reader.recovery] spec[verify summary.final.fallback]
     func testSummaryContextNeverInterpretsAnOriginalAsAHostDecision() throws {
         let features = DaemonFeatures(version: nil, features: [
@@ -605,6 +847,41 @@ final class SessionBindingTests: XCTestCase {
             XCTAssertNil(bindings.reader())
             store.state.subscriptionRequired = true
             XCTAssertNil(bindings.card(store.state.tasks[0]))
+            XCTAssertEqual(host.calls, ["read", "read"])
+        }
+    }
+
+    func testOpeningRequiresOneDisplayedHostRowThroughTheOfferRead() async throws {
+        try await withPanel { bindings, store, model, host in
+            let task = row()
+            var other = row(account: "remote")
+            other.hostId = "other"
+            let rows = [other, task]
+            store.state.tasks = rows
+            let card = try XCTUnwrap(bindings.card(task))
+            model.filter = "absent project"
+            XCTAssertFalse(bindings.select(card))
+            XCTAssertNil(model.panelSelection)
+            model.filter = ""
+            XCTAssertTrue(bindings.select(try XCTUnwrap(bindings.card(task))))
+            XCTAssertEqual(model.panelSelection, task.hostIdentity)
+
+            // A second row with the same host and ID invalidates an offer
+            // in flight. A matching ID on another Mac is harmless.
+            let ambiguous = rows + [row(account: "replacement")]
+            var offers = 0
+            bindings.observeOfferRead = { _ in offers += 1 }
+            host.duringRead = { store.state.tasks = ambiguous }
+            defer { host.duringRead = nil }
+            await bindings.refresh()
+            XCTAssertEqual(offers, 0)
+            XCTAssertNil(bindings.reader())
+            XCTAssertFalse(bindings.select(card))
+            host.duringRead = nil
+            store.state.tasks = rows
+            await bindings.refresh()
+            XCTAssertEqual(offers, 1)
+            XCTAssertEqual(bindings.reader()?.composer?.action, "Reply")
             XCTAssertEqual(host.calls, ["read", "read"])
         }
     }
