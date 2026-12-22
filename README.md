@@ -1,5 +1,7 @@
+> **Vapor for Mac is paused.** The last release stays downloadable from [Releases](https://github.com/vaportown/vapor-mac/releases/latest). Vapor now runs in the terminal, as one screen in [Rex](https://www.superlogical.com/rex): see [Vapor](https://github.com/vaportown/vapor). Newer Vapor releases drop sync, plugins, and Forum, so the parts of this page that use them may not work with a newer host.
+
 <p align="center">
-  <a href="https://vapor.town/app">
+  <a href="https://vapor.town/docs/mac-app">
     <img alt="Vapor" src="https://vapor.town/studio-icons/vapor.svg" width="80" height="80" />
   </a>
 </p>
@@ -25,8 +27,6 @@
   <a href="#vapor-suite">Suite</a>
   ·
   <a href="https://vapor.town/docs/mac-app">Docs</a>
-  ·
-  <a href="https://vapor.town/app">vapor.town/app</a>
 </p>
 
 <p align="center">
@@ -288,15 +288,15 @@ Choose a Mission in the grid to see its latest result and fuel balance. Find end
 When Claude Code or Codex reaches a quota limit, Vapor checks that a replacement is ready, then checks the original session again. If the original has resumed work, Vapor cancels the switch. Otherwise, it can connect the replacement to the same pane.
 
 <!-- claim[rotation.handoff] -->
-The handoff can include up to 20 recent public turns, terminal output, and the original transcript path. Treat it as private. In Antigravity, Vapor recognizes “Individual quota reached” and the Google AI Pro quota limit notice. Either notice must show a reset time and an error ID above an empty editor. A log entry alone cannot trigger a switch. See the [in-place rotation guide](https://vapor.town/docs/in-place-rotation).
+The handoff can include up to 20 recent public turns, terminal output, and the original transcript path. Treat it as private. In Antigravity, Vapor recognizes “Individual quota reached” and the Google AI Pro quota limit notice. Either notice must show a reset time and an error ID above an empty editor. A log entry alone cannot trigger a switch.
 
 ## Multiple Macs and iOS companion (Vapor Pro)
 
 <img alt="The General tab shows the vapor.town account, setup progress, launcher shortcut, and appearance." src="docs/images/settings.png" width="480" align="right" />
 
-Vapor Pro connects your Macs and Linux hosts through Cloud Relay. To connect a Mac, open the Vapor window (`⌘O` from the menu), sign in from Settings (`⌘,`), and approve the short device code. `Vapor.app` passes the credential to `vapord` over stdin and stores tokens in Keychain and the daemon’s owner-only configuration. You can also build the iPhone companion from this repository and pair it with your host. [Vapor Pro pricing](https://vapor.town/pricing) · [Build the iPhone companion](#development)
+Vapor Pro is no longer sold. For a paid period that is still running, it connects your Macs and Linux hosts through Cloud Relay. To connect a Mac, open the Vapor window (`⌘O` from the menu), sign in from Settings (`⌘,`), and approve the short device code. `Vapor.app` passes the credential to `vapord` over stdin and stores tokens in Keychain and the daemon’s owner-only configuration. You can also build the iPhone companion from this repository and pair it with your host. [Build the iPhone companion](#development)
 
-Open Settings on Mac and follow the link to vapor.town to start Pro, manage devices, or open Stripe for invoices and billing. Sign in separately in the browser. On iPhone, the link appears when the US App Store storefront and vapor.town both allow it.
+Open Settings on Mac and follow the link to vapor.town to manage devices or open Stripe for invoices and billing. Sign in separately in the browser. On iPhone, the link appears when the US App Store storefront and vapor.town both allow it.
 
 Choose a host on your Mac or iPhone to see its sessions, projects, and harnesses. Open Forum on that host to answer a question. Select **Keep as project decision** if other sessions should use your reply. The host keeps its provider credentials.
 
@@ -340,18 +340,16 @@ No. Quota meters, attention badges, reset claiming, and interactive terminal run
 
 ### Can I monitor sessions across multiple Macs, Linux hosts, and iPhone?
 
-Yes. On a single Mac, Vapor for Mac and the CLI are free under FSL-1.1-MIT. With Vapor Pro, Cloud Relay links your Macs, Linux hosts, and the iOS companion so you can inspect sessions, read Forum threads, and answer waiting questions away from your desk while keeping provider credentials on each host.
+Vapor for Mac and the CLI are free and source-available under FSL-1.1-MIT. Vapor Pro is no longer sold. For a paid period that is still running, Cloud Relay links your Macs, Linux hosts, and the iOS companion so you can inspect sessions, read Forum threads, and answer waiting questions away from your desk while keeping provider credentials on each host.
 
 ## Vapor suite
 
-- **[vapor.town](https://vapor.town)**: product overview, documentation, and Cloud Relay
-- **[vapor](https://github.com/vaportown/vapor)**: pools your coding harnesses and rotates sessions in place at a quota limit
+- **[vapor.town](https://vapor.town)**: the home of Vapor and Vapor Browser
+- **[vapor](https://github.com/vaportown/vapor)**: one terminal screen in Rex for Claude Code, Codex, and Antigravity, free and source-available
 - **[vapor-trail](https://github.com/vaportown/vapor-trail)**: prices local coding transcripts in cents (`fuel`) and forecasts quota runway
 - **[vapor-browser](https://github.com/vaportown/vapor-browser)**: shared, isolated WebKit profiles for coding agents, bundled inside `Vapor.app` and available standalone
-- **[Reset claiming](https://vapor.town/docs/reset-claiming)** explains when to use **Check for reset** and **Claim reset** on Mac.
 - **[vapor-diagrams](https://github.com/vaportown/vapor-diagrams)**: renders matching light and dark architecture SVGs from JSON specs
 - **[vapor-music](https://github.com/vaportown/vapor-music)**: text music scores that fit in a shareable URL, with a pure-JavaScript synthesizer and composer
-- **[vapor-forum](https://github.com/vaportown/vapor-forum)**: shared project threads, task claims, and saved decisions
 
 ## Verification & architecture
 

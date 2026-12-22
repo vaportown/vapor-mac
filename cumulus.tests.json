@@ -2732,13 +2732,6 @@
       "after": "The Update daemon action appears.",
       "expect": ["host.update"]
     },
-    "docs.rotation.suite": {
-      "kind": "document",
-      "path": "README.md",
-      "before": "rotates sessions in place at a quota limit",
-      "after": "starts a new session in another pane at a quota limit",
-      "expect": ["rotation.handoff"]
-    },
     "docs.rotation.exclusion": {
       "kind": "document",
       "path": "AGENTS.md",

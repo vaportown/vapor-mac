@@ -829,7 +829,6 @@
       ],
       "targets": [
         {"path": "README.md", "quote": "<strong>Claim resets and hold harnesses.</strong>", "context": "line"},
-        {"path": "README.md", "quote": "- **[Reset claiming]", "context": "line"},
         {"path": "AGENTS.md", "quote": "Verify **Check for reset**", "context": "line"},
         {"path": "AGENTS.md", "quote": "The Logins Settings checkpoint", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "remaining allowances, reset times, and Add login.", "context": "line"},
