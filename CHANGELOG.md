@@ -2,6 +2,16 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.112
+
+- Jump from a long reply to its summary and back to the latest message without losing your draft.
+- See which turn still needs a summary. Choose Check summaries to see what the Mac recorded, including a failed turn or a fuel limit, and when new conversations can receive summaries.
+- Keep the current chapter in view when a delayed copy of an earlier reply arrives.
+- On iPhone, see which shared turn is waiting for a summary. Changing chapters keeps incoming corrections and removes files the Mac stopped sharing.
+- Start typing as soon as Reply or Queue is ready.
+- Resize the session list with fewer redraws of unchanged text. Keep the edges of session cards in view when scrolling back through the grid.
+- See approved session cards update immediately on this Mac. Controls from the previous version stop working when the update arrives.
+
 ## 0.14.111
 
 - Open a session to read its chapter title, summary and latest result. The selected session keeps checking for updates even when the grid is slow or its card scrolls away.
