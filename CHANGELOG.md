@@ -2,6 +2,20 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.111
+
+- Open a session to read its chapter title, summary and latest result. The selected session keeps checking for updates even when the grid is slow or its card scrolls away.
+- Read the original request and response while Vapor summarizes a turn. Chat and History keep the last completed summary above a newer reply.
+- Choose Check summaries when a summary is missing, falls behind or shows only an excerpt or a fuel notice. Retry chapter history checks the open session again.
+- Scroll back through the whole opening request. Long chapter titles wrap, and a new summary above your reply keeps you on the same lines.
+- Start typing as soon as the host confirms where the reply will go. You can queue a message while Vapor checks whether the agent is ready.
+- Select text without leaving Reply or Queue active. Press Escape to clear the selection and keep reading.
+- Use extension cards in chat without losing your draft or text selection.
+- Scroll between groups of sessions with fewer redraws. The grid fills the newly visible edge when you reverse direction.
+- On iPhone, see which turn a shared summary covers and when a newer turn has no summary yet.
+- When a session has only recorded activity, the Mac explains when you can share summaries with iPhone.
+- A session card on iPhone can copy the opening request only while that conversation and card are still in view.
+
 ## 0.14.110
 
 - When you answer a request on another device, the Mac replaces your open review with the recorded answer as soon as it hears from the host. For timed requests, the Mac hides Send answer at the deadline while it waits for the host’s result.
