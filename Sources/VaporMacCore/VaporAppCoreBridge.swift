@@ -142,7 +142,29 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
     private var sessionCache = SessionProjectionCache()
     private var hasSessionInput = false
     private var customLenses: [VaporSlotLens] = []
-    private var projectLabelCache: [VaporViewportClass: (Set<Data>, [String: String])] = [:]
+    private struct LabelScope: Equatable {
+        let list: SessionListRevision
+        let host: Data?
+        let marks: UUID
+        let archived: Bool
+
+        init?(_ state: PoolState, marks: SessionMarks.Lookup, archived: Bool) {
+            // Long external IDs can use the ordinary sibling-name lookup.
+            if let host = state.selectedHostId, host.utf8.count > 256 { return nil }
+            self.list = state.sessionListRevision
+            self.host = state.selectedHostId.map { Data($0.utf8) }
+            self.marks = marks.revision
+            self.archived = archived
+        }
+    }
+
+    private struct ProjectLabels {
+        var scope: LabelScope?
+        let names: Set<Data>
+        let labels: [String: String]
+    }
+
+    private var projectLabelCache: [VaporViewportClass: ProjectLabels] = [:]
 
     public init(explicitLibraryPath: String? = nil) {
         #if canImport(VaporCoreBindings)
@@ -173,14 +195,44 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
     /// The Rust project label depends on its sibling names and compact/regular presentation.
     /// Grid and detail can use different widths without reprojecting on every redraw.
     public func labels(for tasks: [TaskRecord], width: Float) -> [String: String] {
+        labels(in: nil, width: width) { (tasks, nil) }
+    }
+
+    // spec[impl ui.chip.project-label]
+    // When only the split changes, skip both the per-row archive lookup and
+    // rebuilding the set of sibling names. Never retain the tasks themselves.
+    package func labels(for state: PoolState, marks: SessionMarks.Lookup, archived: Bool,
+                        width: Float) -> [String: String] {
+        let scope = LabelScope(state, marks: marks, archived: archived)
+        return labels(in: scope, width: width) {
+            Self.projectLabelInput(state, marks: marks, archived: archived)
+        }
+    }
+
+    // Both filters only remove rows. If neither removed one, the SDK can
+    // project the new width from the grid's exact list without diffing it.
+    static func projectLabelInput(_ state: PoolState, marks: SessionMarks.Lookup,
+                                  archived: Bool) -> (rows: [TaskRecord], revision: SessionListRevision?) {
+        let rows = state.filteredTasks.filter { marks.isArchived($0) == archived }
+        return rows.count == state.tasks.count ? (state.tasks, state.sessionListRevision) : (rows, nil)
+    }
+
+    private func labels(in scope: LabelScope?, width: Float,
+                        input: () -> (rows: [TaskRecord], revision: SessionListRevision?)) -> [String: String] {
         let viewport = viewportClass(widthPoints: Double(width))
-        let names = Set(tasks.map { Data($0.project.utf8) })
-        guard !names.isEmpty else { return [:] }
         return surfaceLock.withLock {
-            if let cached = projectLabelCache[viewport], cached.0 == names { return cached.1 }
-            guard let projected = projectedGroups(tasks, query: "", width: width) else { return [:] }
+            let cached = projectLabelCache[viewport]
+            if let scope, let cached, cached.scope == scope { return cached.labels }
+            let (tasks, revision) = input()
+            let names = Set(tasks.map { Data($0.project.utf8) })
+            guard !names.isEmpty else { return [:] }
+            if let cached, cached.names == names {
+                if let scope { projectLabelCache[viewport]?.scope = scope }
+                return cached.labels
+            }
+            guard let projected = projectedGroups(tasks, query: "", width: width, revision: revision) else { return [:] }
             if tasks.count <= PoolState.maxTrackedTasks, names.reduce(0, { $0 + $1.count }) <= 1024 * 1024 {
-                projectLabelCache[viewport] = (names, projected.projectLabels)
+                projectLabelCache[viewport] = ProjectLabels(scope: scope, names: names, labels: projected.projectLabels)
             }
             return projected.projectLabels
         }

@@ -267,19 +267,42 @@ public struct SessionSummary: Sendable, Equatable {
         return first
     }
 
-    /// Expanding a chapter includes its turns. Compare the parts shared with
-    /// the grid, including corrections that keep the same exchange ID.
+    // spec[impl markdown.source.utf8] spec[impl session.timeline.live-history]
+    // Equal-looking corrections can change a link or the original reply's identifier.
+    private static func sameTurn(_ a: SessionChapters.Turn?, _ b: SessionChapters.Turn?) -> Bool {
+        a?.turn == b?.turn && SessionIdentity.same(a?.exchangeID, b?.exchangeID)
+            && SessionIdentity.same(a?.summary, b?.summary)
+    }
+
+    fileprivate static func samePreview(_ a: SessionChapters.PendingTurn?, _ b: SessionChapters.PendingTurn?) -> Bool {
+        a?.turn == b?.turn && SessionIdentity.same(a?.exchangeID, b?.exchangeID)
+            && SessionIdentity.same(a?.request, b?.request) && SessionIdentity.same(a?.response, b?.response)
+    }
+
+    /// The current chapter has the same outline whether or not the page includes its turns.
+    private func matches(_ current: SessionChapters.Chapter, latest turn: SessionChapters.Turn?) -> Bool {
+        chapter.first == current.first && chapter.last == current.last
+            && SessionIdentity.same(chapter.title, current.title)
+            && SessionIdentity.same(chapter.summary, current.summary) && Self.sameTurn(latest, turn)
+    }
+
     fileprivate func matches(_ page: SessionChapters) -> Bool {
         guard let current = page.current else { return false }
-        return row.source == page.source && latest == page.latestTurn
-            && chapter.first == current.first && chapter.last == current.last
-            && chapter.title == current.title && chapter.summary == current.summary
+        return row.source == page.source && matches(current, latest: page.latestTurn)
     }
 
     /// A correction or redaction can preserve every ID. Compare the full
     /// in-memory value without adding any text or digest to a request.
     public struct Head: Equatable, Sendable {
         fileprivate let summary: SessionSummary
+
+        public static func == (lhs: Self, rhs: Self) -> Bool {
+            let a = lhs.summary, b = rhs.summary
+            return a.selection == b.selection && SessionIdentity.same(a.hostID, b.hostID)
+                && a.row.source == b.row.source && a.matches(b.chapter, latest: b.latest)
+                && a.pendingFrom == b.pendingFrom && SessionSummary.samePreview(a.pendingTurn, b.pendingTurn)
+                && SessionSummary.sameTurn(a.replyTurn, b.replyTurn)
+        }
     }
 
     public var head: Head { Head(summary: self) }
@@ -317,7 +340,13 @@ public struct SessionChapterDisplay: Sendable {
         let fallback = self.history == nil && summary?.hasDigest == true ? summary : nil
         chapter = fallback?.chapter
         latest = fallback?.latest
-        preview = summary?.pendingTurn
+        // Keep the verified chapter while a delayed original catches up.
+        let pending = summary?.pendingTurn
+        if let page = self.history, !SessionSummary.samePreview(page.pendingTurn, pending) {
+            preview = nil
+        } else {
+            preview = pending
+        }
     }
 }
 

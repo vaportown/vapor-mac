@@ -1677,7 +1677,7 @@ final class SessionRowActionTests: XCTestCase {
         next.tap()
         XCTAssertTrue(status.wait(for: \.label, toEqual: "Editing files", timeout: 6))
         reveal(pending)
-        XCTAssertEqual(pending.label, "No newer summary yet.")
+        XCTAssertEqual(pending.label, "No summary yet for turn 5.")
         XCTAssertEqual(prompt.label, "Show formatted")
         XCTAssertTrue(conversation.staticTexts["Build iOS companion"].exists)
         XCTAssertTrue(first.exists)

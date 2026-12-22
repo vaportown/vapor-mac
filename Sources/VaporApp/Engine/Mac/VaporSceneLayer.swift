@@ -99,8 +99,19 @@ final class VaporSceneLayer {
         let redraw = force || node.rect.size != next.rect.size || changedArt || node.selected != next.selected
         let repaint = redraw || node.style != next.style || node.role != next.role
             || node.enabled != next.enabled || showsFocus != focused || (focused && node.link != next.link)
-        let reflow = force || node.style != next.style || node.role != next.role || node.rect.size != next.rect.size
+        var reflow = force || node.style != next.style || node.role != next.role || node.rect.height != next.rect.height
             || node.maxLines != next.maxLines || changedText || changedArt
+        // spec[impl session.grid.layout]
+        // Opening the reader narrows many unchanged status and result lines.
+        // Chips can change inset and wrapped titles still need new breaks.
+        if !reflow, node.rect.width != next.rect.width {
+            if node.maxLines == 1, node.role == nil, node.passage == nil,
+               node.ornament == nil, layout?.centered == false {
+                layout?.resizeCaption(to: next.rect.width, line: lines[0])
+            } else {
+                reflow = true
+            }
+        }
         let replaced = node.target != next.target || node.role != next.role || node.enabled != next.enabled || self.reading !== reading
         if (replaced || changedText) && host.selection.slot === self { host.selection.clear() }
         if replaced {

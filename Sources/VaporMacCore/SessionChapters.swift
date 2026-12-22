@@ -156,18 +156,27 @@ public struct SessionChapters: Decodable, Sendable {
     package static let excerptPrefix = "Excerpt · "
     public static func isExcerpt(_ text: String) -> Bool { text.hasPrefix(excerptPrefix) }
 
+    /// Only these complete host labels describe a turn. A reply excerpt can
+    /// contain the same words and must never be interpreted as a status.
+    package enum SummaryStatus: String, Sendable {
+        case failed = "Summary unavailable. Turn failed."
+        case interrupted = "Summary unavailable. Turn interrupted."
+        case oversized = "Summary unavailable. Turn exceeds the size limit."
+        case original = "Summary unavailable. Open the original reply."
+        case fuel = "Summary unavailable. This turn exceeds the helper fuel limit."
+        case first = "The first turn has no generated summary."
+    }
+
     /// A missing summary can refer to a completed reply. The regular reader
     /// cannot retrieve failed, interrupted or oversized originals.
     fileprivate static func hasNoReply(_ text: String) -> Bool {
-        text == "Summary unavailable. Turn failed." || text == "Summary unavailable. Turn interrupted."
-            || text == "Summary unavailable. Turn exceeds the size limit."
+        switch SummaryStatus(rawValue: text) {
+        case .failed, .interrupted, .oversized: true
+        default: false
+        }
     }
 
-    package static func isStatus(_ text: String) -> Bool {
-        hasNoReply(text) || text == "Summary unavailable. Open the original reply."
-            || text == "Summary unavailable. This turn exceeds the helper fuel limit."
-            || text == "The first turn has no generated summary."
-    }
+    package static func isStatus(_ text: String) -> Bool { SummaryStatus(rawValue: text) != nil }
 
     package static func isGenerated(_ text: String) -> Bool { !isExcerpt(text) && !isStatus(text) }
 

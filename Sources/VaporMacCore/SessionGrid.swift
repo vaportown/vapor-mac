@@ -287,6 +287,8 @@ public struct SessionMarks: Codable, Equatable, Sendable {
     /// Every lookup for a grid at once: one index by session id, built when the marks
     /// change, so a cell's reads never scan the stored marks.
     public struct Lookup: Sendable {
+        // Copies share one set of marks and one exact local host.
+        package let revision = UUID()
         private let marks: SessionMarks
         private let localHostId: String?
         // The indices always address this immutable snapshot, even after

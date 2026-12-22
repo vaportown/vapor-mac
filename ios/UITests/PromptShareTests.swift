@@ -38,8 +38,8 @@ final class PromptShareTests: XCTestCase {
         return button
     }
 
-    // Launch can publish a hittable toolbar before the plus button stops
-    // moving. Use a single settled touch, as in the prompt history journey.
+    // XCTest can stall between checking a window coordinate and sending
+    // the gesture after relaunch. Keep the toolbar button as the target.
     private func openComposer(in app: XCUIApplication, after phase: String, noReview: String? = nil,
                               file: StaticString = #filePath, line: UInt = #line) {
         let button = newSession(in: app, after: phase)
@@ -47,7 +47,9 @@ final class PromptShareTests: XCTestCase {
             XCTAssertFalse(app.buttons["Review shared item"].exists, noReview, file: file, line: line)
         }
         XCTAssertEqual(app.state, .runningForeground, file: file, line: line)
-        tapSheetTarget(button, in: app, "New session", briefPress: true, file: file, line: line)
+        guard pressConfirmedButton(button, in: app, "New session", duration: 0.25, current: {
+            !app.textViews["vapor.compose.prompt"].exists
+        }, file: file, line: line) else { return }
     }
 
     private func compose() -> (XCUIApplication, String) {
@@ -563,7 +565,12 @@ final class PromptShareTests: XCTestCase {
         app.terminate()
         app.launch()
         openComposer(in: app, after: "add-link")
-        XCTAssertTrue(prompt.waitForExistence(timeout: 8))
+        guard prompt.waitForExistence(timeout: 8) else {
+            let failure = "New session did not reopen the prompt after adding the shared link."
+            diagnoseShare(failure, in: app)
+            if app.state == .runningForeground { capture("failed-share-add-link-editor") }
+            return XCTFail(failure)
+        }
         XCTAssertEqual(prompt.value as? String, combined)
         XCTAssertFalse(add.exists)
         XCTAssertTrue(disclosure.exists)

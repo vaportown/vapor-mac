@@ -1387,9 +1387,14 @@ class CIScopeTests(unittest.TestCase):
         script = runpy.run_path(str(ROOT / "scripts/check-cumulus.py"))
         cases = json.loads(script["CASES"].read_bytes())
         # Run image replacements separately to leave room for new journeys in
-        # the shared JSON scan. The wording edit must reopen the review only.
-        self.assertEqual(len(cases), 68)
-        self.assertEqual(sum(edit["pointer"].endswith("/image") for edit in cases.values()), 67)
+        # the shared JSON scan. Wording edits must reopen the review only.
+        images = {name for name, edit in cases.items() if edit["pointer"].endswith("/image")}
+        self.assertEqual(len(images), 69)
+        self.assertTrue({"replay.scene-summary-gap", "replay.session-summary-cutoff"} <= images)
+        self.assertEqual(cases.keys() - images, {
+            "replay.ios-large-prompt", "replay.ios-summary-gap",
+            "replay.session-summary-cutoff-expect", "replay.scene-summary-gap-action",
+        })
         for edit in cases.values():
             self.assertEqual(edit["expect"], ["journeys.replay"])
             self.assertEqual(edit["expectBroken"], edit["expect"] if edit["pointer"].endswith("/image") else [])
@@ -1547,8 +1552,10 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(entry.count("newSession(in: app, after: phase)"), 1)
         self.assertIn('app.buttons["Review shared item"].exists', entry)
         self.assertIn("app.state, .runningForeground", entry)
-        self.assertEqual(entry.count("tapSheetTarget(button,"), 1)
-        self.assertIn('tapSheetTarget(button, in: app, "New session", briefPress: true', entry)
+        self.assertEqual(entry.count("pressConfirmedButton("), 1)
+        press = entry.split('pressConfirmedButton(button, in: app, "New session", duration: 0.25, current: {', 1)[1]
+        self.assertIn('!app.textViews["vapor.compose.prompt"].exists', press.split("}", 1)[0])
+        self.assertNotRegex(entry, r"tapSheetTarget\(|\.coordinate\(|\.press\(")
         replay = source.split("func testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce()", 1)[1]
         before = replay.split("prompt.tap()", 1)[0]
         self.assertIn("guard prompt.waitForExistence(timeout: 10)", before)
@@ -1559,6 +1566,20 @@ class CIScopeTests(unittest.TestCase):
         for phase in ("first-launch", "save-link", "add-link", "cancel-note"):
             self.assertIn('openComposer(in: app, after: "' + phase + '"', source)
         self.assertIn('_ = newSession(in: app, after: "add-note")', source)
+
+    def test_return_after_adding_the_link_checks_the_same_prompt_before_capturing(self):
+        source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
+        case = source.split("func testSystemShareAppendsOnlyAfterReviewAndSurvivesRelaunchOnce()", 1)[1].split("\n    }", 1)[0]
+        restored = case.split('openComposer(in: app, after: "add-link"', 1)[1]
+        position = 0
+        for step in ("guard prompt.waitForExistence(timeout: 8) else {", "diagnoseShare(failure, in: app)",
+                     "app.state == .runningForeground", 'capture("failed-share-add-link-editor")', "return XCTFail(failure)",
+                     "XCTAssertEqual(prompt.value as? String, combined)", "XCTAssertFalse(add.exists)",
+                     "XCTAssertTrue(disclosure.exists)", "XCTAssertEqual(reviewHeight, disclosure.frame.height",
+                     'capture("ios-share-restored")'):
+            position = restored.index(step, position) + len(step)
+        self.assertEqual(restored.count("waitForExistence("), 1)
+        self.assertNotRegex(restored, r"\.(?:tap|press|launch)\(|\b(?:while|repeat|openComposer|pressConfirmedButton)\b")
 
     def test_share_cold_source_and_acknowledged_save_are_read_only(self):
         source = (ROOT / "ios/UITests/PromptShareTests.swift").read_text()
@@ -2475,7 +2496,8 @@ class CIScopeTests(unittest.TestCase):
         card = source.split("struct IOSChapterHistoryCard: View", 1)[1]
         self.assertIn(r'page.pending ? "Turn \(current.last)" : "Latest turn \(current.last)"', card)
         self.assertIn(r'page.pending ? "\(title) and turn \(item.last)" : "\(title) and latest turn \(item.last)"', card)
-        self.assertIn('Text("No newer summary yet.")', card)
+        self.assertIn(r'page.firstMissingTurn.map { "No summary yet for turn \($0)." }', card)
+        self.assertIn('?? "No newer summary yet."', card)
         self.assertIn("SummaryShimmer(active: true, repeats: false)", card)
         self.assertNotIn("Summarizing", card)
         shimmer = (ROOT / "Sources/VaporUI/SummaryShimmer.swift").read_text()
@@ -2487,13 +2509,23 @@ class CIScopeTests(unittest.TestCase):
         body = text.split("func testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect()", 1)[1].split("\n    }", 1)[0]
         position = 0
         for check in ('latest.label, "Latest turn 4 summary"', "reveal(pending)",
-                      'pending.label, "No newer summary yet."', 'latest.label, "Turn 4 summary"',
+                      'pending.label, "No summary yet for turn 5."', 'latest.label, "Turn 4 summary"',
                       "XCTAssertTrue(signature.exists)", "XCTAssertLessThan(latest.frame.midY, pending.frame.midY)",
                       'capture("ios-history-pending")',
                       "XCTAssertFalse(pending.exists)", 'latest.label, "Latest turn 5 summary"',
                       'capture("ios-history-rollover")', "XCTAssertFalse(latest.exists)",
                       'capture("ios-history-reconnect")'):
             position = body.index(check, position) + len(check)
+
+    def test_changing_expansion_still_applies_live_summary_and_offer_withdrawals(self):
+        source = (ROOT / "Sources/VaporIOS/IOSChapterHistory.swift").read_text()
+        response = source.split("let data = try await link.update(expand: first)", 1)[1].split("let idle =", 1)[0]
+        self.assertNotIn("continue", response)
+        read = response.index("SharedChapterHistory.read(data, requested: first, displaying: expand)")
+        self.assertLess(response.index("guard live()"), read)
+        for update in ("reading.update(next.reading)", "files.update(next.preview, folder: next.folder)",
+                       "page = next", "if input?.match != next.input", "reading.discardEdit()", "input = nil"):
+            self.assertLess(read, response.index(update))
 
     def test_reconnected_history_advances_once_before_checking_idle(self):
         text = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()

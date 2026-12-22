@@ -536,6 +536,16 @@ final class VaporSceneWindowPass: NSObject {
                   current.id == fixture.selected, current.composer?.epoch == live.target.epoch else {
                 throw Failure.editor
             }
+            // A retained field can still be covered or have its previous
+            // frame. Check the actual pointer route before setting focus.
+            guard let rect = panel.slots["composer.editor"]?.node.rect,
+                  let root = window.contentView else { throw Failure.editor }
+            let box = VaporScene.ReplyLayout.textBox(rect)
+            let point = NSPoint(x: box.midX, y: box.midY)
+            guard panel.visibleRect.contains(point), panel.scene?.hit(point) == live.target,
+                  root.hitTest(panel.convert(point, to: root.superview)) === live.textView else {
+                throw Failure.editor
+            }
             driver.bindings.observeOfferRead = nil
             readerReady = (current.epoch, live.target.epoch, now)
             reader = panel

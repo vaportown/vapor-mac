@@ -203,7 +203,66 @@ extension SnapshotRenderer {
             }
             let selection = (draft as NSString).range(of: "heron")
             field.setSelectedRange(selection)
-            try fixture.reply(0, pending: true)
+
+            // spec[verify session.timeline.chapter-reader]
+            // A long original can push the verified chapter outside the clip.
+            // Press the mounted controls while the two-line reply has focus.
+            let report = (1...40).map { "Plate \($0). The sky reaches the bleed." }.joined(separator: "\n")
+            @MainActor func visible(_ id: String) -> Bool {
+                guard let slot = first.slots[id], slot.clip.superlayer != nil, !slot.clip.isHidden,
+                      !first.isHiddenOrHasHiddenAncestor, !slot.node.rect.isEmpty,
+                      slot.node.visibleRect == slot.node.rect else { return false }
+                let painted = slot.clip.frame.intersection(first.visibleRect)
+                return painted.contains(slot.node.rect.insetBy(dx: 0.5, dy: 0.5))
+            }
+            @MainActor func editing() -> Bool {
+                first.editor?.textView === field && window.firstResponder === field &&
+                    field.string == draft && field.selectedRange() == selection &&
+                    first.slots["composer.editor"]?.node.text == draft && visible("composer.editor") &&
+                    first.slots["composer.send"]?.node.enabled == false && fixture.submissions.isEmpty
+            }
+            @MainActor func atLatest() -> Bool {
+                guard let tail = first.slots["pending.response"], tail.node.text == report,
+                      tail.lines.values.contains(where: { line in
+                          guard line.superlayer != nil, !line.isHidden,
+                                let text = line.string as? NSAttributedString else { return false }
+                          return text.string.contains("Plate 40.")
+                      }) else { return false }
+                let shown = tail.clip.frame.intersection(first.visibleRect)
+                return !shown.isEmpty && shown.minY > tail.node.rect.minY &&
+                    abs(shown.maxY - tail.node.rect.maxY) < 0.5 && first.slots["chapter"] == nil &&
+                    first.slots["reader.toLatest"] == nil && visible("reader.toSummary") && visible("reader.inspect")
+            }
+            try fixture.reply(0, pending: report)
+            try wait("the last plate below the completed chapter") { _ in atLatest() }
+            guard editing(), first.slots["reader.toSummary"]?.element?.accessibilityPerformPress() == true else {
+                throw failure("The long preview hid the way back to the summary or interrupted editing.")
+            }
+            try wait("the verified chapter above the long original") { _ in
+                visible("reader.toLatest") && visible("chapter.title") && visible("chapter") && visible("response")
+            }
+            guard editing(), first.slots["chapter.title"]?.node.text == title.text,
+                  first.slots["chapter"]?.node.text == "We checked the page order and the bird index against the print layout.",
+                  first.slots["response"]?.node.text == answer.text, first.slots["reader.toSummary"] == nil,
+                  first.slots["reader.toLatest"]?.element?.accessibilityPerformPress() == true else {
+                throw failure("The jump missed the verified summary, lost the draft or hid Latest.")
+            }
+            try wait("the same last plate after returning to Latest") { _ in atLatest() }
+            guard editing(), let earlier = first.slots["reader.toSummary"]?.element else {
+                throw failure("Returning to Latest disturbed the selected reply.")
+            }
+            let before = fixture.emptyReads
+            fixture.withholdSummary()
+            try wait("the original result after withdrawal") { _ in
+                fixture.emptyReads > before && first.slots["speaker"]?.node.text.contains("Last result") == true
+            }
+            guard editing(), first.slots["chapter"] == nil, first.slots["pending.response"] == nil,
+                  first.slots["reader.toSummary"] == nil, first.slots["reader.toLatest"] == nil,
+                  !earlier.accessibilityPerformPress() else {
+                throw failure("A withdrawn chapter kept a live jump or disturbed the reply.")
+            }
+
+            try fixture.reply(0, pending: "The new **cover** clears the trim.")
             try wait("turn four originals beside the completed chapter") { _ in
                 first.slots["pending.response"]?.node.text == "The new cover clears the trim."
             }
@@ -215,11 +274,13 @@ extension SnapshotRenderer {
                   preview.passage?.runs.contains(where: { $0.strong }) == true,
                   question.rect.minX > preview.rect.minX, question.rect.maxY < status.rect.minY,
                   status.rect.maxY < preview.rect.minY, first.slots["reader.summaries"] == nil,
+                  first.slots["summary.gap"] == nil,
                   first.editor?.textView === field, field.string == draft, field.selectedRange() == selection,
                   window.firstResponder === field, fixture.submissions.isEmpty else {
                 throw failure("A pending turn hid the completed result or disturbed the draft.")
             }
             try capture("scene-pending")
+
             // spec[verify session.timeline.chapter-reader] spec[verify summary.final.fallback]
             // Turn 4 has a permitted final reply, but the digest still ends at 3.
             let excerpt = "The new cover clears the trim."
@@ -233,6 +294,7 @@ extension SnapshotRenderer {
                   let result = first.slots["turn.summary"]?.node,
                   let source = first.slots["speaker"]?.node, source.text.contains("Reply preview"),
                   let newerReply = first.slots["response"]?.node,
+                  first.slots["summary.gap"]?.node.text == "No summary yet for turn 4.",
                   liveChapter.rect.maxY < label.rect.minY, label.rect.maxY < result.rect.minY,
                   result.rect.maxY < source.rect.minY, source.rect.maxY < newerReply.rect.minY,
                   first.slots.values.filter({ $0.node.text == answer.text }).count == 1,
@@ -244,11 +306,26 @@ extension SnapshotRenderer {
                 throw failure("The newer reply displaced a summary or the selected draft.")
             }
             try capture("scene-newer-reply")
+            // An indexed turn can outlive both its original and its excerpt.
+            try fixture.reply(0, gap: true)
+            try wait("the completed turn without a newer excerpt") { _ in
+                first.slots["response"]?.node.text == answer.text && first.slots["turn.summary"] == nil
+            }
+            guard let gap = first.slots["summary.gap"]?.node,
+                  gap.text == "No summary yet for turn 4.", gap.label == gap.text,
+                  let previous = first.slots["response"]?.node, previous.rect.maxY < gap.rect.minY,
+                  first.slots["reader.summaries"] != nil, first.slots["turn.label"] == nil,
+                  first.slots.values.allSatisfy({ $0.node.text != excerpt }),
+                  first.editor?.textView === field, field.string == draft, field.selectedRange() == selection,
+                  window.firstResponder === field, fixture.submissions.isEmpty else {
+                throw failure("The reader lost the summary gap or retained a withdrawn reply.")
+            }
+            try capture("scene-summary-gap")
             try fixture.reply(1)
             let revised = try reader()
             guard revised === first, revised.editor?.textView === field, field.string == draft,
                   revised.slots["turn.summary"] == nil, revised.slots["turn.label"] == nil,
-                  revised.slots["reader.summaries"] == nil,
+                  revised.slots["reader.summaries"] == nil, revised.slots["summary.gap"] == nil,
                   revised.slots.keys.allSatisfy({ !$0.hasPrefix("pending.") }),
                   field.selectedRange() == selection, fixture.reads == reads,
                   let correction = revised.slots["composer.note"]?.node.rect,

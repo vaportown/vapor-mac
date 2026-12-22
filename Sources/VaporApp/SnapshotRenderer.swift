@@ -534,6 +534,7 @@ enum SnapshotRenderer {
             _ = try element(in: host, id: "vapor.settings.summaries.fuel")
             _ = try element(in: host, text: "Turn off summaries", enabled: true)
         }
+        let backups = try renderSummaryBackups(in: folder)
         let session = folder.appendingPathComponent("session-summary-setup.png")
         var reads = 0
         let setup = SessionSummarySetup(provider: .codex, supported: true,
@@ -554,8 +555,47 @@ enum SnapshotRenderer {
             try rejectChapterText(["Summaries recommended", "Last summary on this Mac"], in: host)
             guard reads == 1 else { throw CocoaError(.userCancelled) }
         }
-        return [before.path, after.path, staged.path, allowance.path, session.path]
-            + (try renderSummaryBackups(in: folder))
+        let cutoff = folder.appendingPathComponent("session-summary-cutoff.png")
+        try renderSessionSummaryCutoff(to: cutoff)
+        return [before.path, after.path, staged.path, allowance.path] + backups + [session.path, cutoff.path]
+    }
+
+    // spec[verify summary.turn.automatic] spec[verify summary.reader.recovery]
+    static func renderSessionSummaryCutoff(to url: URL) throws {
+        let status = ["history", "auto-summaries", "status"]
+        let models = ["history", "auto-summaries", "models"]
+        var calls: [[String]] = []
+        let form = AutomaticSummaryForm(sessionProvider: .codex, sessionContext: .gap(4, reply: 5),
+                                        host: "studio", catalog: true) { arguments in
+            calls.append(arguments)
+            if arguments == models {
+                return Data(#"{"host_id":"studio","availability":"ready","models":[{"model":"claude-sonnet-4-6","efforts":["low"]}]}"#.utf8)
+            }
+            guard arguments == status else { throw CocoaError(.userCancelled) }
+            return Data(#"""
+            {"host_id":"studio","revision":3,"enabled":true,"source":"all","daily_microfuel":20000000,
+             "per_turn_microfuel":2000000,"used_microfuel":0,"reserved_microfuel":0,"since":1799222427,
+             "model":"sonnet","effort":"low","last_issue":"","last_generated_at_secs":0}
+            """#.utf8)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(VaporTheme.panelBg)
+        .transaction { $0.disablesAnimations = true }
+        .environment(\.accessibilityEnabled, true)
+        try renderPNG(view: form, to: url, size: CGSize(width: 320, height: 520)) { host in
+            let start = Date(timeIntervalSince1970: 1_799_222_427).formatted(date: .abbreviated, time: .standard)
+            _ = try element(in: host, id: "vapor.summaries.session.context",
+                            text: "Turn 4 has no summary. Chat previews the reply to turn 5.")
+            _ = try element(in: host, text: "Settings on this Mac")
+            _ = try element(in: host, text: "The first turn must start after \(start).")
+            _ = try element(in: host, id: "vapor.summaries.session.cutoff",
+                            text: "If the first turn started at that second or earlier, later replies won’t get summaries. Start a new conversation to use these settings.")
+            _ = try element(in: host, id: "vapor.settings.summaries.fuel")
+            _ = try element(in: host, text: "Refresh", enabled: true)
+            try rejectChapterText(["Wait one second", "Checking available models", "Change limits"], in: host)
+        }
+        guard calls == [status, models] else { throw failure("Expected only a policy and model check.") }
     }
 
     // spec[verify helper.vendor-setting] spec[verify helper.no-step-up]

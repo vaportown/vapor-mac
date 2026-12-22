@@ -109,12 +109,15 @@ extension SnapshotRenderer {
             store.summaries.update(store: store, force: true)
         }
 
-        func reply(_ turn: Int, withProof: Bool = false, pending: Bool = false, excerpt: String? = nil) throws {
-            guard (0...1_000).contains(turn), excerpt == nil || (includeReplyExcerpts && !pending)
+        func reply(_ turn: Int, withProof: Bool = false, pending: String? = nil,
+                   excerpt: String? = nil, gap: Bool = false) throws {
+            guard (0...1_000).contains(turn), !gap || (pending == nil && excerpt == nil),
+                  excerpt == nil || (includeReplyExcerpts && pending == nil)
             else { throw URLError(.badServerResponse) }
             host.withholding = false
             host.fallback = false
             host.pending = pending
+            host.gap = gap
             host.excerpt = excerpt
             host.turn = turn
             host.withProof = withProof
@@ -236,7 +239,8 @@ private final class PressHost {
     var withProof = false
     var withholding = false
     var fallback = false
-    var pending = false
+    var pending: String?
+    var gap = false
     var excerpt: String?
     var emptyReads = 0
     var reads = 0
@@ -282,13 +286,15 @@ private final class PressHost {
                                   "summary": "The first turn has no generated summary."]
                 row["latest_turn"] = ["turn": 1, "exchange_id": "proof-1",
                                       "summary": "Excerpt · The cover needs another 2 mm of bleed."]
-            } else if pending {
+            } else if let pending {
                 row["pending_from"] = number + 1
                 row["pending_turn"] = [
                     "turn": number + 1, "exchange_id": "proof-\(number + 1)",
                     "request": "Can you extend the sky?",
-                    "response": "The new **cover** clears the trim."
+                    "response": pending
                 ] as [String: Any]
+            } else if gap {
+                row["pending_from"] = number + 1
             } else if let excerpt, request.replyIDs.contains(subject.taskID) {
                 row["pending_from"] = number + 1
                 row["reply_excerpt"] = [

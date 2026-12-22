@@ -169,6 +169,49 @@ final class SessionEngineTests: XCTestCase {
         XCTAssertEqual(same.nodes.filter { $0.text == message.latest }.map(\.id), ["response"])
     }
 
+    // spec[verify session.timeline.live-history] spec[verify summary.final.fallback]
+    func testSummaryGapNamesOnlyTheFirstMissingTurnAndLeavesTheReplyInPlace() throws {
+        for width: CGFloat in [196, 320, 560] {
+            let engine = Scene.Engine()
+            engine.resize(.init(width: width, height: 670), surface: .reader)
+            var message = conversation
+            message.hasWindowHeader = true
+            message.speaker = "Codex"
+            message.sourceLabel = "Summary"
+            message.canCheckSummaries = true
+            engine.show(message)
+            let complete = try draw(engine)
+            XCTAssertFalse(complete.nodes.contains { $0.id == "summary.gap" })
+            let editor = try XCTUnwrap(complete.nodes.first { $0.id == "composer.editor" })
+            message.summaryGap = 4
+            engine.show(message)
+            let behind = try draw(engine)
+            let answer = try XCTUnwrap(behind.nodes.first { $0.id == "response" })
+            let gap = try XCTUnwrap(behind.nodes.first { $0.id == "summary.gap" })
+            let more = try XCTUnwrap(behind.nodes.first { $0.id == "reader.inspect" })
+            XCTAssertEqual(gap.identifier, "vapor.reader.summary.gap")
+            XCTAssertEqual(gap.label, "No summary yet for turn 4.")
+            XCTAssertEqual(gap.label, gap.text)
+            XCTAssertEqual(gap.role, .text)
+            XCTAssertNil(gap.target)
+            XCTAssertLessThan(answer.rect.maxY, gap.rect.minY)
+            XCTAssertLessThan(gap.rect.maxY, more.rect.minY)
+            XCTAssertEqual(answer.text, message.latest)
+            XCTAssertEqual(behind.nodes.first { $0.id == "composer.editor" }, editor)
+            message.preview = .init(turn: 4, request: nil, response: nil)
+            engine.show(message)
+            let live = try draw(engine)
+            XCTAssertFalse(live.nodes.contains { $0.id == "summary.gap" })
+            XCTAssertEqual(live.nodes.first { $0.id == "pending.status" }?.text, "Summarizing turn 4")
+            message.preview = nil
+            message.summaryGap = nil
+            engine.show(message)
+            let updated = try draw(engine)
+            XCTAssertFalse(updated.nodes.contains { $0.id == "summary.gap" || $0.id == "pending.status" })
+            XCTAssertEqual(updated.nodes.first { $0.id == "composer.editor" }, editor)
+        }
+    }
+
     func testCheckSummariesIsReachableBesideHistoryUntilAResultArrives() throws {
         for width: CGFloat in [196, 320, 560] {
             let engine = Scene.Engine()
@@ -360,6 +403,172 @@ final class SessionEngineTests: XCTestCase {
             XCTAssertFalse(withdrawn.nodes.contains { ["prompt", "bubble", "chapter.title"].contains($0.id) })
             XCTAssertTrue(withdrawn.nodes.contains { $0.id == "response" && $0.text == reader.latest })
         }
+    }
+
+    // spec[verify session.timeline.chapter-reader] spec[verify session.timeline.live-history]
+    func testReturnToTheSummaryAboveALongReplyWithoutChangingTheDraft() throws {
+        for width: CGFloat in [196, 320, 560] {
+            let engine = Scene.Engine()
+            engine.resize(.init(width: width, height: 500), surface: .reader)
+            var message = conversation
+            message.hasWindowHeader = true
+            message.speaker = "Codex"
+            message.canCheckSummaries = true
+            message.chapterText = .init(revision: 15, text: message.chapter, runs: [])
+            message.sourceLabel = "Reply preview"
+            message.responseText = .init(revision: 16, text: message.latest, runs: [])
+            var layouts = 0
+            func render() throws -> Scene.Frame {
+                try XCTUnwrap(engine.draw(card: card, measure: { text, _, _ in
+                    layouts += 1
+                    return text == message.latest ? 1050 : 20
+                }))
+            }
+
+            engine.show(message)
+            let end = try render()
+            let editor = try target("composer.editor", end)
+            let range = NSRange(location: 2, length: 1)
+            XCTAssertNil(engine.input(.draft(editor, "Café", range)))
+            let start = try render()
+            let measured = layouts
+            XCTAssertFalse(start.nodes.contains { $0.id == "chapter" })
+            let link = try XCTUnwrap(start.nodes.first { $0.id == "reader.toSummary" })
+            XCTAssertEqual(link.label, "Go to summary")
+            XCTAssertEqual(link.visibleRect, link.rect)
+            let up = try XCTUnwrap(link.target)
+            XCTAssertEqual(start.hit(.init(x: link.rect.midX, y: link.rect.midY)), up)
+            for id in ["reader.inspect", "reader.summaries", "composer.editor"] {
+                let other = try XCTUnwrap(start.nodes.first { $0.id == id })
+                XCTAssertFalse(link.visibleRect.intersects(other.visibleRect))
+            }
+            XCTAssertNil(engine.input(.activate(up)))
+            let earlier = try render()
+            let summary = try XCTUnwrap(earlier.nodes.first { $0.id == "chapter" })
+            XCTAssertEqual(summary.visibleRect, summary.rect)
+            XCTAssertEqual(earlier.focus, editor.id)
+            XCTAssertEqual(earlier.selection, range)
+            XCTAssertEqual(try target("composer.editor", earlier), editor)
+            let down = try target("reader.toLatest", earlier)
+            XCTAssertNil(engine.input(.activate(down)))
+            let latest = try render()
+            XCTAssertEqual(latest.nodes, start.nodes)
+            XCTAssertEqual(latest.selection, range)
+            XCTAssertEqual(engine.reader?.composer?.draft, "Café")
+            XCTAssertEqual(layouts, measured)
+
+            XCTAssertNil(engine.input(.focus(up)))
+            XCTAssertNil(engine.input(.key(.enter)))
+            XCTAssertEqual(try render().focus, down.id)
+            XCTAssertNil(engine.input(.key(.enter)))
+            XCTAssertEqual(try render().focus, up.id)
+            XCTAssertEqual(layouts, measured)
+
+            // A queued press cannot navigate to a new chapter with the same name.
+            message.chapterText = .init(revision: 30, text: message.chapter, runs: [])
+            engine.show(message)
+            XCTAssertNil(engine.input(.activate(up)))
+            let replacement = try render()
+            XCTAssertFalse(replacement.nodes.contains { $0.id == "chapter" })
+            XCTAssertNotEqual(try target("reader.toSummary", replacement), up)
+            message.chapterText = nil
+            message.chapter = ""
+            engine.show(message)
+            let withdrawn = try render()
+            XCTAssertFalse(withdrawn.nodes.contains { $0.id == "reader.toSummary" || $0.id == "reader.toLatest" })
+            XCTAssertTrue(withdrawn.nodes.contains { $0.id == "reader.inspect" })
+            XCTAssertEqual(withdrawn.selection, range)
+        }
+    }
+
+    func testOnlyAGeneratedResultCanOfferTheJumpAndWithdrawingItCancelsAQueuedJump() throws {
+        let engine = Scene.Engine()
+        engine.resize(.init(width: 320, height: 500), surface: .reader)
+        var message = conversation
+        message.hasWindowHeader = true
+        message.chapter = ""
+        message.speaker = "Codex"
+        message.responseText = .init(revision: 17, text: message.latest, runs: [])
+        func render() throws -> Scene.Frame {
+            engine.show(message)
+            return try XCTUnwrap(engine.draw(card: card, measure: { _, style, _ in style == .body ? 1000 : 20 }))
+        }
+        let original = try render()
+        XCTAssertFalse(original.nodes.contains { $0.id == "reader.toSummary" })
+        message.responseIsSummary = true
+        message.sourceLabel = "Summary"
+        let end = try render()
+        let up = try target("reader.toSummary", end)
+        XCTAssertNil(engine.input(.activate(up)))
+        message.responseText = .init(revision: 18, text: message.latest, runs: [])
+        let replaced = try render()
+        XCTAssertFalse(replaced.nodes.contains { $0.id == "reader.toLatest" })
+        XCTAssertEqual(try target("reader.toSummary", replaced).edit, 18)
+        XCTAssertNil(engine.input(.activate(try target("reader.toSummary", replaced))))
+        let top = try render()
+        let reply = try XCTUnwrap(top.nodes.first { $0.id == "response" })
+        XCTAssertEqual(reply.visibleRect.minY, reply.rect.minY)
+        XCTAssertTrue(top.nodes.contains { $0.id == "speaker" && $0.text == "Codex  ·  Summary" })
+        XCTAssertNil(engine.input(.scroll(.init(x: 110, y: 120), 5000)))
+        let scrolled = try render()
+        XCTAssertEqual(scrolled.nodes, replaced.nodes)
+        XCTAssertNil(engine.input(.scroll(.init(x: 110, y: 120), -5000)))
+        XCTAssertFalse(try render().nodes.contains { $0.id == "reader.toLatest" })
+    }
+
+    func testJumpShowsSummaryTextUnderAWrappedTitleInAShortWindow() throws {
+        let engine = Scene.Engine()
+        engine.resize(.init(width: 196, height: 224), surface: .reader)
+        var message = conversation
+        message.hasWindowHeader = true
+        message.speaker = "Codex"
+        message.chapterTitle = String(repeating: "Print proof ", count: 8)
+        message.chapterText = .init(revision: 6, text: message.chapter, runs: [])
+        engine.show(message)
+        func render() throws -> Scene.Frame {
+            try XCTUnwrap(engine.draw(card: card, measure: { _, style, _ in
+                switch style {
+                case .title: 85
+                case .body: 600
+                case .context: 100
+                default: 20
+                }
+            }))
+        }
+        XCTAssertNil(engine.input(.activate(try target("reader.toSummary", render()))))
+        let jump = try render()
+        let summary = try XCTUnwrap(jump.nodes.first { $0.id == "chapter" })
+        XCTAssertEqual(summary.visibleRect.minY, summary.rect.minY)
+        XCTAssertGreaterThanOrEqual(summary.visibleRect.height, 20)
+        XCTAssertTrue(jump.nodes.contains { $0.id == "reader.toLatest" })
+        XCTAssertNil(engine.input(.scroll(.init(x: 98, y: 57), -95)))
+        let above = try render()
+        XCTAssertEqual(above.nodes.first { $0.id == "chapter.title" }?.text, message.chapterTitle)
+    }
+
+    func testShortRepliesAndOriginalsDoNotOfferExtraNavigation() throws {
+        let engine = Scene.Engine()
+        engine.resize(wide, surface: .reader)
+        var message = conversation
+        message.hasWindowHeader = true
+        let result = Scene.Passage(revision: 20, text: "The cover is ready.", runs: [])
+        message.completed = .init(number: 3, generated: true, passage: result)
+        engine.show(message)
+        XCTAssertFalse(try draw(engine).nodes.contains { $0.id == "reader.toSummary" || $0.id == "reader.toLatest" })
+        engine.appearanceChanged()
+        func longReply() throws -> Scene.Frame {
+            try XCTUnwrap(engine.draw(card: card, measure: { text, _, _ in text == message.latest ? 1800 : 20 }))
+        }
+        let tail = try longReply()
+        let go = try target("reader.toSummary", tail)
+        XCTAssertNil(engine.input(.activate(go)))
+        let chapter = try longReply()
+        XCTAssertEqual(chapter.nodes.first { $0.id == "turn.summary" }?.text, result.text)
+        XCTAssertEqual(chapter.nodes.first { $0.id == "turn.label" }?.text, "Turn 3  ·  Summary")
+        message.completed = .init(number: 3, generated: false, passage: result)
+        engine.show(message)
+        XCTAssertNil(engine.input(.scroll(.init(x: 100, y: 140), 5000)))
+        XCTAssertFalse(try longReply().nodes.contains { $0.id == "reader.toSummary" || $0.id == "reader.toLatest" })
     }
 
     func testReaderScrollIsClippedIndependentAndAnchoredWhenANewResultArrives() throws {

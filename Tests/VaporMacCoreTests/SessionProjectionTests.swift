@@ -155,6 +155,36 @@ final class SessionProjectionTests: XCTestCase {
         XCTAssertTrue(state.visibleSessionGroups(query: "").working.isEmpty)
     }
 
+    // spec[verify ui.chip.project-label]
+    func testProjectLabelsKeepTheSessionRevisionOnlyForTheWholeList() {
+        var east = row("East")
+        east.hostId = "café"
+        var west = row("West")
+        west.hostId = "cafe\u{301}"
+        var state = PoolState(tasks: [east, west])
+        var marks = SessionMarks()
+        func input(_ archived: Bool = false) -> (rows: [TaskRecord], revision: SessionListRevision?) {
+            VaporAppCoreBridge.projectLabelInput(state, marks: .init(marks), archived: archived)
+        }
+        let original = input()
+        XCTAssertEqual(original.rows, state.tasks)
+        XCTAssertEqual(original.revision, state.sessionListRevision)
+        for task in [east, west] {
+            state.selectedHostId = task.hostId
+            XCTAssertEqual(input().rows, [task])
+            XCTAssertNil(input().revision)
+        }
+        state.selectedHostId = nil
+        marks.update(east, nowMs: 1) { $0.archivedAtMs = 1 }
+        XCTAssertEqual(input().rows, [west])
+        XCTAssertEqual(input(true).rows, [east])
+        XCTAssertNil(input().revision)
+        XCTAssertNil(input(true).revision)
+        state.tasks = [east]
+        XCTAssertEqual(input(true).revision, state.sessionListRevision)
+        XCTAssertNotEqual(input(true).revision, original.revision)
+    }
+
     func testSDKRejectsRepeatedRowsAndBuckets() {
         for string in [
             #"{"sections":[{"bucket":"working","rows":[{"task":{"id":"one"}},{"task":{"id":"one"}}]}]}"#,
@@ -244,6 +274,22 @@ final class SessionProjectionTests: XCTestCase {
     }
 
     #if canImport(VaporCoreBindings)
+    // spec[verify ui.chip.project-label]
+    func testProjectLabelsRestoreTheFullListAfterAnArchiveFilterAndResize() {
+        let bridge = VaporAppCoreBridge()
+        let east = row("East", id: "east")
+        let state = PoolState(tasks: [east, row("West", id: "west")])
+        var marks = SessionMarks()
+        func projects(_ width: Float) -> [String] {
+            bridge.labels(for: state, marks: .init(marks), archived: false, width: width).keys.sorted()
+        }
+        XCTAssertEqual(projects(800), ["East", "West"])
+        marks.update(east, nowMs: 1) { $0.archivedAtMs = 1 }
+        XCTAssertEqual(projects(800), ["West"])
+        marks.update(east, nowMs: 2) { $0.archivedAtMs = nil }
+        XCTAssertEqual(projects(360), ["East", "West"])
+    }
+
     // spec[verify session.grid.identity] spec[verify ui.app.shared-contracts]
     func testCompactRefreshReleasesThePreviousFullInputAfterZeroWidthLayout() throws {
         let core = try SurfaceCore.open(deviceId: "test", path: nil)

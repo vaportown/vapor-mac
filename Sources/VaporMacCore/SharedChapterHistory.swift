@@ -107,9 +107,15 @@ public struct SharedChapterHistory: Codable, Equatable, Sendable {
         public let summary: String?
         /// The latest turn has a dedicated position below the current chapter.
         public let turns: [String?]?
+
+        public static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.first == rhs.first && lhs.last == rhs.last && SessionIdentity.same(lhs.summary, rhs.summary)
+                && lhs.turns?.count == rhs.turns?.count
+                && (lhs.turns ?? []).elementsEqual(rhs.turns ?? [], by: SessionIdentity.same)
+        }
     }
 
-    public let chapters: [Chapter]
+    public private(set) var chapters: [Chapter]
     public let latest: String?
     public let pending: Bool
     public let input: SharedChapterInput?
@@ -119,6 +125,21 @@ public struct SharedChapterHistory: Codable, Equatable, Sendable {
     public var preview: NearbyFilePreview.Offer?
     /// An explicit folder choice carries no names or local handles.
     public var folder: NearbyFolder.Offer?
+
+    /// The reader keeps a page until it changes. Preserve corrections to exact
+    /// text and link destinations even when Swift considers two spellings equal.
+    public static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.pending == rhs.pending && lhs.input == rhs.input && lhs.reading == rhs.reading
+            && lhs.preview == rhs.preview && lhs.folder == rhs.folder
+            && SessionIdentity.same(lhs.latest, rhs.latest) && lhs.chapters == rhs.chapters
+    }
+
+    /// Only generated histories can be shared. Their gap starts immediately
+    /// after the last completed turn, even when older chapters were omitted.
+    public var firstMissingTurn: Int? {
+        guard pending, let last = chapters.last?.last, last > 0, last < Int(UInt32.max) else { return nil }
+        return last + 1
+    }
 
     private static let limit = 384 * 1024
     private static let chapterLimit = 24
@@ -201,6 +222,18 @@ public struct SharedChapterHistory: Codable, Equatable, Sendable {
                 else { throw CocoaError(.fileReadCorruptFile) }
             }
             previous = chapter.last
+        }
+        return page
+    }
+
+    /// Validate the entire response against the request on the wire. A tap
+    /// during transit can retire the expansion, but never an offer withdrawal.
+    public static func read(_ data: Data, requested: Int?, displaying: Int?) throws -> Self {
+        var page = try read(data, expand: requested)
+        if let requested, requested != displaying,
+           let index = page.chapters.firstIndex(where: { $0.first == requested }) {
+            let row = page.chapters[index]
+            page.chapters[index] = Chapter(first: row.first, last: row.last, summary: row.summary, turns: nil)
         }
         return page
     }

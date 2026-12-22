@@ -1,6 +1,7 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
+import Combine
 import SwiftUI
 import VaporMacCore
 
@@ -31,6 +32,27 @@ struct RegistryListing {
         guard packages?.contains(package) == true else { return false }
         visit = UUID()
         return true
+    }
+}
+
+// spec[impl plugin.region.compose-data]
+// Only a matching local daemon supplies this Mac's cards. Device grants
+// have their own installation and refresh path.
+@MainActor
+enum HostExtensionInstall {
+    private static let installed = PassthroughSubject<DaemonEndpoint, Never>()
+
+    static func changes(for mode: RelayConnectionMode?) -> some Publisher<Void, Never> {
+        let local: DaemonEndpoint?
+        if case let .local(endpoint) = mode { local = endpoint } else { local = nil }
+        return installed.filter { SessionIdentity.same($0.rawString, local?.rawString) }.map { _ in () }
+    }
+
+    static func install(_ candidate: RegistryPreview, client: VaporClient, hostId: String?) async throws {
+        try await client.installApprovedPackage(candidate, hostId: hostId)
+        if case let .local(endpoint) = client.mode, endpoint.isLocalLoopback {
+            installed.send(endpoint)
+        }
     }
 }
 
@@ -171,7 +193,7 @@ public struct SignedRegistryView: View {
         do {
             if onDevice {
                 try VaporAppCoreBridge.deviceRuntime(for: client.mode).installReviewedLocalPackage(candidate)
-            } else { try await client.installApprovedPackage(candidate, hostId: hostId) }
+            } else { try await HostExtensionInstall.install(candidate, client: client, hostId: hostId) }
             status = candidate.id + " " + candidate.version + " installed on " + hostName + "."
         } catch RegistryError.mismatchedPackage {
             status = RegistryError.mismatchedPackage.errorDescription

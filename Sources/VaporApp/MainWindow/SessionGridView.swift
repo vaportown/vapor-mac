@@ -65,8 +65,7 @@ struct SessionGridView: View {
         } else {
             width = min(contentWidth(grid), window - grid - PaneDivider.thickness)
         }
-        let siblings = state.filteredTasks.filter { marks.isArchived($0) == archived }
-        return VaporAppCoreBridge.shared.labels(for: siblings, width: Float(width))
+        return VaporAppCoreBridge.shared.labels(for: state, marks: marks, archived: archived, width: Float(width))
     }
 
     /// Prompts own their controls. Finish their last row with ordinary

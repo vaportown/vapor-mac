@@ -352,6 +352,7 @@ struct AutomaticSummarySettings: View {
     /// A person who chose Check summaries already opened the disclosure.
     /// Check the original conversation again before each host operation.
     var reviewingSession: (@MainActor () -> Bool)?
+    var sessionContext: SessionSummaryContext?
 
     /// Remount on a reconnect, even if the host has the same name. The local
     /// client must see a single online host before or after a settings call.
@@ -392,7 +393,8 @@ struct AutomaticSummarySettings: View {
                 }
                 .id(connection)
             } else if supported {
-                AutomaticSummaryForm(sessionProvider: sessionProvider, host: connection.name, catalog: catalog,
+                AutomaticSummaryForm(sessionProvider: sessionProvider, sessionContext: sessionContext,
+                                     host: connection.name, catalog: catalog,
                                      advance: advance, openLogins: logins) { arguments in
                     try await call(arguments, on: connection)
                 }

@@ -89,6 +89,19 @@ final class IntelligenceSettingsTests: XCTestCase {
         }
     }
 
+    #if DEBUG
+    // spec[verify summary.turn.automatic] spec[verify summary.reader.recovery]
+    func testSessionExplainsTheFirstTurnCutoffWithoutChangingSettings() throws {
+        _ = NSApplication.shared
+        VaporFonts.register()
+        let url = image("session-summary-cutoff", 320)
+        try SnapshotRenderer.renderSessionSummaryCutoff(to: url)
+        let capture = try XCTUnwrap(NSBitmapImageRep(data: Data(contentsOf: url)))
+        XCTAssertEqual(capture.pixelsWide, 640)
+        XCTAssertEqual(capture.pixelsHigh, 1040)
+    }
+    #endif
+
     // spec[verify summary.turn.automatic] spec[verify summary.reader.recovery]
     func testSessionShowsOneHostNoticeWhenTheFirstTurnCannotRun() throws {
         _ = NSApplication.shared
@@ -118,6 +131,7 @@ final class IntelligenceSettingsTests: XCTestCase {
                 try SnapshotRenderer.renderPNG(view: form, to: image("summary-" + issue, width),
                                                size: CGSize(width: width, height: 520)) { host in
                     _ = try SnapshotRenderer.element(in: host, text: "Refresh", enabled: true)
+                    _ = try SnapshotRenderer.element(in: host, id: "vapor.summaries.session.cutoff")
                     if used > 0 {
                         _ = try SnapshotRenderer.element(in: host, id: "vapor.settings.summaries.fuel")
                     } else {
@@ -169,6 +183,7 @@ final class IntelligenceSettingsTests: XCTestCase {
                 XCTAssertEqual(refresh.accessibilityPerformPress?(), true)
                 _ = try SnapshotRenderer.element(in: host, text: first)
                 _ = try SnapshotRenderer.element(in: host, id: "vapor.summaries.edit", enabled: true)
+                try SnapshotRenderer.rejectChapterText(["later replies won’t get summaries"], in: host)
             }
             try SnapshotRenderer.renderPNG(view: form, to: image("summary-first", width), size: size) { host in
                 _ = try SnapshotRenderer.element(in: host, text: first)

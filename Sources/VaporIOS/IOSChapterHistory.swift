@@ -161,9 +161,9 @@ struct IOSChapterHistory: View {
                 let issued = ContinuousClock.now
                 let sent = revision
                 let data = try await link.update(expand: first)
-                guard live() else { throw CancellationError() }
-                if expand != first { continue }
-                let next = try SharedChapterHistory.read(data, expand: first)
+                guard live(), store.chapterAccess === grant else { throw CancellationError() }
+                let next = try SharedChapterHistory.read(data, requested: first, displaying: expand)
+                if let expand, !next.permits(expand) { self.expand = nil }
                 reading.update(next.reading)
                 files.update(next.preview, folder: next.folder)
                 if page != next { page = next }
@@ -228,7 +228,8 @@ struct IOSChapterHistoryCard: View {
                 if page.pending {
                     // The Mac reports a gap without saying whether a helper is running.
                     // spec[impl summary.pending.original]
-                    Text("No newer summary yet.").font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
+                    let notice = page.firstMissingTurn.map { "No summary yet for turn \($0)." } ?? "No newer summary yet."
+                    Text(verbatim: notice).font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
                         .modifier(SummaryShimmer(active: true, repeats: false))
                         .accessibilityIdentifier("ios.history.pending")
                 }

@@ -172,8 +172,15 @@ final class SessionBindingTests: XCTestCase {
             store.summaries.setVisible([task.hostIdentity], in: surface, reading: true)
             defer { store.summaries.setVisible([], in: surface) }
 
-            for fallback in ["Excerpt · Checked the sample.", "Summary unavailable. Open the original reply.",
-                             "Summary unavailable. This turn exceeds the helper fuel limit."] {
+            let outcomes: [(String, SessionSummaryContext)] = [
+                ("Excerpt · Checked the sample.", .excerpt(1)),
+                ("Summary unavailable. Open the original reply.", .status(1, .original)),
+                ("Summary unavailable. Turn failed.", .status(1, .failed)),
+                ("Summary unavailable. Turn interrupted.", .status(1, .interrupted)),
+                ("Summary unavailable. Turn exceeds the size limit.", .status(1, .oversized)),
+                ("Summary unavailable. This turn exceeds the helper fuel limit.", .status(1, .fuel))
+            ]
+            for (fallback, expected) in outcomes {
                 host.fallback = fallback
                 store.summaries.update(store: store, force: true)
                 await store.summaries.refresh?.value
@@ -187,7 +194,11 @@ final class SessionBindingTests: XCTestCase {
                 XCTAssertEqual(reader.latest, fallback)
                 XCTAssertEqual(reader.sourceLabel, "Latest turn 1")
                 XCTAssertTrue(reader.canCheckSummaries)
-                XCTAssertNotNil(SessionSummaryReview.current(store, model))
+                let review = try XCTUnwrap(SessionSummaryReview.current(store, model))
+                XCTAssertEqual(review.context(for: task, store: store), expected)
+                XCTAssertFalse(expected.text.contains(fallback))
+                XCTAssertFalse(expected.text.contains("Summary unavailable"))
+                XCTAssertNil(review.context(for: row(native: "2"), store: store))
                 XCTAssertFalse(SessionSummarySetup.offered(provider: .codex, host: "studio", localHost: "remote", summary: summary))
                 XCTAssertFalse(SessionSummarySetup.offered(provider: .unknown("future"), host: "studio", localHost: "studio", summary: summary))
             }
@@ -223,14 +234,18 @@ final class SessionBindingTests: XCTestCase {
             let waiting = try await refresh(.waiting)
             XCTAssertEqual(waiting.chapter, "Verified the package.")
             XCTAssertEqual(waiting.latest, "Checks passed.")
+            XCTAssertEqual(waiting.summaryGap, 4)
             XCTAssertTrue(waiting.canCheckSummaries)
             let review = try XCTUnwrap(SessionSummaryReview.current(store, model))
+            XCTAssertEqual(review.context(for: task, store: store), .gap(4, reply: nil))
             let reply = try await refresh(.newerReply)
             XCTAssertEqual(reply.epoch, waiting.epoch)
             XCTAssertEqual(reply.latest, "Uploaded the package.")
+            XCTAssertEqual(reply.summaryGap, 4)
             XCTAssertEqual(reply.chapter, waiting.chapter)
             XCTAssertTrue(reply.canCheckSummaries)
             XCTAssertEqual(SessionSummaryReview.current(store, model), review)
+            XCTAssertEqual(review.context(for: task, store: store), .gap(4, reply: 5))
             let summary = try XCTUnwrap(store.summaries.summary(task))
             XCTAssertFalse(SessionSummarySetup.offered(provider: .codex, host: "studio", localHost: "remote", summary: summary))
             XCTAssertFalse(SessionSummarySetup.offered(provider: .unknown("future"), host: "studio", localHost: "studio", summary: summary))
@@ -245,15 +260,56 @@ final class SessionBindingTests: XCTestCase {
             }
             let preview = try XCTUnwrap(bindings.reader())
             XCTAssertEqual(preview.preview?.turn, 4)
+            XCTAssertNil(preview.summaryGap)
             XCTAssertFalse(preview.canCheckSummaries)
+            XCTAssertNil(review.context(for: task, store: store))
             XCTAssertNil(SessionSummaryReview.current(store, model))
             let current = try await refresh(.caughtUp)
             XCTAssertEqual(current.chapter, waiting.chapter)
             XCTAssertEqual(current.latestLabel, "Latest turn 5")
+            XCTAssertNil(current.summaryGap)
             XCTAssertFalse(current.canCheckSummaries)
+            XCTAssertNil(review.context(for: task, store: store))
             XCTAssertNil(SessionSummaryReview.current(store, model))
             XCTAssertTrue(host.calls.isEmpty)
         }
+    }
+
+    // spec[verify summary.reader.recovery] spec[verify summary.final.fallback]
+    func testSummaryContextNeverInterpretsAnOriginalAsAHostDecision() throws {
+        let features = DaemonFeatures(version: nil, features: [
+            "history-session-summaries-v2", "history-reply-excerpt-v1"
+        ], host: "studio")
+        let request = try XCTUnwrap(SessionSummaryRequest(tasks: [row()], features: features, local: true))
+        let trail = try XCTUnwrap(request.tasks.first?.trailID)
+        let status = "Summary unavailable. This turn exceeds the helper fuel limit."
+        var item: [String: Any] = [
+            "task_id": "book", "session_id": "wrapper", "trail_session_id": trail, "source": "indexed_activity",
+            "chapter": ["first_turn": 1, "last_turn": 2, "summary": "Private chapter"],
+            "latest_turn": ["turn": 2, "exchange_id": "e2", "summary": "Recorded activity"]
+        ]
+        func context() throws -> SessionSummaryContext? {
+            let data = try JSONSerialization.data(withJSONObject: ["host_id": "studio", "sessions": [item]])
+            return SessionSummaryContext(try XCTUnwrap(request.read(data).first))
+        }
+        XCTAssertEqual(try context(), .activity(2))
+        item["reply_excerpt"] = ["turn": 2, "exchange_id": "e2", "summary": status]
+        XCTAssertEqual(try context(), .excerpt(2))
+        item["reply_excerpt"] = nil
+        item["source"] = "supplied_digests"
+        item["latest_turn"] = ["turn": 2, "exchange_id": "e2", "summary": "Excerpt · " + status]
+        XCTAssertEqual(try context(), .excerpt(2))
+        item["latest_turn"] = ["turn": 2, "exchange_id": "e2", "summary": status + " Private detail."]
+        XCTAssertNil(try context())
+
+        // A confirmed fuel limit on turn 3 cannot explain a later gap.
+        item["chapter"] = ["first_turn": 1, "last_turn": 3, "summary": "Private chapter"]
+        item["latest_turn"] = ["turn": 3, "exchange_id": "e3", "summary": status]
+        XCTAssertEqual(try context(), .status(3, .fuel))
+        item["pending_from"] = 4
+        XCTAssertEqual(try context(), .gap(4, reply: nil))
+        item["reply_excerpt"] = ["turn": 5, "exchange_id": "e5", "summary": "Uploaded the package."]
+        XCTAssertEqual(try context(), .gap(4, reply: 5))
     }
 
     // spec[verify summary.turn.automatic] spec[verify session.live.revocation]
@@ -283,6 +339,7 @@ final class SessionBindingTests: XCTestCase {
             let action = try open()
             XCTAssertTrue(destinations.isEmpty)
             let review = try XCTUnwrap(SessionSummaryReview.current(store, model))
+            XCTAssertEqual(review.context(for: task, store: store), .unknown)
             driver.receive(.activate(action))
             XCTAssertEqual(destinations, [.summaries(review)])
             driver.detach()
@@ -298,6 +355,7 @@ final class SessionBindingTests: XCTestCase {
             store.state.tasks = [task]
             store.daemonFeatures = nil
             XCTAssertNil(SessionSummaryReview.current(store, model))
+            XCTAssertNil(review.context(for: task, store: store))
             XCTAssertTrue(host.calls.allSatisfy { $0 == "read" })
             XCTAssertNil(host.sent)
         }
@@ -640,7 +698,7 @@ final class SessionBindingTests: XCTestCase {
         if previous != .prohibited { _ = app.setActivationPolicy(.prohibited) }
         defer { if previous != .prohibited { _ = app.setActivationPolicy(previous) } }
         guard app.activationPolicy() == .prohibited else { return XCTFail("Expected a hidden test") }
-        for idle in [false, true] {
+        for (idle, resizeDuringRead) in [(false, false), (true, false), (true, true)] {
             try await withPanel { bindings, store, model, host in
                 // A busy prompt on an idle row can still be waiting for a
                 // follow-up read. Queue must already be usable at that point.
@@ -656,6 +714,7 @@ final class SessionBindingTests: XCTestCase {
                 window.contentView = view
                 let driver = SessionReaderDriver(store: store, model: model, bindings: bindings)
                 defer {
+                    host.duringRead = nil
                     XCTAssertFalse(window.isVisible || window.isKeyWindow)
                     driver.detach()
                     window.close()
@@ -669,11 +728,43 @@ final class SessionBindingTests: XCTestCase {
                 XCTAssertNil(view.editor)
                 XCTAssertTrue(host.calls.isEmpty)
                 XCTAssertTrue(window.makeFirstResponder(view))
+                // Change the window after its loading frame but before the reply.
+                // With the display clock stopped, the old scene is still installed.
+                let size = resizeDuringRead ? CGSize(width: 360, height: 440) : bounds.size
+                if resizeDuringRead {
+                    host.duringRead = {
+                        window.setContentSize(size)
+                        XCTAssertEqual(view.bounds.size, size)
+                        XCTAssertEqual(view.scene?.size, bounds.size)
+                        XCTAssertNil(view.editor)
+                    }
+                }
+                // A queued main-actor job can sit behind the grid resize.
+                // A settled, mounted reader should consume this offer inline.
+                let draw = try XCTUnwrap(view.onFrame)
+                var readTask: Int?
+                var editorTask: Int?
+                bindings.observeOfferRead = { _ in readTask = withUnsafeCurrentTask { $0?.hashValue } }
+                view.onFrame = { [weak view] in
+                    draw()
+                    if view?.editor != nil, editorTask == nil {
+                        editorTask = withUnsafeCurrentTask { $0?.hashValue }
+                        XCTAssertEqual(view?.scene?.size, size)
+                    }
+                }
                 let limit = ContinuousClock.now + .seconds(3)
                 while view.editor == nil && ContinuousClock.now < limit {
                     try await Task.sleep(for: .milliseconds(5))
                 }
                 let editor = try XCTUnwrap(view.editor)
+                XCTAssertNotNil(readTask)
+                XCTAssertNotNil(editorTask)
+                if resizeDuringRead {
+                    XCTAssertNotEqual(editorTask, readTask)
+                } else {
+                    XCTAssertEqual(editorTask, readTask)
+                }
+                try checkEditorHit(view, editor: editor)
                 XCTAssertEqual(editor.target.session, id)
                 XCTAssertEqual(bindings.reader()?.composer?.action, idle ? "Reply" : "Queue")
                 XCTAssertTrue(window.firstResponder === view)
@@ -686,9 +777,42 @@ final class SessionBindingTests: XCTestCase {
                 XCTAssertTrue(view.editor === editor)
                 try checkReadingAfterTab(view: view, window: window, editor: editor, store: store)
                 XCTAssertTrue(bindings.reader()?.composer?.canSubmit == true)
+                try checkEditingThroughResize(view, window: window, editor: editor)
                 XCTAssertEqual(host.calls, ["read"])
                 XCTAssertNil(host.sent)
             }
+        }
+    }
+
+    private func checkEditorHit(_ view: VaporSceneView, editor: VaporSceneEditor) throws {
+        let box = VaporScene.ReplyLayout.textBox(try XCTUnwrap(view.slots["composer.editor"]?.node.rect))
+        let point = CGPoint(x: box.midX, y: box.midY)
+        XCTAssertEqual(view.scene?.hit(point), editor.target)
+        XCTAssertTrue(editor.textView.isEditable)
+        XCTAssertTrue(view.hitTest(view.convert(point, to: view.superview)) === editor.textView)
+    }
+
+    // spec[verify session.live.window] spec[verify session.timeline.composer]
+    private func checkEditingThroughResize(_ view: VaporSceneView, window: NSWindow, editor: VaporSceneEditor) throws {
+        let input = editor.textView
+        XCTAssertTrue(window.makeFirstResponder(input))
+        let draft = String(repeating: "Check each page of the field guide. ", count: 24)
+        input.insertText(draft, replacementRange: NSRange(location: 0, length: input.string.utf16.count))
+        view.flushFrame()
+        XCTAssertEqual(input.string, draft)
+        input.setMarkedText("に", selectedRange: NSRange(location: 1, length: 0),
+                            replacementRange: NSRange(location: NSNotFound, length: 0))
+        let selection = input.selectedRange()
+        for width: CGFloat in [320, 560] {
+            window.setContentSize(CGSize(width: width, height: 400))
+            view.flushFrame()
+            XCTAssertEqual(view.scene?.size.width, width)
+            XCTAssertTrue(window.firstResponder === input && view.editor === editor)
+            XCTAssertTrue(input.hasMarkedText())
+            XCTAssertEqual(input.selectedRange(), selection)
+            XCTAssertEqual(input.string, draft + "に")
+            XCTAssertEqual(view.slots["composer.editor"]?.node.text, draft)
+            try checkEditorHit(view, editor: editor)
         }
     }
 
