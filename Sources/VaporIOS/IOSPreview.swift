@@ -58,9 +58,12 @@ enum IOSPreviewScenario: String, CaseIterable {
     case deviceApproval = "device-approval"
 
     #if targetEnvironment(simulator)
-    static var compactBurst: Bool {
-        current == .compactPrompt && draftTestID != nil
-            && ProcessInfo.processInfo.environment["VAPOR_IOS_COMPACT_BURST"] == "1"
+    static var promptBurst: String? {
+        guard draftTestID != nil else { return nil }
+        let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_COMPACT_BURST"]
+        if current == .compactPrompt, mode == "1" { return "Plan\nNext" }
+        if current == .sessionRowActions, mode == "regular" { return "Review the meeting\nKeep the draft" }
+        return nil
     }
     #endif
 

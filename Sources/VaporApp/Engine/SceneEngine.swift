@@ -175,7 +175,12 @@ extension VaporScene {
             }
             let switched = reader?.id != next?.id || reader?.epoch != next?.epoch
             let editingChanged = switched || reader?.composer?.epoch != next?.composer?.epoch
-            if switched { document = Conversation() }
+            if switched {
+                document = Conversation()
+            } else {
+                // A new grant, revision or text can arrive at the same size.
+                document.readerChanged()
+            }
             // Return may follow a disclosure through loading and retry.
             // A renewed grant can show the same paragraph and turn number.
             if let key = focus, let previous = reader?.disclosure(at: key) {

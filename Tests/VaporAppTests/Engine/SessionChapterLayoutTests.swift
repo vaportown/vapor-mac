@@ -35,6 +35,75 @@ final class SessionChapterLayoutTests: XCTestCase {
         try XCTUnwrap(frame.nodes.first { $0.id == name }, name)
     }
 
+    func testWheelReclipsCaptionsAndCannotReuseWithdrawnTurnsAtTheSameSize() throws {
+        let cached = Scene.Engine(), reference = Scene.Engine()
+        let pair = [cached, reference]
+        let range = NSRange(location: 6, length: 4)
+        let point = CGPoint(x: 85, y: 65)
+        var copy = reader()
+        var height: CGFloat = 344
+        func open(_ revision: UInt64) -> Scene.Earlier {
+            let passage = Scene.Passage(revision: revision, text: "Bird index", runs: [
+                .init(range: NSRange(location: 0, length: 4), address: "https://press.invalid/\(revision)")
+            ])
+            return .init(first: 3, last: 3, revision: revision,
+                         state: .expanded([.init(number: 3, generated: true, passage: passage)]), binding: revision)
+        }
+        func render(_ engine: Scene.Engine) throws -> Scene.Frame {
+            if engine === reference { engine.appearanceChanged() }
+            return try XCTUnwrap(engine.draw(card: { _ in nil }, typeset: { passage, _, _ in
+                if passage.runs.isEmpty { return .init(height: 19) }
+                return .init(height: height, links: [0: [
+                    CGRect(x: 0, y: 8, width: 50, height: 16),
+                    CGRect(x: 4, y: 32, width: 40, height: 16)
+                ]])
+            }, measure: { _, _, _ in 19 }) ?? engine.last)
+        }
+        func compare(_ delta: CGFloat, line: UInt = #line) throws -> Scene.Frame {
+            for engine in pair {
+                engine.show(copy)
+                _ = engine.input(.scroll(point, delta))
+            }
+            let actual = try render(cached), expected = try render(reference)
+            XCTAssertEqual(actual.nodes, expected.nodes, line: line)
+            XCTAssertEqual(actual.focus, expected.focus, line: line)
+            XCTAssertEqual(actual.selection, expected.selection, line: line)
+            return actual
+        }
+
+        copy.earlier = open(101)
+        for engine in pair { engine.resize(.init(width: 320, height: 395), surface: .reader) }
+        _ = try compare(0)
+        let top = try compare(-10_000)
+        let editor = try XCTUnwrap(node("composer.editor", in: top).target)
+        for engine in pair { _ = engine.input(.draft(editor, "Which blue?", range)) }
+        let caption = try XCTUnwrap(top.nodes.first { $0.link != nil })
+        let oldTarget = try XCTUnwrap(caption.target)
+        let clipped = try compare(caption.rect.minY - caption.clip.minY + 8.25)
+        let moved = try XCTUnwrap(clipped.nodes.first { $0.link != nil })
+        let fragment = try XCTUnwrap(moved.link?.fragments.first)
+        XCTAssertEqual(fragment.height, 7.75, accuracy: 0.01)
+        XCTAssertEqual(clipped.hit(.init(x: fragment.midX, y: fragment.midY)), oldTarget)
+        XCTAssertEqual(clipped.selection, range)
+        XCTAssertEqual(clipped.focus, editor.id)
+        let away = try compare(72.5)
+        XCTAssertFalse(away.nodes.contains { $0.link != nil })
+
+        copy.earlier = open(102)
+        let renewed = try compare(-10_000)
+        XCTAssertEqual(renewed.nodes.compactMap { $0.link?.address }, ["https://press.invalid/102"])
+        XCTAssertNil(cached.input(.activate(oldTarget)))
+        height = 428
+        cached.appearanceChanged()
+        let taller = try compare(1.5)
+        XCTAssertEqual(try node("earlier.body.3", in: taller).rect.height, height)
+        copy.earlier = nil
+        for engine in pair { engine.resize(.init(width: 360, height: 412), surface: .reader) }
+        let removed = try compare(36)
+        XCTAssertTrue(removed.nodes.allSatisfy { $0.link == nil && !$0.id.hasPrefix("earlier.") })
+        XCTAssertEqual(removed.selection, range)
+    }
+
     func testExpandKeepsChronologyAndEditorAndFoldingRetiresTheRows() throws {
         for width: CGFloat in [196, 320, 560] {
             let engine = Scene.Engine()

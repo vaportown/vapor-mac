@@ -160,13 +160,13 @@ struct MainWindowView: View {
             .onPreferenceChange(VaporFieldVisible.self) { fieldVisible = $0 }
             .onAppear { model.compactLayout = viewport == .compact }
             .onChange(of: viewport == .compact) { _, compact in model.compactLayout = compact }
+            .onChange(of: model.panelSelection) { _, _ in
+                if !model.showsMissions && model.pane == .sessions { quoteRecovery.discard() }
+            }
         }
         .transformPreference(VaporFieldDrafts.self) { $0.formUnion(quoteRecovery.markers) }
         .modifier(MissionNavigationPrompt(store: store, model: model))
         .onChange(of: model.showsMissions) { _, _ in quoteRecovery.discard() }
-        .onChange(of: model.panelSelection) { _, _ in
-            if !model.showsMissions && model.pane == .sessions { quoteRecovery.discard() }
-        }
         .onChange(of: store.connectionGeneration, initial: true) { _, _ in model.didDisplayConnection(store) }
         .onChange(of: workspaceOnline && fieldQuoteAccess == nil) { _, denied in
             if denied { quoteRecovery.discard() }

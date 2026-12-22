@@ -316,6 +316,7 @@ public struct SessionChapterDisplay: Sendable {
     public let chapter: SessionChapters.Chapter?
     public let latest: SessionChapters.Turn?
     public let preview: SessionChapters.PendingTurn?
+    package let pendingFrom: Int?
 
     // spec[impl session.title.generated+2] spec[impl session.title.regenerated]
     /// Keep the verified generated title with its chapter, independent of
@@ -342,6 +343,9 @@ public struct SessionChapterDisplay: Sendable {
         latest = fallback?.latest
         // Keep the verified chapter while a delayed original catches up.
         let pending = summary?.pendingTurn
+        // A confirmed page carries its own gap. Until then, keep the batch’s
+        // first missing turn even if a later reply already has an excerpt.
+        pendingFrom = self.history == nil && pending == nil ? summary?.pendingFrom : nil
         if let page = self.history, !SessionSummary.samePreview(page.pendingTurn, pending) {
             preview = nil
         } else {

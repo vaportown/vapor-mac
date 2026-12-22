@@ -269,8 +269,13 @@ extension SnapshotRenderer {
             }
 
             try fixture.reply(0, pending: "The new **cover** clears the trim.")
-            try wait("turn four originals beside the completed chapter") { _ in
-                first.slots["pending.response"]?.node.text == "The new cover clears the trim."
+            try wait("the same cover update in the pinned card and conversation") { surfaces in
+                let line = "The new cover clears the trim."
+                guard let grid = surfaces.first(where: { $0.slots[id] != nil }),
+                      let tile = grid.slots["detail." + id]?.node, !tile.visibleRect.isEmpty,
+                      let card = grid.slots[id]?.node else { return false }
+                return tile.text == line && card.label.contains(line) && !card.label.contains("**cover**") &&
+                    first.slots["pending.response"]?.node.text == line
             }
             guard first.slots["chapter.title"]?.node.text == title.text,
                   first.slots["response"]?.node.text == answer.text,

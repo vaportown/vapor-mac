@@ -127,6 +127,44 @@ final class AutomaticSummaryTests: XCTestCase {
         XCTAssertFalse(offered(.codex, "\u{00e9}", "e\u{301}"))
     }
 
+    // spec[verify summary.reader.recovery] spec[verify summary.turn.automatic]
+    func testNewPromptRequiresTheCurrentSourceAllowanceAndModel() async throws {
+        let model = AutomaticSummaries(expectedHost: "studio")
+        await model.read { _ in self.on }
+        XCTAssertFalse(model.canOpenPrompt(try XCTUnwrap(model.policy), for: .claude))
+        await model.read { _ in self.status(2) }
+        await model.readModels { _ in self.models }
+        XCTAssertFalse(model.canOpenPrompt(try XCTUnwrap(model.policy), for: .codex))
+
+        let ready = status(3, enabled: true)
+        await model.read { _ in ready }
+        let policy = try XCTUnwrap(model.policy)
+        await model.readModels { _ in
+            XCTAssertFalse(model.canOpenPrompt(policy, for: .codex))
+            return self.models
+        }
+        XCTAssertTrue(model.canOpenPrompt(policy, for: .codex))
+        XCTAssertFalse(model.canOpenPrompt(policy, for: .unknown("future")))
+        let blocked: [[String: Any]] = [
+            ["source": "claude"], ["used_microfuel": 19_000_000], ["last_issue": "capacity"],
+            ["last_issue": "model"], ["last_issue": "unavailable"], ["effort": "high"]
+        ]
+        for fields in blocked {
+            var row = try XCTUnwrap(JSONSerialization.jsonObject(with: ready) as? [String: Any])
+            row.merge(fields) { _, next in next }
+            let bytes = try JSONSerialization.data(withJSONObject: row)
+            await model.read { _ in bytes }
+            let current = try XCTUnwrap(model.policy)
+            XCTAssertFalse(model.canOpenPrompt(current, for: .codex))
+            XCTAssertFalse(model.canOpenPrompt(policy, for: .codex))
+        }
+        await model.read { _ in self.status(4, enabled: true) }
+        XCTAssertFalse(model.canOpenPrompt(policy, for: .codex))
+        let updated = try XCTUnwrap(model.policy)
+        await model.readModels { _ in Data(#"{"host_id":"studio","availability":"limited","models":[]}"#.utf8) }
+        XCTAssertFalse(model.canOpenPrompt(updated, for: .codex))
+    }
+
     func testSessionExplainsSourceAndRemainingAllowanceWithoutGuessingTurnState() throws {
         let decoder = JSONDecoder()
         let disabled = try decoder.decode(AutomaticSummaries.Policy.self, from: off)

@@ -33,6 +33,13 @@ enum SessionSummaryContext: Equatable {
         }
     }
 
+    var suggestsNewPrompt: Bool {
+        switch self {
+        case .status(_, .failed), .status(_, .interrupted), .status(_, .oversized), .status(_, .fuel): false
+        default: true
+        }
+    }
+
     var text: String {
         switch self {
         case .unknown: return "Vapor can’t tell why this session has no summary."
@@ -61,6 +68,7 @@ struct AutomaticSummaryForm: View {
     var sessionProvider: ProviderKind?
     var sessionContext: SessionSummaryContext?
     let run: AutomaticSummaries.Run
+    let openPrompt: (@MainActor () -> Void)?
     let advance: (() -> Void)?
     let openLogins: () -> Void
     @State private var model: AutomaticSummaries
@@ -69,10 +77,12 @@ struct AutomaticSummaryForm: View {
 
     init(sessionProvider: ProviderKind? = nil, sessionContext: SessionSummaryContext? = nil,
          host: String? = nil, catalog: Bool = false,
+         openPrompt: (@MainActor () -> Void)? = nil,
          advance: (() -> Void)? = nil, openLogins: @escaping () -> Void = {},
          run: @escaping AutomaticSummaries.Run) {
         self.sessionProvider = sessionProvider
         self.sessionContext = sessionContext
+        self.openPrompt = openPrompt
         self.advance = advance
         self.openLogins = openLogins
         self.run = run
@@ -160,6 +170,14 @@ struct AutomaticSummaryForm: View {
                 Text("If the first turn started at that second or earlier, later replies won’t get summaries. Start a new conversation to use these settings.")
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("vapor.summaries.session.cutoff")
+                if let openPrompt, let sessionProvider, sessionContext?.suggestsNewPrompt == true,
+                   model.canOpenPrompt(policy, for: sessionProvider) {
+                    Button("Open new prompt") {
+                        guard !editing, model.canOpenPrompt(policy, for: sessionProvider) else { return }
+                        openPrompt()
+                    }
+                    .accessibilityIdentifier("vapor.summaries.session.prompt")
+                }
             }
         }
         SummaryFuelUsage(policy: policy)

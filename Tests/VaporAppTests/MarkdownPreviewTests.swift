@@ -51,6 +51,25 @@ final class MarkdownPreviewTests: XCTestCase {
         }
     }
 
+    // spec[verify markdown.rich.shared] spec[verify markdown.remote.no-fetch]
+    func testCardLabelsUseTheVisibleRunsOfTheBoundedNativePreview() async throws {
+        let plain = "The new cover clears the trim."
+        let bold = "The new **cover** clears the trim."
+        let link = "Read [the proof](https://press.invalid/guide). Ready?"
+        let fence = "```swift\nlet stars = \"**literal**\""
+        let prefix = String(repeating: "word ", count: 203) + "https://press.invalid/hidden"
+        for source in [plain, bold, link, "A: (one), two! 42.", fence, prefix] {
+            let preview = await MarkdownPreview.shared.render(.init(source))
+            let expected = try XCTUnwrap(preview).spans.map(\.run.text).joined()
+            XCTAssertTrue(VaporMarkdownPreview.cardText(source).utf8.elementsEqual(expected.utf8))
+        }
+        XCTAssertEqual(VaporMarkdownPreview.cardText(bold), plain)
+        XCTAssertEqual(VaporMarkdownPreview.cardText(link), "Read the proof. Ready?")
+        XCTAssertTrue(VaporMarkdownPreview.cardText(fence).contains("**literal**"))
+        XCTAssertTrue(VaporMarkdownPreview.cardText(prefix).hasSuffix("…"))
+        XCTAssertFalse(VaporMarkdownPreview.cardText(prefix).contains("hidden"))
+    }
+
     // spec[verify markdown.source.utf8] spec[verify markdown.text.invisible-shown]
     func testRecycledRowRejectsAnOlderBodyEvenWithCanonicalUnicode() async throws {
         let first = MarkdownPreview.Input("é **Result**")

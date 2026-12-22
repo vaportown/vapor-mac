@@ -13,6 +13,11 @@ struct SessionReaderLayout: Layout {
     }
 
     static let minimumCardHeight: CGFloat = 40
+    static let foldedHeight: CGFloat = 28
+
+    static func canFold(_ visibleHeight: CGFloat) -> Bool {
+        visibleHeight >= 2 * foldedHeight
+    }
 
     static func cardHeight(in height: CGFloat, document: CGFloat) -> CGFloat {
         let limit = min(height / 3, height - VaporScene.ReplyLayout.minimumReaderHeight).rounded(.down)
@@ -56,25 +61,62 @@ struct SessionReaderSlots: ViewModifier {
     private var current: Bool {
         let state = store.gridPresentation
         return store.isMainWindowOpen && model.pane == .sessions && !model.sessionsCovered
-            && model.panelSelection == task.hostIdentity && model.selection == task.hostIdentity
+            && SessionIdentity.same(model.panelSelection, task.hostIdentity)
+            && SessionIdentity.same(model.selection, task.hostIdentity)
             && !state.subscriptionRequired && !store.pendingDispatches.hides(task)
             && (state.selectedHostId == nil || SessionIdentity.same(state.selectedHostId, task.hostId))
             && (!store.allowConnections || (model.workspaceConnected(store) && store.sessionsCurrent
                 && !store.selectionNeedsSessionList && store.wakeHosts == nil))
     }
 
+    struct Visit: Hashable {
+        let window, selection, connection, access: UInt64
+    }
+
+    var visit: Visit {
+        Visit(window: store.windowToolVisit, selection: model.forumImageVisit,
+              connection: store.connectionGeneration, access: store.sessionApprovalRevision)
+    }
+
+    // Hiding and reopening the same document must retire any press in flight.
+    @Observable @MainActor final class Fold {
+        private(set) var revision: UInt64 = 0
+        var collapsed: Bool { !revision.isMultiple(of: 2) }
+        func toggle() { revision &+= 1 }
+    }
+
+    struct CardVisit: Hashable {
+        let visit: Visit
+        let controls: ObjectIdentifier?
+    }
+
+    func cardVisit(in slots: VaporSessionSlotProjection) -> CardVisit? {
+        guard slots.node(.sessionDetailBodyCards, task: task) != .defaultSlot ||
+            slots.node(.sessionDetailFooter, task: task) != .defaultSlot, current else { return nil }
+        return CardVisit(visit: visit, controls: slots.controlIdentity(for: task))
+    }
+
+    func disclosureAction(in slots: VaporSessionSlotProjection, fold: Fold) -> @MainActor () -> Void {
+        let offered = cardVisit(in: slots)
+        let revision = fold.revision
+        return {
+            guard let offered, fold.revision == revision, cardVisit(in: slots) == offered else { return }
+            fold.toggle()
+        }
+    }
+
     /// A retained action must still belong to the exact control that offered it.
-    func slot(_ id: VaporSlotId, in projection: VaporSessionSlotProjection) -> VaporSessionSlot<EmptyView>? {
+    func slot(_ id: VaporSlotId, in projection: VaporSessionSlotProjection,
+              fold: Fold? = nil) -> VaporSessionSlot<EmptyView>? {
         let node = projection.node(id, task: task)
-        guard node != .defaultSlot else { return nil }
+        guard node != .defaultSlot, fold?.collapsed != true else { return nil }
         let revision = projection.actionRevision(id, task: task)
-        let visit = store.windowToolVisit
-        let connection = store.connectionGeneration
-        let access = store.sessionApprovalRevision
+        let offered = visit
+        let visible = fold?.revision
         let handle = SessionActions.slotHandler(for: task, store: store)
         return VaporSessionSlot(id, task: task, onAction: { action in
-            guard current, visit == store.windowToolVisit, connection == store.connectionGeneration,
-                  access == store.sessionApprovalRevision, projection.actionRevision(id, task: task) == revision,
+            guard current, visit == offered, fold?.revision == visible,
+                  projection.actionRevision(id, task: task) == revision,
                   projection.node(id, task: task) == node else { return }
             handle(action)
         })
@@ -85,40 +127,78 @@ struct SessionReaderSlots: ViewModifier {
         @Environment(\.vaporSessionSlotProjection) private var slots
 
         var body: some View {
-            let cards = reader.slot(.sessionDetailBodyCards, in: slots)
-            let footer = reader.slot(.sessionDetailFooter, in: slots)
-            if cards != nil || footer != nil, reader.current {
-                CardDocument(cards: cards, footer: footer)
+            if let visit = reader.cardVisit(in: slots) {
+                CardDocument(reader: reader, slots: slots).id(visit)
             }
         }
     }
 
     private struct CardDocument: View {
-        let cards: VaporSessionSlot<EmptyView>?
-        let footer: VaporSessionSlot<EmptyView>?
-        @State private var measured: CGFloat = 64
+        let reader: SessionReaderSlots
+        let slots: VaporSessionSlotProjection
+        @State private var fold = Fold()
+        @State private var canFold = false
+        // The provisional height must not offer a fold before measurement.
+        @State private var measured = SessionReaderLayout.minimumCardHeight
 
         var body: some View {
             // A short window must remove the controls from keyboard and
             // accessibility navigation, even while the editor stays mounted.
-            let ideal = min(measured, SessionReaderLayout.minimumCardHeight)
+            let height = fold.collapsed ? SessionReaderLayout.foldedHeight : measured
+            let ideal = min(height, SessionReaderLayout.minimumCardHeight)
             ViewThatFits(in: .vertical) {
-                VaporSmoothScrollView(wheelTargetsViewport: true) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        if let cards { cards }
-                        if let footer { footer }
+                ZStack(alignment: .topLeading) {
+                    if !fold.collapsed {
+                        document.onGeometryChange(for: Bool.self) {
+                            SessionReaderLayout.canFold($0.size.height)
+                        } action: { canFold = $0 }
                     }
-                    .padding(.horizontal, MainWindowMetrics.detailPadding)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { measured = $0 }
+                    if fold.collapsed || canFold { disclosure }
                 }
-                .frame(minHeight: ideal, idealHeight: ideal)
+                .frame(maxWidth: .infinity, minHeight: ideal, idealHeight: ideal, alignment: .topLeading)
                 .privacySensitive()
                 Color.clear.frame(height: 0).accessibilityHidden(true)
             }
-            .layoutValue(key: SessionReaderLayout.DocumentHeight.self, value: measured)
+            .layoutValue(key: SessionReaderLayout.DocumentHeight.self, value: height)
+        }
+
+        private var document: some View {
+            // Observe both offers here, outside the hosted scroll document.
+            let cards = reader.slot(.sessionDetailBodyCards, in: slots, fold: fold)
+            let footer = reader.slot(.sessionDetailFooter, in: slots, fold: fold)
+            return VaporSmoothScrollView(wheelTargetsViewport: true) {
+                VStack(alignment: .leading, spacing: 8) {
+                    if let cards { cards }
+                    if let footer { footer }
+                }
+                .padding(.horizontal, MainWindowMetrics.detailPadding)
+                .padding(.vertical, 8)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height.rounded(.up) } action: { measured = $0 }
+            }
+        }
+
+        // The chevron fits in the existing inset. It takes no height from
+        // the open document and leaves the shared Apps panel alone.
+        private var disclosure: some View {
+            let collapsed = fold.collapsed
+            let label = collapsed ? "Show app cards" : "Hide app cards"
+            return Button(action: reader.disclosureAction(in: slots, fold: fold)) {
+                HStack(spacing: 0) {
+                    VaporGlyphIcon(glyph: collapsed ? .chevronRight : .chevronDown, size: 12)
+                        .frame(width: MainWindowMetrics.detailPadding)
+                    if collapsed { Text("App cards").font(VaporFont.regular(11)) }
+                }
+                .foregroundStyle(VaporTheme.inkMuted)
+                .frame(height: SessionReaderLayout.foldedHeight)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("vapor.reader.appCards")
+            .accessibilityLabel(label)
+            .accessibilityValue(collapsed ? "Collapsed" : "Expanded")
+            .help(label)
         }
     }
 }

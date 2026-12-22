@@ -118,7 +118,13 @@ final class IOSPoolStore {
         }
     }
     var sessionSelection = CompanionSessionSelection() {
-        didSet { if sessionSelection.detail != oldValue.detail { chapterAccess?.revoke() } }
+        didSet {
+            // History and Archive keep the selected row for Back. Its private
+            // reader must close even if Back arrives before the next frame.
+            if sessionSelection.detail != oldValue.detail || sessionSelection.reader != nil {
+                chapterAccess?.revoke()
+            }
+        }
     }
     var inspectedTaskIdentity: String? {
         didSet { if inspectedTaskIdentity == nil { sessionSelection.dismiss() } }
@@ -834,6 +840,7 @@ final class IOSPoolStore {
 
     func beginMission() {
         cancelPendingNavigation()
+        chapterAccess?.revoke()
         navigation.beginMission()
     }
 

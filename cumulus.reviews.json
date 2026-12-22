@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-22",
-    "evidence": "I traced the hidden Mac replay through all 17 steps. At the first failed chapter request, the original is closed and the edited draft stays selected. Try again shows three earlier replies above the current fourth summary. The check verifies their order and counts the fourth reply once. The reopened editor uses a separate accessibility control, then sends once. The control and the fourth summary now have separate local names. The screenshot routes and the withdrawal, compact view and History checks are unchanged.",
-    "fingerprint": "ab2906c9e149984572bf9888e3003f5bff9b87b2dc55a59081452ececce52139"
+    "evidence": "I checked read-session-chapters against the real 320-point hidden reader and its ordered filenames. The earlier compact result shows the gap at turn 4 and withholds both signatures. Retrying once must fetch one compact summary and one history page, show the correction for that same exchange, and withhold the stale wording. Restoring the preview removes the correction. SessionSummaryCacheTests still checks every capture for unique bytes, dimensions and order. The prior run rejected a repeated signature at confirmed. The pinned map and replay checks passed, rejecting a malformed version. I also checked the five live-card steps and the separate iPhone typing and withdrawal checks. Full hidden captures require the Apple runner.",
+    "fingerprint": "aa55f38bf25038a9c14d7e4db166ba27a3800d40b64666b3fd36e4534d0631ca"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -116,8 +116,8 @@
   "review.scope": {
     "assessment": "supported",
     "date": "2026-12-22",
-    "evidence": "I checked the 17 ordered actions, visible results and images in edit-live-conversation against the capture fixture and the registered files. The two new picture substitutions must each fail. A failed earlier-turn read must not borrow the successful photo, and the opened list must not borrow a retry picture. The later withdrawal still has its own image. The Cumulus 0.16.0 runner passed all 635 shared cases, 77 journey mutations and 27 document probes. The three changed documents had zero possible gaps against 70851c87. I verified the installed runner against the pin and reviewed the candidate lines separately.",
-    "fingerprint": "1a4c91ec97f38fdb1574ff2f12a2317af7be0b3553a5d4448e6e70af91a61a7e"
+    "evidence": "I checked the two new read-session-chapters mutations with Cumulus 0.16.0, the version pinned in CI. Replacing the older-page image with the confirmed one reopens and breaks journeys.replay. Editing just the retry instruction reopens it without breaking it. The shared runner passed 635 cases, including edits to the review commands and minimum version. I moved these two image and wording checks into the separate probe runner after reproducing the shared JSON limit. The fixture guard requires all 74 image substitutions and five wording changes. The CI claim, coverage and Required commands are unchanged.",
+    "fingerprint": "09c966ff90a0eeb0ece1eb63825ba78ba34a4379aca60f82b45df416a43fc528"
   },
   "rex.requirements": {
     "assessment": "supported",

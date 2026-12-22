@@ -156,6 +156,17 @@ final class AutomaticSummaries {
         }
     }
 
+    // Compare the decision the person saw, then check the current balance and
+    // catalog. A reservation can consume the allowance without a policy change.
+    func canOpenPrompt(_ reviewed: Policy, for provider: ProviderKind) -> Bool {
+        if case .unknown = provider { return false }
+        guard !busy, !checkingModels, !changedElsewhere, !saveUnconfirmed,
+              let policy, policy.revision != nil, policy.sameDecision(as: reviewed), policy.hasRoomForTurn,
+              policy.sourceNotice(for: provider) == nil, policy.lastIssue == "",
+              let catalog else { return false }
+        return catalog.levels(for: policy.selection).contains(policy.reasoning)
+    }
+
     private let expectedHost: String?
     private let requiresCatalog: Bool
     private(set) var catalog: Catalog?
@@ -353,6 +364,7 @@ struct AutomaticSummarySettings: View {
     /// Check the original conversation again before each host operation.
     var reviewingSession: (@MainActor () -> Bool)?
     var sessionContext: SessionSummaryContext?
+    var openPrompt: (@MainActor () -> Void)?
 
     /// Remount on a reconnect, even if the host has the same name. The local
     /// client must see a single online host before or after a settings call.
@@ -395,6 +407,7 @@ struct AutomaticSummarySettings: View {
             } else if supported {
                 AutomaticSummaryForm(sessionProvider: sessionProvider, sessionContext: sessionContext,
                                      host: connection.name, catalog: catalog,
+                                     openPrompt: catalog ? openPrompt : nil,
                                      advance: advance, openLogins: logins) { arguments in
                     try await call(arguments, on: connection)
                 }

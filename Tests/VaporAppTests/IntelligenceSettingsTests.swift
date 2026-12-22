@@ -111,7 +111,8 @@ final class IntelligenceSettingsTests: XCTestCase {
             (19, "model", "Another turn needs more fuel.", "Waiting for fuel."),
             (0, "unavailable", "The last check on this Mac produced no verified summary. Original replies are still available.", "Waiting for fuel.")
         ] {
-            let form = AutomaticSummaryForm(sessionProvider: .codex, host: "studio", catalog: true) { args in
+            let form = AutomaticSummaryForm(sessionProvider: .codex, sessionContext: .unknown,
+                                            host: "studio", catalog: true, openPrompt: { XCTFail() }) { args in
                 if args == ["history", "auto-summaries", "models"] {
                     return Data(#"{"host_id":"studio","availability":"ready","models":[{"model":"claude-sonnet-4-6","efforts":["low"]}]}"#.utf8)
                 }
@@ -139,7 +140,7 @@ final class IntelligenceSettingsTests: XCTestCase {
                     }
                     let spoken = SnapshotRenderer.chapterText(in: host).joined(separator: "\n")
                     XCTAssertEqual(spoken.components(separatedBy: notice).count, 2)
-                    try SnapshotRenderer.rejectChapterText([absent, "Wait one second", "Checking available models"], in: host)
+                    try SnapshotRenderer.rejectChapterText([absent, "Wait one second", "Checking available models", "Open new prompt"], in: host)
                 }
             }
         }

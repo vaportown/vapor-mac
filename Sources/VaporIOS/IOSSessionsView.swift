@@ -569,6 +569,7 @@ struct IOSSessionsView: View {
             leave()
             searching = false
             store.focusSessions()
+            store.chapterAccess?.revoke()
             requestPromptFocus = focus
             showNewTaskSheet = true
         }
@@ -594,6 +595,7 @@ struct IOSSessionsView: View {
                                    projectSlot: projectSlot(task.project),
                                    missionAccess: sessionReview(task),
                                    archiveBusy: archive.busy,
+                                   readingVisible: { !showNewTaskSheet && mission == nil && store.sessionSelection.reader == nil },
                                    detailVisible: { !showNewTaskSheet && inspectedTask?.hasSameArchiveBinding(as: task) == true },
                                    onArchive: { Task { await archive.perform(task, action: .archive, in: store, mode: mode) } },
                                    onMission: { [visit = store.accountVisit] in
@@ -2404,6 +2406,7 @@ private struct IOSSessionDetail: View {
     var projectSlot: Int?
     let missionAccess: PhoneMissionAccess.Schedule?
     let archiveBusy: Bool
+    let readingVisible: @MainActor () -> Bool
     let detailVisible: @MainActor () -> Bool
     let onArchive: () -> Void
     let onMission: () -> Void
@@ -2544,7 +2547,8 @@ private struct IOSSessionDetail: View {
                     if !requestFirst { card }
                 }
                 if current, !store.isPreview, let scope = SharedChapterScope(task) {
-                    IOSChapterHistory(store: store, task: task, scope: scope, visit: store.accountVisit, input: $input, reading: reading, files: files)
+                    IOSChapterHistory(store: store, task: task, scope: scope, visit: store.accountVisit,
+                                      input: $input, reading: reading, files: files, detailVisible: readingVisible)
                         .id(scope).id(store.accountVisit)
                 }
                 #if DEBUG && targetEnvironment(simulator)

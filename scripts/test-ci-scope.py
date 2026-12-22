@@ -1089,12 +1089,18 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("leavePrompt(compact: true, nativeBurst: true)", flow)
         self.assertIn("leavePrompt(compact: true)", flow)
         self.assertIn('let text = compact ? "Plan\\nNext"', flow)
-        self.assertIn('app.launchEnvironment["VAPOR_IOS_COMPACT_BURST"] = "1"', flow)
+        self.assertIn("leavePrompt(compact: false, nativeBurst: true)", flow)
+        self.assertIn("leavePrompt(compact: false)", flow)
+        self.assertIn('app.launchEnvironment["VAPOR_IOS_COMPACT_BURST"] = compact ? "1" : "regular"', flow)
+        self.assertIn('for text in ["Plan\\nNext", "Review the meeting\\nKeep the draft", "sample"]', flow)
         prompt = flow.split("private func leavePrompt(", 1)[1].split("\n    }", 1)[0]
         self.assertEqual(prompt.count("prompt.typeText("), 1)
-        self.assertEqual(prompt.count("enterText(text, in: prompt)"), 1)
+        self.assertNotIn("enterText(", prompt)
+        self.assertIn('if !compact && !nativeBurst { capture("ios-prompt-unfocused"', prompt)
         self.assertIn('if !nativeBurst { capture("ios-prompt-large-text"', prompt)
-        self.assertIn('capture("failed-compact-input"', prompt)
+        self.assertIn('capture(compact ? "failed-compact-input" : "failed-escape-input"', prompt)
+        self.assertIn("let complete = nativeBurst ? waitForPromptValue(text, in: prompt)", prompt)
+        self.assertIn(": enterPromptKeys(text, type: { prompt.typeText($0) }, received: { waitForPromptValue($0, in: prompt) })", prompt)
         self.assertIn('capture("failed-escape-text"', prompt)
         checked = prompt.index('guard prompt.value as? String == text')
         self.assertLess(prompt.index("prompt.typeText("), checked)
@@ -1107,26 +1113,30 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(helper.count("type("), 1)
         self.assertIn("guard received(prefix) else { return false }", helper)
         app = (ROOT / "Sources/VaporIOS/IOSPromptEditor.swift").read_text()
-        self.assertIn('#if DEBUG && targetEnvironment(simulator)\n        private static var compactBurstStarted', app)
-        insert = app.split("private func compactBurst(", 1)[1].split("\n        #endif", 1)[0]
+        self.assertIn('#if DEBUG && targetEnvironment(simulator)\n        private static var promptBurstStarted', app)
+        insert = app.split("private func promptBurst(", 1)[1].split("\n        #endif", 1)[0]
         fixture = (ROOT / "Sources/VaporIOS/IOSPreview.swift").read_text()
-        flag = fixture.split("#if targetEnvironment(simulator)\n    static var compactBurst: Bool {", 1)[1].split("#endif", 1)[0]
-        self.assertIn('current == .compactPrompt && draftTestID != nil', flag)
-        self.assertIn('&& ProcessInfo.processInfo.environment["VAPOR_IOS_COMPACT_BURST"] == "1"', flag)
-        for gate in ("IOSPreviewScenario.compactBurst", "!Self.compactBurstStarted",
+        flag = fixture.split("#if targetEnvironment(simulator)\n    static var promptBurst: String? {", 1)[1].split("#endif", 1)[0]
+        self.assertIn('guard draftTestID != nil else { return nil }', flag)
+        self.assertIn('let mode = ProcessInfo.processInfo.environment["VAPOR_IOS_COMPACT_BURST"]', flag)
+        self.assertIn('if current == .compactPrompt, mode == "1" { return "Plan\\nNext" }', flag)
+        self.assertIn('if current == .sessionRowActions, mode == "regular" { return "Review the meeting\\nKeep the draft" }', flag)
+        self.assertTrue(flag.rstrip().endswith("return nil\n    }"))
+        for gate in ("let text = IOSPreviewScenario.promptBurst", "!Self.promptBurstStarted",
                      "textView.isFirstResponder", "textView.text.isEmpty", "parent.text.isEmpty",
-                     'for key in "Plan\\nNext"', "textView.text == prefix", "parent.text == prefix"):
+                     'for key in text', "textView.text == prefix", "parent.text == prefix"):
             self.assertIn(gate, insert)
-        self.assertLess(insert.index("Self.compactBurstStarted = true"), insert.index("textView.insertText("))
+        self.assertLess(insert.index("Self.promptBurstStarted = true"), insert.index("textView.insertText("))
         self.assertEqual(insert.count("textView.insertText("), 1)
         self.assertNotRegex(insert, r"\.text\s*=(?!=)|\.edit\(|\.tap\(|\.sleep\(|\bawait\b")
 
     def test_escape_needs_the_focused_accessory_before_and_after_one_edit(self):
         source = (ROOT / "ios/UITests/ComposerHistoryTests.swift").read_text()
         flow = source.split("private func leavePrompt(compact: Bool,", 1)[1].split("private func enterText(", 1)[0]
-        self.assertEqual(flow.count("enterText(text, in: prompt)"), 1)
+        self.assertEqual(flow.count("enterPromptKeys(text,"), 1)
+        self.assertNotIn("enterText(", flow)
         self.assertNotRegex(flow, r"prompt\.(?:press|tap)\(")
-        before, after = flow.split("enterText(text, in: prompt)")
+        before, after = flow.split("enterPromptKeys(text,")
         self.assertEqual(flow.count("tapSheetTarget(prompt,"), 1)
         focus = 'tapSheetTarget(prompt, in: app, "Prompt", briefPress: true)'
         self.assertLess(before.index("waitForToolbarButton(prompt, in: app, timeout: 8)"), before.index(focus))
@@ -1389,13 +1399,15 @@ class CIScopeTests(unittest.TestCase):
         # Run image replacements separately to leave room for new journeys in
         # the shared JSON scan. Wording edits must reopen the review only.
         images = {name for name, edit in cases.items() if edit["pointer"].endswith("/image")}
-        self.assertEqual(len(images), 73)
+        self.assertEqual(len(images), 74)
+        self.assertIn("replay.session-behind", images)
         self.assertTrue({"replay.scene-turns", "replay.scene-turns-retry"} <= images)
         self.assertTrue({"replay.scene-original", "replay.scene-original-retry"} <= images)
         self.assertTrue({"replay.scene-summary-gap", "replay.session-summary-cutoff"} <= images)
         self.assertEqual(cases.keys() - images, {
             "replay.ios-large-prompt", "replay.ios-summary-gap",
             "replay.session-summary-cutoff-expect", "replay.scene-summary-gap-action",
+            "replay.session-confirm-action",
         })
         for edit in cases.values():
             self.assertEqual(edit["expect"], ["journeys.replay"])
@@ -1894,15 +1906,39 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(helper.count("received("), 4)
         actions = ["UIContinuousPathIntroductionView", "keyboard.waitForExistence",
                    'NSPredicate(format: "value == %@", expected)', "XCTWaiter.wait(",
-                   "field.value as? String == expected", "toEqual: false", "pressTabLetter(first, on: keyboard, in: app)",
+                   "let observed = field.value as? String", "if observed == expected { return true }",
+                   "toEqual: false", "pressTabLetter(first, on: keyboard, in: app)",
                    "guard received(first)", "toEqual: true", "keyboard.exists", "hide.isHittable",
                    "field.value as? String == first", "enterPromptKeys(String(text.dropFirst())",
                    "pressTabLetter($0, on: keyboard, in: app)",
-                   "received(first + tail) && keyboard.exists && hide.exists && hide.isHittable && field.isHittable",
+                   "guard received(first + tail), keyboard.exists, hide.exists, hide.isHittable, field.isHittable",
                    "field.typeText(text)", "complete = received(text)", "guard complete else",
                    "XCTAssertEqual(field.value as? String, text"]
-        positions = [helper.index(action) for action in actions]
-        self.assertEqual(positions, sorted(positions))
+        position = 0
+        for action in actions:
+            position = helper.index(action, position) + len(action)
+
+    def test_only_an_unchanged_tab_prefix_can_get_one_fresh_read(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        edit = source.split("private func enterReviewText(", 1)[1].split("\n    }", 1)[0]
+        steps = ["var used = false", "var confirmed: String?", "XCTWaiter.wait(for: [typed], timeout: 6)",
+                 "let observed = field.value as? String", "if observed == expected { return true }",
+                 "guard result == .timedOut, let save", "confirmLateTabLetter(expected, previous: confirmed",
+                 "used: &used", "XCUIScreen.main.screenshot()", 'app.textFields["vapor.panel.name"].value',
+                 "guard received(first)", "confirmed = first", "enterPromptKeys(String(text.dropFirst())",
+                 "guard received(first + tail)", "confirmed = first + tail"]
+        self.assertEqual([edit.index(step) for step in steps], sorted(edit.index(step) for step in steps))
+        self.assertEqual(edit.count("var used = false"), 1)
+        self.assertEqual(edit.count("XCUIScreen.main.screenshot()"), 1)
+        current = edit.split("func editing() -> Bool {", 1)[1].split("}", 1)[0]
+        for token in ("app.state == .runningForeground", "keyboard.exists", "hide.isHittable",
+                      "field.isEnabled", "field.isHittable", "guidance.exists", "save.isEnabled",
+                      'position.label == "Tab 3 of 4"'):
+            self.assertIn(token, current)
+        helper = (ROOT / "ios/UITests/TapTarget.swift").read_text().split("func confirmLateTabLetter(", 1)[1].split("\n}", 1)[0]
+        for token in ("!used", "!previous.isEmpty", "observed == previous", "expected.dropLast() == previous",
+                      "editing()", "used = true", "capture()", "editing()", "read() == expected"):
+            helper = helper[helper.index(token) + len(token):]
 
     def test_the_first_tab_letter_keeps_the_keyboard_and_guidance_in_place(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
@@ -2561,6 +2597,34 @@ class CIScopeTests(unittest.TestCase):
                       'capture("ios-history-rollover")', "XCTAssertFalse(latest.exists)",
                       'capture("ios-history-reconnect")'):
             position = body.index(check, position) + len(check)
+
+    def test_replacing_the_session_pane_closes_its_reader_before_the_next_frame(self):
+        folder = ROOT / "Sources/VaporIOS"
+        store = (folder / "IOSPoolStore.swift").read_text()
+        selection = store.split("var sessionSelection = CompanionSessionSelection()", 1)[1].split("var inspectedTaskIdentity", 1)[0]
+        self.assertIn("sessionSelection.detail != oldValue.detail || sessionSelection.reader != nil", selection)
+        self.assertIn("chapterAccess?.revoke()", selection)
+        mission = store.split("func beginMission()", 1)[1].split("\n    }", 1)[0]
+        self.assertLess(mission.index("chapterAccess?.revoke()"), mission.index("navigation.beginMission()"))
+        sessions = (folder / "IOSSessionsView.swift").read_text()
+        composer = sessions.split("case .newSession(let focus):", 1)[1].split("\n        }", 1)[0]
+        self.assertLess(composer.index("store.chapterAccess?.revoke()"), composer.index("showNewTaskSheet = true"))
+        self.assertIn("!showNewTaskSheet && mission == nil && store.sessionSelection.reader == nil", sessions)
+        self.assertIn("files: files, detailVisible: readingVisible", sessions)
+        history = (folder / "IOSChapterHistory.swift").read_text()
+        self.assertIn("store.selectedTab == .tasks, detailVisible()", history)
+        for kind in ["reply", "png"]:
+            self.assertIn(f"kind: .{kind}, detailVisible: detailVisible", history)
+        turn = (folder / "IOSSharedTurn.swift").read_text()
+        self.assertIn("store.isPreview ? fixture : detailVisible?() == true", turn)
+        # Navigation can cover and restore a pane between a scan and .task.
+        for reader, worker in [(history, "read"), (turn, "run")]:
+            scan = reader.split("private func scanned(", 1)[1].split("private func ", 1)[0]
+            self.assertIn("store.chapterAccess = grant", scan)
+            self.assertLess(scan.index("store.chapterAccess = grant"), scan.index("attempt = id"))
+            body = reader.split(f"private func {worker}(", 1)[1].split("let binding = try await", 1)[0]
+            self.assertIn("let grant = access, store.chapterAccess === grant", body)
+            self.assertNotIn("store.chapterAccess?.revoke()", body)
 
     def test_changing_expansion_still_applies_live_summary_and_offer_withdrawals(self):
         source = (ROOT / "Sources/VaporIOS/IOSChapterHistory.swift").read_text()
