@@ -322,7 +322,9 @@ private extension InterfaceWordsTests {
     static func usesRetiredWord(_ text: String) -> Bool {
         if kept.contains(text) { return false }
         var rest = text
-        for phrase in keptPhrases { rest = rest.replacingOccurrences(of: phrase, with: "") }
+        for phrase in keptPhrases where rest.contains(phrase) {
+            rest = rest.replacingOccurrences(of: phrase, with: "")
+        }
         return retiredPattern.firstMatch(in: rest, range: NSRange(rest.startIndex..., in: rest)) != nil
     }
 
@@ -449,17 +451,18 @@ private extension InterfaceWordsTests {
     /// The readable text on one source line. `inBlock` says whether the line sits inside a
     /// multi-line literal, and is updated when the line opens or closes one.
     static func read(line: String, inBlock: inout Bool) -> [String] {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
         if inBlock {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("\"\"\"") { inBlock = false; return [] }
             let text = stripInterpolations(trimmed)
             return isReadable(text) ? [text] : []
         }
-        if trimmed.hasPrefix("//") { return [] }
         if let open = line.range(of: "\"\"\"") {
+            if line.trimmingCharacters(in: .whitespaces).hasPrefix("//") { return [] }
             if line[open.upperBound...].range(of: "\"\"\"") == nil { inBlock = true }
             return literals(in: String(line[..<open.lowerBound]))
         }
+        // The literal parser already stops at // outside a string.
         return literals(in: line)
     }
 
@@ -491,22 +494,33 @@ private extension InterfaceWordsTests {
         var inString = false
         var hashes = 0
         var depth = 0
-        var chars = Array(line)[...]
-        while let c = chars.popFirst() {
+        // Keep one cursor over the characters, including lookahead for raw
+        // delimiters. Repeatedly slicing off individual characters makes
+        // even a long declaration before the first quote expensive.
+        let chars = Array(line)
+        var i = 0
+        while i < chars.count {
+            let c = chars[i]
+            i += 1
             if !inString {
-                if c == "/" && chars.first == "/" { break }
+                if c == "/" && i < chars.count && chars[i] == "/" { break }
                 if c == "#" {
-                    var count = 1
-                    while chars.first == "#" { chars.removeFirst(); count += 1 }
-                    if chars.first == "\"" { chars.removeFirst(); inString = true; hashes = count; current = "" }
+                    let start = i - 1
+                    while i < chars.count && chars[i] == "#" { i += 1 }
+                    if i < chars.count && chars[i] == "\"" {
+                        hashes = i - start
+                        i += 1
+                        inString = true
+                        current = ""
+                    }
                     continue
                 }
                 if c == "\"" { inString = true; hashes = 0; current = "" }
                 continue
             }
             if hashes > 0 {
-                if c == "\"" && chars.prefix(hashes).allSatisfy({ $0 == "#" }) && chars.count >= hashes {
-                    chars.removeFirst(hashes)
+                if c == "\"" && chars.count - i >= hashes && chars[i..<(i + hashes)].allSatisfy({ $0 == "#" }) {
+                    i += hashes
                     inString = false
                     if isReadable(current) { results.append(current) }
                 } else {
@@ -519,7 +533,10 @@ private extension InterfaceWordsTests {
                 continue
             }
             if c == "\\" {
-                if chars.first == "(" { chars.removeFirst(); depth = 1 } else if let next = chars.popFirst() { current.append(next) }
+                if i < chars.count {
+                    if chars[i] == "(" { depth = 1 } else { current.append(chars[i]) }
+                    i += 1
+                }
                 continue
             }
             if c == "\"" {
