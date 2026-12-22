@@ -546,6 +546,40 @@ private final class IOSTabStub: URLProtocol {
 
 @available(iOS 26, *)
 @MainActor final class IOSTabScreenTests: XCTestCase {
+    func testOnlyOneLateTabLetterCanSettleInTheSameEditor() {
+        var used = false
+        var captures = 0
+        var reads = 0
+        func confirm(_ previous: String?, _ expected: String, observed: String?, fresh: String?,
+                     focused: Bool = true, samePage: Bool = true) -> Bool {
+            var captured = false
+            return confirmLateTabLetter(expected, previous: previous, observed: observed, used: &used,
+                                        editing: { focused && (!captured || samePage) },
+                                        capture: { captured = true; captures += 1 },
+                                        read: { reads += 1; return fresh })
+        }
+
+        XCTAssertFalse(confirm(nil, "P", observed: "", fresh: "P"))
+        XCTAssertFalse(confirm("Poc", "Pock", observed: "Pox", fresh: "Pock"))
+        XCTAssertFalse(confirm("Po", "Pock", observed: "Po", fresh: "Pock"))
+        XCTAssertFalse(confirm("Poc", "Pock", observed: "Poc", fresh: "Pock", focused: false))
+        XCTAssertFalse(used)
+        XCTAssertEqual(captures, 0)
+        XCTAssertEqual(reads, 0)
+
+        XCTAssertTrue(confirm("Poc", "Pock", observed: "Poc", fresh: "Pock"))
+        XCTAssertFalse(confirm("Pock", "Pocke", observed: "Pock", fresh: "Pocke"))
+        XCTAssertEqual(captures, 1)
+        XCTAssertEqual(reads, 1)
+
+        for wrong: String? in ["Poc", "Pox", "Pockk", nil] {
+            used = false
+            XCTAssertFalse(confirm("Poc", "Pock", observed: "Poc", fresh: wrong))
+        }
+        used = false
+        XCTAssertFalse(confirm("Poc", "Pock", observed: "Poc", fresh: "Pock", samePage: false))
+    }
+
     func testLocalSwitchChecksASlowSnapshotWithoutRepeatingTheTap() {
         func observe(_ values: [String?], cost: TimeInterval) -> (on: Bool, reads: Int) {
             var clock: TimeInterval = 0

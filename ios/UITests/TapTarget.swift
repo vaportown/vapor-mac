@@ -311,6 +311,17 @@ func tabLetterCenter(_ frame: CGRect, in keyboard: CGRect, confirming current: C
                     dy: (frame.midY - keyboard.minY) / keyboard.height)
 }
 
+// The tab editor can publish the last key while XCTest captures the failure
+// image. Only a previously confirmed, unchanged prefix permits one fresh read.
+func confirmLateTabLetter(_ expected: String, previous: String?, observed: String?, used: inout Bool,
+                          editing: () -> Bool, capture: () -> Void, read: () -> String?) -> Bool {
+    guard !used, let previous, !previous.isEmpty, observed == previous,
+          expected.dropLast() == previous, editing() else { return false }
+    used = true
+    capture()
+    return editing() && read() == expected
+}
+
 // Never retry a key, append a missing suffix or refocus after an interruption.
 @MainActor
 func enterPromptKeys(_ text: String, type: (String) -> Void, received: (String) -> Bool) -> Bool {

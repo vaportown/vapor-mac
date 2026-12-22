@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-22",
-    "evidence": "I compared the vlint 0.9.3 map and summary to the offscreen runners for read-session-chapters, edit-live-conversation, system-settings-recovery and session-extension-cards. A copy with version 2 failed. The 30-step chapter journey includes both directions of a delayed read. The older row shows the missing turn and hides the signature until one explicit retry confirms it. The control checks cover a folded card during marked input, stale actions after reopening, a read-only phone action and an unavailable Copy. The cutoff replay opens the prompt without sending or saving a policy. The map still requires Xcode and the hosted Mac and iPhone runners for the captures.",
-    "fingerprint": "dbebc7b91fca06bf057f22e155711e3d15d9b7bf2dc6a76d21bc23e476c96537"
+    "evidence": "I checked read-session-chapters against the real 320-point hidden reader and its ordered filenames. The earlier compact result shows the gap at turn 4 and withholds both signatures. Retrying once must fetch one compact summary and one history page, show the correction for that same exchange, and withhold the stale wording. Restoring the preview removes the correction. SessionSummaryCacheTests still checks every capture for unique bytes, dimensions and order. The prior run rejected a repeated signature at confirmed. The pinned map and replay checks passed, rejecting a malformed version. I also checked the five live-card steps and the separate iPhone typing and withdrawal checks. Full hidden captures require the Apple runner.",
+    "fingerprint": "aa55f38bf25038a9c14d7e4db166ba27a3800d40b64666b3fd36e4534d0631ca"
   },
   "mac.minimum": {
     "assessment": "supported",

@@ -161,8 +161,13 @@ final class ComposerHistoryTests: XCTestCase {
         leavePrompt(compact: true, nativeBurst: true)
     }
 
+    // spec[verify ui.focus.prompt] spec[verify compose.draft.recover]
+    func testRegularEditorKeepsRapidNativeInputAcrossDismissal() {
+        leavePrompt(compact: false, nativeBurst: true)
+    }
+
     func testCompactTypingStopsAtTheFirstMissingCharacter() {
-        for text in ["Plan\nNext", "sample"] {
+        for text in ["Plan\nNext", "Review the meeting\nKeep the draft", "sample"] {
             for count in 0...text.count {
                 var keys = ""
                 let complete = enterPromptKeys(text, type: { keys += $0 }, received: { prefix in
@@ -178,7 +183,7 @@ final class ComposerHistoryTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = compact ? "compact-prompt" : "session-row-actions"
-        if nativeBurst { app.launchEnvironment["VAPOR_IOS_COMPACT_BURST"] = "1" }
+        if nativeBurst { app.launchEnvironment["VAPOR_IOS_COMPACT_BURST"] = compact ? "1" : "regular" }
         app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = UUID().uuidString
         app.launch()
         tapNewSession(in: app)
@@ -201,17 +206,14 @@ final class ComposerHistoryTests: XCTestCase {
             capture("failed-escape-before-entry", in: app)
             return XCTFail("The prompt did not show the keyboard and Escape control before typing.")
         }
-        if compact {
-            // A synthesized burst once left only "Pl" in this editor. Read each
-            // prefix before sending the next key. Never append a missing suffix.
-            let complete = nativeBurst ? waitForPromptValue(text, in: prompt)
-                : enterPromptKeys(text, type: { prompt.typeText($0) }, received: { waitForPromptValue($0, in: prompt) })
-            guard complete else {
-                capture("failed-compact-input", in: app)
-                return XCTFail("The compact prompt lost input before Escape. Native burst: \(nativeBurst).")
-            }
-        } else {
-            enterText(text, in: prompt)
+        // XCTest sometimes delivers only "R" or "Pl" from a batch. Confirm each
+        // key once at either width. The separate rapid runs use the real editor
+        // in a single main-actor turn and must never receive extra keys here.
+        let complete = nativeBurst ? waitForPromptValue(text, in: prompt)
+            : enterPromptKeys(text, type: { prompt.typeText($0) }, received: { waitForPromptValue($0, in: prompt) })
+        guard complete else {
+            capture(compact ? "failed-compact-input" : "failed-escape-input", in: app)
+            return XCTFail("The prompt lost input before Escape. Compact \(compact), rapid input \(nativeBurst).")
         }
         guard waitForToolbarButton(hide, in: app, timeout: 5), keyboard.exists else {
             capture("failed-escape-after-entry", in: app)
@@ -262,7 +264,7 @@ final class ComposerHistoryTests: XCTestCase {
         XCTAssertTrue(app.buttons["ios.prompt.send"].wait(for: \.isEnabled, toEqual: true, timeout: 5),
                       "Send stayed disabled after Escape.")
         XCTAssertFalse(app.alerts.firstMatch.exists)
-        if !compact { capture("ios-prompt-unfocused", in: app) }
+        if !compact && !nativeBurst { capture("ios-prompt-unfocused", in: app) }
         tapSheetTarget(app.buttons["Cancel"], in: app, "Leave the unsent draft")
         tapNewSession(in: app, timeout: 5)
         XCTAssertTrue(prompt.waitForExistence(timeout: 5), "Prompt did not reopen.")

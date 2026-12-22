@@ -2057,11 +2057,31 @@ final class SessionRowActionTests: XCTestCase {
             return XCTFail("The review editor did not open the keyboard.", file: file, line: line)
         }
 
+        var used = false
+        var confirmed: String?
+        var diagnostic: XCUIScreenshot?
         func received(_ expected: String) -> Bool {
             let typed = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: field)
             let result = XCTWaiter.wait(for: [typed], timeout: 6)
             guard result == .completed || result == .timedOut else { return false }
-            return app.state == .runningForeground && field.value as? String == expected
+            guard app.state == .runningForeground else { return false }
+            let observed = field.value as? String
+            if observed == expected { return true }
+            guard result == .timedOut, let save else { return false }
+
+            let guidance = app.staticTexts["vapor.panel.name-guidance"]
+            let position = app.staticTexts["vapor.panel.position"]
+            let hide = app.buttons["vapor.form.hide-keyboard"]
+            func editing() -> Bool {
+                app.state == .runningForeground && keyboard.exists && hide.exists && hide.isHittable &&
+                    field.exists && field.isEnabled && field.isHittable && guidance.exists &&
+                    save.exists && save.isEnabled && position.exists && position.label == "Tab 3 of 4"
+            }
+            let accepted = confirmLateTabLetter(expected, previous: confirmed, observed: observed, used: &used,
+                                                editing: editing, capture: { diagnostic = XCUIScreen.main.screenshot() },
+                                                read: { app.textFields["vapor.panel.name"].value as? String })
+            if accepted { diagnostic = nil }
+            return accepted
         }
 
         let complete: Bool
@@ -2095,15 +2115,25 @@ final class SessionRowActionTests: XCTestCase {
                 checkpoint("ios-layout-name-guidance", in: app)
                 return XCTFail("Expected the tab name guidance to stay in place during editing.", file: file, line: line)
             }
+            confirmed = first
             complete = enterPromptKeys(String(text.dropFirst()), type: { pressTabLetter($0, on: keyboard, in: app) }) { tail in
-                received(first + tail) && keyboard.exists && hide.exists && hide.isHittable && field.isHittable
+                guard received(first + tail), keyboard.exists, hide.exists, hide.isHittable, field.isHittable else { return false }
+                confirmed = first + tail
+                return true
             }
         } else {
             field.typeText(text)
             complete = received(text)
         }
         guard complete else {
-            checkpoint("ios-review-text-incomplete", in: app)
+            if let diagnostic {
+                let image = XCTAttachment(screenshot: diagnostic)
+                image.name = "ios-review-text-incomplete"
+                image.lifetime = .keepAlways
+                add(image)
+            } else {
+                checkpoint("ios-review-text-incomplete", in: app)
+            }
             return XCTFail("The review editor did not accept the complete text.", file: file, line: line)
         }
         XCTAssertEqual(field.value as? String, text, file: file, line: line)
