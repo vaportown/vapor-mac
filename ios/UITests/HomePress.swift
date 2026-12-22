@@ -5,6 +5,22 @@ import XCTest
 
 enum BackgroundAction { case home, openSimulatorSettings }
 
+// Settings may fail to open after the original Home press has taken
+// effect. Only a live foreground preview can receive the fallback press.
+@MainActor
+func requestScheduleSwitch(request: () throws -> Data?, state: () -> XCUIApplication.State,
+                           pressHome: () -> Void) throws -> XCUIApplication.State? {
+    do {
+        if try request() != nil { return nil }
+    } catch is QuestionFrame.UnconfirmedSwitch {
+        // Use the same fallback as a simulator without a switch helper.
+    }
+    let current = state()
+    guard current == .runningForeground else { return current }
+    pressHome()
+    return nil
+}
+
 @MainActor
 func pressHomeToBackground(_ app: XCUIApplication, retry: BackgroundAction = .home) -> Bool {
     pressHomeToBackground(state: { app.state }, retry: retry) { action in
@@ -16,9 +32,10 @@ func pressHomeToBackground(_ app: XCUIApplication, retry: BackgroundAction = .ho
             // Use the owned simulator runner only. A simctl command
             // receipt does not establish that Vapor left the foreground.
             do {
-                if try QuestionFrame.request("ios-interval-background") == nil {
-                    XCUIDevice.shared.press(.home)
-                }
+                if let current = try requestScheduleSwitch(
+                    request: { try QuestionFrame.request("ios-interval-background") },
+                    state: { app.state }, pressHome: { XCUIDevice.shared.press(.home) }
+                ) { return current }
             } catch {
                 XCTFail("Could not switch away from the schedule preview. \(error)")
                 return .unknown

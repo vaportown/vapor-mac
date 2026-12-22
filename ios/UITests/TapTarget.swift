@@ -103,8 +103,9 @@ func checkFormFocus(_ field: XCUIElement, text: String, in app: XCUIApplication,
 // the named control stayed unchanged. Keep the element through activation.
 @MainActor
 func pressConfirmedButton(_ control: XCUIElement, in app: XCUIApplication, _ name: String,
-                          current: () -> Bool, file: StaticString = #filePath, line: UInt = #line) -> Bool {
-    pressSheetCenter(control, in: app, name, current: current, file: file, line: line) {
+                          duration: TimeInterval = 0.15, current: () -> Bool,
+                          file: StaticString = #filePath, line: UInt = #line) -> Bool {
+    pressSheetCenter(control, in: app, name, duration: duration, current: current, file: file, line: line) {
         guard let row = try? control.snapshot(), row.elementType == .button, row.isEnabled else { return nil }
         let frame = row.frame
         guard !frame.isEmpty, !frame.isInfinite, min(frame.width, frame.height) + 1e-9 >= 44,
@@ -129,7 +130,7 @@ func pressSheetSwitchOn(_ control: XCUIElement, in app: XCUIApplication, _ name:
 
 @MainActor
 private func pressSheetCenter(_ control: XCUIElement, in app: XCUIApplication, _ name: String,
-                              duration: TimeInterval = 0.15, current: () -> Bool, file: StaticString,
+                              duration: TimeInterval, current: () -> Bool, file: StaticString,
                               line: UInt, read: () -> CGRect?) -> Bool {
     let window = app.windows.firstMatch
     func readyFrame() -> CGRect? {
@@ -263,8 +264,8 @@ func typeLetter(_ letter: String, in field: XCUIElement) {
     field.typeKey(XCUIKeyboardKey(rawValue: key), modifierFlags: key == letter ? [] : .shift)
 }
 
-// A synthesized hardware event can finish without editing a focused field.
-// After the initial capital use the visible lowercase keys, one tap each.
+// A hardware event can finish without entering a letter or leave the
+// software keyboard dismissed. Tap the visible key in the requested case.
 @MainActor
 func tapLetter(_ letter: String, on keyboard: XCUIElement) {
     let key = keyboard.keys[letter]

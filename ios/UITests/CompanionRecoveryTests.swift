@@ -104,7 +104,13 @@ final class CompanionRecoveryTests: XCTestCase {
         let entered = typeOnce(text) { piece, expected in
             guard app.state == .runningForeground, keyboard.exists,
                   prompt.exists, prompt.isHittable, prompt.isEnabled else { return false }
-            prompt.typeText(piece)
+            // A synthetic first edit can leave just the capital in the field
+            // and dismiss the keyboard. Tap that key before typing the suffix.
+            if expected.count == 1 {
+                tapLetter(piece, on: keyboard)
+            } else {
+                prompt.typeText(piece)
+            }
             let value = XCTNSPredicateExpectation(predicate: NSPredicate(format: "value == %@", expected), object: prompt)
             _ = XCTWaiter.wait(for: [value], timeout: 6)
             return prompt.value as? String == expected
