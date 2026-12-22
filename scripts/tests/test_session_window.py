@@ -70,11 +70,16 @@ def real_pipe(args, source):
         data.write(source)
         data.seek(0)
         with subprocess.Popen(["/bin/cat"], stdin=data, stdout=subprocess.PIPE) as writer:
-            with writer.stdout:
-                result = subprocess.run(argv, stdin=writer.stdout, capture_output=True, timeout=20)
-            if writer.wait(timeout=5):
-                raise AssertionError("The oversized fixture did not reach the reader")
-            return result
+            try:
+                with writer.stdout:
+                    result = subprocess.run(argv, stdin=writer.stdout, capture_output=True, timeout=20)
+                if writer.wait(timeout=5):
+                    raise AssertionError("The oversized fixture did not reach the reader")
+                return result
+            finally:
+                # Popen waits on context exit, including after reader timeouts.
+                if writer.poll() is None:
+                    writer.kill()
 
 
 class SessionWindowTests(unittest.TestCase):
