@@ -2777,14 +2777,14 @@
     "docs.fuel.missions": {
       "kind": "document",
       "path": "README.md",
-      "before": "Connect your Mac or iPhone to a Vapor host running 0.7.0 or later.",
-      "after": "Connect your Mac or iPhone to a Vapor host running 0.6.0 or later.",
+      "before": "Connect your Mac or iPhone to a Vapor 0.7 host.",
+      "after": "Connect your Mac or iPhone to a Vapor 0.6 host.",
       "expect": ["fuel.paired"]
     },
     "docs.fuel.stable": {
       "kind": "document",
       "path": "README.md",
-      "before": "requires a stable Vapor host running 0.7.2 or later",
+      "before": "requires a stable Vapor 0.7 host running 0.7.2 or later",
       "after": "works on prerelease hosts",
       "expect": ["fuel.paired"]
     },

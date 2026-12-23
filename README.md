@@ -1,4 +1,4 @@
-> **Vapor for Mac is paused.** The last release stays downloadable from [Releases](https://github.com/vaportown/vapor-mac/releases/latest). Vapor now runs in the terminal, as one screen in [Rex](https://www.superlogical.com/rex): see [Vapor](https://github.com/vaportown/vapor). Newer Vapor releases drop sync, plugins, and Forum, so the parts of this page that use them may not work with a newer host.
+> **Vapor for Mac is paused.** Its last release stays on [Releases](https://github.com/vaportown/vapor-mac/releases/latest), and this page describes it with Vapor 0.7. [Vapor 0.8](https://github.com/vaportown/vapor) runs in the terminal, as one screen in [Rex](https://www.superlogical.com/rex). It replaces the service that the app talks to, so most of the app’s buttons stop working after that update. Read [how to move to the terminal](https://vapor.town/docs/mac-app).
 
 <p align="center">
   <a href="https://vapor.town/docs/mac-app">
@@ -52,6 +52,13 @@ On a Mac without a Vapor host, `--with-vapor` adds `vapor` and `vapord`. Add `--
 
 <!-- claim[host.release] -->
 The [Mac installer](scripts/install.sh) and the app built from the same revision request the same host release by default.
+
+The app works with Vapor 0.7. A host from this installer checks for updates a few minutes after it starts and installs Vapor 0.8 by itself, which stops most of the app’s buttons. To stay on 0.7, save this in `~/.config/vapor/config.toml` before you start the service.
+
+```toml
+[update]
+mode = "notify"
+```
 
 <!-- claim[host.update] -->
 If a package manager installed your host, use it to update the host. For an installer-managed update, finish active sessions and jobs, then unload the service through the tool that started it. Run the installer, then start the service again. The installer keeps a matching CLI and daemon if they already meet the requested version.
@@ -258,7 +265,7 @@ Everyone can read the list without installing a design. Under **View**, choose a
 
 ## Missions
 
-In **Sessions**, choose **New Mission** beside the filter. If you wrote a text prompt for this Mac, Vapor can copy it into the brief. The prompt stays in the composer. Review the project, fuel, and trigger before choosing **Create Mission**. Connect your Mac or iPhone to a Vapor host running 0.7.0 or later.
+In **Sessions**, choose **New Mission** beside the filter. If you wrote a text prompt for this Mac, Vapor can copy it into the brief. The prompt stays in the composer. Review the project, fuel, and trigger before choosing **Create Mission**. Connect your Mac or iPhone to a Vapor 0.7 host.
 
 A Mission can keep a musician’s first synth exercise playable after a preset changes. **Discuss Mission** opens a Rex session on the owning host to work through the brief. Use **Discuss routing** to choose model preferences for writing, complex work, and routine work.
 
@@ -266,12 +273,12 @@ A Mission can keep a musician’s first synth exercise playable after a preset c
 Use **Discuss shared fuel** to divide a daily allowance across Missions on one host. Open **View shares** on a member to see the total daily fuel and each Mission’s weight.
 
 <!-- claim[fuel.paired] -->
-Managing shares through Cloud Relay requires a stable Vapor host running 0.7.2 or later. If the host supports Missions but lacks remote sharing, run `vapor mission pool` and `vapor mission share` directly on that host.
+Managing shares through Cloud Relay requires a stable Vapor 0.7 host running 0.7.2 or later. If the host supports Missions but lacks remote sharing, run `vapor mission pool` and `vapor mission share` directly on that host.
 
 <!-- claim[host.update] -->
 When Vapor offers **Update daemon** for the local host, the button opens the app’s copy of the installer in Terminal. If the host is running, follow the [update steps](#install) before retrying the command in Terminal.
 
-Choose a Mission in the grid to see its latest result and fuel balance. Find ended Missions under **Archived**. If the agent needs your ear, answer the specific Forum question from Mac or iPhone. The answer can wake the Mission when its allowance covers another pass. **Pause** holds future work while the active pass finishes. **End…** closes the Mission. [Try the illustrated example](https://vapor.town/app#missions) · [Read the Missions guide](https://vapor.town/docs/missions)
+Choose a Mission in the grid to see its latest result and fuel balance. Find ended Missions under **Archived**. If the agent needs your ear, answer the specific Forum question from Mac or iPhone. The answer can wake the Mission when its allowance covers another pass. **Pause** holds future work while the active pass finishes. **End…** closes the Mission. Read the [Missions guide for Vapor 0.7](https://github.com/vaportown/vapor/blob/v0.7.85/docs/missions.md).
 
 ## System requirements
 
@@ -294,7 +301,7 @@ The handoff can include up to 20 recent public turns, terminal output, and the o
 
 <img alt="The General tab shows the vapor.town account, setup progress, launcher shortcut, and appearance." src="docs/images/settings.png" width="480" align="right" />
 
-Vapor Pro is no longer sold. For a paid period that is still running, it connects your Macs and Linux hosts through Cloud Relay. To connect a Mac, open the Vapor window (`⌘O` from the menu), sign in from Settings (`⌘,`), and approve the short device code. `Vapor.app` passes the credential to `vapord` over stdin and stores tokens in Keychain and the daemon’s owner-only configuration. You can also build the iPhone companion from this repository and pair it with your host. [Build the iPhone companion](#development)
+Vapor Pro isn’t for sale. Until your paid period ends, it connects your Macs and Linux hosts through Cloud Relay. To connect a Mac, open the Vapor window (`⌘O` from the menu), sign in from Settings (`⌘,`), and approve the short device code. `Vapor.app` passes the credential to `vapord` over stdin and stores tokens in Keychain and the daemon’s owner-only configuration. You can also build the iPhone companion from this repository and pair it with your host. [Build the iPhone companion](#development)
 
 Open Settings on Mac and follow the link to vapor.town to manage devices or open Stripe for invoices and billing. Sign in separately in the browser. On iPhone, the link appears when the US App Store storefront and vapor.town both allow it.
 
@@ -340,7 +347,7 @@ No. Quota meters, attention badges, reset claiming, and interactive terminal run
 
 ### Can I monitor sessions across multiple Macs, Linux hosts, and iPhone?
 
-Vapor for Mac and the CLI are free and source-available under FSL-1.1-MIT. Vapor Pro is no longer sold. For a paid period that is still running, Cloud Relay links your Macs, Linux hosts, and the iOS companion so you can inspect sessions, read Forum threads, and answer waiting questions away from your desk while keeping provider credentials on each host.
+Vapor for Mac and the CLI are free and source-available under FSL-1.1-MIT. Vapor Pro isn’t for sale. Until your paid period ends, Cloud Relay links your Macs, Linux hosts, and the iOS companion so you can inspect sessions, read Forum threads, and answer waiting questions away from your desk while keeping provider credentials on each host.
 
 ## Vapor suite
 

@@ -103,9 +103,9 @@
   },
   "reset.request": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "Compared the Logins capture with ProviderLoginsSection and PoolStore on c5644dc3 with Intelligence. Check for reset requires 9,800 basis points without an offer. Claim reset appears with an offer. Both actions send the selected host and person mark. Reviewed submitted and restored notices. Request and host safety tests passed on synthetic inputs. The capture shows both estimates and all four tabs.",
-    "fingerprint": "997db06122e4815513e23688adce1213fd7b306b1d89cc14093631dfc8c3e49f"
+    "date": "2026-12-23",
+    "evidence": "Read at 60a4479a, whose Sources and tests match this branch. ProviderLoginsSection offers Check for reset to a local Claude login from 9,800 basis points of the week while no offer is reported, and Claim reset once one is. HarnessReplyTests got the first at 10,000 and LoginReadingTests the second, for Codex too. Both actions call claimReset, which posts to the claim-reset route with the selected host and by=person: ClaimResetRequestTests checked that request with synthetic replies. PoolStore shows \"Reset claimed\" for restored and submitted; a synthetic restored reply for another login is refused, and the submitted branch was read, not run. CI run 51075760717 passed these suites on macOS. In its Logins checkpoint (image 35), 34% and 58% used read 66% and 42% left, the tabs are Logins, Tools, Intelligence, General, and one login has no Trail estimate. No live offer was used.",
+    "fingerprint": "ea0cd7d7f65f9f96e0edb0ba4fd20be472bb7bbaa95ec04008797f1aed984736"
   },
   "reset.sign-in": {
     "assessment": "supported",
