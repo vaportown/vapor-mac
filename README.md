@@ -166,7 +166,7 @@ For Claude reset checks, choose **Sign in to claude.ai…** in the local harness
   </tr>
   <tr>
     <td><strong>Find your first harness.</strong> Choose <em>Find on this Mac</em> under <em>Set up</em> or <em>Provider logins</em>. Vapor adds logins it finds for Claude Code, Codex, and Antigravity.</td>
-    <td><strong>Add a separate login.</strong> Choose <em>Add login</em>, select Claude or Codex, and choose <em>Sign in</em>. Vapor gives the login its own profile folder. Antigravity uses one login per Mac.</td>
+    <td><strong>Add a separate login.</strong> Choose <em>Add login</em>, select Claude or Codex, and choose <em>Sign in</em>. Vapor gives the login its own profile folder. Antigravity keeps one active login per Mac.</td>
     <td><strong>Claim resets and hold harnesses.</strong> Under <em>Manage</em>, choose <em>Claim reset</em> to request an available Codex or Claude reset. <em>Pause routing</em> holds new sessions off a harness.</td>
   </tr>
 </table>
@@ -295,7 +295,7 @@ Choose a Mission in the grid to see its latest result and fuel balance. Find end
 When Claude Code or Codex reaches a quota limit, Vapor checks that a replacement is ready, then checks the original session again. If the original has resumed work, Vapor cancels the switch. Otherwise, it can connect the replacement to the same pane.
 
 <!-- claim[rotation.handoff] -->
-The handoff can include up to 20 recent public turns, terminal output, and the original transcript path. Treat it as private. In Antigravity, Vapor recognizes “Individual quota reached” and the Google AI Pro quota limit notice. Either notice must show a reset time and an error ID above an empty editor. A log entry alone cannot trigger a switch.
+The handoff can include up to 20 recent public turns, terminal output, and the original transcript path. Treat it as private. In Antigravity, Vapor recognizes “Individual quota reached” and the Google AI Pro quota limit notice. Either notice must show a reset time and an error ID above an empty editor. An Antigravity log entry alone cannot trigger a switch.
 
 ## Multiple Macs and iOS companion (Vapor Pro)
 

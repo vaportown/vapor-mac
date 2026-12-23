@@ -37,9 +37,9 @@
   },
   "dispatch.diagram": {
     "assessment": "supported",
-    "date": "2026-12-20",
-    "evidence": "Compared both SVG label sets, README and alt text with setup and distribution, the picker and shortcuts in both windows. Dispatch still defaults to four Rex panes on 864030d0. The setup buttons copy a command and neither calls the dispatcher. Terminal commands stay in the terminal. All picker, setup, distribution and keyboard tests passed. Only the session reply accepts input for its own target. The main editor still takes attachments and multiple lines. Window dispatch refuses offline and reply destinations and ambiguous editors.",
-    "fingerprint": "063337ccead6e66bf4f0e587c32636aed09bb81dd03c2901afe412bd2bddbf28"
+    "date": "2026-12-23",
+    "evidence": "Rendered both SVGs at 021c7479; they differ only in colours and the theme attribute. KeyChord, PanelShortcut, and AppDelegate give ⌥Space (off until chosen), ⌘O, and ⌘↩, and bundle-app.sh turns on the Sparkle checks. At v0.7.81 dispatch.rs allows four panes per tab, its tests tile them 2×2 and open main-2 for the fifth, state.rs replaces a pane only after its program exited, ranking.rs skips held harnesses, vapord listens on 127.0.0.1:7845 and serves /v1/events, and command.rs parses harness import and status. The terminal tests at that tag start clients without Rex. SetupServiceActions offers Install in Terminal with no service and Start Service with a stopped one; explainMissingRexIfNeeded stops a prompt and offers Install Rex; one SetupLoginActions serves the menu and the welcome window, as images 10, 11, 60-1, and 60-5 of CI run 51075760717 show. RexInstaller checks the EdDSA signature and the Developer ID before copying, and opens the image in Finder when Applications is not writable. testTwoReadyLoginsOpenTheSameProviderDraftWithoutSending passed in that run: draft and attachment kept, provider chosen, nothing sent. Changed the Antigravity sentence to one active login per Mac, as the sign-in form says. No live session was started.",
+    "fingerprint": "29573dd9d11fda63224218af6c99ebf7ed26505329c3189448198a0a8fd11494"
   },
   "dispatch.recovery": {
     "assessment": "supported",
@@ -49,9 +49,9 @@
   },
   "fuel.paired": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "At 2840b2af the DaemonFeatures tests passed for stable versions, build metadata, and prereleases around Missions 0.7.0 and paired fuel 0.7.2. Compared that fallback with supportsCompletePoolWeights at vaportown/vaportown e4781aa6 and the pool and share handlers at vaportown/vapor 687bd542. The Mac Mission replay showed both commands. MissionRecoveryTests cleared weights on a failed read and recovered on retry. The iPhone preview uses the same poolUpdate scene. On 8ad075a9 the same 2 steps now have unique line anchors and exact result checks. Changing each result broke this claim.",
-    "fingerprint": "8c536c5d38f15d5c26a0805660be83546a1aab9bbeae60a0f7c3baef9c259069"
+    "date": "2026-12-23",
+    "evidence": "Compiled the HostVersion and legacyMeets code of the app at 021c7479 on its own and ran it: Missions need 0.7.0 and shared fuel a stable 0.7.2 (0.7.2-rc.1 no, 0.7.2+build.1 yes). supportsCompletePoolWeights at vaportown/vaportown 9e53b8de gave the same fuel answers in Node. Neither has an upper bound, but vapor rex-first 9d02ebd4 (0.8.0) serves no fuel-pools or missions list route and refuses mission pool and mission share, so both sentences name Vapor 0.7. v0.7.81 documents both commands in mission.rs. MissionJourneyView accepts the update scene only with fuelPool nil and the pool command in the notice; readFuelShares clears it on any error. In CI run 51075760717 the 53-mission-pool-update.png shows both commands, and the DaemonFeatures and MissionRecovery suites passed. The iPhone preview draws the same scene.",
+    "fingerprint": "a6658f041b041ee1653b4dd5b04d1351ee108c32af95b245986c3a455c889ff5"
   },
   "host.install": {
     "assessment": "supported",
@@ -127,9 +127,9 @@
   },
   "rotation.handoff": {
     "assessment": "supported",
-    "date": "2026-12-20",
-    "evidence": "At 864030d0, swap.rs tests readiness of the replacement then checks the original pane, transcript watermark, input and latest refusal before committing. The optional Claude and Codex history readers select completed public turns. Antigravity requires current refusal evidence, including the terminal state and a matching, current error. The new commands enter a separate supervised OpenCode client. They neither join a rotation nor import its draft. The existing guard also excludes replacements at the same model limit. A complete terminal report cannot suppress Enter by racing the input classification.",
-    "fingerprint": "f86a83454cb3705454e554d1113e1b15f5ba74f3091c3e73a1075d1ad3f68b2c"
+    "date": "2026-12-23",
+    "evidence": "Read swap.rs at v0.7.81 (864030d0). CheckOriginalBeforeStop first asks the replacement whether it is ready, then drains the original, compares its limit screen or its confirmed failure, its log, and its input, and commits the swap in the same pane only if nothing moved; otherwise the walk ends as Withdrawn. MAX_RECENT_TURNS is 20 for both clients: Claude rows from workers, metadata, and summaries are left out, Codex rows with instructions, reasoning, or tool calls too. The bundle holds 80 lines of the screen and, in its watermark, the path of the original transcript. antigravity_screen.rs accepts the individual and the Google AI Pro notice only with a reset time, an error ID, and an empty editor. can_confirm_log covers Claude and Codex only, so the last sentence names Antigravity. In CI run 50633161474 of that commit these terminal tests passed: rotates_in_place_on_usage_limit_and_delivers_handoff, original_progress_during_admission_cancels_the_rotation, antigravity_quota_hands_the_visible_work_to_codex, and antigravity_continues_after_a_dated_pro_quota_notice. That job failed on its time budget alone. The line about Vapor in the project list matches rex-first 9d02ebd4.",
+    "fingerprint": "67872d71fb279a392475ca0ab94f26ed2af281b0d43e22f41f9762cd5d617007"
   },
   "session.archive": {
     "assessment": "supported",
