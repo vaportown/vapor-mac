@@ -1,0 +1,122 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+#if compiler(>=6.2) && canImport(Network) && canImport(CryptoKit)
+import Foundation
+import VaporTabLink
+import XCTest
+
+final class PhoneSessionTests: XCTestCase {
+    typealias Session = PhoneSessions
+
+    private func fixture(idle: Bool, steer: Bool = false) throws -> Session.Board {
+        let value = """
+        {"host":"mac","sessions":[{"id":"a","title":"Write notes","client":"Codex","status":"working",
+          "summary":"Writing notes","started":7,"updated":12,"review":false}],"chapters":[],
+          "moments":[{"at":13,"kind":"said","text":"\(String(repeating: "文", count: 180000))"}],
+          "offer":{"prompt_revision":12,"idle":\(idle),"steer_turn":\(steer ? "\"turn\"" : "null"),
+            "target":{"subject":{"host_id":"mac","task_id":"a","session_id":"live","created_at_secs":7},
+              "instance":"wrapper","generation":"original"}}}
+        """
+        return try JSONDecoder().decode(Session.Board.self, from: Data(value.utf8))
+    }
+
+    // spec[verify session.live.phone]
+    func testDetailKeepsLongAnswerAndSessionIdentity() throws {
+        let board = try fixture(idle: true)
+        XCTAssertTrue(board.matches(host: "mac", row: board.sessions.first))
+        XCTAssertFalse(board.matches(host: "another", row: board.sessions.first))
+        XCTAssertFalse(board.matches(host: "mac", row: nil))
+        let data = try JSONEncoder().encode(board)
+        let request = Session.Request.snapshot(session: "a")
+        guard case let .board(loaded) = try request.response(data, host: "mac") else { return XCTFail() }
+        XCTAssertEqual(loaded.moments[0].text.utf8.count, 540000)
+        XCTAssertThrowsError(try Session.Request.snapshot(session: "b").response(data, host: "mac"))
+        XCTAssertThrowsError(try Session.Request.snapshot(session: nil).response(data, host: "mac"))
+    }
+
+    // spec[verify session.timeline.composer]
+    func testReplyCorrectionAndDeliveryUseTheOriginalTurn() throws {
+        let idle = try XCTUnwrap(fixture(idle: true).offer)
+        let busy = try XCTUnwrap(fixture(idle: false).offer)
+        let offered = try XCTUnwrap(fixture(idle: false, steer: true).offer)
+        XCTAssertEqual(idle.timings, [.reply])
+        XCTAssertEqual(busy.timings, [.queue])
+        XCTAssertNil(Session.Input(offer: busy, timing: .steer, text: "Read this"))
+        XCTAssertNil(Session.Input(offer: busy, timing: .reply, text: "Read this"))
+        let correction = try XCTUnwrap(Session.Input(offer: offered, timing: .steer, text: "Use the first one"))
+        XCTAssertEqual(correction.steer_turn, "turn")
+        XCTAssertEqual(correction.request_id.count, 32)
+        let request = Session.Request.send(correction)
+        XCTAssertThrowsError(try request.command(host: "wrong"))
+        let call = try request.command(host: "mac")
+        XCTAssertEqual(call.arguments, ["sessions", "input", "send", "--stdin"])
+        XCTAssertEqual(try JSONDecoder().decode(Session.Input.self, from: call.input), correction)
+        let status = try Session.Request.status(correction.key).command(host: "mac")
+        let cancel = try Session.Request.cancel(correction.key).command(host: "mac")
+        XCTAssertEqual(try JSONDecoder().decode(Session.Key.self, from: status.input), correction.key)
+        XCTAssertEqual(try JSONDecoder().decode(Session.Key.self, from: cancel.input), correction.key)
+        let badReceipt = Data(#"{"request_id":"another","phase":"submitted"}"#.utf8)
+        XCTAssertThrowsError(try request.response(badReceipt, host: "mac"))
+        XCTAssertThrowsError(try Session.Request.cancel(correction.key).response(badReceipt, host: "mac"))
+    }
+
+    func testInvalidDraftAndOtherCodesCannotSend() {
+        for value in ["", "  ", "next\nline", "@file", "a@b", "#task", "/quit", "!cmd", "Vapor: later",
+                      "\u{202E}hidden", "tail ", String(repeating: "é", count: 251)] {
+            XCTAssertFalse(Session.canSend(value), value)
+        }
+        XCTAssertTrue(Session.canSend(String(repeating: "é", count: 250)))
+    }
+
+    // spec[verify compose.draft.recover]
+    @MainActor func testReopenDuringSpeechAndDeliverySharesTheSameEditor() async throws {
+        let owner = Data(UUID().uuidString.utf8)
+        let first = try Session.Editor.open(owner: owner) { .init() }
+        first.draft.text = "First"
+        first.finishing = true
+        let second = try Session.Editor.open(owner: owner) { XCTFail("Loaded stale draft"); return .init() }
+        XCTAssertTrue(first === second)
+        XCTAssertFalse(second.canEdit)
+        first.draft.text += " words"
+        first.finishing = false
+        XCTAssertEqual(second.draft.text, "First words")
+        XCTAssertTrue(second.canEdit)
+        let input = try XCTUnwrap(Session.Input(offer: XCTUnwrap(fixture(idle: true).offer),
+                                                timing: .reply, text: second.draft.text))
+        first.draft.key = input.key
+        first.sending = true
+        let third = try Session.Editor.open(owner: owner) { .init() }
+        XCTAssertFalse(third.canEdit)
+        first.sending = false
+        XCTAssertEqual(third.draft.key, input.key)
+        XCTAssertFalse(third.canEdit)
+        let other = try Session.Editor.open(owner: Data(UUID().uuidString.utf8)) { .init() }
+        XCTAssertTrue(other.canEdit)
+        XCTAssertEqual(other.draft.text, "")
+        first.draft = .init()
+        XCTAssertTrue(third.canEdit)
+    }
+
+    @MainActor func testConfirmedReplyAllowsQueueAndSteeringAfterANewReadOfTheSameTurn() async throws {
+        let editor = Session.Editor()
+        let idle = try XCTUnwrap(fixture(idle: true).offer)
+        let working = try XCTUnwrap(fixture(idle: false, steer: true).offer)
+        let input = try XCTUnwrap(Session.Input(offer: idle, timing: .reply, text: "Continue"))
+        editor.draft.key = input.key
+        editor.draft.phase = .queued
+        let inFlight = editor.deliveryRevision
+        XCTAssertNil(editor.available(working, readAt: inFlight))
+        editor.submitted()
+        XCTAssertNil(editor.available(idle, readAt: inFlight))
+        XCTAssertNil(editor.available(working, readAt: inFlight))
+        XCTAssertEqual(editor.available(working, readAt: editor.deliveryRevision)?.timings, [.queue, .steer])
+    }
+
+    @MainActor func testMalformedCodesDoNotStartAPhoneConnection() async {
+        for code in ["", "https://example.com", "vapor-sessions-1.invalid.key", String(repeating: "a", count: 129)] {
+            XCTAssertThrowsError(try Session.Phone(code: code))
+        }
+    }
+}
+#endif

@@ -113,6 +113,10 @@ struct SettingsView: View {
 
                     VaporHairline()
 
+                    PhoneSessionSettings()
+
+                    VaporHairline()
+
                     PromptHistoryImportSettings(store: store)
 
                     // Permissions: what Vapor may do, live, with the way to change each.

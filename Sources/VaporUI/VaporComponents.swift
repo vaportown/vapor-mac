@@ -61,13 +61,13 @@ public struct VaporHostFilterBar: View {
         self.onSelect = onSelect
     }
 
-    // iPhone pills use the same minimum touch target as the rest of the controls.
     #if os(iOS)
+    // Keep the row at 56 points and the buttons above 44 even at fractional screen coordinates.
     private static let spacing: CGFloat = 8, inset: CGFloat = 16, fontSize: CGFloat = 12.5, pillInset: CGFloat = 12
-    private static let pillHeight: CGFloat = 44, radius: CGFloat = 8
+    private static let pillHeight: CGFloat = 46, verticalInset: CGFloat = 5, radius: CGFloat = 8
     #else
     private static let spacing: CGFloat = 6, inset: CGFloat = 10, fontSize: CGFloat = 11.5, pillInset: CGFloat = 9
-    private static let pillHeight: CGFloat = 0, radius: CGFloat = 7
+    private static let pillHeight: CGFloat = 0, verticalInset: CGFloat = 6, radius: CGFloat = 7
     #endif
 
     public var body: some View {
@@ -88,7 +88,7 @@ public struct VaporHostFilterBar: View {
                 }
             }
             .padding(.horizontal, Self.inset)
-            .padding(.vertical, 6)
+            .padding(.vertical, Self.verticalInset)
         }
     }
 

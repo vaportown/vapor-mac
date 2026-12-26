@@ -1,0 +1,281 @@
+// Copyright 2026 XTE Industries LLC
+// SPDX-License-Identifier: FSL-1.1-MIT
+
+import AVFoundation
+import CryptoKit
+import SwiftUI
+import VaporML
+import VaporTabLink
+
+/// Keep only the draft and the original delivery key. Never persist a board,
+/// a pairing code, microphone buffers, or an offer to send to an old prompt.
+// spec[impl compose.draft.recover]
+private enum ReplyFiles {
+
+    static func file(host: String, row: PhoneSessions.Row) throws -> URL {
+        let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
+                                               appropriateFor: nil, create: true)
+        var folder = root.appendingPathComponent("NearbyReplies", isDirectory: true)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var attributes = URLResourceValues()
+        attributes.isExcludedFromBackup = true
+        try folder.setResourceValues(attributes)
+        let owner = try JSONEncoder().encode([host, row.id, String(row.started)])
+        let digest = SHA256.hash(data: owner).map { String(format: "%02x", $0) }.joined()
+        return folder.appendingPathComponent(digest)
+    }
+}
+
+@MainActor @Observable final class PhoneSessionReader {
+    typealias Session = PhoneSessions
+    let host: String
+    let original: Session.Row
+    private let phone: Session.Phone?
+    private var file: URL?
+    private var editor = Session.Editor()
+    private var draft: Session.Editor.Draft {
+        get { editor.draft }
+        set { editor.draft = newValue }
+    }
+    private(set) var board: Session.Board?
+    private(set) var offline = false
+    private(set) var sending: Bool {
+        get { editor.sending }
+        set { editor.sending = newValue }
+    }
+    private var fetching = false
+    private var readAt: UUID?
+    private(set) var storageFailed: Bool {
+        get { editor.storageFailed }
+        set { editor.storageFailed = newValue }
+    }
+    private(set) var notice: String {
+        get { editor.notice }
+        set { editor.notice = newValue }
+    }
+    private(set) var recording = false
+    private(set) var finishing: Bool {
+        get { editor.finishing }
+        set { editor.finishing = newValue }
+    }
+    private(set) var preview = ""
+    private var engine: RealtimeDictationEngine?
+    private var permission: UUID?
+    private var beforeRecording = ""
+    private(set) var readyForSpeech = NativeSpeechBackend.isAvailable()
+    private(set) var downloading = false
+    var voiceBusy: Bool { recording || finishing || permission != nil }
+    var pending: Bool { draft.key != nil }
+    var queued: Bool { draft.phase == .queued }
+    var text: String {
+        get { draft.text }
+        set {
+            guard editor.canEdit, !voiceBusy else { return }
+            draft.text = newValue
+            notice = ""
+            save()
+        }
+    }
+
+    var row: Session.Row { board?.sessions.first ?? original }
+    var offer: Session.Offer? {
+        offline || row.review ? nil : editor.available(board?.offer, readAt: readAt)
+    }
+    var canSend: Bool {
+        offer != nil && !voiceBusy && !pending && !sending && !storageFailed
+            && Session.canSend(text.trimmingCharacters(in: .whitespaces))
+    }
+
+    init(host: String, row: Session.Row, phone: Session.Phone?) {
+        self.host = host
+        original = row
+        self.phone = phone
+        guard phone != nil else { return }
+        do {
+            let url = try ReplyFiles.file(host: host, row: row)
+            editor = try Session.Editor.open(owner: Data(url.lastPathComponent.utf8)) {
+                guard FileManager.default.fileExists(atPath: url.path) else { return .init() }
+                let saved = try JSONDecoder().decode(Session.Editor.Draft.self, from: Data(contentsOf: url))
+                if let subject = saved.key?.subject {
+                    guard subject.host_id == host, subject.task_id == row.id,
+                          subject.created_at_secs == row.started else { throw Session.Failure.invalid }
+                }
+                return saved
+            }
+            file = url
+        } catch { storageFailed = true }
+    }
+
+    @discardableResult private func save() -> Bool {
+        guard phone != nil else { return true }
+        guard let file else { storageFailed = true; return false }
+        do {
+            try JSONEncoder().encode(draft).write(to: file, options: [.atomic, .completeFileProtection])
+            storageFailed = false
+            return true
+        } catch { storageFailed = true; return false }
+    }
+
+    func refresh() async {
+        guard !fetching, !sending else { return }
+        guard let phone else {
+            if board == nil {
+                board = NearbyExample.board
+                readAt = editor.deliveryRevision
+            }
+            return
+        }
+        fetching = true
+        let revision = editor.deliveryRevision
+        defer { fetching = false }
+        do {
+            guard case let .board(value) = try await phone.request(.snapshot(session: original.id)),
+                  value.matches(host: host, row: original) else { throw Session.Failure.invalid }
+            guard !Task.isCancelled, !sending, revision == editor.deliveryRevision else { return }
+            if value != board { board = value }
+            readAt = revision
+            offline = false
+            if queued { await check(cancel: false) }
+        } catch {
+            if !Task.isCancelled { offline = true }
+        }
+    }
+
+    /// The button captures the offer whose label the person saw. Never
+    /// reinterpret an idle Reply as Queue, or a correction as a later turn.
+    func send(_ timing: Session.Timing, seen: Session.Offer) async {
+        guard canSend, offer == seen, let input = Session.Input(
+            offer: seen, timing: timing, text: text.trimmingCharacters(in: .whitespaces)
+        ) else { return }
+        guard phone != nil else {
+            notice = "Practice reply reviewed. Nothing was sent."
+            return
+        }
+        draft.key = input.key
+        draft.phase = nil
+        guard save() else { draft.key = nil; return }
+        await submit(.send(input), key: input.key)
+        if !pending { await refresh() }
+    }
+
+    func check(cancel: Bool) async {
+        guard !sending, let key = draft.key, !cancel || queued else { return }
+        await submit(cancel ? .cancel(key) : .status(key), key: key)
+    }
+
+    private func submit(_ request: Session.Request, key: Session.Key) async {
+        guard let phone else { return }
+        sending = true
+        notice = ""
+        defer { sending = false }
+        do {
+            guard case let .receipt(receipt) = try await phone.request(request),
+                  receipt.request_id == key.request_id, key == draft.key else { throw Session.Failure.invalid }
+            draft.phase = receipt.phase
+            switch receipt.phase {
+            case .submitted:
+                editor.submitted()
+                notice = "Submitted to \(row.client)."
+            case .queued: notice = "Waiting for delivery."
+            case .outcome_unknown: notice = "Delivery is uncertain. Check the conversation before writing again."
+            case .refused, .cancelled, .expired:
+                draft.key = nil
+                notice = "Reply \(receipt.phase.rawValue). Your draft is here."
+            }
+        } catch {
+            notice = "No receipt yet. Check delivery before trying again."
+        }
+        save()
+    }
+
+    func discardUnconfirmed() {
+        guard pending, !queued, !sending else { return }
+        draft = .init()
+        notice = "Draft discarded. This does not cancel a submitted reply."
+        save()
+    }
+
+    func installSpeech() async {
+        guard !downloading else { return }
+        downloading = true
+        defer { downloading = false }
+        do {
+            try await ModelArtifactStore.shared.installDictationModel()
+            readyForSpeech = NativeSpeechBackend.isAvailable()
+        } catch { notice = "Speech download failed. You can type or use keyboard dictation." }
+    }
+
+    func startVoice(_ store: IOSPoolStore) async {
+        guard !voiceBusy, !pending, !sending, readyForSpeech else { return }
+        let id = UUID()
+        permission = id
+        let allowed = await store.microphone.requestOnGesture { await AVAudioApplication.requestRecordPermission() }
+        guard permission == id else { return }
+        permission = nil
+        guard allowed, UIApplication.shared.applicationState == .active else {
+            notice = "Allow microphone access in Settings, then tap the microphone again."
+            return
+        }
+        let recorder = RealtimeDictationEngine(backend: NativeSpeechBackend.current())
+        beforeRecording = draft.text
+        recorder.onTranscriptUpdate = { [weak self] confirmed, partial in
+            guard let self else { return }
+            self.preview = partial
+            self.acceptWords(confirmed)
+        }
+        recorder.onCaptureLost = { [weak self] in self?.stopVoice() }
+        do {
+            try recorder.startMicrophoneCapture()
+            recording = true
+            engine = recorder
+            notice = ""
+        } catch { notice = "Microphone unavailable. Try keyboard dictation or type a reply." }
+    }
+
+    private func acceptWords(_ words: String) {
+        let value = words.split(whereSeparator: \.isNewline).joined(separator: " ")
+        if !value.isEmpty {
+            draft.text = [beforeRecording, value].filter { !$0.isEmpty }.joined(separator: " ")
+            save()
+        }
+    }
+
+    func stopVoice() {
+        permission = nil
+        guard let recorder = engine, recording else { return }
+        recorder.onCaptureLost = nil
+        recorder.stopCapture()
+        recording = false
+        finishing = true
+        Task {
+            await IOSSpeechFinalization.run(recorder) { [self] in
+                acceptWords(recorder.committedText)
+                return save()
+            }
+            recorder.onTranscriptUpdate = nil
+            preview = ""
+            engine = nil
+            notice = recorder.lastError != nil ? "Recording interrupted. Check your draft."
+                : (beforeRecording == draft.text ? "No words detected." : "Review your words before sending.")
+            // A tap that ended dictation cannot also submit the result.
+            try? await Task.sleep(for: .milliseconds(450))
+            finishing = false
+        }
+    }
+}
+
+/// A local practice session for trying the reader and dictation without a Mac.
+enum NearbyExample {
+    static let board = try? JSONDecoder().decode(PhoneSessions.Board.self, from: Data(#"""
+    {
+      "host":"practice",
+      "sessions":[{"id":"example","title":"Prepare the release notes","status":"idle","client":"Codex",
+        "model":"astra","effort":"high","started":1,"updated":2,"branch":"release-notes","review":false,
+        "summary":"Drafted two versions of the release notes."}],
+      "chapters":[{"number":1,"title":"Review recent changes","summary":"Grouped fixes by what they help you do.","at":1}],
+      "moments":[{"kind":"asked","at":1,"text":"Can you write two versions of the release notes?"},
+        {"kind":"said","at":2,"text":"**Short version**\n\nPick a session, review the latest answer, and dictate a reply.\n\n**Long version**\n\nYou can read the original question and answer together. Tap the microphone to start a draft. Stop recording, edit the text, and choose when to send it.\n\nWhich version should I put first?"}],
+      "offer":{"prompt_revision":1,"idle":true,"target":{"subject":{"task_id":"example","host_id":"practice","created_at_secs":1,"session_id":"example"},"instance":"example","generation":"example"}}
+    }
+    """#.utf8))
+}

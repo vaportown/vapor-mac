@@ -870,6 +870,7 @@ struct IOSSessionsView: View {
                     IOSIconButton(glyph: .add, label: "New session", tint: VaporTheme.accent) { startNewSession() }
                 }
             }
+            NearbySessionsButton(store: store)
             if !tasks.isEmpty || showsMissions || !query.isEmpty {
                 IOSSearchField(prompt: showsMissions ? "Find sessions or Missions" : "Find sessions", text: $query, focus: $searching) {
                     focusResults(width: width)

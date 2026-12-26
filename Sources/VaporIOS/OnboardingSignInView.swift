@@ -120,6 +120,7 @@ struct OnboardingSignInView: View {
                             .multilineTextAlignment(.center)
                             .padding(.horizontal, 24)
                         if !store.isSigningIn {
+                            NearbySessionsButton(store: store)
                             Button("Open Apps", action: openApps)
                                 .buttonStyle(.ios(.ghost))
                                 .accessibilityHint("Open apps saved on this device.")

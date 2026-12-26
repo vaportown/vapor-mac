@@ -46,6 +46,8 @@ CHUNKED_MAC = "Sources/VaporSpeech/ChunkedCaptureMac.swift"
 SPEECH_CAPTURE = "Sources/VaporApp/SpeechCapture.swift"
 TERMINAL = "Sources/VaporML/TerminalDictation.swift"
 PHONE = "Sources/VaporIOS/IOSSessionsView.swift"
+# A tap in the open conversation asks permission for this draft only.
+PHONE_REPLY = "Sources/VaporIOS/PhoneSessionReader.swift"
 # Attach a photo or choose Scan pairing code in a Mac's Vapor Browser sheet.
 # Each asks only for camera access after the person chooses the action.
 PHONE_CAMERAS = ("Sources/VaporIOS/IOSCapture.swift", "Sources/VaporIOS/Tab/IOSTabScanner.swift")
@@ -82,7 +84,7 @@ FAMILIES = {
          "ScreenCaptureKit", "SCStream", "SCShareableContent", "SCContentFilter", "captureMicrophone", "capturesAudio",
          "SFSpeech", "startMicrophoneCapture", "NSSpeechRecognizer", "ShazamKit", "SHManagedSession"],
         # The media coordinator sets the playback category and yields to the recorder.
-        {APPLE_SPEECH, CHUNKED_MAC, SPEECH_CAPTURE, TERMINAL, PHONE, PERMISSIONS,
+        {APPLE_SPEECH, CHUNKED_MAC, SPEECH_CAPTURE, TERMINAL, PHONE, PHONE_REPLY, PERMISSIONS,
          *PHONE_CAMERAS, "Sources/VaporML/MediaAudioSession.swift"},
     ),
     # XPC: the speech service's two ends and its process, which start nothing while capture is
@@ -105,7 +107,7 @@ FAMILIES = {
          "SpeechServices", "SpeechCapture", "PermissionCenter"],
         {"Sources/VaporApp/AppDelegate.swift", "Sources/VaporApp/OnboardingWindow.swift", PERMISSIONS, "Sources/VaporApp/PoolStore.swift",
          "Sources/VaporApp/SettingsView.swift", "Sources/VaporApp/SnapshotRenderer.swift", SPEECH_CAPTURE,
-         "Sources/VaporIOS/IOSSpeechFinalization.swift", PHONE, CHUNKED_MAC, APPLE_SPEECH, TERMINAL, SPEECH_LINK, SPEECH_RECORDERS},
+         "Sources/VaporIOS/IOSSpeechFinalization.swift", PHONE, PHONE_REPLY, CHUNKED_MAC, APPLE_SPEECH, TERMINAL, SPEECH_LINK, SPEECH_RECORDERS},
     ),
     # Web views, whose pages could ask for the microphone through WebKit. Today: the plugin
     # slot renderer and the model it reads. Any import of WebKit counts too (`WEBKIT_IMPORT`),
@@ -649,6 +651,17 @@ def scan_sources(files):
         if camera.count(video) != 1 or any(starts_word(camera.replace(video, b""), word)
                                            for word in FAMILIES["audio capture"][0]):
             problems.append("phone camera: expected one video permission request and no audio capture")
+    # A reply uses the same on-device engine and foreground permission prompt
+    # as the new session editor. Pin the two entry points separately.
+    reply = files.get(PHONE_REPLY, b"")
+    permission = b"store.microphone.requestOnGesture { await AVAudioApplication.requestRecordPermission() }"
+    recording = b"try recorder.startMicrophoneCapture()"
+    active = b"guard allowed, UIApplication.shared.applicationState == .active else"
+    other = reply.replace(permission, b"").replace(recording, b"")
+    if (any(reply.count(call) != 1 for call in (permission, active, recording))
+            or not reply.find(permission) < reply.find(active) < reply.find(recording)
+            or any(starts_word(other, word) for word in FAMILIES["audio capture"][0])):
+        problems.append("phone reply: expected a foreground gesture and one microphone start")
     # Flags in every file that reads the launch arguments, and no literal joined there.
     flags = set().union(*(fact[1] for fact in known.values() if "launch arguments" in fact[0]))
     compare(problems, "launch flags", flags, LAUNCH_FLAGS)
@@ -671,7 +684,7 @@ def scan_sources(files):
     return problems
 
 
-PHONE_SERVICES = ["_vapor-tab._tcp", "_vapor-reads._tcp", "_vapor-edit._tcp"]
+PHONE_SERVICES = ["_vapor-tab._tcp", "_vapor-reads._tcp", "_vapor-edit._tcp", "_vapor-phone._tcp"]
 
 
 def scan_plists(root=ROOT):
@@ -680,8 +693,8 @@ def scan_plists(root=ROOT):
     compare(problems, "Mac Info.plist keys", set(re.findall(r"<key>(\w+)</key>", bundle)), MAC_PLIST_KEYS)
     template = bundle[bundle.index("<plist "):bundle.index("</plist>") + len("</plist>")]
     mac = plistlib.loads(template.replace("${OFFICIAL_BUILD_KEY}", "").encode())
-    if mac.get("NSBonjourServices") != ["_vapor-reads._tcp", "_vapor-edit._tcp"]:
-        problems.append("Mac discovery: expected only the sharing and Mission schedule services")
+    if mac.get("NSBonjourServices") != ["_vapor-reads._tcp", "_vapor-edit._tcp", "_vapor-phone._tcp"]:
+        problems.append("Mac discovery: expected only the sharing, Mission schedule, and phone services")
     phone = plistlib.loads((root / "ios/Info.plist").read_bytes())
     keys, schemes = set(), set()
 
@@ -699,7 +712,7 @@ def scan_plists(root=ROOT):
     walk(phone)
     compare(problems, "phone Info.plist keys", keys, PHONE_PLIST_KEYS)
     if phone.get("NSBonjourServices") != PHONE_SERVICES:
-        problems.append("phone discovery: expected only the tab, sharing, and Mission schedule services")
+        problems.append("phone discovery: expected only the tab, sharing, Mission schedule, and phone services")
     share = plistlib.loads((root / "ios/Share/Info.plist").read_bytes())
     expected = {"NSExtensionPointIdentifier": "com.apple.share-services",
                 "NSExtensionPrincipalClass": "$(PRODUCT_MODULE_NAME).ShareViewController",
