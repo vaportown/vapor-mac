@@ -239,7 +239,7 @@ extension PhoneSessions {
 
         public var nextCheck: Duration? {
             guard draft.key != nil else { return nil }
-            if draft.phase == .queued { return .seconds(draft.timing == .queue ? 4 : 1) }
+            if draft.phase == .queued && checks == 0 { return .seconds(draft.timing == .queue ? 4 : 1) }
             guard checks < ReplyChecks.seconds.count else { return nil }
             return .seconds(ReplyChecks.seconds[checks])
         }
@@ -263,8 +263,10 @@ extension PhoneSessions {
                 draft.phase = .queued
                 checks = 0
             case nil where draft.phase == .queued:
-                // A missing status cannot tell us that the queue was claimed.
-                return
+                // Keep Cancel through a lost read. Offer manual recovery if
+                // the host never returns another receipt for this queue.
+                checks += 1
+                if checks == ReplyChecks.seconds.count { draft.phase = .outcome_unknown }
             case .refused, .cancelled, .expired:
                 draft.key = nil
                 draft.phase = nil
@@ -274,7 +276,7 @@ extension PhoneSessions {
             default:
                 // A claim reads as unknown until the client confirms submission.
                 // Start the wait at the claim, even after a long time in the queue.
-                if draft.phase == .outcome_unknown { checks = min(checks + 1, ReplyChecks.seconds.count) }
+                checks = draft.phase == .outcome_unknown ? min(checks + 1, ReplyChecks.seconds.count) : 0
                 draft.phase = .outcome_unknown
             }
         }

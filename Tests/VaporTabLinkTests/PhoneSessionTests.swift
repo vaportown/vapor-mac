@@ -99,6 +99,29 @@ final class PhoneSessionTests: XCTestCase {
     }
 
     // spec[verify session.live.outcome]
+    @MainActor func testOnlyConsecutiveMissesCanTimeOutAKnownQueue() async throws {
+        let editor = Session.Editor()
+        let input = try XCTUnwrap(Session.Input(offer: XCTUnwrap(fixture(idle: false).offer),
+                                                 timing: .queue, text: "Check this later"))
+        editor.draft.text = input.text
+        editor.begin(input)
+        let json = #"{"request_id":"\#(input.request_id)","phase":"queued"}"#
+        let queued = try JSONDecoder().decode(Session.Receipt.self, from: Data(json.utf8))
+        for _ in 0..<2 {
+            editor.receive(queued, for: input.key)
+            for _ in 0..<12 { editor.receive(nil, for: input.key) }
+            XCTAssertEqual(editor.delivery, .queued)
+        }
+        for _ in 0..<12 { editor.receive(nil, for: input.key) }
+        XCTAssertEqual(editor.delivery, .unconfirmed)
+        XCTAssertNil(editor.nextCheck)
+        XCTAssertEqual(editor.draft.key, input.key)
+        editor.receive(queued, for: input.key)
+        XCTAssertEqual(editor.delivery, .queued)
+        XCTAssertNotNil(editor.nextCheck)
+    }
+
+    // spec[verify session.live.outcome]
     @MainActor func testLostReplyStopsAutomaticallyAndCanBeCheckedAfterReopening() async throws {
         let editor = Session.Editor()
         let input = try XCTUnwrap(Session.Input(offer: XCTUnwrap(fixture(idle: false).offer),
