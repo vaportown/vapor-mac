@@ -160,6 +160,26 @@ extension PairedInputTests {
         XCTAssertFalse(editor.unavailable)
     }
 
+    // spec[verify session.live.outcome]
+    @MainActor func testPairedReplyShowsTheSendBeforeCheckingItsOutcome() async throws {
+        let f = try InputFixture()
+        let editor = f.open()
+        await editor.refresh()
+        editor.draft = "Keep the first example"
+        f.onSend = { [weak editor] in
+            XCTAssertNotNil(editor?.sending)
+            XCTAssertEqual(editor?.sending, editor?.items.last?.id)
+        }
+        f.outcome = "outcome_unknown"
+        await editor.submit(try XCTUnwrap(editor.intent(for: .queue)))
+        XCTAssertNil(editor.sending)
+        XCTAssertEqual(editor.items.last?.phase, .unknown)
+        f.outcome = "submitted"
+        await editor.refresh()
+        XCTAssertEqual(editor.items.last?.phase, .submitted)
+        XCTAssertEqual(f.sent.count, 1)
+    }
+
     // spec[verify session.live.phone]
     @MainActor func testQueueAndSteerHaveSeparateReceiptsAndNeverDowngrade() async throws {
         let f = try InputFixture()

@@ -61,6 +61,68 @@ final class PhoneSessionTests: XCTestCase {
         XCTAssertThrowsError(try Session.Request.cancel(correction.key).response(badReceipt, host: "mac"))
     }
 
+    // spec[verify session.live.phone] spec[verify session.live.retry]
+    @MainActor func testSlowReplyKeepsItsKeyUntilTheSelectedSessionConfirms() async throws {
+        let editor = Session.Editor()
+        let input = try XCTUnwrap(Session.Input(offer: XCTUnwrap(fixture(idle: true).offer),
+                                                 timing: .reply, text: "Keep the first example"))
+        editor.draft.text = input.text
+        editor.begin(input)
+        XCTAssertFalse(editor.canEdit)
+        XCTAssertEqual(editor.delivery, .sending)
+        func response(_ phase: String, id: String? = nil) throws -> Session.Receipt {
+            let json = #"{"request_id":"\#(id ?? input.request_id)","phase":"\#(phase)"}"#
+            return try JSONDecoder().decode(Session.Receipt.self, from: Data(json.utf8))
+        }
+        editor.receive(try response("queued"), for: input.key)
+        XCTAssertEqual(editor.delivery, .waiting)
+        for _ in 0..<20 { editor.receive(try response("queued"), for: input.key) }
+        editor.receive(try response("outcome_unknown"), for: input.key)
+        editor.receive(try response("submitted", id: "other"), for: input.key)
+        editor.receive(nil, for: input.key)
+        XCTAssertEqual(editor.delivery, .confirming)
+        XCTAssertEqual(editor.draft.key, input.key)
+        XCTAssertEqual(editor.draft.text, input.text)
+        XCTAssertFalse(editor.canEdit)
+        editor.receive(try response("submitted"), for: input.key)
+        XCTAssertEqual(editor.delivery, .submitted)
+        XCTAssertTrue(editor.canEdit)
+        XCTAssertNil(editor.draft.key)
+        XCTAssertTrue(editor.draft.text.isEmpty)
+        editor.draft.text = "Another reply"
+        editor.receive(try response("submitted"), for: input.key)
+        XCTAssertEqual(editor.draft.text, "Another reply")
+    }
+
+    // spec[verify session.live.outcome]
+    @MainActor func testLostReplyStopsAutomaticallyAndCanBeCheckedAfterReopening() async throws {
+        let editor = Session.Editor()
+        let input = try XCTUnwrap(Session.Input(offer: XCTUnwrap(fixture(idle: false).offer),
+                                                 timing: .queue, text: "Check this later"))
+        editor.draft.text = input.text
+        editor.begin(input)
+        let saved = try JSONEncoder().encode(editor.draft)
+        let restored = try Session.Editor.open(owner: Data(UUID().uuidString.utf8)) {
+            try JSONDecoder().decode(Session.Editor.Draft.self, from: saved)
+        }
+        var elapsed = Duration.zero
+        for _ in 0..<50 {
+            guard let delay = restored.nextCheck else { break }
+            elapsed += delay
+            restored.receive(nil, for: input.key)
+        }
+        XCTAssertGreaterThanOrEqual(elapsed, .seconds(60))
+        XCTAssertLessThan(elapsed, .seconds(100))
+        XCTAssertNil(restored.nextCheck)
+        XCTAssertEqual(restored.delivery, .unconfirmed)
+        XCTAssertFalse(restored.canEdit)
+        let json = #"{"request_id":"\#(input.request_id)","phase":"refused"}"#
+        restored.receive(try JSONDecoder().decode(Session.Receipt.self, from: Data(json.utf8)), for: input.key)
+        XCTAssertTrue(restored.canEdit)
+        XCTAssertEqual(restored.draft.text, input.text)
+        XCTAssertNil(restored.draft.key)
+    }
+
     func testInvalidDraftAndOtherCodesCannotSend() {
         for value in ["", "  ", "next\nline", "@file", "a@b", "#task", "/quit", "!cmd", "Vapor: later",
                       "\u{202E}hidden", "tail ", String(repeating: "é", count: 251)] {

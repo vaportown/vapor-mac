@@ -208,8 +208,21 @@ struct IOSPairedInput: View {
                         .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
                     ForEach(editor.items) { item in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(item.status)
-                                .accessibilityIdentifier("ios.input.receipt.\(item.timing.rawValue).\(item.phase.rawValue)")
+                            HStack(spacing: 6) {
+                                if editor.sending == item.id {
+                                    ProgressView("Sending reply").controlSize(.small)
+                                } else {
+                                    if item.phase == .submitted {
+                                        Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
+                                    } else if item.phase == .queued {
+                                        Image(systemName: "clock").accessibilityHidden(true)
+                                    } else if item.phase == .unknown {
+                                        ProgressView().controlSize(.small).accessibilityHidden(true)
+                                    }
+                                    Text(item.status)
+                                        .accessibilityIdentifier("ios.input.receipt.\(item.timing.rawValue).\(item.phase.rawValue)")
+                                }
+                            }
                             if editor.canEdit(item) {
                                 Button("Edit message") {
                                     guard scene == .active, editor.editMessage(item) else { return }

@@ -368,7 +368,8 @@ final class SessionInputTests: XCTestCase {
         cli.loseReply = true
         var delays = [Duration]()
         await editor.follow(second, while: { true }) { delays.append($0) }
-        XCTAssertEqual(delays, [.seconds(3)])
+        XCTAssertEqual(delays.first, .seconds(3))
+        XCTAssertGreaterThanOrEqual(delays.reduce(.zero, +), .seconds(60))
         XCTAssertNil(editor.followUp(in: .working))
         XCTAssertEqual(editor.items.map(\.phase), [.submitted, .unknown])
         XCTAssertEqual(cli.calls.filter { $0 == "send" }.count, 2)
@@ -395,7 +396,12 @@ final class SessionInputTests: XCTestCase {
                 cli.phase = "submitted"
                 cli.wrongID = !settles
             }
-            XCTAssertEqual(delays, settles ? [.seconds(1)] : [.seconds(1), .seconds(2), .seconds(3)])
+            if settles {
+                XCTAssertEqual(delays, [.seconds(1)])
+            } else {
+                XCTAssertGreaterThanOrEqual(delays.reduce(.zero, +), .seconds(60))
+                XCTAssertLessThan(delays.reduce(.zero, +), .seconds(90))
+            }
             XCTAssertNil(editor.followUp(in: .working))
             XCTAssertEqual(editor.items.first?.phase, settles ? .submitted : .unknown)
             XCTAssertEqual(editor.draft, "Keep my next edit")
@@ -707,6 +713,26 @@ final class SessionInputTests: XCTestCase {
         }
     }
 
+    // spec[verify session.live.retry] spec[verify session.live.outcome]
+    func testSlowSessionKeepsCheckingTheClaimWithoutAnotherSend() async throws {
+        let cli = CLI()
+        let editor = SessionInput(subject: subject, run: cli.run)
+        await editor.read { true }
+        editor.draft = "Use the first example"
+        await editor.send(try XCTUnwrap(editor.intent)) { true }
+        let item = try XCTUnwrap(editor.items.first)
+        let follow = try XCTUnwrap(editor.followUp(in: .idle))
+        var elapsed = Duration.zero
+        await editor.follow(follow, while: { true }) { delay in
+            elapsed += delay
+            cli.phase = elapsed < .seconds(52) ? "outcome_unknown" : "submitted"
+        }
+        XCTAssertEqual(editor.submittedReplyID, item.id)
+        XCTAssertEqual(cli.calls.filter { $0 == "send" }.count, 1)
+        XCTAssertTrue(cli.outgoing.allSatisfy { $0["request_id"] as? String == item.id })
+        XCTAssertNil(editor.followUp(in: .idle))
+    }
+
     func testMenuAndWindowShareOneBoundedFollowUpForTheHeadOfTheQueue() async throws {
         let cli = CLI()
         let editor = SessionInput(subject: subject, run: cli.run)
@@ -728,17 +754,38 @@ final class SessionInputTests: XCTestCase {
             // Both surfaces observed the queue before the first status read.
             await editor.follow(work, while: { true }) { delays.append($0) }
         }
-        XCTAssertEqual(delays, [.seconds(1), .seconds(2), .seconds(3)])
-        XCTAssertEqual(cli.calls.filter { $0 == "status" }.count, 3)
+        XCTAssertEqual(Array(delays.prefix(3)), [.seconds(1), .seconds(2), .seconds(3)])
+        XCTAssertGreaterThanOrEqual(delays.reduce(.zero, +), .seconds(60))
+        XCTAssertEqual(cli.calls.filter { $0 == "status" }.count, delays.count)
         XCTAssertTrue(cli.outgoing.dropFirst(2).allSatisfy { $0["request_id"] as? String == first.id })
         XCTAssertFalse(editor.items.contains { editor.checksStatus(of: $0) })
         let idle = try XCTUnwrap(editor.followUp(in: .idle))
         await editor.follow(idle, while: { true }) { delay in
             if delay == .seconds(2) { cli.phase = "submitted" }
         }
-        XCTAssertEqual(cli.calls.filter { $0 == "status" }.count, 5)
+        XCTAssertEqual(cli.calls.filter { $0 == "status" }.count, delays.count + 2)
         XCTAssertEqual(editor.items.map(\.phase), [.submitted, .queued])
         XCTAssertNotEqual(editor.followUp(in: .idle), idle)
+    }
+
+    func testManualCheckOfAnOldQueueWakesConfirmationWithoutAnotherSend() async throws {
+        let cli = CLI()
+        let editor = SessionInput(subject: subject, run: cli.run)
+        editor.draft = "Review the change"
+        await editor.read { true }
+        await editor.send(try XCTUnwrap(editor.intent)) { true }
+        let turn = try XCTUnwrap(editor.followUp(in: .idle))
+        await editor.follow(turn, while: { true }) { _ in }
+        let first = try XCTUnwrap(editor.items.first)
+        XCTAssertFalse(editor.checksStatus(of: first))
+        let resume = editor.resumeChecks
+        cli.phase = "outcome_unknown"
+        await editor.check(first) { true }
+        XCTAssertEqual(editor.resumeChecks, resume + 1)
+        cli.phase = "submitted"
+        await editor.follow(turn, while: { true }) { _ in }
+        XCTAssertEqual(editor.submittedReplyID, first.id)
+        XCTAssertEqual(cli.calls.filter { $0 == "send" }.count, 1)
     }
 
     func testAClaimKeepsTheRemainingChecksWithoutAllowingAnotherSend() async throws {
@@ -769,8 +816,13 @@ final class SessionInputTests: XCTestCase {
                 delays.append(delay)
                 if settles && delay == .seconds(3) { cli.phase = "submitted" }
             }
-            XCTAssertEqual(delays, [.seconds(2), .seconds(3)])
-            XCTAssertEqual(cli.calls, ["read", "send", "send", "status", "status", "status"])
+            if settles {
+                XCTAssertEqual(delays, [.seconds(2), .seconds(3)])
+            } else {
+                XCTAssertGreaterThanOrEqual(delays.reduce(.zero, +), .seconds(60))
+                XCTAssertLessThan(delays.reduce(.zero, +), .seconds(90))
+            }
+            XCTAssertEqual(cli.calls, ["read", "send", "send", "status", "status"] + Array(repeating: "status", count: delays.count))
             XCTAssertTrue(cli.outgoing.dropFirst(2).allSatisfy { $0["request_id"] as? String == first.id })
             XCTAssertEqual(editor.items.map(\.phase), [settles ? .submitted : .unknown, .queued])
             XCTAssertEqual(editor.followUp(in: .idle)?.id, editor.items.last?.id)
@@ -938,14 +990,14 @@ final class SessionInputTests: XCTestCase {
                 cli.wrongID = true
             }
         }
-        XCTAssertEqual(steps, 3)
+        XCTAssertGreaterThan(steps, 3)
         XCTAssertEqual(editor.items.first, queued)
         await editor.follow(follow, while: { true }) { _ in XCTFail("Budget exhausted") }
         cli.wrongID = false
         cli.phase = "cancelled"
         await editor.check(queued, cancel: true) { true }
         XCTAssertEqual(editor.items.first?.phase, .cancelled)
-        XCTAssertEqual(cli.calls, ["read", "send", "status", "status", "status", "cancel"])
+        XCTAssertEqual(cli.calls, ["read", "send"] + Array(repeating: "status", count: steps) + ["cancel"])
         XCTAssertTrue(cli.outgoing.allSatisfy { $0["request_id"] as? String == queued.id })
     }
 

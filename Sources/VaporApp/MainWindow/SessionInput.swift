@@ -4,6 +4,7 @@
 import Foundation
 import Observation
 import VaporMacCore
+import VaporTabLink
 
 /// Both surfaces edit the same draft. A turn leaves the draft only when it gets
 /// its own request ID. A lost reply can be checked, never sent a second time.
@@ -56,6 +57,7 @@ final class SessionInput {
         var phase: Phase
         var offerID: UUID?
         var steering = false
+        var confirmedByCheck = false
         fileprivate var attachedRequest: String?
         var hasBrowserContext: Bool { attachedRequest != nil }
         var unsettled: Bool { phase == .queued || phase == .unknown }
@@ -412,7 +414,7 @@ final class SessionInput {
         await exchange(id, operation: cancel ? .cancel : .status, body: Key(subject: subject, request_id: id))
     }
 
-    private static let delays = [1, 2, 3]
+    private static let delays = ReplyChecks.seconds
 
     // A fresh send may lose its receipt before the first status read.
     // An in-flight send or a key restored from disk must wait for its own result or a person.
@@ -433,9 +435,8 @@ final class SessionInput {
         nextCheck.map { FollowUp(id: $0.id, state: state) }
     }
 
-    // The wrapper takes one turn at a time. Check the first queued reply after
-    // 1, 3, and 6 seconds, and again when the session changes state. Both windows
-    // claim each step here before awaiting the CLI. Closing a view cancels its wait.
+    // Only the first queued reply can reach the prompt. Both windows claim
+    // each check here before awaiting the CLI. Closing a view cancels its wait.
     func follow(_ turn: FollowUp, while current: () -> Bool,
                 wait: @MainActor (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async {
         guard current(), !Task.isCancelled, let head = nextCheck, head.id == turn.id else { return }
@@ -446,13 +447,14 @@ final class SessionInput {
             let next = head.phase == .queued ? 0 : schedules[id]?.next ?? 0
             schedules[id] = Schedule(state: turn.state, next: next)
         }
-        for (index, seconds) in Self.delays.enumerated() {
-            guard current(), !Task.isCancelled, schedules[id]?.state == turn.state else { return }
-            guard schedules[id]?.next == index else { continue }
-            do { try await wait(.seconds(seconds)) } catch { return }
+        while let schedule = schedules[id], schedule.next < Self.delays.count {
+            guard current(), !Task.isCancelled, schedule.state == turn.state,
+                  nextCheck?.id == id else { return }
+            let index = schedule.next
+            do { try await wait(.seconds(Self.delays[index])) } catch { return }
             guard current(), !Task.isCancelled, schedules[id]?.state == turn.state,
                   let item = nextCheck, item.id == turn.id else { return }
-            guard schedules[id]?.next == index else { continue }
+            guard schedules[id]?.next == index else { return }
             guard busy[item.id] == nil else {
                 schedules[id]?.blocked = true
                 return
@@ -490,9 +492,18 @@ final class SessionInput {
                 draft = ""
             }
         }
+        // A slow queue can use the last check just as the host claims the
+        // reply. Give that claim its own time to reach the terminal.
+        if items[index].phase == .queued, phase == .unknown {
+            var schedule = schedules[id] ?? Schedule()
+            if schedule.next == Self.delays.count { schedule.blocked = true }
+            schedule.next = 0
+            schedules[id] = schedule
+        }
         let exhausted = schedules[id]?.next == Self.delays.count
         if operation == .status && phase == nil && (items[index].phase == .queued || !exhausted) { return }
         items[index].phase = phase ?? .unknown
+        items[index].confirmedByCheck = phase == .submitted && operation != .send
         if operation == .send && items[index].phase == .unknown {
             schedules[id] = Schedule()
         } else if !items[index].unsettled || (items[index].phase == .unknown && exhausted) {

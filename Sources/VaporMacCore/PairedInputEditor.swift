@@ -118,6 +118,7 @@ public final class PairedInputEditor {
     private var lastSubmission: (id: String, text: String, current: (@MainActor () -> Bool)?)?
     public private(set) var unavailable = false
     public private(set) var busy = false
+    public private(set) var sending: String?
     public private(set) var changed = false
     public private(set) var items: [Item] = []
     public var draft = "" {
@@ -147,6 +148,7 @@ public final class PairedInputEditor {
 
     public func stop() {
         unavailable = true
+        sending = nil
         reading = nil
         offer = nil
         draft = ""
@@ -283,6 +285,8 @@ public final class PairedInputEditor {
                 steer_turn: intent.timing == .steer ? offered.steer_turn : nil))
             let item = Item(id: id, timing: intent.timing, phase: .unknown)
             let previous = items
+            sending = id
+            defer { sending = nil }
             items = items.filter(\.unsettled) + [item]
             try remember()
             // Both the receipt write and the device credential read can
