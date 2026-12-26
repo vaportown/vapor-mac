@@ -61,6 +61,10 @@ def unpack(archive, output):
         for item in [name, "Resources"] + (["Helpers", "Libraries"] if name == "Electron Framework" else []):
             links[root + item] = "Versions/Current/" + item
 
+    unpack_app(archive, output, APP, links)
+
+
+def unpack_app(archive, output, app, links):
     output.mkdir()
     with tarfile.open(archive, "r:gz") as source:
         members = source.getmembers()
@@ -68,7 +72,7 @@ def unpack(archive, output):
         seen = set()
         for member in members:
             parts = PurePosixPath(member.name).parts
-            require(parts and parts[0] == APP and ".." not in parts, "Unrelated file")
+            require(parts and parts[0] == app and ".." not in parts, "Unrelated file")
             require(member.name.casefold() not in seen, "Duplicate file")
             seen.add(member.name.casefold())
             require(member.isfile() or member.isdir() or
@@ -122,7 +126,7 @@ def notarize(package, target, key, key_id):
     run("xcrun", "stapler", "validate", target)
 
 
-def sign_release(app, private):
+def sign_release(app, private, *, sign_code=sign_bundle, release=RELEASE, volume="Vapor Music", source="MUSIC_SOURCE"):
     # Keep credentials out of child environments and remove the temporary keychain
     # before any artifact upload. Vapor uses an individual App Store Connect key.
     require(os.environ.pop("APPLE_TEAM_ID") == TEAM, "Unexpected Apple team")
@@ -157,21 +161,21 @@ def sign_release(app, private):
         require(len(matches) == 1, "Expected one Developer ID Application signing identity")
         require(matches[0] in run(*lookup), "Developer ID is missing from the user search list")
         sign = ("codesign", "--force", "--timestamp", "--sign", matches[0])
-        sign_bundle(app, sign, private)
+        sign_code(app, sign, private)
         dist = Path("dist")
         dist.mkdir()
         archive = private / "submit.zip"
         run("ditto", "-c", "-k", "--keepParent", app, archive)
         notarize(archive, app, key, key_id)
         run("spctl", "--assess", "--type", "execute", app)
-        run("ditto", "-c", "-k", "--keepParent", app, dist / (RELEASE + ".zip"))
+        run("ditto", "-c", "-k", "--keepParent", app, dist / (release + ".zip"))
         (app.parent / "Applications").symlink_to("/Applications")
-        dmg = dist / (RELEASE + ".dmg")
-        run("hdiutil", "create", "-volname", "Vapor Music", "-srcfolder", app.parent, "-format", "UDZO", dmg)
+        dmg = dist / (release + ".dmg")
+        run("hdiutil", "create", "-volname", volume, "-srcfolder", app.parent, "-format", "UDZO", dmg)
         run(*sign, dmg)
         run("codesign", "--verify", "--strict", dmg)
         notarize(dmg, dmg, key, key_id)
-        (dist / "source.txt").write_text(os.environ["MUSIC_SOURCE"] + "\n")
+        (dist / "source.txt").write_text(os.environ[source] + "\n")
     finally:
         try:
             run(*search, "-s", *original)
