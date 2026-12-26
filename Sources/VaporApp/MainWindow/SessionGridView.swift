@@ -183,7 +183,7 @@ private struct SessionGridDocument: View {
         if !filtering && empty {
             emptyState
         } else {
-            VaporSmoothScrollView(controller: activity.controller) {
+            VaporSmoothScrollView(controller: activity.controller, onEmptyClick: focusEmptyCanvas) {
                 VStack(alignment: .leading, spacing: 10) {
                     if sections.showsMissions {
                         missionSection(sections)
@@ -617,7 +617,19 @@ private struct SessionGridDocument: View {
         .padding(.horizontal, 14)
         .padding(.top, 14)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background {
+            Color.clear.contentShape(Rectangle()).onTapGesture(perform: focusEmptyCanvas)
+        }
         .accessibilityIdentifier("vapor.main.sessions.empty")
+    }
+
+    private func focusEmptyCanvas() {
+        guard !overlayCoordinator.isMenuOpen else { return }
+        if filtering {
+            model.request(.filter, store: store)
+        } else if !model.showsArchive {
+            store.promptFocusRequest &+= 1
+        }
     }
 
     private var filtering: Bool { !model.filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }

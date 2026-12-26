@@ -91,9 +91,9 @@
   },
   "panel.controls": {
     "assessment": "supported",
-    "date": "2026-12-21",
-    "evidence": "Checked PoolView.swift (blob 39fe03b6) and AppDelegate against the stored offscreen Home, waiting, offline, setup and session window captures. Needs you, Working and Ready precede the logins. Active and closed rows share a clock. The prompt, Open App and recovery controls remain outside it. An installed daemon offers Start Daemon and Retry. A missing one offers Install in Terminal, Copy and Recheck. The Dec 20 runs passed 32 PanelShortcutTests and 13 MainWindowKeysTests. Their sources are unchanged. A hidden window with 100 rows coalesced 15,000 requests into 1,000 callbacks and ignored detached callbacks.",
-    "fingerprint": "8155b6de74fbebf5b685101a4e963451aeb4c876c9d48386709a84f76a9b236d"
+    "date": "2026-12-26",
+    "evidence": "Checked PoolView.swift (added onEmptyClick on MenuHome VaporSmoothScrollView when no overlay menu is open), DispatchBar.swift, and AppDelegate: panel layout, prompt controls, Open App button, offline recovery (Start Daemon and Retry), and shortcut handling are unchanged. Passed 32 PanelShortcutTests, 13 MainWindowKeysTests, and 4 HomeComposerTests (including clicking empty space below MenuHome and SessionGridView).",
+    "fingerprint": "9e8f2fa6bec97b30ffae742ab8beda342077f9406836cf3e16ad9e89dee59824"
   },
   "reset.recovery": {
     "assessment": "supported",

@@ -318,7 +318,6 @@ struct IOSSearchField: View {
                 }
                 .accessibilityAction(.escape, onFinish)
                 .iosTouchTarget()
-                .onTapGesture { focus.wrappedValue = true }
                 .accessibilityIdentifier(scope + ".search")
             if !text.isEmpty {
                 IOSIconButton(glyph: .close, label: "Clear search", tint: VaporTheme.inkMuted) { text = "" }
@@ -333,9 +332,15 @@ struct IOSSearchField: View {
         .padding(.leading, 12)
         .padding(.trailing, text.isEmpty && !focus.wrappedValue ? 12 : 0)
         .frame(minHeight: IOSMetric.touch)
-        .background(RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous).fill(VaporTheme.fieldBg))
+        .background {
+            RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous)
+                .fill(VaporTheme.fieldBg)
+                .contentShape(RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous))
+                .onTapGesture { focus.wrappedValue = true }
+        }
         .overlay(RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous)
-            .strokeBorder(focus.wrappedValue ? VaporTheme.focusRing : VaporTheme.rule, lineWidth: 0.75))
+            .strokeBorder(focus.wrappedValue ? VaporTheme.focusRing : VaporTheme.rule, lineWidth: 0.75)
+            .allowsHitTesting(false))
         .padding(.horizontal, IOSMetric.gutter)
         .padding(.vertical, 8)
     }

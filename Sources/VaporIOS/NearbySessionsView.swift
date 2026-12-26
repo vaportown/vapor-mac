@@ -386,7 +386,17 @@ private struct NearbyConversation: View {
         }
         .font(VaporFont.regular(13))
         .padding(.horizontal, 14).padding(.bottom, 6)
-        .frame(maxWidth: .infinity).background(.regularMaterial)
+        .frame(maxWidth: .infinity)
+        .background {
+            Rectangle()
+                .fill(.regularMaterial)
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    if !reader.pending && !reader.voiceBusy && !reader.sending {
+                        focused = true
+                    }
+                }
+        }
     }
 
     @ViewBuilder private var deliveryStatus: some View {

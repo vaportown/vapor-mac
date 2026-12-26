@@ -1570,7 +1570,9 @@ private struct IOSNewTaskSheet: View {
 
     private var promptDocument: some View {
         GeometryReader { geometry in
-            VaporSmoothScrollView(scrollToTopTrigger: returnToTop, controller: historyScroll) {
+            VaporSmoothScrollView(scrollToTopTrigger: returnToTop, controller: historyScroll, onEmptyClick: {
+                if expanded { focusPromptIfEditable() }
+            }) {
                 documentContent(height: geometry.size.height)
                     .padding(IOSMetric.gutter)
                     .coordinateSpace(name: "iosPromptDocument")
@@ -1719,6 +1721,14 @@ private struct IOSNewTaskSheet: View {
             }
             attachmentOptions
         }
+        .background {
+            Color.clear.contentShape(Rectangle()).onTapGesture(perform: focusPromptIfEditable)
+        }
+    }
+
+    private func focusPromptIfEditable() {
+        guard !voiceBusy, !sending, !menus.isMenuOpen else { return }
+        requestPromptFocus = true
     }
 
     private var editorToolbar: some View {
