@@ -2,6 +2,16 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.115
+
+- Chat shows attention cards from approved apps even when the session is ready for your reply.
+- In Check summaries, look for a saved summary for this session without changing settings or starting a model. Chat reopens when the summary arrives.
+- An original reply stays open when the next reply preview arrives or disappears. If the original changes or access ends, Chat closes it.
+- Copy checks that selected text still belongs to the open conversation, even if you switch sessions just before the screen updates.
+- The main window skips extra size checks as it resizes. Chat adjusts its preferred refresh rate when you move the window between displays.
+- Pair an iPhone from Settings to read open sessions on this Mac. In Nearby sessions, review the latest response, dictate a draft, and send or queue a reply. Try a practice session without connecting a Mac.
+- Keep reading the summary while you choose Steer now for the running turn or press Return to queue a reply for the next one. The reply field preserves text in progress when the window narrows.
+
 ## 0.14.114
 
 - Hide app cards to make more room for Chat, then show them again without moving the cursor. Cards explain when an action is unavailable or there’s no prompt to copy.
