@@ -47,7 +47,7 @@ jobs:
         run: bash scripts/stage-codeql-database.sh "$CODEQL" "$RUNNER_TEMP/python-codeql/python" python "$RUNNER_TEMP/python-database.zip"
       - name: Retain the default-branch python database for publication
         if: github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-security-database
           path: ${{ runner.temp }}/python-database.zip
@@ -56,7 +56,7 @@ jobs:
           retention-days: 1
           compression-level: 0
       - name: Stage the verified Python results
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: python-security-results
           path: ${{ runner.temp }}/python-sarif/*.sarif
@@ -220,7 +220,7 @@ jobs:
         run: bash scripts/stage-codeql-database.sh "$CODEQL" "$RUNNER_TEMP/apple-codeql/swift" swift "$RUNNER_TEMP/swift-database.zip"
       - name: Retain diagnostics for a failed source or semantic check
         if: failure() && steps.verify.outcome == 'failure'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: diagnostic-swift-${{ matrix.platform }}
           path: |
@@ -231,7 +231,7 @@ jobs:
           overwrite: true
           if-no-files-found: error
       - name: Retain the native database for verification and main publication
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ matrix.database-artifact }}
           path: ${{ runner.temp }}/swift-database.zip
@@ -241,7 +241,7 @@ jobs:
           retention-days: ${{ github.ref == 'refs/heads/main' && matrix.platform == 'iphoneos' && 14 || 1 }}
           compression-level: 0
       - name: Stage the native Swift results
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: swift-${{ matrix.platform }}-results
           path: ${{ runner.temp }}/apple-swift-sarif/*.sarif
@@ -306,7 +306,7 @@ jobs:
         run: bash scripts/stage-codeql-database.sh "$CODEQL" "$RUNNER_TEMP/swiftpm-codeql/swift" swift "$RUNNER_TEMP/swiftpm-database.zip"
       - name: Retain diagnostics for a failed source or semantic check
         if: failure() && steps.verify.outcome == 'failure'
-        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: diagnostic-swift-swiftpm
           path: |
@@ -316,7 +316,7 @@ jobs:
           compression-level: 0
           overwrite: true
           if-no-files-found: error
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: swiftpm-security-database
           path: ${{ runner.temp }}/swiftpm-database.zip
@@ -325,7 +325,7 @@ jobs:
           overwrite: true
           if-no-files-found: error
           compression-level: 0
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: swiftpm-security-results
           path: ${{ runner.temp }}/swiftpm-sarif/*.sarif
@@ -366,7 +366,7 @@ jobs:
             --sarif "$RUNNER_TEMP/swiftpm/swift.sarif" --output "$RUNNER_TEMP/swift.sarif"
           python3 scripts/check-codeql-merge.py "$RUNNER_TEMP/swift.sarif" \
             "$RUNNER_TEMP/macos/swift.sarif" "$RUNNER_TEMP/iphoneos/swift.sarif" "$RUNNER_TEMP/swiftpm/swift.sarif"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: swift-security-results
           path: ${{ runner.temp }}/swift.sarif
