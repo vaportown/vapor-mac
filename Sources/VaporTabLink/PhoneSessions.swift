@@ -33,11 +33,25 @@ public enum PhoneSessions {
         public let chapters: [Chapter]
         public let moments: [Moment]
         public let offer: Offer?
+        private let views: Views?
+        public var panels: [Panel] { views?.panels ?? [] }
+
+        public init(from decoder: Decoder) throws {
+            let fields = try decoder.container(keyedBy: CodingKeys.self)
+            host = try fields.decode(String.self, forKey: .host)
+            sessions = try fields.decode([Row].self, forKey: .sessions)
+            chapters = try fields.decode([Chapter].self, forKey: .chapters)
+            moments = try fields.decode([Moment].self, forKey: .moments)
+            offer = try fields.decodeIfPresent(Offer.self, forKey: .offer)
+            // A newer or malformed view must leave the conversation usable.
+            let attachment = try? fields.decode(Views.self, forKey: .views)
+            views = attachment?.matches(sessions) == true ? attachment : nil
+        }
 
         public func matches(host: String?, row: Row?) -> Bool {
             guard !self.host.isEmpty, host == nil || host == self.host else { return false }
             guard let row else {
-                return offer == nil && moments.isEmpty && chapters.isEmpty
+                return views == nil && offer == nil && moments.isEmpty && chapters.isEmpty
                     && Set(sessions.map(\.id)).count == sessions.count
             }
             guard sessions.count == 1, sessions[0].id == row.id, sessions[0].started == row.started else { return false }

@@ -52,7 +52,7 @@ struct PhoneSessionSettings: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Sessions on iPhone").font(VaporFont.bold(13))
-            Text("A paired iPhone on this network can read and reply to every open session on this Mac, including sessions you start later. Access ends after eight hours or when you stop sharing or quit Vapor.")
+            Text("A paired iPhone on this network can read and reply to every open session on this Mac, including sessions you start later. It can read accepted session views and the mission view in a mission chat. Access ends after eight hours or when you stop sharing or quit Vapor.")
                 .font(VaporFont.reading(13))
                 .fixedSize(horizontal: false, vertical: true)
             if let mac = sharing.listener {

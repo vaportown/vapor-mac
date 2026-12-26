@@ -236,6 +236,11 @@ private struct NearbyConversation: View {
                 Text(reader.row.details).font(VaporFont.regular(14)).foregroundStyle(.secondary)
                 if let board = reader.board {
                     conversation(board)
+                    ForEach(board.panels, id: \.scope) { panel in
+                        NearbyViewPanel(panel: panel, offline: reader.offline)
+                            .id([board.host, reader.row.id, String(reader.row.started),
+                                 panel.scope.rawValue, panel.title, panel.unit ?? ""])
+                    }
                 } else if !reader.offline {
                     ProgressView("Reading conversation")
                 }
