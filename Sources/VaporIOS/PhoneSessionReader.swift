@@ -10,10 +10,7 @@ import VaporTabLink
 /// Keep only the draft and the original delivery key. Never persist a board,
 /// a pairing code, microphone buffers, or an offer to send to an old prompt.
 // spec[impl compose.draft.recover]
-private struct ReplyDraft: Codable {
-    var text = ""
-    var key: PhoneSessions.Key?
-    var phase: PhoneSessions.Receipt.Phase?
+private enum ReplyFiles {
 
     static func file(host: String, row: PhoneSessions.Row) throws -> URL {
         let root = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask,
@@ -35,15 +32,32 @@ private struct ReplyDraft: Codable {
     let original: Session.Row
     private let phone: Session.Phone?
     private var file: URL?
-    private var draft = ReplyDraft()
+    private var editor = Session.Editor()
+    private var draft: Session.Editor.Draft {
+        get { editor.draft }
+        set { editor.draft = newValue }
+    }
     private(set) var board: Session.Board?
     private(set) var offline = false
-    private(set) var sending = false
+    private(set) var sending: Bool {
+        get { editor.sending }
+        set { editor.sending = newValue }
+    }
     private var fetching = false
-    private(set) var storageFailed = false
-    private(set) var notice = ""
+    private var submitted: Session.Offer?
+    private(set) var storageFailed: Bool {
+        get { editor.storageFailed }
+        set { editor.storageFailed = newValue }
+    }
+    private(set) var notice: String {
+        get { editor.notice }
+        set { editor.notice = newValue }
+    }
     private(set) var recording = false
-    private(set) var finishing = false
+    private(set) var finishing: Bool {
+        get { editor.finishing }
+        set { editor.finishing = newValue }
+    }
     private(set) var preview = ""
     private var engine: RealtimeDictationEngine?
     private var permission: UUID?
@@ -56,7 +70,7 @@ private struct ReplyDraft: Codable {
     var text: String {
         get { draft.text }
         set {
-            guard !pending, !sending, !voiceBusy else { return }
+            guard editor.canEdit, !voiceBusy else { return }
             draft.text = newValue
             notice = ""
             save()
@@ -64,7 +78,7 @@ private struct ReplyDraft: Codable {
     }
 
     var row: Session.Row { board?.sessions.first ?? original }
-    var offer: Session.Offer? { offline || row.review ? nil : board?.offer }
+    var offer: Session.Offer? { offline || row.review || submitted != nil ? nil : board?.offer }
     var canSend: Bool {
         offer != nil && !voiceBusy && !pending && !sending && !storageFailed
             && Session.canSend(text.trimmingCharacters(in: .whitespaces))
@@ -76,14 +90,15 @@ private struct ReplyDraft: Codable {
         self.phone = phone
         guard phone != nil else { return }
         do {
-            let url = try ReplyDraft.file(host: host, row: row)
-            if FileManager.default.fileExists(atPath: url.path) {
-                let saved = try JSONDecoder().decode(ReplyDraft.self, from: Data(contentsOf: url))
+            let url = try ReplyFiles.file(host: host, row: row)
+            editor = try Session.Editor.open(owner: Data(url.lastPathComponent.utf8)) {
+                guard FileManager.default.fileExists(atPath: url.path) else { return .init() }
+                let saved = try JSONDecoder().decode(Session.Editor.Draft.self, from: Data(contentsOf: url))
                 if let subject = saved.key?.subject {
                     guard subject.host_id == host, subject.task_id == row.id,
                           subject.created_at_secs == row.started else { throw Session.Failure.invalid }
                 }
-                draft = saved
+                return saved
             }
             file = url
         } catch { storageFailed = true }
@@ -112,6 +127,7 @@ private struct ReplyDraft: Codable {
                   value.matches(host: host, row: original) else { throw Session.Failure.invalid }
             guard !Task.isCancelled, !sending else { return }
             if value != board { board = value }
+            if value.offer != submitted { submitted = nil }
             offline = false
             if queued { await check(cancel: false) }
         } catch {
@@ -151,11 +167,11 @@ private struct ReplyDraft: Codable {
             draft.phase = receipt.phase
             switch receipt.phase {
             case .submitted:
-                draft = ReplyDraft()
+                draft = .init()
                 notice = "Submitted to \(row.client)."
                 // Wait for a new snapshot before enabling another send.
-                offline = true
-            case .queued: notice = "Queued for the next prompt. Expires in one hour."
+                submitted = board?.offer
+            case .queued: notice = "Waiting for delivery."
             case .outcome_unknown: notice = "Delivery is uncertain. Check the conversation before writing again."
             case .refused, .cancelled, .expired:
                 draft.key = nil
@@ -169,7 +185,7 @@ private struct ReplyDraft: Codable {
 
     func discardUnconfirmed() {
         guard pending, !queued, !sending else { return }
-        draft = ReplyDraft()
+        draft = .init()
         notice = "Draft discarded. This does not cancel a submitted reply."
         save()
     }
@@ -251,7 +267,7 @@ enum NearbyExample {
       "sessions":[{"id":"example","title":"Prepare the release notes","status":"idle","client":"Codex",
         "model":"astra","effort":"high","started":1,"updated":2,"branch":"release-notes","review":false,
         "summary":"Drafted two versions of the release notes."}],
-      "chapters":[{"number":1,"title":"Review recent changes","summary":"Grouped fixes by the task they help with.","at":1}],
+      "chapters":[{"number":1,"title":"Review recent changes","summary":"Grouped fixes by what they help you do.","at":1}],
       "moments":[{"kind":"asked","at":1,"text":"Can you write two versions of the release notes?"},
         {"kind":"said","at":2,"text":"**Short version**\n\nPick a session, review the latest answer, and dictate a reply.\n\n**Long version**\n\nYou can read the original question and answer together. Tap the microphone to start a draft. Stop recording, edit the text, and choose when to send it.\n\nWhich version should I put first?"}],
       "offer":{"prompt_revision":1,"idle":true,"target":{"subject":{"task_id":"example","host_id":"practice","created_at_secs":1,"session_id":"example"},"instance":"example","generation":"example"}}

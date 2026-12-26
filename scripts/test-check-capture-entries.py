@@ -77,6 +77,15 @@ class CaptureEntryTests(unittest.TestCase):
                     self.assertIn("phone camera: expected one video permission request and no audio capture",
                                   problems_with(path, extra))
 
+    def test_phone_reply_requires_one_foreground_permission_check(self):
+        path = entries.PHONE_REPLY
+        error = "phone reply: expected a foreground gesture and one microphone start"
+        for extra in ["AVAudioEngine()", "try recorder.startMicrophoneCapture()"]:
+            self.assertIn(error, problems_with(path, extra))
+        for guard in [b"requestOnGesture", b"guard allowed", b"applicationState == .active"]:
+            replaced = SOURCES[path].replace(guard, b"")
+            self.assertIn(error, entries.scan_sources({**SOURCES, path: replaced}))
+
     # The security review's three plants.
 
     def test_a_longer_audio_queue_input_name_is_caught(self):

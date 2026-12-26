@@ -69,6 +69,35 @@ final class PhoneSessionTests: XCTestCase {
         XCTAssertTrue(Session.canSend(String(repeating: "é", count: 250)))
     }
 
+    // spec[verify compose.draft.recover]
+    @MainActor func testReopenDuringSpeechAndDeliverySharesTheSameEditor() async throws {
+        let owner = Data(UUID().uuidString.utf8)
+        let first = try Session.Editor.open(owner: owner) { .init() }
+        first.draft.text = "First"
+        first.finishing = true
+        let second = try Session.Editor.open(owner: owner) { XCTFail("Loaded stale draft"); return .init() }
+        XCTAssertTrue(first === second)
+        XCTAssertFalse(second.canEdit)
+        first.draft.text += " words"
+        first.finishing = false
+        XCTAssertEqual(second.draft.text, "First words")
+        XCTAssertTrue(second.canEdit)
+        let input = try XCTUnwrap(Session.Input(offer: XCTUnwrap(fixture(idle: true).offer),
+                                                timing: .reply, text: second.draft.text))
+        first.draft.key = input.key
+        first.sending = true
+        let third = try Session.Editor.open(owner: owner) { .init() }
+        XCTAssertFalse(third.canEdit)
+        first.sending = false
+        XCTAssertEqual(third.draft.key, input.key)
+        XCTAssertFalse(third.canEdit)
+        let other = try Session.Editor.open(owner: Data(UUID().uuidString.utf8)) { .init() }
+        XCTAssertTrue(other.canEdit)
+        XCTAssertEqual(other.draft.text, "")
+        first.draft = .init()
+        XCTAssertTrue(third.canEdit)
+    }
+
     @MainActor func testMalformedCodesDoNotStartAPhoneConnection() async {
         for code in ["", "https://example.com", "vapor-sessions-1.invalid.key", String(repeating: "a", count: 129)] {
             XCTAssertThrowsError(try Session.Phone(code: code))

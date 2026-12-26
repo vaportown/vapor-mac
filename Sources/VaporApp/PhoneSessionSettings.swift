@@ -62,7 +62,7 @@ struct PhoneSessionSettings: View {
                     Text("Allow access only if this code matches your iPhone.")
                     Text(number).font(VaporFont.bold(22)).textSelection(.disabled)
                     Button("Allow this iPhone") { mac.accept() }
-                        .buttonStyle(VaporActionButtonStyle(variant: .primary, compact: true))
+                        .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
                 } else if let code = mac.code, let image = questionCodeImage(code) {
                     Text("In Vapor on iPhone, open Nearby sessions and scan this code within three minutes.")
                         .fixedSize(horizontal: false, vertical: true)

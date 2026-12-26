@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import Foundation
+import Observation
 
 /// A local session reader gets only the projection returned by the person CLI.
 /// Keep the exact prompt and wrapper identity with every reply, even across a reconnect.
@@ -171,4 +172,41 @@ public enum PhoneSessions {
     }
 
     public enum Failure: Error, Sendable { case invalid, offline }
+}
+
+extension PhoneSessions {
+    /// The screen, a receipt check, and speech finalization can outlive one
+    /// another. Keep one editor per conversation until its last owner leaves.
+    /// The registry retains neither drafts nor phone credentials.
+    @MainActor @Observable public final class Editor {
+        public struct Draft: Codable {
+            public var text = ""
+            public var key: Key?
+            public var phase: Receipt.Phase?
+            public init() {}
+        }
+
+        private struct Weak {
+            weak var editor: Editor?
+        }
+
+        private static var active: [Data: Weak] = [:]
+        public var draft = Draft()
+        public var sending = false
+        public var finishing = false
+        public var notice = ""
+        public var storageFailed = false
+        public var canEdit: Bool { draft.key == nil && !sending && !finishing }
+
+        public init() {}
+
+        public static func open(owner: Data, load: () throws -> Draft) throws -> Editor {
+            if let editor = active[owner]?.editor { return editor }
+            let editor = Editor()
+            editor.draft = try load()
+            active = active.filter { $0.value.editor != nil }
+            active[owner] = Weak(editor: editor)
+            return editor
+        }
+    }
 }

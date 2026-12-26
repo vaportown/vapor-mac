@@ -46,6 +46,8 @@ CHUNKED_MAC = "Sources/VaporSpeech/ChunkedCaptureMac.swift"
 SPEECH_CAPTURE = "Sources/VaporApp/SpeechCapture.swift"
 TERMINAL = "Sources/VaporML/TerminalDictation.swift"
 PHONE = "Sources/VaporIOS/IOSSessionsView.swift"
+# A tap in the open conversation asks permission for this draft only.
+PHONE_REPLY = "Sources/VaporIOS/PhoneSessionReader.swift"
 # Attach a photo or choose Scan pairing code in a Mac's Vapor Browser sheet.
 # Each asks only for camera access after the person chooses the action.
 PHONE_CAMERAS = ("Sources/VaporIOS/IOSCapture.swift", "Sources/VaporIOS/Tab/IOSTabScanner.swift")
@@ -82,7 +84,7 @@ FAMILIES = {
          "ScreenCaptureKit", "SCStream", "SCShareableContent", "SCContentFilter", "captureMicrophone", "capturesAudio",
          "SFSpeech", "startMicrophoneCapture", "NSSpeechRecognizer", "ShazamKit", "SHManagedSession"],
         # The media coordinator sets the playback category and yields to the recorder.
-        {APPLE_SPEECH, CHUNKED_MAC, SPEECH_CAPTURE, TERMINAL, PHONE, PERMISSIONS,
+        {APPLE_SPEECH, CHUNKED_MAC, SPEECH_CAPTURE, TERMINAL, PHONE, PHONE_REPLY, PERMISSIONS,
          *PHONE_CAMERAS, "Sources/VaporML/MediaAudioSession.swift"},
     ),
     # XPC: the speech service's two ends and its process, which start nothing while capture is
@@ -105,7 +107,7 @@ FAMILIES = {
          "SpeechServices", "SpeechCapture", "PermissionCenter"],
         {"Sources/VaporApp/AppDelegate.swift", "Sources/VaporApp/OnboardingWindow.swift", PERMISSIONS, "Sources/VaporApp/PoolStore.swift",
          "Sources/VaporApp/SettingsView.swift", "Sources/VaporApp/SnapshotRenderer.swift", SPEECH_CAPTURE,
-         "Sources/VaporIOS/IOSSpeechFinalization.swift", PHONE, CHUNKED_MAC, APPLE_SPEECH, TERMINAL, SPEECH_LINK, SPEECH_RECORDERS},
+         "Sources/VaporIOS/IOSSpeechFinalization.swift", PHONE, PHONE_REPLY, CHUNKED_MAC, APPLE_SPEECH, TERMINAL, SPEECH_LINK, SPEECH_RECORDERS},
     ),
     # Web views, whose pages could ask for the microphone through WebKit. Today: the plugin
     # slot renderer and the model it reads. Any import of WebKit counts too (`WEBKIT_IMPORT`),
@@ -649,6 +651,17 @@ def scan_sources(files):
         if camera.count(video) != 1 or any(starts_word(camera.replace(video, b""), word)
                                            for word in FAMILIES["audio capture"][0]):
             problems.append("phone camera: expected one video permission request and no audio capture")
+    # A reply uses the same on-device engine and foreground permission prompt
+    # as the new session editor. Pin the two entry points separately.
+    reply = files.get(PHONE_REPLY, b"")
+    permission = b"store.microphone.requestOnGesture { await AVAudioApplication.requestRecordPermission() }"
+    recording = b"try recorder.startMicrophoneCapture()"
+    active = b"guard allowed, UIApplication.shared.applicationState == .active else"
+    other = reply.replace(permission, b"").replace(recording, b"")
+    if (any(reply.count(call) != 1 for call in (permission, active, recording))
+            or not reply.find(permission) < reply.find(active) < reply.find(recording)
+            or any(starts_word(other, word) for word in FAMILIES["audio capture"][0])):
+        problems.append("phone reply: expected a foreground gesture and one microphone start")
     # Flags in every file that reads the launch arguments, and no literal joined there.
     flags = set().union(*(fact[1] for fact in known.values() if "launch arguments" in fact[0]))
     compare(problems, "launch flags", flags, LAUNCH_FLAGS)
