@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       action:
-        description: Check Apple’s status or submit a processed build for external testing
+        description: Check Apple's status or submit a processed build for external testing
         required: true
         default: status
         type: choice

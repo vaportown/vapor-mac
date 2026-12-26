@@ -97,13 +97,14 @@ def private_group(app):
     require(len(matches) <= 1, "More than one review group matches.")
     group = matches[0] if matches else insert(
         "betaGroups", "app", relation("apps", app), name=GROUP, isInternalGroup=False,
-        publicLinkEnabled=False, hasAccessToAllBuilds=False)
+        publicLinkEnabled=False)
     key = resource_id(group)
     attrs = call("betaGroups/" + key)["data"]["attributes"]
     require(attrs["name"] == GROUP and attrs["isInternalGroup"] is False
-            and attrs.get("publicLinkEnabled") is False and attrs.get("hasAccessToAllBuilds") is False,
+            and attrs.get("publicLinkEnabled") is False and attrs.get("hasAccessToAllBuilds") in (False, None),
             "The review group must be external, private, and limited to selected builds.")
-    require(not rows(f"betaGroups/{key}/relationships/betaTesters", limit=1),
+    testers = call(f"betaGroups/{key}/relationships/betaTesters", limit=1)
+    require(not testers["data"] and not testers.get("links", {}).get("next"),
             "The review group contains testers. Use an empty group.")
     return key
 
@@ -155,6 +156,9 @@ def check(version, number, submit, notes):
     text = next((item for item in texts if item["attributes"]["locale"] == "en-US"), None)
     needs_notes = not text or not (text["attributes"].get("whatsNew") or "").strip()
     require(not needs_notes or 0 < len(notes) <= 4000, "Enter What to Test for this build.")
+    indiv = call(f"builds/{build}/relationships/individualTesters", limit=1)
+    require(not indiv["data"] and not indiv.get("links", {}).get("next"),
+            "Individual testers already have this build.")
     selected = [g for g in rows("betaGroups", **{"filter[app]": app, "filter[builds]": build, "limit": 200})
                 if not g["attributes"]["isInternalGroup"]]
     require(all(g["attributes"]["name"] == GROUP for g in selected), "An external group already has this build.")
@@ -178,7 +182,7 @@ def check(version, number, submit, notes):
             return
     require(detail["attributes"].get("autoNotifyEnabled") is False, "Check automatic tester notifications.")
     insert("betaAppReviewSubmissions", "build", relation("builds", build))
-    print("Submission sent. Check Apple’s decision with the status action.")
+    print("Submission sent. Check Apple's decision with the status action.")
     state(build)
 
 
@@ -195,4 +199,4 @@ if __name__ == "__main__":
     except Stop as error:
         sys.exit(f"::error::{error}")
     except (KeyError, TypeError, ValueError, AttributeError, subprocess.CalledProcessError):
-        sys.exit("::error::Check the release tag and Apple’s build record.")
+        sys.exit("::error::Check the release tag and Apple's build record.")

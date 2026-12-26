@@ -20,13 +20,19 @@ class ReviewTests(unittest.TestCase):
     def setUp(self):
         self.build = dict(version="32", processingState="VALID", expired=False,
                           buildAudienceType="APP_STORE_ELIGIBLE")
-        self.group = dict(name=review["GROUP"], hasAccessToAllBuilds=False,
+        self.group = dict(name=review["GROUP"], hasAccessToAllBuilds=None,
                           publicLinkEnabled=False, isInternalGroup=False)
         self.exists = False
         self.members = []
+        self.members_more = False
+        self.indiv = []
+        self.indiv_more = False
         self.attached = False
         self.detail = dict(externalBuildState="READY_FOR_BETA_SUBMISSION", autoNotifyEnabled=True)
+        self.keep_auto_notify = False
         self.status = None
+        self.null_submission = False
+        self.null_detail = False
         self.notes = []
         self.writes = []
         self.contact = {key: "private" for key in review["CONTACT"]}
@@ -47,12 +53,19 @@ class ReviewTests(unittest.TestCase):
             data = body["data"]
             if path == "/v1/betaGroups":
                 self.assertEqual(data["relationships"]["app"]["data"], {"type": "apps", "id": "app"})
-                self.assertEqual(data["attributes"], self.group)
+                self.assertEqual(data["attributes"], dict(name=review["GROUP"], isInternalGroup=False,
+                                                          publicLinkEnabled=False))
                 self.exists = True
                 return {"data": group}
             if path == "/v1/buildBetaDetails/details":
                 self.assertEqual(data["attributes"], {"autoNotifyEnabled": False})
-                self.detail.update(data["attributes"])
+                if not self.keep_auto_notify:
+                    self.detail.update(data["attributes"])
+                return {}
+            if path == "/v1/betaBuildLocalizations/loc1":
+                self.assertEqual(method, "PATCH")
+                self.assertEqual(data["id"], "loc1")
+                self.notes[0]["attributes"].update(data["attributes"])
                 return {}
             if path == "/v1/betaGroups/group/relationships/builds":
                 self.assertEqual(data, [{"type": "builds", "id": "id32"}])
@@ -78,7 +91,7 @@ class ReviewTests(unittest.TestCase):
             return {"data": [dict(id="app", attributes=dict(bundleId="town.vapor.ios"))]}
         if path == "/v1/apps/app/betaAppReviewDetail":
             self.assertEqual(args, {"fields[betaAppReviewDetails]": [",".join(review["CONTACT"])]})
-            return {"data": {"attributes": self.contact}}
+            return {"data": None} if self.null_detail else {"data": {"attributes": self.contact}}
         if path == "/v1/apps/app/betaAppLocalizations":
             return {"data": [dict(attributes=dict(locale="en-US", description="Test", feedbackEmail="private"))]}
         if path == "/v1/builds":
@@ -90,7 +103,11 @@ class ReviewTests(unittest.TestCase):
             return {"data": dict(id="details", attributes=self.detail.copy())}
         if path == "/v1/builds/id32/betaAppReviewSubmission":
             self.assertTrue(missing_ok)
-            return {"data": {"attributes": {"betaReviewState": self.status}}} if self.status else None
+            if self.status:
+                return {"data": {"attributes": {"betaReviewState": self.status}}}
+            return {"data": None} if self.null_submission else None
+        if path == "/v1/builds/id32/relationships/individualTesters":
+            return dict(data=self.indiv, links={"next": "https://api.example/next"} if self.indiv_more else {})
         if path == "/v1/builds/id32/betaBuildLocalizations":
             return {"data": self.notes}
         if path == "/v1/betaGroups":
@@ -104,7 +121,7 @@ class ReviewTests(unittest.TestCase):
         if path == "/v1/betaGroups/group":
             return {"data": group}
         if path == "/v1/betaGroups/group/relationships/betaTesters":
-            return {"data": self.members}
+            return dict(data=self.members, links={"next": "https://api.example/next"} if self.members_more else {})
         self.fail(path)
 
     def check(self, submit=True, notes="Try the reader"):
@@ -121,6 +138,12 @@ class ReviewTests(unittest.TestCase):
                 self.check()
         with self.assertRaises(Stop):
             self.check(notes="")
+        with self.assertRaises(Stop):
+            self.check(notes="x" * 4001)
+        self.null_detail = True
+        with self.assertRaises(Stop):
+            self.check()
+        self.null_detail = False
         self.contact.clear()
         with self.assertRaises(Stop):
             self.check()
@@ -132,12 +155,42 @@ class ReviewTests(unittest.TestCase):
             with patch.dict(self.group, {key: True}), self.assertRaises(Stop):
                 self.check()
         self.members = [{"type": "betaTesters"}]
+        self.members_more = True
+        with self.assertRaises(Stop) as exc:
+            self.check()
+        self.assertIn("contains testers", str(exc.exception))
+        self.members = []
+        self.members_more = False
+        self.indiv = [{"type": "betaTesters"}]
+        with self.assertRaises(Stop) as exc:
+            self.check()
+        self.assertIn("Individual testers", str(exc.exception))
+        self.indiv = []
+        self.indiv_more = True
         with self.assertRaises(Stop):
             self.check()
+        self.indiv_more = False
         self.other = True
         with self.assertRaises(Stop):
             self.check()
         self.assertFalse(self.writes)
+
+    def test_external_group_omitted_all_builds_and_patch_notes(self):
+        self.group.pop("hasAccessToAllBuilds", None)
+        self.null_submission = True
+        self.notes = [dict(id="loc1", attributes=dict(locale="en-US", whatsNew=None))]
+        self.check(notes="Updated notes")
+        self.assertIn("/v1/betaBuildLocalizations/loc1", self.writes)
+        self.assertEqual(self.notes[0]["attributes"]["whatsNew"], "Updated notes")
+
+    def test_auto_notify_refused_stops_before_attach(self):
+        self.exists = True
+        self.keep_auto_notify = True
+        with self.assertRaises(Stop) as exc:
+            self.check()
+        self.assertIn("automatic tester notifications", str(exc.exception))
+        self.assertNotIn("/v1/betaGroups/group/relationships/builds", self.writes)
+        self.assertNotIn("/v1/betaAppReviewSubmissions", self.writes)
 
     def test_lost_response_does_not_resubmit_or_print_response(self):
         self.break_after_submit = True
