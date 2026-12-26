@@ -275,6 +275,7 @@ enum NearbyExample {
       "chapters":[{"number":1,"title":"Review recent changes","summary":"Grouped fixes by what they help you do.","at":1}],
       "moments":[{"kind":"asked","at":1,"text":"Can you write two versions of the release notes?"},
         {"kind":"said","at":2,"text":"**Short version**\n\nPick a session, review the latest answer, and dictate a reply.\n\n**Long version**\n\nYou can read the original question and answer together. Tap the microphone to start a draft. Stop recording, edit the text, and choose when to send it.\n\nWhich version should I put first?"}],
+      "views":{"version":1,"session":"example","started":1,"panels":[{"scope":"session","revision":3,"title":"Release notes","result":"Draft 2","pinned":false,"at":2,"finding":"1 kept of 2","unit":null,"above":null,"filtered":true,"bars":false,"kept":["short"],"rows":[{"id":"short","label":"Short version","note":"Lead with the reply","previous":null,"current":null},{"id":"long","label":"Long version","note":"Include the example","previous":null,"current":null}]}]},
       "offer":{"prompt_revision":1,"idle":true,"target":{"subject":{"task_id":"example","host_id":"practice","created_at_secs":1,"session_id":"example"},"instance":"example","generation":"example"}}
     }
     """#.utf8))
