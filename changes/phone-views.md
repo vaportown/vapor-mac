@@ -1,1 +1,0 @@
-- Open a session or mission view in Nearby sessions on iPhone. Filter readings, check missing values, or read the choices you kept on your Mac. The phone keeps its display changes in the open conversation.
