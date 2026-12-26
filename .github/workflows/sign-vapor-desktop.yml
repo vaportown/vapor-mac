@@ -1,0 +1,210 @@
+name: Sign Vapor Desktop
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sign-vapor-desktop
+  cancel-in-progress: false
+
+# A release requires a reviewed pin change here. Never accept a ref, archive,
+# command, or bundle identifier as dispatch input.
+env:
+  DESKTOP_SOURCE: "a7370fc8eb17f50f5de5c6e28450f652b316c387"
+  DESKTOP_VERSION: "0.8.10"
+  VAPOR_MAC_BUILD: "1"
+
+jobs:
+  build:
+    if: github.repository == 'vaportown/vapor-mac' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: macos-26 # cost-lint: native-surface
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          repository: vaportown/vapor
+          ref: ${{ env.DESKTOP_SOURCE }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Check the approved commit, tag, and version
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$DESKTOP_SOURCE"
+          git merge-base --is-ancestor "$DESKTOP_SOURCE" origin/main
+          test "$(git rev-parse "refs/tags/desktop-v$DESKTOP_VERSION-$VAPOR_MAC_BUILD^{commit}")" = "$DESKTOP_SOURCE"
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          targets: aarch64-apple-darwin
+      - name: Build and test on a runner without signing credentials
+        env:
+          VAPOR_BUILD_COMMIT: ${{ env.DESKTOP_SOURCE }}
+          VAPOR_VERIFY_REX_DOWNLOAD: "1"
+        run: |
+          set -euo pipefail
+          swift test --disable-keychain --package-path macos/VaporApp
+          bash scripts/build-mac-app.sh
+          test "$(plutil -extract CFBundleShortVersionString raw target/Vapor.app/Contents/Info.plist)" = "$DESKTOP_VERSION"
+          python3 -I scripts/test-mac-app-install.py target/Vapor.app --bundled --distribution
+          target/Vapor.app/Contents/MacOS/Vapor --self-test
+          COPYFILE_DISABLE=1 tar -czf "$RUNNER_TEMP/desktop.tar.gz" -C target Vapor.app
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: candidate
+          path: ${{ runner.temp }}/desktop.tar.gz
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    if: github.repository == 'vaportown/vapor-mac' && github.ref == 'refs/heads/main' && github.ref_protected
+    runs-on: macos-26 # cost-lint: native-surface
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Reject stale dispatches and moved tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          test "$(gh api repos/vaportown/vapor-mac/commits/main --jq .sha)" = "$GITHUB_SHA"
+          test "$(gh api "repos/vaportown/vapor/commits/refs/tags/desktop-v$DESKTOP_VERSION-$VAPOR_MAC_BUILD" --jq .sha)" = "$DESKTOP_SOURCE"
+          test "$(gh api "repos/vaportown/vapor/compare/$DESKTOP_SOURCE...main" --jq .merge_base_commit.sha)" = "$DESKTOP_SOURCE"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0
+        with:
+          python-version: "3.13"
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: candidate
+          path: ${{ runner.temp }}/candidate
+      - name: Inspect the bundle without launching it
+        run: |
+          set -euo pipefail
+          python3 -I scripts/test-sign-vapor-music.py
+          python3 -I scripts/test-sign-vapor-desktop.py
+          python3 -I scripts/sign-vapor-desktop.py prepare
+      - name: Fetch the pinned Sparkle signing tool independently of the candidate
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' -o sparkle.zip \
+            https://github.com/sparkle-project/Sparkle/releases/download/2.11.1/Sparkle-for-Swift-Package-Manager.zip
+          echo "a2117a9371eae8058cee212525e16c0613b553ab068e66e70642e3b0a3ef9628  sparkle.zip" | shasum -a 256 -c -
+          ditto -x -k sparkle.zip sparkle
+      - name: Sign and notarize on an isolated runner
+        env:
+          APPLE_DEVELOPER_ID_P12_BASE64: ${{ secrets.APPLE_DEVELOPER_ID_P12_BASE64 }}
+          APPLE_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.APPLE_DEVELOPER_ID_P12_PASSWORD }}
+          APPLE_NOTARY_KEY_ID: ${{ secrets.APPLE_NOTARY_KEY_ID }}
+          APPLE_NOTARY_KEY_P8: ${{ secrets.APPLE_NOTARY_KEY_P8 }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: python3 -I scripts/sign-vapor-desktop.py sign
+      - name: Sign the notarized archive and its appcast
+        env:
+          SPARKLE_ED25519_PRIVATE_KEY: ${{ secrets.SPARKLE_ED25519_PRIVATE_KEY }}
+        run: python3 -I scripts/sign-vapor-desktop.py feed
+      - name: Check both signatures against the public key in the app
+        run: |
+          key=$(plutil -extract SUPublicEDKey raw "$RUNNER_TEMP/desktop-stage/Vapor.app/Contents/Info.plist")
+          node scripts/verify-vapor-desktop.mjs dist "$DESKTOP_VERSION" "$VAPOR_MAC_BUILD" "$key"
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: Vapor-desktop-signed
+          path: dist/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  qualify:
+    needs: sign
+    runs-on: macos-26 # cost-lint: native-surface
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          repository: vaportown/vapor
+          ref: ${{ env.DESKTOP_SOURCE }}
+          persist-credentials: false
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          ref: ${{ github.sha }}
+          path: signing
+          sparse-checkout: scripts
+          persist-credentials: false
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
+        with:
+          name: Vapor-desktop-signed
+          path: dist
+      - name: Install from the disk image on a fresh hosted Mac and verify the update archive
+        run: |
+          set -euo pipefail
+          (cd dist && shasum -a 256 -c SHA256SUMS)
+          test "$(cat dist/source.txt)" = "$DESKTOP_SOURCE"
+          package="dist/Vapor-$DESKTOP_VERSION-macos"
+          xcrun stapler validate "$package.dmg"
+          spctl --assess --type open --context context:primary-signature "$package.dmg"
+          mount="$RUNNER_TEMP/image"
+          hdiutil attach -readonly -noautoopen -nobrowse -mountpoint "$mount" "$package.dmg"
+          trap 'hdiutil detach "$mount"' EXIT
+          test "$(readlink "$mount/Applications")" = /Applications
+          app=/Applications/Vapor.app
+          test ! -e "$app"
+          ditto "$mount/Vapor.app" "$app"
+          ditto -x -k "$package.zip" "$RUNNER_TEMP/update"
+          for copy in "$app" "$RUNNER_TEMP/update/Vapor.app"; do
+            codesign --verify --strict --deep "$copy"
+            xcrun stapler validate "$copy"
+            spctl --assess --type execute "$copy"
+            test "$(plutil -extract CFBundleVersion raw "$copy/Contents/Info.plist")" = "$VAPOR_MAC_BUILD"
+            python3 -I scripts/test-mac-app-install.py "$copy" --bundled --distribution
+            "$copy/Contents/MacOS/Vapor" --self-test
+          done
+          diff -qr "$app" "$RUNNER_TEMP/update/Vapor.app"
+      - name: Check the signed feed with the shipped Sparkle framework
+        run: python3 -I signing/scripts/test-vapor-desktop-feed.py
+      - name: Open the installed app without Rex or a shell profile
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test ! -e /Applications/Rex.app
+          test ! -e "$HOME/Library/LaunchAgents/town.vapor.vapord.plist"
+          swift - <<'SWIFT'
+          import AppKit
+          import CoreGraphics
+
+          // This is an empty hosted desktop. Only inspect windows of the process we start.
+          func checkWelcome() throws -> Bool {
+              let app = Process()
+              app.executableURL = URL(fileURLWithPath: "/Applications/Vapor.app/Contents/MacOS/Vapor")
+              app.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
+              try app.run()
+              defer { if app.isRunning { app.terminate() } }
+              let end = Date().addingTimeInterval(30)
+              while app.isRunning && Date() < end {
+                  let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]] ?? []
+                  for window in windows {
+                      guard window[kCGWindowOwnerPID as String] as? Int32 == app.processIdentifier,
+                            let box = window[kCGWindowBounds as String] as? [String: Any],
+                            let width = box["Width"] as? Double, let height = box["Height"] as? Double
+                      else { continue }
+                      if width >= 440 && height >= 180 { return true }
+                  }
+                  Thread.sleep(forTimeInterval: 0.25)
+              }
+              return false
+          }
+          guard try checkWelcome() else { fatalError("Vapor did not present setup on the first launch") }
+          SWIFT
+          test ! -e /Applications/Rex.app
+          test ! -e "$HOME/Library/LaunchAgents/town.vapor.vapord.plist"
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - name: Start a first session with a new login and a returning login
+        env:
+          VAPOR_TEST_MAC_BUNDLE: /Applications/Vapor.app
+        run: cargo test --locked -p vapor --test first_session -- --ignored someone_
