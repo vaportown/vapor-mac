@@ -1,5 +1,0 @@
-- Chat shows attention cards from approved apps even when the session is ready for your reply.
-- In Check summaries, look for a saved summary for this session without changing settings or starting a model. Chat reopens when the summary arrives.
-- An original reply stays open when the next reply preview arrives or disappears. If the original changes or access ends, Chat closes it.
-- Copy checks that selected text still belongs to the open conversation, even if you switch sessions just before the screen updates.
-- The main window skips extra size checks as it resizes. Chat adjusts its preferred refresh rate when you move the window between displays.

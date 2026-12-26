@@ -1,1 +1,0 @@
-- Pair an iPhone from Settings to read open sessions on this Mac. In Nearby sessions, review the latest response, dictate a draft, and send or queue a reply. Try a practice session without connecting a Mac.
