@@ -1,0 +1,50 @@
+name: iOS beta review
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Check Apple’s status or submit a processed build for external testing
+        required: true
+        default: status
+        type: choice
+        options: [status, submit]
+      tag:
+        description: Release tag already uploaded to TestFlight
+        type: string
+        required: true
+      what_to_test:
+        description: Instructions for testers if this build has no English test notes
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-beta-review
+  cancel-in-progress: false
+
+jobs:
+  review:
+    if: github.ref == 'refs/heads/main'
+    environment: ios-testflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # Run reviewed code from main. Only version data comes from the requested tag.
+      - name: Match the tag to its iPhone build
+        env:
+          TAG: ${{ inputs.tag }}
+        run: python3 -IB scripts/ios-beta-review.py resolve "$TAG" >> "$GITHUB_ENV"
+      - name: Read or submit the matching iPhone build
+        env:
+          ACTION: ${{ inputs.action }}
+          TEST_NOTES: ${{ inputs.what_to_test }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8_BASE64: ${{ secrets.ASC_KEY_P8_BASE64 }}
+        run: python3 -IB scripts/ios-beta-review.py "$ACTION"
