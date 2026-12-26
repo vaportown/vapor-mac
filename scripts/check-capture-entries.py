@@ -671,7 +671,7 @@ def scan_sources(files):
     return problems
 
 
-PHONE_SERVICES = ["_vapor-tab._tcp", "_vapor-reads._tcp", "_vapor-edit._tcp"]
+PHONE_SERVICES = ["_vapor-tab._tcp", "_vapor-reads._tcp", "_vapor-edit._tcp", "_vapor-phone._tcp"]
 
 
 def scan_plists(root=ROOT):
@@ -680,8 +680,8 @@ def scan_plists(root=ROOT):
     compare(problems, "Mac Info.plist keys", set(re.findall(r"<key>(\w+)</key>", bundle)), MAC_PLIST_KEYS)
     template = bundle[bundle.index("<plist "):bundle.index("</plist>") + len("</plist>")]
     mac = plistlib.loads(template.replace("${OFFICIAL_BUILD_KEY}", "").encode())
-    if mac.get("NSBonjourServices") != ["_vapor-reads._tcp", "_vapor-edit._tcp"]:
-        problems.append("Mac discovery: expected only the sharing and Mission schedule services")
+    if mac.get("NSBonjourServices") != ["_vapor-reads._tcp", "_vapor-edit._tcp", "_vapor-phone._tcp"]:
+        problems.append("Mac discovery: expected only the sharing, Mission schedule, and phone services")
     phone = plistlib.loads((root / "ios/Info.plist").read_bytes())
     keys, schemes = set(), set()
 
@@ -699,7 +699,7 @@ def scan_plists(root=ROOT):
     walk(phone)
     compare(problems, "phone Info.plist keys", keys, PHONE_PLIST_KEYS)
     if phone.get("NSBonjourServices") != PHONE_SERVICES:
-        problems.append("phone discovery: expected only the tab, sharing, and Mission schedule services")
+        problems.append("phone discovery: expected only the tab, sharing, Mission schedule, and phone services")
     share = plistlib.loads((root / "ios/Share/Info.plist").read_bytes())
     expected = {"NSExtensionPointIdentifier": "com.apple.share-services",
                 "NSExtensionPrincipalClass": "$(PRODUCT_MODULE_NAME).ShareViewController",
