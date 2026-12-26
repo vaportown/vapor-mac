@@ -262,6 +262,9 @@ extension PhoneSessions {
             case .queued where draft.timing != .steer:
                 draft.phase = .queued
                 checks = 0
+            case nil where draft.phase == .queued:
+                // A missing status cannot tell us that the queue was claimed.
+                return
             case .refused, .cancelled, .expired:
                 draft.key = nil
                 draft.phase = nil

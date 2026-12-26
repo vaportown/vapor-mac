@@ -206,6 +206,9 @@ struct IOSPairedInput: View {
                     let until = Date(timeIntervalSince1970: TimeInterval(expiration))
                     Text("Access ends at \(until.formatted(date: .omitted, time: .standard))")
                         .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
+                    if editor.busy && editor.sending == nil {
+                        ProgressView("Checking session").controlSize(.small)
+                    }
                     ForEach(editor.items) { item in
                         VStack(alignment: .leading, spacing: 6) {
                             HStack(spacing: 6) {

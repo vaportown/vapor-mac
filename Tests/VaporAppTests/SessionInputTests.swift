@@ -768,6 +768,30 @@ final class SessionInputTests: XCTestCase {
         XCTAssertNotEqual(editor.followUp(in: .idle), idle)
     }
 
+    // spec[verify session.live.outcome]
+    func testClaimRacingCancelWhileSleepingKeepsCheckingTheSameReply() async throws {
+        let cli = CLI()
+        let editor = SessionInput(subject: subject, run: cli.run)
+        editor.draft = "Keep the example"
+        await editor.read { true }
+        await editor.send(try XCTUnwrap(editor.intent)) { true }
+        let queued = try XCTUnwrap(editor.items.first)
+        let turn = try XCTUnwrap(editor.followUp(in: .idle))
+        var waits = [Duration]()
+        await editor.follow(turn, while: { true }) { delay in
+            waits.append(delay)
+            if waits.count == 2 {
+                cli.phase = "outcome_unknown"
+                await editor.check(queued, cancel: true) { true }
+                cli.phase = "submitted"
+            }
+        }
+        XCTAssertEqual(waits, [.seconds(1), .seconds(2), .seconds(1)])
+        XCTAssertEqual(editor.submittedReplyID, queued.id)
+        XCTAssertEqual(cli.calls, ["read", "send", "status", "cancel", "status"])
+        XCTAssertTrue(cli.outgoing.allSatisfy { $0["request_id"] as? String == queued.id })
+    }
+
     func testManualCheckOfAnOldQueueWakesConfirmationWithoutAnotherSend() async throws {
         let cli = CLI()
         let editor = SessionInput(subject: subject, run: cli.run)

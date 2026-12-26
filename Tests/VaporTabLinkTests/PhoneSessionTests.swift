@@ -76,6 +76,10 @@ final class PhoneSessionTests: XCTestCase {
         }
         editor.receive(try response("queued"), for: input.key)
         XCTAssertEqual(editor.delivery, .waiting)
+        editor.receive(nil, for: input.key)
+        editor.receive(try response("submitted", id: "other"), for: input.key)
+        XCTAssertEqual(editor.draft.phase, .queued, "Only a receipt for this reply can remove Cancel")
+        XCTAssertEqual(editor.delivery, .waiting)
         for _ in 0..<20 { editor.receive(try response("queued"), for: input.key) }
         editor.receive(try response("outcome_unknown"), for: input.key)
         editor.receive(try response("submitted", id: "other"), for: input.key)

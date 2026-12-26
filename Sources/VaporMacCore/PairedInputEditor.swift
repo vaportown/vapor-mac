@@ -332,7 +332,8 @@ public final class PairedInputEditor {
               Set(fields.keys) == ["request_id", "phase"],
               let receipt = try? JSONDecoder().decode(Receipt.self, from: raw), receipt.request_id == item.id,
               !(item.timing == .steer && receipt.phase == .queued) else {
-            items[index].phase = .unknown
+            // An unverified response cannot change the last receipt. A new
+            // send starts unknown and a known queue keeps its Cancel action.
             return
         }
         items[index].phase = receipt.phase

@@ -454,7 +454,9 @@ final class SessionInput {
             do { try await wait(.seconds(Self.delays[index])) } catch { return }
             guard current(), !Task.isCancelled, schedules[id]?.state == turn.state,
                   let item = nextCheck, item.id == turn.id else { return }
-            guard schedules[id]?.next == index else { return }
+            // The other window can advance the check, or Cancel can race
+            // a claim and restart the wait. Follow the shared position.
+            guard schedules[id]?.next == index else { continue }
             guard busy[item.id] == nil else {
                 schedules[id]?.blocked = true
                 return
