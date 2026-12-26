@@ -249,7 +249,7 @@ struct SessionInputControl: View {
         let operation = editor.operation(item)
         let automatic = editor.checksStatus(of: item)
         let confirming = automatic && item.phase == .unknown
-        let label = confirming ? "Checking delivery…" : item.steering && item.phase == .refused
+        let label = confirming ? "Confirming submission" : item.steering && item.phase == .refused
             ? "Steer refused. Nothing queued." : item.phase.label
         return VStack(alignment: .leading, spacing: 4) {
             if outgoing {
@@ -264,7 +264,14 @@ struct SessionInputControl: View {
             }
             HStack(spacing: 6) {
                 if outgoing { Spacer(minLength: 0) }
-                Text(sending ? "Sending…" : label)
+                if sending || confirming || operation == .cancel {
+                    ProgressView().controlSize(.small).accessibilityHidden(true)
+                } else if item.phase == .submitted {
+                    VaporGlyphIcon(glyph: .check, size: 13).accessibilityHidden(true)
+                } else if item.phase == .queued {
+                    Image(systemName: "clock").accessibilityHidden(true)
+                }
+                Text(sending ? "Sending" : operation == .cancel ? "Cancelling" : label)
                     .foregroundStyle(VaporTheme.ink)
                     .accessibilityIdentifier("vapor.session.input.status")
                 if item.hasBrowserContext && (outgoing || item.phase != .submitted) {

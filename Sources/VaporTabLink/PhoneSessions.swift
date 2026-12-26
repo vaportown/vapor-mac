@@ -188,6 +188,13 @@ public enum PhoneSessions {
     public enum Failure: Error, Sendable { case invalid, offline }
 }
 
+/// A wrapper can spend 30 seconds waiting for text and 30 more waiting
+/// for Enter. Read promptly at first, then give the host time to report.
+/// Each check requests status for one ID. None sends text.
+public enum ReplyChecks {
+    public static let seconds = [1, 2, 3] + Array(repeating: 4, count: 17)
+}
+
 extension PhoneSessions {
     /// The screen, a receipt check, and speech finalization can outlive one
     /// another. Keep one editor per conversation until its last owner leaves.
@@ -197,6 +204,7 @@ extension PhoneSessions {
             public var text = ""
             public var key: Key?
             public var phase: Receipt.Phase?
+            public var timing: Timing?
             public init() {}
         }
 
@@ -205,7 +213,11 @@ extension PhoneSessions {
         }
 
         private static var active: [Data: Weak] = [:]
-        public var draft = Draft()
+        public var draft = Draft() {
+            didSet { confirmed = false }
+        }
+        private var confirmed = false
+        private var checks = 0
         public var sending = false
         public var finishing = false
         public var notice = ""
@@ -215,6 +227,7 @@ extension PhoneSessions {
         public private(set) var deliveryRevision = UUID()
         public func submitted() {
             draft = Draft()
+            confirmed = true
             deliveryRevision = UUID()
         }
 
@@ -226,6 +239,61 @@ extension PhoneSessions {
         public var canEdit: Bool { draft.key == nil && !sending && !finishing }
 
         public init() {}
+
+        public enum Delivery: Equatable {
+            case idle, sending, waiting, queued, confirming, submitted, unconfirmed
+        }
+
+        public var delivery: Delivery {
+            guard draft.key != nil else { return confirmed ? .submitted : .idle }
+            if draft.phase == .queued { return draft.timing == .queue ? .queued : .waiting }
+            if nextCheck == nil { return .unconfirmed }
+            return draft.phase == nil ? .sending : .confirming
+        }
+
+        public var nextCheck: Duration? {
+            guard draft.key != nil else { return nil }
+            if draft.phase == .queued && checks == 0 { return .seconds(draft.timing == .queue ? 4 : 1) }
+            guard checks < ReplyChecks.seconds.count else { return nil }
+            return .seconds(ReplyChecks.seconds[checks])
+        }
+
+        public func begin(_ input: Input) {
+            draft.key = input.key
+            draft.timing = input.timing
+            draft.phase = nil
+            checks = 0
+            notice = ""
+        }
+
+        // spec[impl session.live.outcome] spec[impl session.live.retry]
+        public func receive(_ receipt: Receipt?, for key: Key) {
+            guard key == draft.key else { return }
+            let phase = receipt?.request_id == key.request_id ? receipt?.phase : nil
+            switch phase {
+            case .submitted:
+                submitted()
+            case .queued where draft.timing != .steer:
+                draft.phase = .queued
+                checks = 0
+            case nil where draft.phase == .queued:
+                // Keep Cancel through a lost read. Offer manual recovery if
+                // the host never returns another receipt for this queue.
+                checks += 1
+                if checks == ReplyChecks.seconds.count { draft.phase = .outcome_unknown }
+            case .refused, .cancelled, .expired:
+                draft.key = nil
+                draft.phase = nil
+                draft.timing = nil
+                notice = phase == .cancelled ? "Cancelled. Draft kept."
+                    : phase == .expired ? "Expired. Draft kept." : "Not sent. Check the session."
+            default:
+                // A claim reads as unknown until the client confirms submission.
+                // Start the wait at the claim, even after a long time in the queue.
+                checks = draft.phase == .outcome_unknown ? min(checks + 1, ReplyChecks.seconds.count) : 0
+                draft.phase = .outcome_unknown
+            }
+        }
 
         public static func open(owner: Data, load: () throws -> Draft) throws -> Editor {
             if let editor = active[owner]?.editor { return editor }

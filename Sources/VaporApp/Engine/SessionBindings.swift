@@ -212,7 +212,9 @@ final class SessionBindings {
                   !editor.offersSteering || task.state == .working else { return nil }
             for item in editor.items {
                 let sending = item.id == editor.sending && editor.operation(item) == .send
-                guard !item.hasBrowserContext,
+                // The full panel followed this receipt. Keep its confirmation
+                // and Dismiss button visible until the next reply or dismissal.
+                guard !item.hasBrowserContext, !item.confirmedByCheck,
                       item.phase == .submitted || (sending && item.phase == .unknown) else { return nil }
             }
         }
@@ -278,11 +280,14 @@ final class SessionBindings {
         }
         if let editor = current.editor {
             if editor.sending != nil {
-                result.status = "Sending reply…"
+                result.status = "◷ Sending reply"
                 field = nil
                 return result
             }
-            result.outgoing = submittedText(current) ?? ""
+            if let text = submittedText(current) {
+                result.outgoing = text
+                result.status = result.status.isEmpty ? "✓ Submitted" : "✓ Submitted · " + result.status
+            }
         }
         guard let editor = current.editor, refreshed == key(current, visit, editor),
               let token = editor.browserIntent, let timing = editor.timing else {

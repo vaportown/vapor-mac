@@ -5,6 +5,7 @@ import AppKit
 import SwiftUI
 import XCTest
 import VaporMacCore
+import VaporTabLink
 import VaporUI
 @testable import VaporApp
 
@@ -616,7 +617,7 @@ final class SessionApprovalControlTests: XCTestCase {
         editor.draft = "Read the build log"
         await editor.send(try XCTUnwrap(editor.intent)) { true }
 
-        _ = try await element("vapor.session.input.status", in: host, text: "Checking delivery…")
+        _ = try await element("vapor.session.input.status", in: host, text: "Confirming submission")
         XCTAssertNil(findElement("vapor.session.input.check", in: host))
         XCTAssertNil(findElement("vapor.session.input.retry", in: host))
         let turn = try XCTUnwrap(editor.followUp(in: .idle))
@@ -624,7 +625,7 @@ final class SessionApprovalControlTests: XCTestCase {
         _ = try await element("vapor.session.input.check", in: host)
         _ = try await element("vapor.session.input.status", in: host, text: "Unconfirmed")
         XCTAssertNil(findElement("vapor.session.input.retry", in: host))
-        XCTAssertEqual(calls, ["read", "send", "status", "status", "status"])
+        XCTAssertEqual(calls, ["read", "send"] + Array(repeating: "status", count: ReplyChecks.seconds.count))
 
         editor.draft = "Keep this edit"
         _ = try await element("vapor.session.input.retry", in: host)

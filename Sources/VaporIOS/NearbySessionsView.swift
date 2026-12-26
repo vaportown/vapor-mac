@@ -262,6 +262,9 @@ private struct NearbyConversation: View {
                 catch { break }
             }
         }
+        .task(id: phase == .active ? reader.pendingID : nil) {
+            if phase == .active, let id = reader.pendingID { await reader.follow(id) }
+        }
         .onDisappear { reader.stopVoice() }
         .confirmationDialog("Discard this draft? Any reply already sent may reach the session.", isPresented: $discard) {
             Button("Discard draft", role: .destructive) { reader.discardUnconfirmed() }
@@ -336,10 +339,11 @@ private struct NearbyConversation: View {
                 Text("Mac unavailable. Showing the last conversation.").foregroundStyle(VaporTheme.warn)
             } else if reader.row.review {
                 Text("Review the pending request on your Mac before replying.")
-            } else if reader.board != nil && !reader.pending && !reader.voiceBusy && reader.offer == nil {
+            } else if reader.board != nil && reader.delivery == .idle && !reader.voiceBusy && reader.offer == nil {
                 Text("This session can’t take a reply yet. You can draft one here.")
             }
             if reader.storageFailed { Text("Can’t save this draft. Reopen the session after unlocking your phone.") }
+            deliveryStatus
             if !reader.notice.isEmpty { Text(reader.notice).accessibilityLabel(reader.notice) }
             if reader.recording {
                 Text(reader.preview.isEmpty ? "Listening…" : reader.preview).lineLimit(2)
@@ -351,7 +355,7 @@ private struct NearbyConversation: View {
                     Spacer()
                     if reader.queued {
                         Button("Cancel queued reply") { Task { await reader.check(cancel: true) } }
-                    } else {
+                    } else if reader.delivery == .unconfirmed {
                         Button("Discard draft", role: .destructive) { discard = true }
                     }
                 }.disabled(reader.sending).frame(minHeight: 44)
@@ -383,6 +387,20 @@ private struct NearbyConversation: View {
         .font(VaporFont.regular(13))
         .padding(.horizontal, 14).padding(.bottom, 6)
         .frame(maxWidth: .infinity).background(.regularMaterial)
+    }
+
+    @ViewBuilder private var deliveryStatus: some View {
+        switch reader.delivery {
+        case .idle: EmptyView()
+        case .sending: ProgressView("Sending reply").controlSize(.small)
+        case .waiting: ProgressView("Waiting for the session").controlSize(.small)
+        case .queued: Label("Queued for the next turn", systemImage: "clock")
+        case .confirming: ProgressView("Confirming submission").controlSize(.small)
+        case .submitted: Label("Submitted to \(reader.row.client)", systemImage: "checkmark.circle.fill")
+        case .unconfirmed:
+            Label("Delivery unconfirmed. Check the conversation before sending again.",
+                  systemImage: "exclamationmark.triangle").foregroundStyle(VaporTheme.warn)
+        }
     }
 
     @ViewBuilder private var microphone: some View {

@@ -65,6 +65,8 @@ private enum ReplyFiles {
     private(set) var readyForSpeech = NativeSpeechBackend.isAvailable()
     private(set) var downloading = false
     var voiceBusy: Bool { recording || finishing || permission != nil }
+    var delivery: Session.Editor.Delivery { editor.delivery }
+    var pendingID: String? { editor.nextCheck == nil ? nil : draft.key?.request_id }
     var pending: Bool { draft.key != nil }
     var queued: Bool { draft.phase == .queued }
     var text: String {
@@ -135,7 +137,6 @@ private enum ReplyFiles {
             if value != board { board = value }
             readAt = revision
             offline = false
-            if queued { await check(cancel: false) }
         } catch {
             if !Task.isCancelled { offline = true }
         }
@@ -151,45 +152,45 @@ private enum ReplyFiles {
             notice = "Practice reply reviewed. Nothing was sent."
             return
         }
-        draft.key = input.key
-        draft.phase = nil
-        guard save() else { draft.key = nil; return }
+        editor.begin(input)
+        guard save() else { draft.key = nil; draft.timing = nil; return }
         await submit(.send(input), key: input.key)
         if !pending { await refresh() }
+    }
+
+    // Only status requests repeat. A large snapshot, a lost send response,
+    // or returning to this conversation must not interrupt confirmation.
+    func follow(_ id: String) async {
+        while pendingID == id, let delay = editor.nextCheck {
+            do { try await Task.sleep(for: delay) } catch { return }
+            guard !Task.isCancelled, pendingID == id else { return }
+            await check(cancel: false)
+        }
     }
 
     func check(cancel: Bool) async {
         guard !sending, let key = draft.key, !cancel || queued else { return }
         await submit(cancel ? .cancel(key) : .status(key), key: key)
+        if !pending { await refresh() }
     }
 
     private func submit(_ request: Session.Request, key: Session.Key) async {
         guard let phone else { return }
         sending = true
-        notice = ""
         defer { sending = false }
-        do {
-            guard case let .receipt(receipt) = try await phone.request(request),
-                  receipt.request_id == key.request_id, key == draft.key else { throw Session.Failure.invalid }
-            draft.phase = receipt.phase
-            switch receipt.phase {
-            case .submitted:
-                editor.submitted()
-                notice = "Submitted to \(row.client)."
-            case .queued: notice = "Waiting for delivery."
-            case .outcome_unknown: notice = "Delivery is uncertain. Check the conversation before writing again."
-            case .refused, .cancelled, .expired:
-                draft.key = nil
-                notice = "Reply \(receipt.phase.rawValue). Your draft is here."
-            }
-        } catch {
-            notice = "No receipt yet. Check delivery before trying again."
+        let response = try? await phone.request(request)
+        guard draft.key == key else { return }
+        let before = draft
+        if case let .receipt(receipt) = response {
+            editor.receive(receipt, for: key)
+        } else if !Task.isCancelled {
+            editor.receive(nil, for: key)
         }
-        save()
+        if before.phase != draft.phase || before.key != draft.key { save() }
     }
 
     func discardUnconfirmed() {
-        guard pending, !queued, !sending else { return }
+        guard delivery == .unconfirmed, !sending else { return }
         draft = .init()
         notice = "Draft discarded. This does not cancel a submitted reply."
         save()

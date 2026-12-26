@@ -52,9 +52,13 @@ final class SessionBindingTests: XCTestCase {
                 offer["steer_turn"] = steerTurn
                 return try JSONSerialization.data(withJSONObject: offer)
             }
-            XCTAssertEqual(verb, "send")
-            sent = input
-            duringSend?()
+            if verb == "status" {
+                XCTAssertEqual(input["request_id"] as? String, sent?["request_id"] as? String)
+            } else {
+                XCTAssertEqual(verb, "send")
+                sent = input
+                duringSend?()
+            }
             if submitted || refused {
                 return try JSONSerialization.data(withJSONObject: ["request_id": try XCTUnwrap(input["request_id"]),
                                                                    "phase": refused ? "refused" : "submitted"])
@@ -1692,6 +1696,27 @@ final class SessionBindingTests: XCTestCase {
         }
     }
 
+    // spec[verify session.live.outcome]
+    func testLateSubmissionStaysInTheFullPanelUntilDismissed() async throws {
+        try await withPanel { bindings, store, model, host in
+            model.select(row().hostIdentity, store: store)
+            await bindings.refresh()
+            let editor = store.sessionInputs.editor(try XCTUnwrap(store.inputMount(row())))
+            editor.draft = "Keep the example"
+            await editor.send(try XCTUnwrap(editor.intent)) { true }
+            XCTAssertNil(bindings.reader())
+            host.submitted = true
+            let turn = try XCTUnwrap(editor.followUp(in: .idle))
+            await editor.follow(turn, while: { true }) { _ in }
+            let receipt = try XCTUnwrap(editor.items.first)
+            XCTAssertEqual(receipt.phase, .submitted)
+            XCTAssertNil(bindings.reader(), "Keep the full panel and its confirmation visible")
+            editor.dismiss(receipt)
+            XCTAssertNotNil(bindings.reader())
+            XCTAssertEqual(host.calls, ["read", "send", "status"])
+        }
+    }
+
     func testSubmittedTurnStaysInThisReaderOnlyAndTheNextOfferCanFollow() async throws {
         try await withPanel { bindings, store, model, host in
             model.select(row().hostIdentity, store: store)
@@ -1703,7 +1728,7 @@ final class SessionBindingTests: XCTestCase {
             host.duringSend = {
                 let sending = bindings.reader()
                 XCTAssertEqual(sending?.epoch, open.epoch)
-                XCTAssertEqual(sending?.status, "Sending reply…")
+                XCTAssertEqual(sending?.status, "◷ Sending reply")
                 XCTAssertEqual(sending?.outgoing, "")
                 XCTAssertNil(sending?.composer)
             }
@@ -1716,6 +1741,7 @@ final class SessionBindingTests: XCTestCase {
             let sent = try XCTUnwrap(bindings.reader())
             XCTAssertEqual(sent.epoch, open.epoch)
             XCTAssertEqual(sent.outgoing, "Inspect the package")
+            XCTAssertTrue(sent.status.hasPrefix("✓ Submitted"))
             XCTAssertNotEqual(first, bindings.refreshKey())
             await bindings.refresh()
             XCTAssertEqual(bindings.reader()?.outgoing, sent.outgoing)
