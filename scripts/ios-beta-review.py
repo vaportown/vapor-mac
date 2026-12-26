@@ -44,8 +44,13 @@ def call(path, method="GET", body=None, *, optional=False, **query):
         return apple["api"]("/v1/" + path + suffix, method, body, missing_ok=optional, retry=method == "GET")
     except SystemExit as error:
         # The API helper's message can include a response body with private account details.
-        code = re.search(r"failed: ([0-9]{3})\b", str(error))
-        status = f" (HTTP {code[1]})" if code else ""
+        text = str(error)
+        http = re.search(r"failed: ([0-9]{3})\b", text)
+        api_code = re.search(r'"code"\s*:\s*"([A-Z0-9_.]{1,64})"', text)
+        parts = [f"HTTP {http[1]}"] if http else []
+        if api_code:
+            parts.append(api_code[1])
+        status = f" ({' '.join(parts)})" if parts else ""
         raise Stop(f"Apple did not confirm {method} {path.split('/')[0]}{status}. Check status before retrying.") from None
 
 
@@ -92,8 +97,25 @@ def test_information(app):
     return not missing
 
 
+def attached_external_groups(build):
+    doc = call(f"builds/{build}", include="betaGroups", **{"limit[betaGroups]": 50})
+    rel = doc["data"]["relationships"]["betaGroups"]
+    paging = rel.get("meta", {}).get("paging", {})
+    total = paging.get("total")
+    require(not rel.get("links", {}).get("next") and (total is None or total == len(rel["data"])),
+            "Apple returned more than one page. Check the exact build in TestFlight.")
+    included = {resource_id(item): item for item in doc.get("included", []) if item.get("type") == "betaGroups"}
+    groups = []
+    for ref in rel["data"]:
+        require(ref.get("type") == "betaGroups", "Apple returned an unexpected beta group reference.")
+        key = resource_id(ref)
+        require(key in included, "Apple omitted an attached beta group. Check the exact build in TestFlight.")
+        groups.append(included[key])
+    return [g for g in groups if not g["attributes"]["isInternalGroup"]]
+
+
 def private_group(app):
-    matches = rows("betaGroups", **{"filter[app]": app, "filter[name]": GROUP, "limit": 2})
+    matches = [g for g in rows(f"apps/{app}/betaGroups", limit=200) if g["attributes"]["name"] == GROUP]
     require(len(matches) <= 1, "More than one review group matches.")
     group = matches[0] if matches else insert(
         "betaGroups", "app", relation("apps", app), name=GROUP, isInternalGroup=False,
@@ -159,8 +181,7 @@ def check(version, number, submit, notes):
     indiv = call(f"builds/{build}/relationships/individualTesters", limit=1)
     require(not indiv["data"] and not indiv.get("links", {}).get("next"),
             "Individual testers already have this build.")
-    selected = [g for g in rows("betaGroups", **{"filter[app]": app, "filter[builds]": build, "limit": 200})
-                if not g["attributes"]["isInternalGroup"]]
+    selected = attached_external_groups(build)
     require(all(g["attributes"]["name"] == GROUP for g in selected), "An external group already has this build.")
     group = private_group(app)
     require(all(resource_id(g) == group for g in selected), "Check the external group on this build.")

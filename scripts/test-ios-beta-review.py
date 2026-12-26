@@ -39,6 +39,8 @@ class ReviewTests(unittest.TestCase):
         self.break_after_submit = False
         self.other = False
         self.nested = False
+        self.build_groups_total = None
+        self.omit_included = False
         self.api = patch.dict(review["apple"], api=self.request)
         self.api.start()
         self.addCleanup(self.api.stop)
@@ -81,7 +83,7 @@ class ReviewTests(unittest.TestCase):
                 self.assertTrue(self.attached)
                 self.status = "WAITING_FOR_REVIEW"
                 if self.break_after_submit:
-                    raise SystemExit("failed: 503 private response")
+                    raise SystemExit('failed: 503 {"errors":[{"code":"SERVICE_UNAVAILABLE","detail":"private response"}]}')
             else:
                 self.fail(path)
             return {"data": data}
@@ -110,14 +112,28 @@ class ReviewTests(unittest.TestCase):
             return dict(data=self.indiv, links={"next": "https://api.example/next"} if self.indiv_more else {})
         if path == "/v1/builds/id32/betaBuildLocalizations":
             return {"data": self.notes}
-        if path == "/v1/betaGroups":
-            if "filter[builds]" in args:
-                self.assertEqual(args["filter[builds]"], ["id32"])
-                if self.other:
-                    return {"data": [dict(attributes=dict(isInternalGroup=False, name="Other"))]}
-                return {"data": [group] if self.attached else []}
-            self.assertEqual(args["filter[name]"], [review["GROUP"]])
-            return {"data": [group] if self.exists else []}
+        if path == "/v1/apps/app/betaGroups":
+            self.assertEqual(args, {"limit": ["200"]})
+            internal = dict(id="internal", type="betaGroups",
+                            attributes=dict(name="Team", isInternalGroup=True, hasAccessToAllBuilds=True))
+            return {"data": [internal, dict(type="betaGroups", **group)] if self.exists else [internal]}
+        if path == "/v1/builds/id32":
+            self.assertEqual(args, {"include": ["betaGroups"], "limit[betaGroups]": ["50"]})
+            internal = dict(id="internal", type="betaGroups",
+                            attributes=dict(name="Team", isInternalGroup=True))
+            attached = [internal]
+            if self.other:
+                attached.append(dict(id="other", type="betaGroups",
+                                     attributes=dict(isInternalGroup=False, name="Other")))
+            elif self.attached:
+                attached.append(dict(type="betaGroups", **group))
+            refs = [dict(type="betaGroups", id=item["id"]) for item in attached]
+            total = self.build_groups_total if self.build_groups_total is not None else len(refs)
+            return {
+                "data": {"id": "id32", "relationships": {"betaGroups": {
+                    "data": refs, "meta": {"paging": {"total": total}}}}},
+                "included": [] if self.omit_included else attached,
+            }
         if path == "/v1/betaGroups/group":
             return {"data": group}
         if path == "/v1/betaGroups/group/relationships/betaTesters":
@@ -173,6 +189,15 @@ class ReviewTests(unittest.TestCase):
         self.other = True
         with self.assertRaises(Stop):
             self.check()
+        self.other = False
+        self.build_groups_total = 99
+        with self.assertRaises(Stop):
+            self.check()
+        self.build_groups_total = None
+        self.omit_included = True
+        with self.assertRaises(Stop):
+            self.check()
+        self.omit_included = False
         self.assertFalse(self.writes)
 
     def test_external_group_omitted_all_builds_and_patch_notes(self):
@@ -197,6 +222,7 @@ class ReviewTests(unittest.TestCase):
         with self.assertRaises(Stop) as exc:
             self.check()
         self.assertNotIn("private", str(exc.exception))
+        self.assertIn("HTTP 503 SERVICE_UNAVAILABLE", str(exc.exception))
         self.assertIn("WAITING_FOR_REVIEW", self.check())
         self.assertEqual(self.writes, ["/v1/betaGroups", "/v1/betaBuildLocalizations",
                                        "/v1/buildBetaDetails/details", "/v1/betaGroups/group/relationships/builds",
