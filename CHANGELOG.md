@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.116
+
+- Open a session or mission view in Nearby sessions on iPhone. Filter readings, check missing values, or read the choices you kept on your Mac. The phone keeps its display changes in the open conversation.
+
 ## 0.14.115
 
 - Chat shows attention cards from approved apps even when the session is ready for your reply.
