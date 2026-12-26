@@ -331,7 +331,7 @@ private struct NearbyConversation: View {
                 Text("Mac unavailable. Showing the last conversation.").foregroundStyle(VaporTheme.warn)
             } else if reader.row.review {
                 Text("Review the pending request on your Mac before replying.")
-            } else if reader.board != nil && reader.offer == nil {
+            } else if reader.board != nil && !reader.pending && !reader.voiceBusy && reader.offer == nil {
                 Text("This session can’t take a reply yet. You can draft one here.")
             }
             if reader.storageFailed { Text("Can’t save this draft. Reopen the session after unlocking your phone.") }

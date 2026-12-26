@@ -196,6 +196,19 @@ extension PhoneSessions {
         public var finishing = false
         public var notice = ""
         public var storageFailed = false
+        // An in-flight snapshot cannot re-enable input after a confirmed send.
+        // The next read can offer even the same working turn for a correction.
+        public private(set) var deliveryRevision = UUID()
+        public func submitted() {
+            draft = Draft()
+            deliveryRevision = UUID()
+        }
+
+        public func available(_ offer: Offer?, readAt revision: UUID?) -> Offer? {
+            guard revision == deliveryRevision, canEdit else { return nil }
+            return offer
+        }
+
         public var canEdit: Bool { draft.key == nil && !sending && !finishing }
 
         public init() {}

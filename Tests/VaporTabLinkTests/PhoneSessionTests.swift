@@ -98,6 +98,21 @@ final class PhoneSessionTests: XCTestCase {
         XCTAssertTrue(third.canEdit)
     }
 
+    @MainActor func testConfirmedReplyAllowsQueueAndSteeringAfterANewReadOfTheSameTurn() async throws {
+        let editor = Session.Editor()
+        let idle = try XCTUnwrap(fixture(idle: true).offer)
+        let working = try XCTUnwrap(fixture(idle: false, steer: true).offer)
+        let input = try XCTUnwrap(Session.Input(offer: idle, timing: .reply, text: "Continue"))
+        editor.draft.key = input.key
+        editor.draft.phase = .queued
+        let inFlight = editor.deliveryRevision
+        XCTAssertNil(editor.available(working, readAt: inFlight))
+        editor.submitted()
+        XCTAssertNil(editor.available(idle, readAt: inFlight))
+        XCTAssertNil(editor.available(working, readAt: inFlight))
+        XCTAssertEqual(editor.available(working, readAt: editor.deliveryRevision)?.timings, [.queue, .steer])
+    }
+
     @MainActor func testMalformedCodesDoNotStartAPhoneConnection() async {
         for code in ["", "https://example.com", "vapor-sessions-1.invalid.key", String(repeating: "a", count: 129)] {
             XCTAssertThrowsError(try Session.Phone(code: code))

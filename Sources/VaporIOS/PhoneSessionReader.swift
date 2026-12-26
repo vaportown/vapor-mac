@@ -44,7 +44,7 @@ private enum ReplyFiles {
         set { editor.sending = newValue }
     }
     private var fetching = false
-    private var submitted: Session.Offer?
+    private var readAt: UUID?
     private(set) var storageFailed: Bool {
         get { editor.storageFailed }
         set { editor.storageFailed = newValue }
@@ -78,7 +78,9 @@ private enum ReplyFiles {
     }
 
     var row: Session.Row { board?.sessions.first ?? original }
-    var offer: Session.Offer? { offline || row.review || submitted != nil ? nil : board?.offer }
+    var offer: Session.Offer? {
+        offline || row.review ? nil : editor.available(board?.offer, readAt: readAt)
+    }
     var canSend: Bool {
         offer != nil && !voiceBusy && !pending && !sending && !storageFailed
             && Session.canSend(text.trimmingCharacters(in: .whitespaces))
@@ -117,17 +119,21 @@ private enum ReplyFiles {
     func refresh() async {
         guard !fetching, !sending else { return }
         guard let phone else {
-            if board == nil { board = NearbyExample.board }
+            if board == nil {
+                board = NearbyExample.board
+                readAt = editor.deliveryRevision
+            }
             return
         }
         fetching = true
+        let revision = editor.deliveryRevision
         defer { fetching = false }
         do {
             guard case let .board(value) = try await phone.request(.snapshot(session: original.id)),
                   value.matches(host: host, row: original) else { throw Session.Failure.invalid }
-            guard !Task.isCancelled, !sending else { return }
+            guard !Task.isCancelled, !sending, revision == editor.deliveryRevision else { return }
             if value != board { board = value }
-            if value.offer != submitted { submitted = nil }
+            readAt = revision
             offline = false
             if queued { await check(cancel: false) }
         } catch {
@@ -149,6 +155,7 @@ private enum ReplyFiles {
         draft.phase = nil
         guard save() else { draft.key = nil; return }
         await submit(.send(input), key: input.key)
+        if !pending { await refresh() }
     }
 
     func check(cancel: Bool) async {
@@ -167,10 +174,8 @@ private enum ReplyFiles {
             draft.phase = receipt.phase
             switch receipt.phase {
             case .submitted:
-                draft = .init()
+                editor.submitted()
                 notice = "Submitted to \(row.client)."
-                // Wait for a new snapshot before enabling another send.
-                submitted = board?.offer
             case .queued: notice = "Waiting for delivery."
             case .outcome_unknown: notice = "Delivery is uncertain. Check the conversation before writing again."
             case .refused, .cancelled, .expired:
