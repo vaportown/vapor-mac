@@ -261,16 +261,17 @@ struct IOSPairedInput: View {
                         TextField("Message this session", text: $editor.draft)
                             .font(IOSType.reading).focused($writing).submitLabel(.done)
                             .onSubmit { writing = false }
+                            .accessibilityIdentifier("ios.input.text")
                             .padding(.horizontal, 10).frame(minHeight: IOSMetric.touch)
                             .background {
                                 RoundedRectangle(cornerRadius: IOSMetric.groupRadius)
                                     .fill(VaporTheme.fieldBg)
                                     .contentShape(RoundedRectangle(cornerRadius: IOSMetric.groupRadius))
                                     .onTapGesture {
-                                        if !editor.busy && action == nil { writing = true }
+                                        if action == nil { writing = true }
                                     }
+                                    .accessibilityHidden(true)
                             }
-                            .accessibilityIdentifier("ios.input.text")
                         if !editor.draft.isEmpty, let correction = SessionInputText.correction(for: editor.draft) {
                             Text(correction).font(IOSType.caption).foregroundStyle(VaporTheme.warn)
                         }

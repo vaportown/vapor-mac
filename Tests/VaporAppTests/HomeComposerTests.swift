@@ -239,14 +239,21 @@ final class HomeComposerTests: XCTestCase {
                 timestamp: 0, windowNumber: window.windowNumber,
                 context: nil, eventNumber: 1, clickCount: 1, pressure: 1
             ))
-            scrollView.mouseDown(with: event)
+            let target = try XCTUnwrap(window.contentView?.hitTest(point))
+            target.mouseDown(with: event)
         }
 
-        // 1. VaporSmoothScrollView invokes onEmptyClick only for clicks strictly below documentView.
+        // 1. VaporSmoothScrollView invokes onEmptyClick only for clicks strictly below documentView,
+        // ignores inside-document clicks (including while scrolled), and respects .disabled(true).
         var emptyClicks = 0
-        let scrollHost = NSHostingView(rootView: VaporSmoothScrollView(onEmptyClick: { emptyClicks += 1 }) {
-            Text("Row").frame(height: 30)
-        })
+        var disabled = false
+        let makeScrollRoot = {
+            VaporSmoothScrollView(onEmptyClick: { emptyClicks += 1 }) {
+                Text("Row").frame(height: 30)
+            }
+            .disabled(disabled)
+        }
+        let scrollHost = NSHostingView(rootView: makeScrollRoot())
         let scrollWindow = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 320, height: 320),
             styleMask: [.borderless], backing: .buffered, defer: false
@@ -265,14 +272,49 @@ final class HomeComposerTests: XCTestCase {
         XCTAssertEqual(emptyClicks, 0, "Clicking inside the document must not trigger onEmptyClick")
         try click(scrollView, contentY: docHeight + 40, in: scrollWindow)
         XCTAssertEqual(emptyClicks, 1, "Clicking below the document must trigger onEmptyClick")
+        disabled = true
+        scrollHost.rootView = makeScrollRoot()
+        scrollHost.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        try click(scrollView, contentY: docHeight + 40, in: scrollWindow)
+        XCTAssertEqual(emptyClicks, 1, "Disabled scroll view must ignore empty clicks")
 
-        // 2. Desktop window: clicking below a short session grid requests prompt focus.
+        // Scrolled tall document: clicking inside visible scrolled rows must not trigger onEmptyClick.
+        var scrolledClicks = 0
+        let tallHost = NSHostingView(rootView: VaporSmoothScrollView(onEmptyClick: { scrolledClicks += 1 }) {
+            VStack(spacing: 0) {
+                ForEach(0..<30, id: \.self) { index in
+                    Text("Row \(index)").frame(height: 24)
+                }
+            }
+        })
+        let tallWindow = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 320, height: 200),
+            styleMask: [.borderless], backing: .buffered, defer: false
+        )
+        tallWindow.isReleasedWhenClosed = false
+        defer { tallWindow.close() }
+        tallHost.frame = tallWindow.contentLayoutRect
+        tallWindow.contentView = tallHost
+        tallHost.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        tallHost.layoutSubtreeIfNeeded()
+        let tallScroll = try XCTUnwrap(firstScrollView(in: tallHost))
+        tallScroll.contentView.scroll(to: NSPoint(x: 0, y: 120))
+        tallScroll.reflectScrolledClipView(tallScroll.contentView)
+        try click(tallScroll, contentY: 200, in: tallWindow)
+        XCTAssertEqual(scrolledClicks, 0, "Clicking inside a scrolled document must not trigger onEmptyClick")
+
+        // 2. Desktop window: clicking below a short session grid requests prompt focus;
+        // pendingNavigation blocks empty clicks; filtering focuses filter only on .sessions.
         let now: UInt64 = 1_765_000_000
         let store = SnapshotRenderer.makeStore(
             nowSecs: now,
             tasks: SnapshotRenderer.gridTasks(count: 1, nowSecs: now)
         )
-        let root = SnapshotRenderer.makeMainWindow(store: store)
+        var mounted: MainWindowModel?
+        let root = SnapshotRenderer.makeMainWindow(store: store) { model, _ in mounted = model }
+        let model = try XCTUnwrap(mounted)
         let frame = NSRect(origin: .zero, size: NSSize(width: 960, height: 760))
         let hosting = NSHostingView(rootView: root)
         hosting.frame = frame
@@ -280,9 +322,12 @@ final class HomeComposerTests: XCTestCase {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         window.contentView = hosting
-        hosting.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        hosting.layoutSubtreeIfNeeded()
+        func settle(_ host: NSView) {
+            host.layoutSubtreeIfNeeded()
+            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            host.layoutSubtreeIfNeeded()
+        }
+        settle(hosting)
         let gridScroll = try XCTUnwrap(
             scrollViews(in: hosting).first {
                 guard let doc = $0.documentView else { return false }
@@ -295,8 +340,39 @@ final class HomeComposerTests: XCTestCase {
         try click(gridScroll, contentY: gridDocHeight + 30, in: window)
         XCTAssertEqual(store.promptFocusRequest, before + 1)
 
+        // With an active filter on .sessions, clicking empty space focuses the filter.
+        model.filter = "smoke"
+        settle(hosting)
+        let filterBefore = model.filterFocusRequest
+        let promptBeforeFilter = store.promptFocusRequest
+        try click(gridScroll, contentY: gridDocHeight + 30, in: window)
+        XCTAssertEqual(model.filterFocusRequest, filterBefore + 1)
+        XCTAssertEqual(store.promptFocusRequest, promptBeforeFilter)
+
+        // While another pane (Settings) is open in split view with a filter, clicking empty
+        // space in the sidebar must not navigate away from Settings or open pendingNavigation.
+        model.request(.pane(.settings(.general)), store: store)
+        settle(hosting)
+        XCTAssertEqual(model.pane, .settings(.general))
+        let filterOnSettings = model.filterFocusRequest
+        try click(gridScroll, contentY: gridDocHeight + 30, in: window)
+        XCTAssertEqual(model.pane, .settings(.general))
+        XCTAssertEqual(model.filterFocusRequest, filterOnSettings)
+        XCTAssertNil(model.pendingNavigation)
+
+        // While pendingNavigation confirmation is visible, empty clicks must not focus the prompt.
+        model.filter = ""
+        model.request(.pane(.sessions), store: store)
+        model.fieldDrafts = [UUID()]
+        model.request(.pane(.settings(.general)), store: store)
+        settle(hosting)
+        XCTAssertNotNil(model.pendingNavigation)
+        let promptWhileBlocked = store.promptFocusRequest
+        try click(gridScroll, contentY: gridDocHeight + 30, in: window)
+        XCTAssertEqual(store.promptFocusRequest, promptWhileBlocked)
+
         // 3. Menu bar panel: clicking below a short MenuHome document requests prompt focus,
-        // unless a root overlay menu is currently open.
+        // unless a root overlay menu or inline add-harness form is open.
         let menuStore = SnapshotRenderer.makeStore(nowSecs: now, tasks: [])
         let menus = VaporOverlayCoordinator()
         let menuRoot = PoolView(
@@ -311,9 +387,7 @@ final class HomeComposerTests: XCTestCase {
         menuWindow.isReleasedWhenClosed = false
         defer { menuWindow.close() }
         menuWindow.contentView = menuHost
-        menuHost.layoutSubtreeIfNeeded()
-        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
-        menuHost.layoutSubtreeIfNeeded()
+        settle(menuHost)
         let menuScroll = try XCTUnwrap(
             scrollViews(in: menuHost).first {
                 guard let doc = $0.documentView else { return false }
@@ -325,6 +399,29 @@ final class HomeComposerTests: XCTestCase {
         let menuBefore = menuStore.promptFocusRequest
         try click(menuScroll, contentY: menuDocHeight + 30, in: menuWindow)
         XCTAssertEqual(menuStore.promptFocusRequest, menuBefore + 1)
+
+        // Open overlay menu blocks empty-space prompt focus.
+        menus.open(
+            id: "test-menu",
+            anchor: CGRect(x: 20, y: 20, width: 80, height: 24),
+            minWidth: 120,
+            maxWidth: 200,
+            alignment: .leading,
+            items: [VaporMenuItem(id: "one", title: "One") {}]
+        )
+        settle(menuHost)
+        XCTAssertTrue(menus.isMenuOpen)
+        let menuWhileOpen = menuStore.promptFocusRequest
+        try click(menuScroll, contentY: menuDocHeight + 30, in: menuWindow)
+        XCTAssertEqual(menuStore.promptFocusRequest, menuWhileOpen)
+        menus.dismiss()
+
+        // Expanded inline add-harness form blocks empty-space prompt focus.
+        menuStore.isInlineAddExpanded = true
+        settle(menuHost)
+        let menuWhileAdd = menuStore.promptFocusRequest
+        try click(menuScroll, contentY: menuDocHeight + 30, in: menuWindow)
+        XCTAssertEqual(menuStore.promptFocusRequest, menuWhileAdd)
     }
 
     private func scrollViews(in view: NSView) -> [NSScrollView] {

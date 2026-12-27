@@ -388,14 +388,13 @@ private struct NearbyConversation: View {
         .padding(.horizontal, 14).padding(.bottom, 6)
         .frame(maxWidth: .infinity)
         .background {
-            Rectangle()
-                .fill(.regularMaterial)
-                .contentShape(Rectangle())
-                .onTapGesture {
-                    if !reader.pending && !reader.voiceBusy && !reader.sending {
-                        focused = true
-                    }
-                }
+            Rectangle().fill(.regularMaterial)
+            if !reader.pending && !reader.voiceBusy && !reader.sending {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { focused = true }
+                    .accessibilityHidden(true)
+            }
         }
     }
 

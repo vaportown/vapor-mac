@@ -368,9 +368,12 @@ private struct MenuHome: View {
     var body: some View {
         let sessions = MenuSessionsView.sections(in: store)
 
-        return VaporSmoothScrollView(controller: homeScroll.controller, onEmptyClick: {
-            if !overlayCoordinator.isMenuOpen { store.promptFocusRequest &+= 1 }
-        }) {
+        return VaporSmoothScrollView(
+            controller: homeScroll.controller,
+            onEmptyClick: (overlayCoordinator.isMenuOpen || store.isInlineAddExpanded)
+                ? nil
+                : { store.promptFocusRequest &+= 1 }
+        ) {
             VStack(alignment: .leading, spacing: 0) {
                 let filter = MacHostFilter(store.accountPresentation)
                 if filter.showsFilter { hostFilterBar(filter) }

@@ -337,6 +337,7 @@ struct IOSSearchField: View {
                 .fill(VaporTheme.fieldBg)
                 .contentShape(RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous))
                 .onTapGesture { focus.wrappedValue = true }
+                .accessibilityHidden(true)
         }
         .overlay(RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous)
             .strokeBorder(focus.wrappedValue ? VaporTheme.focusRing : VaporTheme.rule, lineWidth: 0.75)

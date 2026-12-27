@@ -91,9 +91,9 @@
   },
   "panel.controls": {
     "assessment": "supported",
-    "date": "2026-12-26",
-    "evidence": "Checked PoolView.swift (added onEmptyClick on MenuHome VaporSmoothScrollView when no overlay menu is open), DispatchBar.swift, and AppDelegate: panel layout, prompt controls, Open App button, offline recovery (Start Daemon and Retry), and shortcut handling are unchanged. Passed 32 PanelShortcutTests, 13 MainWindowKeysTests, and 4 HomeComposerTests (including clicking empty space below MenuHome and SessionGridView).",
-    "fingerprint": "9e8f2fa6bec97b30ffae742ab8beda342077f9406836cf3e16ad9e89dee59824"
+    "date": "2026-12-27",
+    "evidence": "Checked PoolView.swift (added onEmptyClick on MenuHome VaporSmoothScrollView when neither an overlay menu nor inline add-harness form is open), DispatchBar.swift, and AppDelegate: panel layout, prompt controls, Open App button, offline recovery (Start Daemon and Retry), and shortcut handling are unchanged. Verified PanelShortcutTests (32), MainWindowKeysTests (13), and HomeComposerTests (4, including clicking empty space below MenuHome and SessionGridView).",
+    "fingerprint": "112ad40dd9769886f69433bd05299a7743050d60305da84710859158e6dcf2d6"
   },
   "reset.recovery": {
     "assessment": "supported",

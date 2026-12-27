@@ -349,11 +349,16 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
     fileprivate weak var motion: VaporScrollController?
     fileprivate var initialOffsetY: CGFloat = 0
     fileprivate var onEmptyClick: (() -> Void)?
+    fileprivate var acceptsEmptyClick = true
 
     override func mouseDown(with event: NSEvent) {
-        if let onEmptyClick, let doc = documentView {
+        if acceptsEmptyClick,
+           !event.modifierFlags.contains(.control),
+           let onEmptyClick,
+           let doc = documentView
+        {
             let point = contentView.convert(event.locationInWindow, from: nil)
-            if !doc.frame.contains(point) {
+            if contentView.bounds.contains(point), point.y >= doc.frame.maxY {
                 onEmptyClick()
                 return
             }
@@ -522,22 +527,45 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
 // MARK: - iPhone scroll view
 
 #if os(iOS)
-private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UIScrollViewDelegate, UIGestureRecognizerDelegate {
+private final class EmptyTapDelegate: NSObject, UIGestureRecognizerDelegate {
+    var shouldReceive: ((UITouch) -> Bool)?
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        shouldReceive?(touch) ?? false
+    }
+}
+
+private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UIScrollViewDelegate {
     fileprivate weak var motion: VaporScrollController?
     fileprivate var initialOffsetY: CGFloat = 0
+    private let emptyTapDelegate = EmptyTapDelegate()
     fileprivate var onEmptyClick: (() -> Void)? {
-        didSet {
-            if onEmptyClick != nil, emptyTap.view == nil {
-                addGestureRecognizer(emptyTap)
-            }
-        }
+        didSet { updateEmptyTap() }
+    }
+    fileprivate var acceptsEmptyClick = true {
+        didSet { updateEmptyTap() }
     }
     private lazy var emptyTap: UITapGestureRecognizer = {
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleEmptyTap))
         tap.cancelsTouchesInView = false
-        tap.delegate = self
+        tap.delegate = emptyTapDelegate
         return tap
     }()
+
+    private func updateEmptyTap() {
+        let active = acceptsEmptyClick && onEmptyClick != nil
+        if active, emptyTap.view == nil {
+            emptyTapDelegate.shouldReceive = { [weak self] touch in
+                guard let self, self.acceptsEmptyClick, self.onEmptyClick != nil else { return false }
+                let point = touch.location(in: self)
+                return self.bounds.contains(point) && point.y >= self.hostingView.frame.maxY
+            }
+            addGestureRecognizer(emptyTap)
+        }
+        if emptyTap.view != nil {
+            emptyTap.isEnabled = active
+        }
+    }
     private let hostingController: UIHostingController<VaporScrollDocument<Content>>
     private var hostingView: UIView { hostingController.view }
     private var lastScrollResetToken: Int = 0
@@ -682,13 +710,8 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
         CATransaction.commit()
     }
 
-    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        guard gestureRecognizer === emptyTap else { return true }
-        guard onEmptyClick != nil else { return false }
-        return !hostingView.frame.contains(touch.location(in: self))
-    }
-
     @objc private func handleEmptyTap() {
+        guard acceptsEmptyClick else { return }
         onEmptyClick?()
     }
 
@@ -898,6 +921,7 @@ public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
         let scrollView = VaporHostingScrollView(rootView: root, environment: context.environment, keepsTopVisible: keepsTopVisible)
         scrollView.initialOffsetY = initialOffsetY
         scrollView.motion = controller
+        scrollView.acceptsEmptyClick = context.environment.isEnabled
         scrollView.onEmptyClick = onEmptyClick
         attach(scrollView)
         return scrollView
@@ -914,6 +938,7 @@ public struct VaporSmoothScrollView<Content: View>: NSViewRepresentable {
     public func updateNSView(_ nsView: NSScrollView, context: Context) {
         guard let scrollView = nsView as? VaporHostingScrollView<Content> else { return }
         scrollView.motion = controller
+        scrollView.acceptsEmptyClick = context.environment.isEnabled
         scrollView.onEmptyClick = onEmptyClick
         attach(scrollView)
         scrollView.update(rootView: content(), scrollToTopTrigger: scrollToTopTrigger,
@@ -949,6 +974,7 @@ public struct VaporSmoothScrollView<Content: View>: UIViewRepresentable {
         scrollView.initialOffsetY = initialOffsetY
         scrollView.accessibilityElementsHidden = context.environment.vaporViewportConcealed
         scrollView.motion = controller
+        scrollView.acceptsEmptyClick = context.environment.isEnabled
         scrollView.onEmptyClick = onEmptyClick
         controller?.scrollView = scrollView
         return scrollView
@@ -957,6 +983,7 @@ public struct VaporSmoothScrollView<Content: View>: UIViewRepresentable {
     public func updateUIView(_ uiView: UIScrollView, context: Context) {
         guard let scrollView = uiView as? VaporIOSHostingScrollView<Content> else { return }
         scrollView.motion = controller
+        scrollView.acceptsEmptyClick = context.environment.isEnabled
         scrollView.onEmptyClick = onEmptyClick
         controller?.scrollView = scrollView
         scrollView.update(rootView: content(), scrollToTopTrigger: scrollToTopTrigger, environment: context.environment)
