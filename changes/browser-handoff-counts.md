@@ -1,1 +1,0 @@
-- Vapor for Mac includes Vapor Browser 0.15.4. With usage sharing on, Browser counts handoff requests, returns, and cancellations. It skips private tabs and workflow reviews.

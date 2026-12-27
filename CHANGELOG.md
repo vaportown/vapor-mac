@@ -2,6 +2,10 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.118
+
+- Vapor for Mac includes Vapor Browser 0.15.4. With usage sharing on, Browser counts handoff requests, returns, and cancellations. It skips private tabs and workflow reviews.
+
 ## 0.14.117
 
 - With usage sharing on, Vapor counts accepted session launches on Mac and iPhone, opening the Mac window, opening Vapor Browser or Rex from Vapor, and completed dictation. These counts exclude prompts, dictated words, and tabs.
