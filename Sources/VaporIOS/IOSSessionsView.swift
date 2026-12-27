@@ -1570,7 +1570,11 @@ private struct IOSNewTaskSheet: View {
 
     private var promptDocument: some View {
         GeometryReader { geometry in
-            VaporSmoothScrollView(scrollToTopTrigger: returnToTop, controller: historyScroll) {
+            VaporSmoothScrollView(
+                scrollToTopTrigger: returnToTop,
+                controller: historyScroll,
+                onEmptyClick: expanded ? { focusPromptIfEditable(allowWhileAttachmentsOpen: false) } : nil
+            ) {
                 documentContent(height: geometry.size.height)
                     .padding(IOSMetric.gutter)
                     .coordinateSpace(name: "iosPromptDocument")
@@ -1667,38 +1671,46 @@ private struct IOSNewTaskSheet: View {
         // UITextView has eight points of padding above and below its text.
         let minimum = ceil(font.lineHeight * (sendFailure == nil ? 3 : 2)) + 16 + liveInset
         return VaporFormGroup {
-            editorToolbar
-            IOSPromptEditor(selection: selection, font: font, draft: store.currentDraft,
-                            requestFocus: $requestPromptFocus, dismissOverlay: dismissOverlay,
-                            didLeaveEditor: didLeaveEditor,
-                            beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement, sendAction: sendAction,
-                            voiceAvailable: modelAvailable && (recording.mode == .hold || (!voiceBusy && microphoneAccess.mayStart)),
-                            onVoice: holdMicrophone, onDispatch: dispatch)
-                .id(ObjectIdentifier(store.currentDraft))
-                .padding(.bottom, liveInset)
-                .frame(height: max(minimum, promptHeight(in: height)))
-                .overlay(alignment: .topLeading) {
-                    if prompt.isEmpty, !voiceBusy {
-                        Text(TranscriptActions.recordingHint)
-                            .font(IOSType.reading)
-                            .lineSpacing(3)
-                            .foregroundStyle(VaporTheme.inkMuted)
-                            .padding(.horizontal, 6).padding(.top, 8)
-                            .allowsHitTesting(false)
+            VStack(alignment: .leading, spacing: 10) {
+                editorToolbar
+                IOSPromptEditor(selection: selection, font: font, draft: store.currentDraft,
+                                requestFocus: $requestPromptFocus, dismissOverlay: dismissOverlay,
+                                didLeaveEditor: didLeaveEditor,
+                                beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement, sendAction: sendAction,
+                                voiceAvailable: modelAvailable && (recording.mode == .hold || (!voiceBusy && microphoneAccess.mayStart)),
+                                onVoice: holdMicrophone, onDispatch: dispatch)
+                    .id(ObjectIdentifier(store.currentDraft))
+                    .padding(.bottom, liveInset)
+                    .frame(height: max(minimum, promptHeight(in: height)))
+                    .overlay(alignment: .topLeading) {
+                        if prompt.isEmpty, !voiceBusy {
+                            Text(TranscriptActions.recordingHint)
+                                .font(IOSType.reading)
+                                .lineSpacing(3)
+                                .foregroundStyle(VaporTheme.inkMuted)
+                                .padding(.horizontal, 6).padding(.top, 8)
+                                .allowsHitTesting(false)
+                        }
                     }
-                }
-                .overlay(alignment: .bottomLeading) {
-                    if livePrompt {
-                        Text(verbatim: dictation.uncommittedPreview.isEmpty ? "Listening…" :
-                            String(dictation.uncommittedPreview.suffix(expanded ? 200 : 90)))
-                            .font(IOSType.body).foregroundStyle(VaporTheme.inkMuted)
-                            .lineLimit(expanded ? 4 : 2).truncationMode(.head)
-                            .padding(.horizontal, 5)
-                            .allowsHitTesting(false)
-                            .accessibilityHidden(true)
-                            .accessibilityIdentifier("vapor.prompt.live")
+                    .overlay(alignment: .bottomLeading) {
+                        if livePrompt {
+                            Text(verbatim: dictation.uncommittedPreview.isEmpty ? "Listening…" :
+                                String(dictation.uncommittedPreview.suffix(expanded ? 200 : 90)))
+                                .font(IOSType.body).foregroundStyle(VaporTheme.inkMuted)
+                                .lineLimit(expanded ? 4 : 2).truncationMode(.head)
+                                .padding(.horizontal, 5)
+                                .allowsHitTesting(false)
+                                .accessibilityHidden(true)
+                                .accessibilityIdentifier("vapor.prompt.live")
+                        }
                     }
-                }
+            }
+            .background {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { focusPromptIfEditable() }
+                    .accessibilityHidden(true)
+            }
             voiceControls
             if showsMeetingControls {
                 MeetingControls(meeting: store.currentDraft.meeting, busy: voiceBusy,
@@ -1719,6 +1731,14 @@ private struct IOSNewTaskSheet: View {
             }
             attachmentOptions
         }
+    }
+
+    private func focusPromptIfEditable(allowWhileAttachmentsOpen: Bool = true) {
+        guard !voiceBusy, !sending, !attachmentLoading,
+              pendingReview == nil, pendingRepeat == nil,
+              !menus.isMenuOpen,
+              allowWhileAttachmentsOpen || !showsAttachments else { return }
+        requestPromptFocus = true
     }
 
     private var editorToolbar: some View {

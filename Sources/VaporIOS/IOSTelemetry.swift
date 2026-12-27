@@ -8,10 +8,28 @@ import VaporUI
 /// Telemetry for Vapor for iOS (contracts C1 and C2): consent lives in this app's defaults,
 /// and the first launch asks before anything is sent.
 enum IOSTelemetry {
+    @MainActor private static var generation = UUID()
+
+    // A reply can arrive after sign-out or after the person changes sharing.
+    // The generation stays in memory. Only a fixed outcome reaches the client.
+    @MainActor static func reporter() -> @MainActor (TelemetryFeature) -> Void {
+        let report = TelemetryController.shared.featureReporter()
+        let started = generation
+        return { feature in
+            if generation == started { report(feature) }
+        }
+    }
+
+    @MainActor static func invalidate() { generation = UUID() }
+
+    @MainActor static func share(_ enabled: Bool) {
+        invalidate()
+        TelemetryController.shared.setEnabled(enabled)
+    }
+
     @MainActor static func configure() {
         // TestFlight builds carry a sandbox receipt; App Store builds do not.
-        let testFlight = Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
-        let method: TelemetryInstallMethod = testFlight ? .testflight : .appstore
+        let method = TelemetryInstallMethod.phone(receipt: Bundle.main.appStoreReceiptURL?.lastPathComponent)
         TelemetryController.shared.configure(
             app: .vaporIOS, installMethod: method, updateMethod: method,
             consentStore: TelemetryConsentDefaults(), cachesFolder: "town.vapor.ios")
@@ -34,10 +52,10 @@ struct IOSTelemetryPrompt: View {
                         .foregroundStyle(VaporTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
-                        Button("Don't share") { TelemetryController.shared.setEnabled(false) }
+                        Button("Don't share") { IOSTelemetry.share(false) }
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary))
                             .accessibilityIdentifier("vapor.telemetry.decline")
-                        Button("Share") { TelemetryController.shared.setEnabled(true) }
+                        Button("Share") { IOSTelemetry.share(true) }
                             .buttonStyle(VaporActionButtonStyle(variant: .inverted))
                             .accessibilityIdentifier("vapor.telemetry.accept")
                     }
@@ -59,7 +77,7 @@ struct IOSTelemetrySettingsGroup: View {
         IOSGroup(title: "Privacy") {
             Toggle(isOn: Binding(
                 get: { status.map { $0.enabled && $0.override == nil } ?? false },
-                set: { TelemetryController.shared.setEnabled($0) }
+                set: { IOSTelemetry.share($0) }
             )) {
                 Text(TelemetryNoticeCopy.toggle)
                     .font(IOSType.body)

@@ -13,6 +13,14 @@ public enum TelemetryChannel: String, Sendable { case stable, beta, dev }
 
 public enum TelemetryInstallMethod: String, Sendable, CaseIterable {
     case script, brew, npm, pip, dmg, sparkle, appstore, testflight, source, unknown
+
+    public static func phone(receipt: String?) -> Self {
+        switch receipt {
+        case "sandboxReceipt": .testflight
+        case "receipt": .appstore
+        default: .unknown
+        }
+    }
 }
 
 /// Features the apps report with `feature_used`. Enumerated so no free text can travel.
@@ -23,6 +31,42 @@ public enum TelemetryFeature: String, Sendable, CaseIterable {
     case mainWindow = "main_window"
     case browserOpen = "browser_open"
     case daemonUpdate = "daemon_update"
+    case iosPairStarted = "ios_pair_started"
+    case iosPairReady = "ios_pair_ready"
+    case iosPairFailed = "ios_pair_failed"
+    case iosRecovered = "ios_recovered"
+    case iosReplySent = "ios_reply_sent"
+    case iosReplyFailed = "ios_reply_failed"
+    case iosReplyUnknown = "ios_reply_unknown"
+
+    // spec[impl telemetry.event.enumerated]
+    public static func acceptedDispatch(current: Bool, preview: Bool, recheck: Bool) -> Self? {
+        current && !preview && !recheck ? .dispatch : nil
+    }
+
+    public static func openedWindow(wasVisible: Bool, visible: Bool) -> Self? {
+        !wasVisible && visible ? .mainWindow : nil
+    }
+
+    public static func reply(_ phase: PairedInputEditor.Phase) -> Self {
+        switch phase {
+        case .submitted: .iosReplySent
+        case .expired, .refused, .cancelled: .iosReplyFailed
+        case .unknown, .queued: .iosReplyUnknown
+        }
+    }
+}
+
+/// One recovery needs an interrupted feed followed by a fresh list of sessions.
+/// A connection callback or a cached list cannot confirm recovery.
+public struct PhoneRecovery: Sendable {
+    private var waiting = false
+    public init() {}
+    public mutating func interrupted() { waiting = true }
+    public mutating func confirmedList() -> TelemetryFeature? {
+        defer { waiting = false }
+        return waiting ? .iosRecovered : nil
+    }
 }
 
 public enum TelemetryUpdateCheckResult: String, Sendable, CaseIterable {

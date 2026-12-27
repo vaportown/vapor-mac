@@ -267,7 +267,7 @@ public final class PairedInputEditor {
         return Intent(review: review, edit: edit, timing: timing)
     }
 
-    public func submit(_ intent: Intent) async {
+    public func submit(_ intent: Intent, onReply: (Phase) -> Void = { _ in }) async {
         guard !busy, revalidate(), let offered = offer, intent.review == review, intent.edit == edit,
               timings.contains(intent.timing), SessionInputText.valid(draft) else { return }
         reading = nil
@@ -303,6 +303,11 @@ public final class PairedInputEditor {
                     lastSubmission = submission
                     changed = false
                 }
+            }
+            // Only a committed direct send has an initial outcome. Rechecking
+            // a receipt or trying an obsolete button never counts another reply.
+            if started, intent.timing == .reply {
+                onReply(items.first { $0.id == id }?.phase ?? .unknown)
             }
             if !started, revalidate() {
                 items = previous

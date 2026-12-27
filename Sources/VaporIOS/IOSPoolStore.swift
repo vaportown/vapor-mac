@@ -231,6 +231,9 @@ final class IOSPoolStore {
     private var replicaTask: Task<Void, Never>?
     private var replicaSuspension: Task<Void, Never>?
     private var feed = SurfaceFeed()
+    @ObservationIgnored private var recovery = PhoneRecovery()
+    @ObservationIgnored private var recoveryReport: (@MainActor (TelemetryFeature) -> Void)?
+    @ObservationIgnored private var pairingReport: @MainActor (TelemetryFeature) -> Void = { _ in }
     @ObservationIgnored private var foregroundFeedback = ForegroundSessionHaptics()
     private var tickTask: Task<Void, Never>?
     private var authPollTask: Task<Void, Never>?
@@ -410,6 +413,8 @@ final class IOSPoolStore {
         activeConnection = nil
         feed = SurfaceFeed()
         hasSessionList = false
+        recovery = PhoneRecovery()
+        recoveryReport = nil
         foregroundFeedback = ForegroundSessionHaptics()
         PoolReducer.markDisconnected(state: &state)
     }
@@ -421,6 +426,9 @@ final class IOSPoolStore {
         cancelSignIn()
         let generation = authGeneration
         isSigningIn = true
+        IOSTelemetry.invalidate()
+        pairingReport = IOSTelemetry.reporter()
+        pairingReport(.iosPairStarted)
         errorMessage = nil
 
         do {
@@ -444,12 +452,14 @@ final class IOSPoolStore {
             isSigningIn = false
             deviceAuth = nil
             errorMessage = error.companionDescription
+            pairingReport(.iosPairFailed)
             recorder.record(level: .error, event: "ios_auth_start_failed", detail: error.companionDescription)
             return nil
         }
     }
 
     func cancelSignIn() {
+        pairingReport = { _ in }
         authGeneration = UUID()
         authPollTask?.cancel()
         authPollTask = nil
@@ -494,6 +504,7 @@ final class IOSPoolStore {
     }
 
     private func endPairing(revokeRemote: Bool, notice: String? = nil) {
+        IOSTelemetry.invalidate()
         if accountDeletion.phase != .deleting { accountDeletion = AccountDeletionFlow() }
         suspendReplica()
         clearConfirmedViews()
@@ -705,12 +716,14 @@ final class IOSPoolStore {
                             isSigningIn = false
                             deviceAuth = nil
                             errorMessage = "Vapor couldn't save your sign-in to the Keychain. Please sign in again."
+                            pairingReport(.iosPairFailed)
                             recorder.record(level: .error, event: "ios_auth_keychain_failed", detail: error.localizedDescription)
                             return
                         }
                         cloudToken = token
                         isSigningIn = false
                         deviceAuth = nil
+                        pairingReport(.iosPairReady)
                         recorder.record(level: .info, event: "ios_auth_approved")
                         if let userId = poll.userId { TelemetryController.shared.signedIn(userId: userId, freshSignIn: true) }
                         await refreshBilling()
@@ -722,6 +735,7 @@ final class IOSPoolStore {
                 case "slow_down":
                     currentInterval = min(30, currentInterval + 5)
                 case "expired", "denied":
+                    pairingReport(.iosPairFailed)
                     isSigningIn = false
                     deviceAuth = nil
                     errorMessage = poll.error ?? "Sign-in \(poll.status)."
@@ -733,6 +747,7 @@ final class IOSPoolStore {
                 guard !Task.isCancelled, authGeneration == generation else { return }
                 if case VaporClientError.httpError(let statusCode, _) = error,
                    statusCode == 404 || statusCode == 410 {
+                    pairingReport(.iosPairFailed)
                     isSigningIn = false
                     deviceAuth = nil
                     errorMessage = error.companionDescription
@@ -744,6 +759,7 @@ final class IOSPoolStore {
         if !Task.isCancelled, authGeneration == generation {
             isSigningIn = false
             deviceAuth = nil
+            pairingReport(.iosPairFailed)
             errorMessage = "Sign-in timed out. Please try again."
         }
     }
@@ -956,6 +972,10 @@ final class IOSPoolStore {
         if let error = update.accessError, handleReadAccessError(error, relayConnection: true) { return }
         if let confirmedAt = sessionSaves.confirmedAt(for: frame.change, update: update, now: nowSecs) {
             hasSessionList = true
+            if let outcome = recovery.confirmedList() {
+                recoveryReport?(outcome)
+                recoveryReport = nil
+            }
             saveSessions(confirmedAt: confirmedAt)
         }
         if foregroundFeedback.receive(update, state: state,
@@ -971,6 +991,8 @@ final class IOSPoolStore {
             connectionErrorMessage = nil
             await activeReplica?.wakeForRelay(through: nil)
         case .reconnecting(let attempt, _):
+            if recoveryReport == nil { recoveryReport = IOSTelemetry.reporter() }
+            recovery.interrupted()
             recorder.record(level: .warn, event: "ios_ws_disconnected", detail: "attempt=\(attempt)")
         default: break
         }
@@ -1015,6 +1037,7 @@ final class IOSPoolStore {
               let launch = CompanionLaunchTarget(host: hostId, state: state, visit: visit) else { return false }
 
         let target = client
+        let report = IOSTelemetry.reporter()
         func activeWorkspace() -> Bool {
             sceneActive && isSignedIn && !updateRequired && !state.subscriptionRequired
                 && target.mode == client.mode && currentDraft === owner
@@ -1048,6 +1071,9 @@ final class IOSPoolStore {
             // spec[impl library.capture.prompt-links+2]
             // Phone context can contain copied text from a page or file.
             let resp = try await target.dispatchTask(req, personPrompt: capture == nil && context == nil)
+            if let outcome = TelemetryFeature.acceptedDispatch(
+                current: !Task.isCancelled && accountVisit == visit && activeWorkspace(), preview: isPreview, recheck: false
+            ) { report(outcome) }
             // The host has accepted the prompt. Only the original visit can show its reply.
             if activeWorkspace() {
                 recordTaskMutation()

@@ -1251,6 +1251,19 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('XCTAssertFalse(app.staticTexts["Time zone UTC"].exists)', after)
         self.assertIn('XCTAssertEqual(editor.value as? String, "Keep my draft")', after)
 
+    def test_draft_history_checks_one_delete_before_replacing_the_prompt(self):
+        source = (ROOT / "ios/UITests/ComposerHistoryTests.swift").read_text()
+        case = source.split("func testHistoryRecoversBothDrafts", 1)[1].split("\n    }", 1)[0]
+        press = 'pressKeyboardKey("delete", on: app.keyboards.firstMatch, in: app)'
+        self.assertEqual(case.count(press), 1)
+        edit = case.split(press, 1)[1].split("editor.typeText(later)", 1)[0]
+        self.assertNotRegex(edit, r"\.(?:tap|press|typeText|typeKey)\(|pressKeyboardKey\(")
+        self.assertIn("exists == YES AND (value == nil OR value == '')", edit)
+        self.assertLess(edit.index("guard empty.evaluate(with: editor)"),
+                        edit.index(r"send.wait(for: \.isEnabled, toEqual: false"))
+        self.assertIn("XCTAssertTrue(send.exists", edit)
+        self.assertIn("for expected in [original, later]", case)
+
     def test_prompt_history_types_once_after_the_search_keyboard_replaces_the_editor(self):
         source = (ROOT / "ios/UITests/ComposerHistoryTests.swift").read_text()
         test = source.split("func testSearchingPastPromptsPreservesTheNewDraft()", 1)[1].split("\n    }", 1)[0]
@@ -1905,16 +1918,16 @@ class CIScopeTests(unittest.TestCase):
         self.assertNotIn("typeLetter(", helper)
         self.assertNotIn(".typeKey(", helper)
         self.assertNotIn("tapLetter(", helper)
-        self.assertEqual(helper.count("pressTabLetter("), 2)
+        self.assertEqual(helper.count("pressKeyboardKey("), 2)
         self.assertEqual(helper.count("enterPromptKeys("), 1)
         self.assertEqual(helper.count("received("), 4)
         actions = ["UIContinuousPathIntroductionView", "keyboard.waitForExistence",
                    'NSPredicate(format: "value == %@", expected)', "XCTWaiter.wait(",
                    "let observed = field.value as? String", "if observed == expected { return true }",
-                   "toEqual: false", "pressTabLetter(first, on: keyboard, in: app)",
+                   "toEqual: false", "pressKeyboardKey(first, on: keyboard, in: app)",
                    "guard received(first)", "toEqual: true", "keyboard.exists", "hide.isHittable",
                    "field.value as? String == first", "enterPromptKeys(String(text.dropFirst())",
-                   "pressTabLetter($0, on: keyboard, in: app)",
+                   "pressKeyboardKey($0, on: keyboard, in: app)",
                    "guard received(first + tail), keyboard.exists, hide.exists, hide.isHittable, field.isHittable",
                    "field.typeText(text)", "complete = received(text)", "guard complete else",
                    "XCTAssertEqual(field.value as? String, text"]
@@ -1958,11 +1971,11 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('checkpoint("ios-layout-name-focus"', checks)
         self.assertNotIn(".tap()", first.split("let keyboard =")[1] + remaining)
 
-    def test_tab_name_presses_only_the_settled_software_key_once(self):
+    def test_keyboard_presses_only_the_settled_software_key_once(self):
         source = (ROOT / "ios/UITests/TapTarget.swift").read_text()
-        self.assertIn("func settledLetter(", source)
-        settled = source.split("func settledLetter(", 1)[1].split("\n}", 1)[0]
-        steps = ["let key = keyboard.keys[letter]", "measureSheetTarget(", "try? key.snapshot()",
+        self.assertIn("func settledKey(", source)
+        settled = source.split("func settledKey(", 1)[1].split("\n}", 1)[0]
+        steps = ["let key = keyboard.keys[name]", "measureSheetTarget(", "try? key.snapshot()",
                  "snapshot.isEnabled", "!snapshot.frame.isEmpty", "!snapshot.frame.isInfinite",
                  "key.isHittable", "return snapshot.frame", "guard target.stable, let frame = target.frame",
                  "XCTFail(", "return nil", "return (key, frame)"]
@@ -1970,17 +1983,17 @@ class CIScopeTests(unittest.TestCase):
         for step in steps:
             position = settled.index(step, position) + len(step)
         tap = source.split("func tapLetter(", 1)[1].split("\n}", 1)[0]
-        self.assertIn("settledLetter(letter, on: keyboard)", tap)
+        self.assertIn("settledKey(letter, on: keyboard)", tap)
         self.assertIn("key.press(forDuration: 0.2)", tap)
-        press = source.split("func pressTabLetter(", 1)[1].split("\n}", 1)[0]
-        steps = ["settledLetter(letter, on: keyboard)", "app.state == .runningForeground", "app.frame.contains(frame)",
+        press = source.split("func pressKeyboardKey(", 1)[1].split("\n}", 1)[0]
+        steps = ["settledKey(name, on: keyboard)", "app.state == .runningForeground", "app.frame.contains(frame)",
                  "try? key.snapshot()", "snapshot.isEnabled", "key.isHittable",
-                 "tabLetterCenter(frame, in: keyboard.frame, confirming: snapshot.frame)", "return XCTFail(",
+                 "keyboardKeyCenter(frame, in: keyboard.frame, confirming: snapshot.frame)", "return XCTFail(",
                  "keyboard.coordinate(withNormalizedOffset: center).press(forDuration: 0.2)"]
         positions = [press.index(step) for step in steps]
         self.assertEqual(positions, sorted(positions))
         self.assertEqual(press.count(".coordinate("), 1)
-        center = source.split("func tabLetterCenter(", 1)[1].split("\n}", 1)[0]
+        center = source.split("func keyboardKeyCenter(", 1)[1].split("\n}", 1)[0]
         for check in ("current == frame", "keyboard.contains(frame)", "(frame.midX - keyboard.minX) / keyboard.width",
                       "(frame.midY - keyboard.minY) / keyboard.height"):
             self.assertIn(check, center)

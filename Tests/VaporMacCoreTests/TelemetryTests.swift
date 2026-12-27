@@ -2,17 +2,26 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import XCTest
 @testable import VaporMacCore
 
 private final class MemoryConsentStore: TelemetryConsentStore, @unchecked Sendable {
     private let lock = NSLock()
+    var rejectWrites = false
+    var unreadable = false
     private var stored: TelemetryConsentLoad
     init(_ initial: TelemetryConsentLoad = .missing) { stored = initial }
-    func load() -> TelemetryConsentLoad { lock.withLock { stored } }
+    func load() -> TelemetryConsentLoad { lock.withLock { unreadable ? .unreadable : stored } }
     func update(_ change: (TelemetryConsentLoad) -> TelemetryConsent?) throws -> TelemetryConsentLoad {
-        lock.withLock {
-            if let next = change(stored) { stored = .loaded(next) }
+        try lock.withLock {
+            if unreadable { return .unreadable }
+            if let next = change(stored) {
+                if rejectWrites { throw CocoaError(.fileWriteNoPermission) }
+                stored = .loaded(next)
+            }
             return stored
         }
     }
@@ -25,8 +34,12 @@ private final class RecordingTransport: TelemetryTransport, @unchecked Sendable 
     private var configFetches = 0
     var succeeds = true
     var onSend: (@Sendable () -> Void)?
+    var onConfig: (@Sendable () -> TelemetryRemoteConfig?)?
     func send(_ body: Data) async -> Bool { lock.withLock { bodies.append(body) }; onSend?(); return succeeds }
-    func fetchConfig() async -> TelemetryRemoteConfig? { lock.withLock { configFetches += 1 }; return nil }
+    func fetchConfig() async -> TelemetryRemoteConfig? {
+        lock.withLock { configFetches += 1 }
+        return onConfig?()
+    }
     var configFetchCount: Int { lock.withLock { configFetches } }
     var events: [[String: Any]] {
         lock.withLock { bodies }.flatMap { body -> [[String: Any]] in
@@ -43,15 +56,16 @@ final class TelemetryTests: XCTestCase {
 
     private func makeClient(store: MemoryConsentStore = MemoryConsentStore(), transport: RecordingTransport = RecordingTransport(),
                             environment: TelemetryEnvironment? = nil, version: String = "0.14.3",
-                            defaults: String? = nil, batchSize: Int = 100) -> (TelemetryClient, MemoryConsentStore, RecordingTransport) {
+                            managedDisable: @escaping @Sendable () -> Bool = { false },
+                            defaults: String? = nil, batchSize: Int = 100, spool: URL? = nil) -> (TelemetryClient, MemoryConsentStore, RecordingTransport) {
         let suite = defaults ?? "telemetry-tests-\(UUID().uuidString)"
         let common = TelemetryCommon(app: .vaporMac, appVersion: version, build: "46", channel: .stable, os: "macos",
                                      osVersion: "27.2", arch: "aarch64", installMethod: .dmg)
         let fixed = now
         let client = TelemetryClient(common: common, consentStore: store, defaultsSuite: suite,
-                                     environment: environment ?? official, transport: transport, spoolURL: nil,
+                                     environment: environment ?? official, transport: transport, spoolURL: spool,
                                      updateMethod: .sparkle, flushDelay: .seconds(3600), batchSize: batchSize,
-                                     now: { fixed }, log: { _ in })
+                                     managedDisable: managedDisable, now: { fixed }, log: { _ in })
         return (client, store, transport)
     }
 
@@ -153,6 +167,86 @@ final class TelemetryTests: XCTestCase {
         XCTAssertEqual(transport.configFetchCount, 1)
     }
 
+    // spec[verify telemetry.proxy.only-destination]
+    func testTelemetryTransportIsIsolatedAndRejectsRedirects() throws {
+        let configuration = VaporTownTelemetryTransport.configuration()
+        XCTAssertNil(configuration.urlCredentialStorage)
+        XCTAssertNil(configuration.urlCache)
+        XCTAssertNil(configuration.httpCookieStorage)
+        XCTAssertFalse(configuration.httpShouldSetCookies)
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let endpoint = VaporTownTelemetryTransport.base.appendingPathComponent("batch")
+        let task = session.dataTask(with: endpoint)
+        let other = try XCTUnwrap(URL(string: "https://example.invalid/"))
+        let callback = LockedLines()
+        for code in [301, 302, 303, 307, 308] {
+            let response = try XCTUnwrap(HTTPURLResponse(url: endpoint, statusCode: code, httpVersion: nil, headerFields: nil))
+            VaporTownTelemetryTransport.DenyRedirects().urlSession(session, task: task,
+                willPerformHTTPRedirection: response, newRequest: URLRequest(url: other)) { redirected in
+                    callback.append(redirected == nil ? "denied" : "followed")
+                }
+        }
+        XCTAssertEqual(callback.lines, Array(repeating: "denied", count: 5))
+    }
+
+    // spec[verify telemetry.consent.remote-off]
+    func testMalformedConfigCannotLiftAStop() {
+        func decode(_ text: String) -> TelemetryRemoteConfig? {
+            VaporTownTelemetryTransport.decodeConfig(Data(text.utf8))
+        }
+        for invalid in ["{}", "[]", #"{"enabled":false}"#, #"{"sampleRate":1}"#,
+                        #"{"enabled":1,"sampleRate":1}"#, #"{"enabled":true,"sampleRate":-1}"#,
+                        #"{"enabled":true,"sampleRate":1.1}"#, #"{"enabled":true,"sampleRate":null}"#,
+                        String(repeating: " ", count: 16_384) + #"{"enabled":true,"sampleRate":1}"#] {
+            XCTAssertNil(decode(invalid))
+        }
+        XCTAssertEqual(decode(#"{"enabled":true,"sampleRate":1.0,"minVersion":{}}"#), .init(enabled: true, sampleRate: 1))
+        XCTAssertEqual(decode(#"{"enabled":false,"sampleRate":0}"#), .init(enabled: false, sampleRate: 0))
+    }
+
+    func testManagedPolicyStopsTheNextBatchAndConfigReply() async {
+        let policy = LockedLines()
+        let (client, _, transport) = makeClient(managedDisable: { !policy.lines.isEmpty }, batchSize: 1)
+        transport.onConfig = {
+            policy.append("disabled")
+            return .init(enabled: false, sampleRate: 0)
+        }
+        _ = await client.setEnabled(true)
+        await client.awaitConfigRequest()
+        await client.flush()
+        let status = await client.status()
+        XCTAssertEqual(status.block, .managedPolicy)
+        XCTAssertEqual(transport.sendCount, 0)
+        let next = LockedLines()
+        let (active, _, batches) = makeClient(managedDisable: { !next.lines.isEmpty }, batchSize: 1)
+        batches.onSend = { next.append("disabled") }
+        _ = await active.setEnabled(true)
+        await active.record(.featureUsed(.dispatch))
+        await active.record(.featureUsed(.openInRex))
+        await active.flush()
+        XCTAssertEqual(batches.sendCount, 1)
+        let remaining = await active.spooled
+        XCTAssertTrue(remaining.isEmpty)
+    }
+
+    func testConfigReplyCannotCrossAnExternalReset() async {
+        let (client, store, transport) = makeClient()
+        let time = now
+        transport.onConfig = {
+            _ = try? store.update { current in
+                guard case .loaded(var record) = current else { return nil }
+                record.rotate(now: time)
+                return record
+            }
+            return .init(enabled: false, sampleRate: 1)
+        }
+        _ = await client.setEnabled(true)
+        await client.awaitConfigRequest()
+        let status = await client.status()
+        XCTAssertNil(status.block)
+    }
+
     func testTurningOnInSettingsCountsTheInstallOnce() async {
         let (client, _, transport) = makeClient()
         await client.start()
@@ -199,6 +293,35 @@ final class TelemetryTests: XCTestCase {
         XCTAssertEqual(store.consent?.enabled, true)
     }
 
+    // spec[verify telemetry.consent.overrides+2]
+    func testDoNotTrackSuppressesAllFeaturesAndConfigEvenAfterNotice() async {
+        for flags in [["DO_NOT_TRACK": "1"], ["DO_NOT_TRACK": "yes", "VAPOR_TELEMETRY_DEBUG": "1"],
+                      ["VAPOR_TELEMETRY_DISABLED": "true"], ["CI": ""]] {
+            let suite = "telemetry-dnt-" + UUID().uuidString
+            let (previous, store, _) = makeClient(version: "0.14.1", defaults: suite)
+            _ = await previous.setEnabled(true)
+            await previous.awaitConfigRequest()
+            await previous.flush()
+            let old = await previous.status()
+            let env = TelemetryEnvironment(variables: flags, isOfficialBuild: true, managedDisabled: false)
+            let (client, _, transport) = makeClient(store: store, environment: env, defaults: suite)
+            await client.start()
+            let status = await client.becameActive()
+            XCTAssertNotNil(status.block)
+            for feature in TelemetryFeature.allCases {
+                await client.recordFeature(feature, since: old)
+                await client.recordFeature(feature, since: status)
+                await client.record(.featureUsed(feature))
+            }
+            await client.awaitConfigRequest()
+            await client.flush()
+            let remaining = await client.spooled
+            XCTAssertTrue(remaining.isEmpty)
+            XCTAssertEqual(transport.configFetchCount, 0)
+            XCTAssertEqual(transport.sendCount, 0)
+        }
+    }
+
     func testOverriddenRunsNeverCreateTheRecord() async {
         let store = MemoryConsentStore()
         let (client, _, _) = makeClient(store: store, environment: TelemetryEnvironment(
@@ -238,6 +361,60 @@ final class TelemetryTests: XCTestCase {
         XCTAssertFalse(String(describing: events).contains("@"), "no e-mail address is ever sent")
     }
 
+    func testPhoneInstallMethodRequiresKnownReceipt() {
+        XCTAssertEqual(TelemetryInstallMethod.phone(receipt: "receipt"), .appstore)
+        XCTAssertEqual(TelemetryInstallMethod.phone(receipt: "sandboxReceipt"), .testflight)
+        XCTAssertEqual(TelemetryInstallMethod.phone(receipt: nil), .unknown)
+        XCTAssertEqual(TelemetryInstallMethod.phone(receipt: "other"), .unknown)
+    }
+
+    func testRelaunchRollbackAndUnknownVersionDoNotCountAsUpdates() async {
+        let defaults = "telemetry-tests-" + UUID().uuidString
+        let store = MemoryConsentStore()
+        for version in ["0.14.10", "0.14.10", "0.14.9", "0.14.10", "unknown", "0.14.11"] {
+            let (client, _, transport) = makeClient(store: store, version: version, defaults: defaults)
+            await client.start()
+            await client.noticeShown()
+            await client.flush()
+            XCTAssertFalse(transport.events.contains { $0["event"] as? String == "update_applied" })
+        }
+    }
+
+    // spec[verify telemetry.identity.re-enable-rotates]
+    func testVersionHistoryCannotSpanAnOptOutOverrideOrReset() async throws {
+        for action in ["disable", "reset", "override", "notice"] {
+            let suite = "telemetry-version-tests-" + UUID().uuidString
+            let (first, store, _) = makeClient(version: "0.13.0", defaults: suite)
+            await first.start()
+            if action != "notice" { await first.noticeShown() }
+            await first.awaitConfigRequest()
+            await first.flush()
+            if action == "disable" { _ = await first.setEnabled(false) }
+            if action == "reset" || action == "disable" {
+                _ = try store.update { current in
+                    guard case .loaded(var record) = current else { return nil }
+                    if action == "reset" { record.rotate(now: now) } else { record.enable(now: now) }
+                    return record
+                }
+            }
+            if action == "override" {
+                let disabled = TelemetryEnvironment(variables: ["DO_NOT_TRACK": "1"], isOfficialBuild: true, managedDisabled: false)
+                let (hidden, _, _) = makeClient(store: store, environment: disabled, version: "0.14.0", defaults: suite)
+                await hidden.start()
+                await hidden.flush()
+            }
+            let (next, _, transport) = makeClient(store: store, version: "0.15.0", defaults: suite)
+            await next.start()
+            await next.noticeShown()
+            await next.flush()
+            XCTAssertFalse(transport.events.contains { $0["event"] as? String == "update_applied" }, action)
+            let (later, _, accepted) = makeClient(store: store, version: "0.16.0", defaults: suite)
+            await later.start()
+            await later.flush()
+            XCTAssertEqual(accepted.events.filter { $0["event"] as? String == "update_applied" }.count, 1, action)
+        }
+    }
+
     func testAppUpdateBetweenLaunchesIsReported() async {
         let defaults = "telemetry-tests-\(UUID().uuidString)"
         let store = MemoryConsentStore()
@@ -254,6 +431,232 @@ final class TelemetryTests: XCTestCase {
         XCTAssertEqual(properties?["from_version"] as? String, "0.14.2")
         XCTAssertEqual(properties?["to_version"] as? String, "0.14.3")
         XCTAssertEqual(properties?["method"] as? String, "sparkle")
+    }
+
+    // spec[verify telemetry.event.enumerated]
+    func testOnlyAcceptedNewDispatchesAndNewlyVisibleWindowsCount() {
+        for current in [false, true] {
+            for preview in [false, true] {
+                for recheck in [false, true] {
+                    let event = TelemetryFeature.acceptedDispatch(current: current, preview: preview, recheck: recheck)
+                    XCTAssertEqual(event, current && !preview && !recheck ? .dispatch : nil)
+                }
+                XCTAssertEqual(TelemetryFeature.openedWindow(wasVisible: preview, visible: current),
+                               current && !preview ? .mainWindow : nil)
+            }
+        }
+    }
+
+    // spec[verify telemetry.identity.re-enable-rotates]
+    func testDelayedActionsRequireTheSamePermissionAndAccount() async throws {
+        let store = MemoryConsentStore(.loaded(.fresh(now: now)))
+        let (client, _, _) = makeClient(store: store)
+        let pending = await client.becameActive()
+        let allowed = await client.noticeShown()
+        await client.recordFeature(.dispatch, since: pending)
+        await client.recordFeature(.dispatch, since: TelemetryStatus(
+            enabled: true, needsNotice: false, block: nil, override: nil))
+        await client.signedIn(userId: "test-account", freshSignIn: false)
+        await client.recordFeature(.openInRex, since: allowed)
+        let beforeReset = await client.status()
+        _ = try store.update { current in
+            guard case .loaded(var record) = current else { return nil }
+            record.rotate(now: now)
+            return record
+        }
+        let afterReset = await client.recordFeature(.browserOpen, since: beforeReset)
+        let beforeOptOut = await client.spooled
+        XCTAssertFalse(beforeOptOut.contains { $0.event == "feature_used" })
+        _ = await client.setEnabled(false)
+        let reenabled = await client.setEnabled(true)
+        await client.recordFeature(.dictation, since: afterReset)
+        await client.recordFeature(.iosPairReady, since: allowed)
+        let beforeSignOut = await client.spooled
+        XCTAssertFalse(beforeSignOut.contains { $0.event == "feature_used" })
+        await client.signedOut()
+        await client.recordFeature(.iosReplySent, since: reenabled)
+        let rejected = await client.spooled
+        XCTAssertFalse(rejected.contains { $0.event == "feature_used" })
+        let current = await client.status()
+        let outcomes: [TelemetryFeature] = [.dictation, .dispatch, .mainWindow, .browserOpen, .openInRex]
+        for feature in outcomes {
+            XCTAssertEqual(TelemetryEvent.featureUsed(feature).properties, ["feature": .string(feature.rawValue)])
+            await client.recordFeature(feature, since: current)
+        }
+        let accepted = await client.spooled
+        XCTAssertEqual(accepted.filter { $0.event == "feature_used" }.count, outcomes.count)
+    }
+
+    // spec[verify telemetry.event.never-content]
+    func testPhoneOutcomesHaveOnlyFixedLabelsAndRetriesPreserveUUIDs() async throws {
+        let outcomes = TelemetryFeature.allCases.filter { $0.rawValue.hasPrefix("ios_") }
+        XCTAssertEqual(outcomes.count, 7)
+        let transport = RecordingTransport()
+        transport.succeeds = false
+        let store = MemoryConsentStore(.loaded(.fresh(now: now)))
+        let (client, _, _) = makeClient(store: store, transport: transport)
+        _ = await client.becameActive()
+        for feature in outcomes { await client.record(.featureUsed(feature)) }
+        let beforeNotice = await client.spooled
+        XCTAssertTrue(beforeNotice.isEmpty)
+        await client.noticeShown()
+        for feature in outcomes {
+            let event = TelemetryEvent.featureUsed(feature)
+            XCTAssertEqual(event.properties, ["feature": .string(feature.rawValue)])
+            await client.record(event)
+        }
+        await client.flush()
+        let pending = await client.spooled
+        let features = pending.filter { $0.event == "feature_used" }
+        XCTAssertEqual(features.count, outcomes.count)
+        transport.succeeds = true
+        await client.flush()
+        let sent = transport.events.filter { $0["event"] as? String == "feature_used" }
+        for item in features {
+            XCTAssertEqual(sent.filter { $0["uuid"] as? String == item.uuid }.count, 2)
+        }
+        _ = await client.setEnabled(false)
+        for feature in outcomes { await client.record(.featureUsed(feature)) }
+        let afterDisable = await client.spooled
+        XCTAssertTrue(afterDisable.isEmpty)
+    }
+
+    // spec[verify telemetry.identity.re-enable-rotates]
+    func testResetRetiresAnonymousAndIdentifiedRowsBeforeRetry() async throws {
+        let store = MemoryConsentStore(.loaded(.fresh(now: now)))
+        let transport = RecordingTransport()
+        transport.succeeds = false
+        let (client, _, _) = makeClient(store: store, transport: transport)
+        await client.noticeShown()
+        await client.signedIn(userId: "signed-in", freshSignIn: true)
+        await client.record(.featureUsed(.iosPairReady))
+        await client.flush()
+        let pending = await client.spooled
+        XCTAssertTrue(pending.contains { $0.distinctId == "signed-in" })
+        _ = try store.update { current in
+            guard case .loaded(var record) = current else { return nil }
+            record.rotate(now: now)
+            return record
+        }
+        transport.succeeds = true
+        await client.flush()
+        let retired = await client.spooled
+        XCTAssertTrue(retired.isEmpty)
+        XCTAssertEqual(transport.sendCount, 1)
+    }
+
+    func testSignOutWithFailedRotationBlocksTheOldInstallAcrossRestarts() async throws {
+        let store = MemoryConsentStore(.loaded(.fresh(now: now)))
+        let suite = UUID().uuidString
+        let (client, _, _) = makeClient(store: store, defaults: suite)
+        await client.noticeShown()
+        await client.signedIn(userId: "previous", freshSignIn: true)
+        store.rejectWrites = true
+        await client.signedOut()
+        await client.record(.featureUsed(.iosReplySent))
+        let afterSignOut = await client.spooled
+        XCTAssertTrue(afterSignOut.isEmpty)
+        let (restart, _, _) = makeClient(store: store, defaults: suite)
+        let blocked = await restart.becameActive()
+        XCTAssertNotNil(blocked.block)
+        let prior = store.consent?.installId
+        store.rejectWrites = false
+        let permitted = await restart.setEnabled(true)
+        XCTAssertNil(permitted.block)
+        XCTAssertNotEqual(store.consent?.installId, prior)
+    }
+
+    func testFailedDisableAndUnreadableSignOutCannotSilentlyResume() async throws {
+        for signingOut in [false, true] {
+            let suite = UUID().uuidString
+            let store = MemoryConsentStore(.loaded(.fresh(now: now)))
+            let (client, _, _) = makeClient(store: store, defaults: suite)
+            await client.noticeShown()
+            let first = try XCTUnwrap(store.consent?.installId)
+            if signingOut {
+                await client.signedIn(userId: "previous", freshSignIn: true)
+                store.unreadable = true
+                _ = await client.becameActive()
+                await client.signedOut()
+                store.unreadable = false
+            } else {
+                await client.signedIn(userId: "previous", freshSignIn: true)
+                store.rejectWrites = true
+                await client.setEnabled(false)
+                store.rejectWrites = false
+                await client.signedOut()
+            }
+            let active = await client.becameActive()
+            XCTAssertNotNil(active.block)
+            let (restart, _, transport) = makeClient(store: store, defaults: suite)
+            let restored = await restart.becameActive()
+            XCTAssertNotNil(restored.block)
+            await restart.record(.featureUsed(.iosReplySent))
+            await restart.flush()
+            XCTAssertEqual(transport.sendCount, 0)
+            let choice = await restart.setEnabled(true)
+            XCTAssertNil(choice.block)
+            XCTAssertNotEqual(store.consent?.installId, first)
+        }
+    }
+
+    func testStaleAccountLookupCannotIdentifyAFreshChoiceOrAccount() async {
+        for transition in 0...3 {
+            let store = MemoryConsentStore(.loaded(.fresh(now: now)))
+            let (client, _, _) = makeClient(store: store)
+            await client.noticeShown()
+            await client.learnUserId {
+                switch transition {
+                case 0: await client.signedOut()
+                case 1: await client.signedIn(userId: "replacement", freshSignIn: true)
+                case 2:
+                    await client.setEnabled(false)
+                    await client.setEnabled(true)
+                default: break
+                }
+                return "initial"
+            }
+            let account = await client.signedInUserId
+            let expected: String? = transition == 3 ? "initial" : (transition == 1 ? "replacement" : nil)
+            XCTAssertEqual(account, expected)
+        }
+    }
+
+    func testSpoolGenerationSurvivesRestartButStaysOffWire() async throws {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let suite = UUID().uuidString
+        let store = MemoryConsentStore(.loaded(.fresh(now: now)))
+        let (first, _, _) = makeClient(store: store, defaults: suite, spool: file)
+        await first.noticeShown()
+        await first.record(.featureUsed(.iosReplyUnknown))
+        let written = await first.spooled
+        let (restart, _, _) = makeClient(store: store, defaults: suite, spool: file)
+        let restored = await restart.spooled
+        XCTAssertEqual(restored, written)
+        let body = try TelemetryEnvelope.batchBody(restored)
+        XCTAssertFalse(String(decoding: body, as: UTF8.self).contains("generation"))
+        _ = try store.update { current in
+            guard case .loaded(var record) = current else { return nil }
+            record.rotate(now: now)
+            return record
+        }
+        let (afterReset, _, transport) = makeClient(store: store, defaults: suite, spool: file)
+        await afterReset.flush()
+        XCTAssertEqual(transport.sendCount, 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
+    func testFirstConfirmedListAfterReconnectEmitsOnce() {
+        var recovery = PhoneRecovery()
+        XCTAssertNil(recovery.confirmedList())
+        recovery.interrupted()
+        recovery.interrupted()
+        XCTAssertEqual(recovery.confirmedList(), .iosRecovered)
+        XCTAssertNil(recovery.confirmedList())
+        recovery.interrupted()
+        recovery = PhoneRecovery()
+        XCTAssertNil(recovery.confirmedList())
     }
 
     func testFailedSendsRetryThenDrop() async {

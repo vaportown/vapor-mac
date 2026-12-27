@@ -17,24 +17,55 @@ public struct VaporTownTelemetryTransport: TelemetryTransport {
     public static let base = URL(string: "https://vapor.town/t/")!
     private let session: URLSession
 
-    public init(session: URLSession = .shared) { self.session = session }
+    // spec[impl telemetry.proxy.only-destination]
+    final class DenyRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    static func configuration() -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.timeoutIntervalForResource = 20
+        return config
+    }
+
+    private static let isolated = URLSession(configuration: configuration(), delegate: DenyRedirects(), delegateQueue: nil)
+
+    public init() { session = Self.isolated }
 
     public func send(_ body: Data) async -> Bool {
         var request = URLRequest(url: Self.base.appendingPathComponent("batch"), timeoutInterval: 15)
         request.httpMethod = "POST"
+        request.setValue("1", forHTTPHeaderField: "X-Vapor-Confirm")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpShouldHandleCookies = false
         request.httpBody = body
         guard let (_, response) = try? await session.data(for: request) else { return false }
-        return ((response as? HTTPURLResponse)?.statusCode ?? 0) / 100 == 2
+        return response.url == request.url && ((response as? HTTPURLResponse)?.statusCode ?? 0) / 100 == 2
     }
 
     public func fetchConfig() async -> TelemetryRemoteConfig? {
         var request = URLRequest(url: Self.base.appendingPathComponent("config"), timeoutInterval: 15)
         request.httpShouldHandleCookies = false
         guard let (data, response) = try? await session.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return try? JSONDecoder().decode(TelemetryRemoteConfig.self, from: data)
+              response.url == request.url, (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return Self.decodeConfig(data)
+    }
+
+    /// A malformed reply cannot lift a cached stop. The local cache has its
+    /// own backward-compatible decoder.
+    static func decodeConfig(_ data: Data) -> TelemetryRemoteConfig? {
+        struct WireConfig: Decodable { let enabled: Bool; let sampleRate: Double }
+        guard data.count <= 16_384, let value = try? JSONDecoder().decode(WireConfig.self, from: data),
+              (0...1).contains(value.sampleRate) else { return nil }
+        return TelemetryRemoteConfig(enabled: value.enabled, sampleRate: value.sampleRate)
     }
 }
 
@@ -49,6 +80,10 @@ public struct TelemetryStatus: Equatable, Sendable {
     /// An environment variable, managed policy, or build type keeps telemetry off whatever the switch says.
     public var override: TelemetryBlock?
 
+    // A process-local capability for an action, unrelated to the install ID.
+    // A caller constructing a status cannot authorize an event.
+    fileprivate var recordingRevision: UUID?
+
     public init(enabled: Bool, needsNotice: Bool, block: TelemetryBlock?, override: TelemetryBlock?) {
         self.enabled = enabled
         self.needsNotice = needsNotice
@@ -60,9 +95,11 @@ public struct TelemetryStatus: Equatable, Sendable {
 /// This app's own telemetry bookkeeping, beside the shared consent record.
 struct TelemetryLocalState: Codable, Equatable {
     var appNoticeShown = false
+    var needsFreshIdentity: Bool?
     var firstRunSent = false
     var lastActiveDay: String?
     var lastVersion: String?
+    var lastVersionInstall: String?
     /// The opaque vapor.town user id while signed in. Never an e-mail address.
     var userId: String?
     /// `install_id|user_id` of the last `$identify`, so it is sent once per pairing.
@@ -83,7 +120,13 @@ public actor TelemetryClient {
     private let consentStore: any TelemetryConsentStore
     private let defaults: UserDefaults
     private let stateKey: String
-    private let environment: TelemetryEnvironment
+    private let launchEnvironment: TelemetryEnvironment
+    private let managedDisable: @Sendable () -> Bool
+    private var environment: TelemetryEnvironment {
+        var current = launchEnvironment
+        current.managedDisabled = current.managedDisabled || managedDisable()
+        return current
+    }
     private let transport: any TelemetryTransport
     private let spoolURL: URL?
     private let updateMethod: TelemetryInstallMethod
@@ -93,8 +136,22 @@ public actor TelemetryClient {
     /// Events per request; 100 in the app, smaller in tests.
     private let batchSize: Int
 
-    private var consent: TelemetryConsent?
+    private var consent: TelemetryConsent? {
+        didSet {
+            if oldValue?.installId != consent?.installId || oldValue?.enabled != consent?.enabled {
+                identityRevision = UUID()
+            }
+        }
+    }
     private var local: TelemetryLocalState
+    // A signed-in envelope identifies the account, so its distinct ID cannot
+    // tell us which local consent authorized a retry. Keep that fact off wire.
+    private struct SavedSpool: Codable {
+        let generation: String
+        let events: [TelemetryEnvelope]
+    }
+    private var generation: String?
+    private var identityRevision = UUID()
     private var spool: [TelemetryEnvelope]
     private var flushTask: Task<Void, Never>?
     private var configTask: Task<Void, Never>?
@@ -103,6 +160,7 @@ public actor TelemetryClient {
     public init(common: TelemetryCommon, consentStore: any TelemetryConsentStore, defaultsSuite: String? = nil,
                 environment: TelemetryEnvironment, transport: any TelemetryTransport, spoolURL: URL?,
                 updateMethod: TelemetryInstallMethod, flushDelay: Duration = .seconds(10), batchSize: Int = 100,
+                managedDisable: @escaping @Sendable () -> Bool = { false },
                 now: @escaping @Sendable () -> Date = { Date() },
                 log: @escaping @Sendable (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }) {
         self.common = common
@@ -110,7 +168,8 @@ public actor TelemetryClient {
         let defaults = defaultsSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
         self.defaults = defaults
         self.stateKey = "vapor.telemetry.state.\(common.app.rawValue)"
-        self.environment = environment
+        self.launchEnvironment = environment
+        self.managedDisable = managedDisable
         self.transport = transport
         self.spoolURL = spoolURL
         self.updateMethod = updateMethod
@@ -120,8 +179,10 @@ public actor TelemetryClient {
         self.log = log
         self.local = defaults.data(forKey: stateKey).flatMap { try? JSONDecoder().decode(TelemetryLocalState.self, from: $0) }
             ?? TelemetryLocalState()
-        self.spool = spoolURL.flatMap { try? Data(contentsOf: $0) }
-            .flatMap { try? JSONDecoder().decode([TelemetryEnvelope].self, from: $0) } ?? []
+        let saved = spoolURL.flatMap { try? Data(contentsOf: $0) }
+            .flatMap { try? JSONDecoder().decode(SavedSpool.self, from: $0) }
+        self.generation = saved?.generation
+        self.spool = saved?.events ?? []
     }
 
     // MARK: - Lifecycle
@@ -131,33 +192,58 @@ public actor TelemetryClient {
     @discardableResult
     public func start() -> TelemetryStatus {
         reloadConsent()
-        let current = common.appVersion
-        if let previous = local.lastVersion, previous != current {
-            record(.updateApplied(from: previous, to: current, method: updateMethod))
-        }
-        local.lastVersion = current
-        saveLocal()
+        observeVersion(atLaunch: true)
         recordDailyActive()
         refreshRemoteConfigIfStale()
         scheduleFlush(after: .zero)
         return status()
     }
 
+    /// Only two permitted launches in one installation can establish an update.
+    /// An older copy cannot move the baseline back and recount the same upgrade.
+    // spec[impl telemetry.identity.re-enable-rotates]
+    private func observeVersion(atLaunch: Bool = false) {
+        let current = TelemetryVersion.sanitized(common.appVersion)
+        guard block() == nil, let install = consent?.installId, current != "unknown" else {
+            clearVersion()
+            return
+        }
+        if local.lastVersionInstall == install, let previous = local.lastVersion {
+            guard atLaunch, CompanionVersion.isBelow(previous, minimum: current) else { return }
+            record(.updateApplied(from: previous, to: current, method: updateMethod))
+        }
+        local.lastVersion = current
+        local.lastVersionInstall = install
+        saveLocal()
+    }
+
+    private func clearVersion() {
+        guard local.lastVersion != nil || local.lastVersionInstall != nil else { return }
+        local.lastVersion = nil
+        local.lastVersionInstall = nil
+        saveLocal()
+    }
+
     /// The app came to the front: the consent record may have changed in the CLI meanwhile.
     public func becameActive() -> TelemetryStatus {
         reloadConsent()
+        observeVersion()
+        refreshRemoteConfigIfStale()
         recordDailyActive()
         return status()
     }
 
     public func status() -> TelemetryStatus {
-        TelemetryStatus(enabled: consent?.enabled ?? false, needsNotice: !local.appNoticeShown,
-                        block: block(), override: environment.override)
+        var current = TelemetryStatus(enabled: consent?.enabled ?? false, needsNotice: !local.appNoticeShown,
+                                      block: block(), override: environment.override)
+        if current.block == nil { current.recordingRevision = identityRevision }
+        return current
     }
 
     /// The first-run notice is on screen. Only now may events be sent; the first one counts the install.
     @discardableResult
     public func noticeShown() -> TelemetryStatus {
+        guard local.needsFreshIdentity != true else { return status() }
         let time = now()
         change { current in
             guard case .loaded(var record) = current, !record.hasSeenNotice else { return nil }
@@ -168,6 +254,7 @@ public actor TelemetryClient {
             local.appNoticeShown = true
             saveLocal()
         }
+        observeVersion()
         if !local.firstRunSent, block() == nil {
             local.firstRunSent = true
             saveLocal()
@@ -181,13 +268,19 @@ public actor TelemetryClient {
     /// The settings switch. Turning it on starts a new anonymous identity (C1).
     @discardableResult
     public func setEnabled(_ enabled: Bool) -> TelemetryStatus {
+        identityRevision = UUID()
+        if !enabled {
+            local.needsFreshIdentity = true
+            clearVersion()
+            saveLocal()
+        }
         let time = now()
         change { current in
             var record: TelemetryConsent
             switch current {
             case .loaded(let stored):
                 record = stored
-                if enabled, !stored.enabled { record.enable(now: time) }
+                if enabled, !stored.enabled || local.needsFreshIdentity == true { record.enable(now: time) }
                 if !enabled { record.disable(now: time) }
             case .missing:
                 record = TelemetryConsent.fresh(now: time, enabled: enabled)
@@ -200,6 +293,7 @@ public actor TelemetryClient {
             record.markNoticeShown(now: time)
             return record
         }
+        if consent?.enabled == enabled { local.needsFreshIdentity = nil }
         if !enabled {
             spool.removeAll()
             saveSpool()
@@ -207,6 +301,7 @@ public actor TelemetryClient {
         local.appNoticeShown = true
         local.identified = nil
         saveLocal()
+        observeVersion()
         // Turned on before the notice ever counted: this is the install's first event.
         if enabled, !local.firstRunSent, block() == nil {
             local.firstRunSent = true
@@ -223,6 +318,7 @@ public actor TelemetryClient {
     /// an e-mail address is refused. `freshSignIn` is false when the id is learned for a
     /// sign-in that happened before.
     public func signedIn(userId raw: String, freshSignIn: Bool) {
+        identityRevision = UUID()
         guard let userId = Self.validUserId(raw) else { return }
         local.userId = userId
         saveLocal()
@@ -230,20 +326,57 @@ public actor TelemetryClient {
         if freshSignIn { record(.accountSignedIn) }
     }
 
+    /// Account discovery is asynchronous. A later sign-in, sign-out, or
+    /// consent change supersedes the lookup even when the user ID was nil.
+    public func learnUserId(_ fetch: @Sendable () async throws -> String?) async {
+        guard block() == nil, local.userId == nil, let initial = consent?.installId else { return }
+        let revision = identityRevision
+        guard let account = try? await fetch(), !Task.isCancelled, revision == identityRevision else { return }
+        reloadConsent()
+        guard consent?.installId == initial, block() == nil, local.userId == nil else { return }
+        signedIn(userId: account, freshSignIn: false)
+    }
+
     /// Signed out: the last event goes under the account, then the install gets new
     /// anonymous identifiers (C1 reset) and events are anonymous again.
     public func signedOut() {
+        identityRevision = UUID()
         guard local.userId != nil else { return }
         record(.accountSignedOut)
         local.userId = nil
         local.identified = nil
+        clearVersion()
+        if local.needsFreshIdentity == true {
+            // A failed opt-out must survive sign-out. Only an explicit choice
+            // can authorize sending again.
+            saveLocal()
+            spool.removeAll()
+            saveSpool()
+            return
+        }
+        // Fence the old install before the separate consent write. A crash
+        // or read-only preference file must not revive its anonymous ID.
+        local.needsFreshIdentity = true
         saveLocal()
         let time = now()
+        // Sign-out deliberately sends the final account event under that
+        // account. An external reset, even while signing out, revokes the batch.
+        let expected = consent?.installId
+        var sameChoice = false
         change { current in
             guard case .loaded(var record) = current else { return nil }
+            sameChoice = record.enabled && record.installId == expected
             record.rotate(now: time)
             return record
         }
+        if consent != nil, consent?.installId != expected {
+            local.needsFreshIdentity = nil
+            saveLocal()
+        }
+        if !sameChoice || generation != expected || consent == nil { spool.removeAll() }
+        generation = consent?.installId
+        saveSpool()
+        observeVersion()
     }
 
     public var signedInUserId: String? { local.userId }
@@ -266,6 +399,18 @@ public actor TelemetryClient {
     }
 
     // MARK: - Events
+
+    /// An action can finish after a reset in another Vapor app. Recheck the
+    /// shared choice and the original account before accepting its outcome.
+    // spec[impl telemetry.event.enumerated]
+    @discardableResult
+    public func recordFeature(_ feature: TelemetryFeature, since began: TelemetryStatus) -> TelemetryStatus {
+        reloadConsent()
+        if began.recordingRevision == identityRevision, block() == nil {
+            record(.featureUsed(feature))
+        }
+        return status()
+    }
 
     public func record(_ event: TelemetryEvent) {
         guard let consent else { return }
@@ -298,6 +443,9 @@ public actor TelemetryClient {
     }
 
     private func append(_ envelope: TelemetryEnvelope) {
+        guard let consent else { return }
+        if generation != consent.installId { spool.removeAll() }
+        generation = consent.installId
         spool.append(envelope)
         if spool.count > Self.maxSpool { spool.removeFirst(spool.count - Self.maxSpool) }
         saveSpool()
@@ -375,6 +523,10 @@ public actor TelemetryClient {
     /// spooled if it was turned off (not just waiting for the notice).
     private func droppedBecauseBlocked() -> Bool {
         reloadConsent()
+        if !spool.isEmpty, generation != consent?.installId {
+            spool.removeAll()
+            saveSpool()
+        }
         guard block() != nil else { return false }
         if !spool.isEmpty, environment.override != nil || consent?.enabled != true || local.remote?.enabled == false {
             spool.removeAll()
@@ -399,10 +551,24 @@ public actor TelemetryClient {
               environment.override == nil, consent?.enabled == true,
               // Nothing reaches vapor.town, not even this request, before the notice was seen.
               local.appNoticeShown, consent?.hasSeenNotice == true else { return }
-        configTask = Task { [weak self, transport] in
-            let config = await transport.fetchConfig()
-            await self?.applyRemote(config)
+        let expected = consent?.installId
+        configTask = Task { [weak self] in
+            await self?.fetchConfig(install: expected)
         }
+    }
+
+    // spec[impl telemetry.consent.remote-off]
+    private func fetchConfig(install: String?) async {
+        defer { configTask = nil }
+        func permitted() -> Bool {
+            reloadConsent()
+            return install != nil && consent?.installId == install &&
+                TelemetryGate.block(consent: consent, environment: environment,
+                                    appNoticeShown: local.appNoticeShown, remote: nil) == nil
+        }
+        guard permitted() else { return }
+        let config = await transport.fetchConfig()
+        if permitted() { applyRemote(config) }
     }
 
     private func applyRemote(_ config: TelemetryRemoteConfig?) {
@@ -410,6 +576,7 @@ public actor TelemetryClient {
         guard let config else { return }
         local.remote = config
         local.remoteFetchedAt = now().timeIntervalSince1970
+        observeVersion()
         saveLocal()
     }
 
@@ -430,6 +597,7 @@ public actor TelemetryClient {
     /// Reads the record. A missing one is created only where telemetry could run; a run
     /// under an override never writes the shared file.
     private func reloadConsent() {
+        guard local.needsFreshIdentity != true else { consent = nil; return }
         switch consentStore.load() {
         case .loaded(let record): consent = record
         case .unreadable: consent = nil
@@ -441,7 +609,8 @@ public actor TelemetryClient {
         do {
             if case .loaded(let record) = try consentStore.update(body) { consent = record } else { consent = nil }
         } catch {
-            log("vapor telemetry: could not save consent: \(error)")
+            consent = nil
+            log("vapor telemetry: could not save consent")
         }
     }
 
@@ -455,7 +624,8 @@ public actor TelemetryClient {
             try? FileManager.default.removeItem(at: spoolURL)
             return
         }
-        guard let data = try? JSONEncoder().encode(spool) else { return }
+        guard let generation,
+              let data = try? JSONEncoder().encode(SavedSpool(generation: generation, events: spool)) else { return }
         try? FileManager.default.createDirectory(at: spoolURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: spoolURL, options: .atomic)
     }

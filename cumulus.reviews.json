@@ -25,9 +25,9 @@
   },
   "browser.shortcut": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "Replayed browser-open-and-recovery offscreen at 049c4420 with vlint 0.9.3. Each unique expected result now checks its entire line including action, shortcut and checkpoint filename. The source selectors still bind the four actions and images to their original positions. All 532 edit cases passed.",
-    "fingerprint": "1a19657ee63249b9bf5a6802c2335b0cdcc68b1323171d5eb0fdf17b146600a0"
+    "date": "2026-12-27",
+    "evidence": "Compared the browser shortcut path with b98a34e9 and the replay expectations for empty, stopped, missing, and selected tabs. AppDelegate, the main window key handler, and the View menu call openVaporBrowser. The new counter follows the existing showWindow reply. BrowserOpenTests checks one reported tab opening and zero for the failed RPC.",
+    "fingerprint": "79a7450404221e58dbda532e35bdec1a8e71ef0bfcec9f1b37e775499c7b580c"
   },
   "chat.local": {
     "assessment": "supported",
@@ -44,8 +44,8 @@
   "dispatch.recovery": {
     "assessment": "supported",
     "date": "2026-12-27",
-    "evidence": "The PoolStore send path treats a relay refusal as a failed request, clears the prior host views, and uses the local access message. It preserves the pending row with its original destination and request. The core file, sequence, timeout, ordering, connection, and receipt suites passed, including a different host and a missing receipt. The Mac renderer showed Check access and Sign in again with no session list after denial. At 864030d0, model_dispatch.rs checks the caller, and state.rs handles receipt lookup before pane selection or any launch.",
-    "fingerprint": "5be0025bdc7cf81de3cd88af57c2077413c0006ffc3fd17287e5f4b2008a62f8"
+    "evidence": "Compared PoolStore.send at 1dcee77a and 17a1c81f with the combined source. An accepted reply resolves the original pending row. Only a current, uncancelled launch can report dispatch. Receipt lookups and refused launches report none. Relay refusal clears stale views and uses the local message. QueuedDispatchTests asserts the event count for acceptance and refusal. The earlier 1dcee77a model picker, pending row, timeout, and receipt suites passed, and the offscreen refusal hid previous sessions. The caller and receipt checks at 864030d0 precede pane selection.",
+    "fingerprint": "b5d14930c6ee931efd3001c41a84173949c74f0bc9ba0aeb82184f38127ea871"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -91,9 +91,9 @@
   },
   "panel.controls": {
     "assessment": "supported",
-    "date": "2026-12-21",
-    "evidence": "Checked PoolView.swift (blob 39fe03b6) and AppDelegate against the stored offscreen Home, waiting, offline, setup and session window captures. Needs you, Working and Ready precede the logins. Active and closed rows share a clock. The prompt, Open App and recovery controls remain outside it. An installed daemon offers Start Daemon and Retry. A missing one offers Install in Terminal, Copy and Recheck. The Dec 20 runs passed 32 PanelShortcutTests and 13 MainWindowKeysTests. Their sources are unchanged. A hidden window with 100 rows coalesced 15,000 requests into 1,000 callbacks and ignored detached callbacks.",
-    "fingerprint": "8155b6de74fbebf5b685101a4e963451aeb4c876c9d48386709a84f76a9b236d"
+    "date": "2026-12-27",
+    "evidence": "Checked PoolView.swift (added onEmptyClick on MenuHome VaporSmoothScrollView when neither an overlay menu nor inline add-harness form is open), DispatchBar.swift, and AppDelegate: panel layout, prompt controls, Open App button, offline recovery (Start Daemon and Retry), and shortcut handling are unchanged. Verified PanelShortcutTests (32), MainWindowKeysTests (13), and HomeComposerTests (4, including clicking empty space below MenuHome and SessionGridView).",
+    "fingerprint": "112ad40dd9769886f69433bd05299a7743050d60305da84710859158e6dcf2d6"
   },
   "reset.recovery": {
     "assessment": "supported",

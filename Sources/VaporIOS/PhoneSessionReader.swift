@@ -5,6 +5,7 @@ import AVFoundation
 import CryptoKit
 import SwiftUI
 import VaporML
+import VaporMacCore
 import VaporTabLink
 
 /// Keep only the draft and the original delivery key. Never persist a board,
@@ -178,6 +179,7 @@ private enum ReplyFiles {
         guard let phone else { return }
         sending = true
         defer { sending = false }
+        let report = IOSTelemetry.reporter()
         let response = try? await phone.request(request)
         guard draft.key == key else { return }
         let before = draft
@@ -185,6 +187,15 @@ private enum ReplyFiles {
             editor.receive(receipt, for: key)
         } else if !Task.isCancelled {
             editor.receive(nil, for: key)
+        }
+        // Record the first receipt for a direct reply only. A status check
+        // may later reconcile an unknown result without another submission.
+        if case .send(let input) = request, input.timing == .reply, !Task.isCancelled {
+            switch delivery {
+            case .submitted: report(.iosReplySent)
+            case .idle: report(.iosReplyFailed)
+            default: report(.iosReplyUnknown)
+            }
         }
         if before.phase != draft.phase || before.key != draft.key { save() }
     }

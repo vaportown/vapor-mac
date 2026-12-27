@@ -6,6 +6,36 @@ import Sparkle
 import VaporMacCore
 import VaporUI
 
+/// A downloaded archive does not identify an installer. Match Sparkle's
+/// installation callback to the exact version and build on the next launch.
+/// The marker is local, consumed once, and contains no device or account data.
+enum SparkleReceipt {
+    private static let receiptKey = "vapor.telemetry.sparkle.pending"
+
+    static func installing(version: String, build: String, defaults: UserDefaults = .standard, now: Date = Date()) {
+        clear(defaults: defaults)
+        guard version.utf8.count <= 64, build.utf8.count <= 16,
+              CompanionVersion.components(version)?.count == 3,
+              version.allSatisfy({ $0 == "." || $0.isASCII && $0.isNumber }),
+              !build.isEmpty, build.allSatisfy({ $0.isASCII && $0.isNumber }) else { return }
+        defaults.set([version, build, String(now.timeIntervalSince1970)], forKey: Self.receiptKey)
+    }
+
+    static func clear(defaults: UserDefaults = .standard) {
+        defaults.removeObject(forKey: Self.receiptKey)
+    }
+
+    static func consume(version: String = VaporMacVersion.current, build: String = VaporMacVersion.buildNumber,
+                        defaults: UserDefaults = .standard, now: Date = Date()) -> TelemetryInstallMethod {
+        defer { clear(defaults: defaults) }
+        guard let receipt = defaults.stringArray(forKey: Self.receiptKey),
+              receipt.count == 3, receipt[0] == version, receipt[1] == build,
+              let started = Double(receipt[2]), started.isFinite,
+              (0...TelemetryClient.maxAge).contains(now.timeIntervalSince1970 - started) else { return .unknown }
+        return .sparkle
+    }
+}
+
 /// Sparkle's delegate for a menu bar app: scheduled update alerts arrive as a gentle reminder
 /// in the panel instead of a window over whatever the person is doing, the beta channel is
 /// opt-in, and each check is counted as `update_checked`.
@@ -31,6 +61,15 @@ final class UpdaterDelegate: NSObject, SPUUpdaterDelegate, SPUStandardUserDriver
         // Holds the relaunch while a recording is open.
         nonisolated(unsafe) let relaunch = installHandler
         return MainActor.assumeIsolated { gate.shouldPostpone(relaunch: relaunch) }
+    }
+
+    nonisolated func updater(_ updater: SPUUpdater, willInstallUpdate item: SUAppcastItem) {
+        let version = item.displayVersionString
+        let build = item.versionString
+        MainActor.assumeIsolated {
+            guard let status = TelemetryController.shared.status, status.block == nil else { return }
+            SparkleReceipt.installing(version: version, build: build)
+        }
     }
 
     nonisolated func updaterWillRelaunchApplication(_ updater: SPUUpdater) {
@@ -92,6 +131,7 @@ final class UpdaterDelegate: NSObject, SPUUpdaterDelegate, SPUStandardUserDriver
     nonisolated func updater(_ updater: SPUUpdater, didAbortWithError error: any Error) {
         let error = error as NSError
         MainActor.assumeIsolated {
+            SparkleReceipt.clear()
             onUpdateAborted?()
             // 1001 is "no update"; 4007 is the person cancelling. Fetch and download failures count.
             guard error.domain == SUSparkleErrorDomain, (1000..<3000).contains(error.code), error.code != 1001 else { return }
@@ -101,6 +141,9 @@ final class UpdaterDelegate: NSObject, SPUUpdaterDelegate, SPUStandardUserDriver
 
     nonisolated func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
         guard error != nil else { return }
-        MainActor.assumeIsolated { onUpdateAborted?() }
+        MainActor.assumeIsolated {
+            SparkleReceipt.clear()
+            onUpdateAborted?()
+        }
     }
 }
