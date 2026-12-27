@@ -45,7 +45,7 @@ jobs:
         run: |
           set -euo pipefail
           swift test --disable-keychain --package-path macos/VaporApp
-          bash scripts/build-mac-app.sh
+          VAPOR_OFFICIAL_BUILD="1" bash scripts/build-mac-app.sh
           test "$(plutil -extract CFBundleShortVersionString raw target/Vapor.app/Contents/Info.plist)" = "$DESKTOP_VERSION"
           python3 -I scripts/test-mac-app-install.py target/Vapor.app --bundled --distribution
           target/Vapor.app/Contents/MacOS/Vapor --self-test
@@ -123,6 +123,8 @@ jobs:
 
   qualify:
     needs: sign
+    env:
+      DO_NOT_TRACK: "1"
     runs-on: macos-26 # cost-lint: native-surface
     timeout-minutes: 35
     steps:
@@ -137,6 +139,10 @@ jobs:
           path: signing
           sparse-checkout: scripts
           persist-credentials: false
+      - name: Require Gatekeeper on the fresh runner
+        run: |
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(spctl --status)" = "assessments enabled"
       - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131
         with:
           name: Vapor-desktop-signed
@@ -168,6 +174,8 @@ jobs:
           diff -qr "$app" "$RUNNER_TEMP/update/Vapor.app"
       - name: Check the signed feed with the shipped Sparkle framework
         run: python3 -I signing/scripts/test-vapor-desktop-feed.py
+      - name: Replace a previous signed desktop in place and run the updated bundle
+        run: python3 -I signing/scripts/test-vapor-desktop-upgrade.py --qualify
       - name: Open the installed app without Rex or a shell profile
         run: |
           set -euo pipefail
@@ -182,7 +190,7 @@ jobs:
           func checkWelcome() throws -> Bool {
               let app = Process()
               app.executableURL = URL(fileURLWithPath: "/Applications/Vapor.app/Contents/MacOS/Vapor")
-              app.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"]
+              app.environment = ["HOME": NSHomeDirectory(), "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "DO_NOT_TRACK": "1"]
               try app.run()
               defer { if app.isRunning { app.terminate() } }
               let end = Date().addingTimeInterval(30)

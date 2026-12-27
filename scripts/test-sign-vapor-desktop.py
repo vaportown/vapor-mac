@@ -41,6 +41,15 @@ class DesktopSigningTests(unittest.TestCase):
         with patch.object(desktop, "run"):
             desktop.inspect_bundle(self.app, "1.0.0", "1")
 
+    def test_desktop_build_is_official_only_in_the_reviewed_release_step(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/sign-vapor-desktop.yml").read_text()
+        self.assertEqual(workflow.count("VAPOR_OFFICIAL_BUILD"), 1)
+        self.assertIn('VAPOR_OFFICIAL_BUILD="1" bash scripts/build-mac-app.sh', workflow)
+        self.assertIn('test "$(spctl --status)" = "assessments enabled"', workflow)
+        self.assertIn('app.environment = [', workflow)
+        self.assertIn('"DO_NOT_TRACK": "1"]', workflow)
+        self.assertIn("test-vapor-desktop-upgrade.py --qualify", workflow)
+
     def test_refuses_redirected_updates_legacy_app_and_extra_programs(self):
         self.inspect()
         for key, replacement in (("SUFeedURL", "https://example.org/"), ("SUPublicEDKey", "other"),

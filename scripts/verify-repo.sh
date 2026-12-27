@@ -220,6 +220,7 @@ python3 scripts/test-pdf-renderer.py
 python3 scripts/test-cut-release.py
 python3 -IB scripts/test-sign-vapor-music.py
 python3 -IB scripts/test-sign-vapor-desktop.py
+python3 -IB scripts/test-vapor-desktop-upgrade.py
 python3 scripts/test-ci-scope.py
 python3 -IB scripts/test-scroll-report.py
 python3 -B -m unittest discover -s scripts/tests -p 'test_session_window*.py'
