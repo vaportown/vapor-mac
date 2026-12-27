@@ -262,6 +262,10 @@ struct IOSPairedInput: View {
                             .font(IOSType.reading).focused($writing).submitLabel(.done)
                             .onSubmit { writing = false }
                             .padding(.horizontal, 10).frame(minHeight: IOSMetric.touch)
+                            .contentShape(RoundedRectangle(cornerRadius: IOSMetric.groupRadius))
+                            .onTapGesture {
+                                if action == nil { writing = true }
+                            }
                             .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: IOSMetric.groupRadius))
                             .accessibilityIdentifier("ios.input.text")
                         if !editor.draft.isEmpty, let correction = SessionInputText.correction(for: editor.draft) {
