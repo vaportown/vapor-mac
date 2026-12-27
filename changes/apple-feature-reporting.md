@@ -1,3 +1,0 @@
-- With usage sharing on, Vapor counts accepted session launches on Mac and iPhone, opening the Mac window, opening Vapor Browser or Rex from Vapor, and completed dictation. These counts exclude prompts, dictated words, and tabs.
-- Turning off sharing or signing out discards pending action results. A reset in another Vapor app also cancels retries from the previous installation ID.
-- Vapor counts an update after a newer version launches. On Mac, it credits Sparkle when the installed version and build match Sparkle’s installation request.
