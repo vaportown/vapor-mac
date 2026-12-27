@@ -22,6 +22,7 @@ public struct VaporTownTelemetryTransport: TelemetryTransport {
     public func send(_ body: Data) async -> Bool {
         var request = URLRequest(url: Self.base.appendingPathComponent("batch"), timeoutInterval: 15)
         request.httpMethod = "POST"
+        request.setValue("1", forHTTPHeaderField: "X-Vapor-Confirm")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpShouldHandleCookies = false
         request.httpBody = body
@@ -60,6 +61,7 @@ public struct TelemetryStatus: Equatable, Sendable {
 /// This app's own telemetry bookkeeping, beside the shared consent record.
 struct TelemetryLocalState: Codable, Equatable {
     var appNoticeShown = false
+    var retiredInstall: String?
     var firstRunSent = false
     var lastActiveDay: String?
     var lastVersion: String?
@@ -95,6 +97,13 @@ public actor TelemetryClient {
 
     private var consent: TelemetryConsent?
     private var local: TelemetryLocalState
+    // A signed-in envelope identifies the account, so its distinct ID cannot
+    // tell us which local consent authorized a retry. Keep that fact off wire.
+    private struct SavedSpool: Codable {
+        let generation: String
+        let events: [TelemetryEnvelope]
+    }
+    private var generation: String?
     private var spool: [TelemetryEnvelope]
     private var flushTask: Task<Void, Never>?
     private var configTask: Task<Void, Never>?
@@ -120,8 +129,10 @@ public actor TelemetryClient {
         self.log = log
         self.local = defaults.data(forKey: stateKey).flatMap { try? JSONDecoder().decode(TelemetryLocalState.self, from: $0) }
             ?? TelemetryLocalState()
-        self.spool = spoolURL.flatMap { try? Data(contentsOf: $0) }
-            .flatMap { try? JSONDecoder().decode([TelemetryEnvelope].self, from: $0) } ?? []
+        let saved = spoolURL.flatMap { try? Data(contentsOf: $0) }
+            .flatMap { try? JSONDecoder().decode(SavedSpool.self, from: $0) }
+        self.generation = saved?.generation
+        self.spool = saved?.events ?? []
     }
 
     // MARK: - Lifecycle
@@ -187,7 +198,7 @@ public actor TelemetryClient {
             switch current {
             case .loaded(let stored):
                 record = stored
-                if enabled, !stored.enabled { record.enable(now: time) }
+                if enabled, !stored.enabled || stored.installId == local.retiredInstall { record.enable(now: time) }
                 if !enabled { record.disable(now: time) }
             case .missing:
                 record = TelemetryConsent.fresh(now: time, enabled: enabled)
@@ -237,13 +248,24 @@ public actor TelemetryClient {
         record(.accountSignedOut)
         local.userId = nil
         local.identified = nil
+        // Fence the old install before the separate consent write. A crash
+        // or read-only preference file must not revive its anonymous ID.
+        local.retiredInstall = consent?.installId
         saveLocal()
         let time = now()
+        // Sign-out deliberately sends the final account event under that
+        // account. An external reset, even while signing out, revokes the batch.
+        let expected = consent?.installId
+        var sameChoice = false
         change { current in
             guard case .loaded(var record) = current else { return nil }
+            sameChoice = record.enabled && record.installId == expected
             record.rotate(now: time)
             return record
         }
+        if !sameChoice || generation != expected || consent == nil { spool.removeAll() }
+        generation = consent?.installId
+        saveSpool()
     }
 
     public var signedInUserId: String? { local.userId }
@@ -298,6 +320,9 @@ public actor TelemetryClient {
     }
 
     private func append(_ envelope: TelemetryEnvelope) {
+        guard let consent else { return }
+        if generation != consent.installId { spool.removeAll() }
+        generation = consent.installId
         spool.append(envelope)
         if spool.count > Self.maxSpool { spool.removeFirst(spool.count - Self.maxSpool) }
         saveSpool()
@@ -375,6 +400,10 @@ public actor TelemetryClient {
     /// spooled if it was turned off (not just waiting for the notice).
     private func droppedBecauseBlocked() -> Bool {
         reloadConsent()
+        if !spool.isEmpty, generation != consent?.installId {
+            spool.removeAll()
+            saveSpool()
+        }
         guard block() != nil else { return false }
         if !spool.isEmpty, environment.override != nil || consent?.enabled != true || local.remote?.enabled == false {
             spool.removeAll()
@@ -435,13 +464,26 @@ public actor TelemetryClient {
         case .unreadable: consent = nil
         case .missing: consent = environment.override == nil ? consentStore.loadOrCreate(now: now()) : nil
         }
+        checkRetirement()
+    }
+
+    private func checkRetirement() {
+        guard let retired = local.retiredInstall, let record = consent else { return }
+        if retired == record.installId {
+            if record.enabled { consent = nil }
+        } else {
+            local.retiredInstall = nil
+            saveLocal()
+        }
     }
 
     private func change(_ body: (TelemetryConsentLoad) -> TelemetryConsent?) {
         do {
             if case .loaded(let record) = try consentStore.update(body) { consent = record } else { consent = nil }
+            checkRetirement()
         } catch {
-            log("vapor telemetry: could not save consent: \(error)")
+            consent = nil
+            log("vapor telemetry: could not save consent")
         }
     }
 
@@ -455,7 +497,8 @@ public actor TelemetryClient {
             try? FileManager.default.removeItem(at: spoolURL)
             return
         }
-        guard let data = try? JSONEncoder().encode(spool) else { return }
+        guard let generation,
+              let data = try? JSONEncoder().encode(SavedSpool(generation: generation, events: spool)) else { return }
         try? FileManager.default.createDirectory(at: spoolURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: spoolURL, options: .atomic)
     }
