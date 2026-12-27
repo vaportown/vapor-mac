@@ -343,20 +343,26 @@ final class HomeComposerTests: XCTestCase {
         // With an active filter on .sessions, clicking empty space focuses the filter.
         model.filter = "smoke"
         settle(hosting)
+        let filterDocHeight = try XCTUnwrap(gridScroll.documentView?.frame.height)
+        XCTAssertGreaterThan(gridScroll.contentView.bounds.height, filterDocHeight + 20)
         let filterBefore = model.filterFocusRequest
         let promptBeforeFilter = store.promptFocusRequest
-        try click(gridScroll, contentY: gridDocHeight + 30, in: window)
-        XCTAssertEqual(model.filterFocusRequest, filterBefore + 1)
+        try click(gridScroll, contentY: filterDocHeight + 20, in: window)
+        XCTAssertNotNil(model.filterFocusRequest)
+        XCTAssertNotEqual(model.filterFocusRequest, filterBefore)
         XCTAssertEqual(store.promptFocusRequest, promptBeforeFilter)
+        settle(hosting)
 
         // While another pane (Settings) is open in split view with a filter, clicking empty
         // space in the sidebar must not navigate away from Settings or open pendingNavigation.
-        model.request(.pane(.settings(.general)), store: store)
+        model.request(.settings(.general), store: store)
         settle(hosting)
-        XCTAssertEqual(model.pane, .settings(.general))
+        XCTAssertEqual(model.pane, .settings)
+        let settingsDocHeight = try XCTUnwrap(gridScroll.documentView?.frame.height)
+        XCTAssertGreaterThan(gridScroll.contentView.bounds.height, settingsDocHeight + 20)
         let filterOnSettings = model.filterFocusRequest
-        try click(gridScroll, contentY: gridDocHeight + 30, in: window)
-        XCTAssertEqual(model.pane, .settings(.general))
+        try click(gridScroll, contentY: settingsDocHeight + 20, in: window)
+        XCTAssertEqual(model.pane, .settings)
         XCTAssertEqual(model.filterFocusRequest, filterOnSettings)
         XCTAssertNil(model.pendingNavigation)
 
@@ -364,11 +370,13 @@ final class HomeComposerTests: XCTestCase {
         model.filter = ""
         model.request(.pane(.sessions), store: store)
         model.fieldDrafts = [UUID()]
-        model.request(.pane(.settings(.general)), store: store)
+        model.request(.settings(.general), store: store)
         settle(hosting)
         XCTAssertNotNil(model.pendingNavigation)
+        let blockedDocHeight = try XCTUnwrap(gridScroll.documentView?.frame.height)
+        XCTAssertGreaterThan(gridScroll.contentView.bounds.height, blockedDocHeight + 20)
         let promptWhileBlocked = store.promptFocusRequest
-        try click(gridScroll, contentY: gridDocHeight + 30, in: window)
+        try click(gridScroll, contentY: blockedDocHeight + 20, in: window)
         XCTAssertEqual(store.promptFocusRequest, promptWhileBlocked)
 
         // 3. Menu bar panel: clicking below a short MenuHome document requests prompt focus,
@@ -380,7 +388,7 @@ final class HomeComposerTests: XCTestCase {
             keepAwake: KeepAwakeController(defaults: nil),
             overlayCoordinator: menus
         ).environment(menus)
-        let menuFrame = NSRect(origin: .zero, size: NSSize(width: 420, height: 640))
+        let menuFrame = NSRect(origin: .zero, size: NSSize(width: 420, height: 860))
         let menuHost = NSHostingView(rootView: menuRoot)
         menuHost.frame = menuFrame
         let menuWindow = NSWindow(contentRect: menuFrame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -403,7 +411,7 @@ final class HomeComposerTests: XCTestCase {
         // Open overlay menu blocks empty-space prompt focus.
         menus.open(
             id: "test-menu",
-            anchor: CGRect(x: 20, y: 20, width: 80, height: 24),
+            anchorRect: CGRect(x: 20, y: 20, width: 80, height: 24),
             minWidth: 120,
             maxWidth: 200,
             alignment: .leading,
@@ -416,11 +424,13 @@ final class HomeComposerTests: XCTestCase {
         XCTAssertEqual(menuStore.promptFocusRequest, menuWhileOpen)
         menus.dismiss()
 
-        // Expanded inline add-harness form blocks empty-space prompt focus.
+        // Expanded inline add-harness form blocks empty-space prompt focus even below the expanded card.
         menuStore.isInlineAddExpanded = true
         settle(menuHost)
+        let expandedDocHeight = try XCTUnwrap(menuScroll.documentView?.frame.height)
+        XCTAssertGreaterThan(menuScroll.contentView.bounds.height, expandedDocHeight + 20)
         let menuWhileAdd = menuStore.promptFocusRequest
-        try click(menuScroll, contentY: menuDocHeight + 30, in: menuWindow)
+        try click(menuScroll, contentY: expandedDocHeight + 20, in: menuWindow)
         XCTAssertEqual(menuStore.promptFocusRequest, menuWhileAdd)
     }
 

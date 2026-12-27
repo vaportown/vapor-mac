@@ -527,8 +527,9 @@ final class VaporHostingScrollView<Content: View>: VaporOverlayScrollView, Vapor
 // MARK: - iPhone scroll view
 
 #if os(iOS)
+@MainActor
 private final class EmptyTapDelegate: NSObject, UIGestureRecognizerDelegate {
-    var shouldReceive: ((UITouch) -> Bool)?
+    var shouldReceive: (@MainActor (UITouch) -> Bool)?
 
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         shouldReceive?(touch) ?? false
@@ -539,32 +540,29 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
     fileprivate weak var motion: VaporScrollController?
     fileprivate var initialOffsetY: CGFloat = 0
     private let emptyTapDelegate = EmptyTapDelegate()
+    private var emptyTap: UITapGestureRecognizer?
     fileprivate var onEmptyClick: (() -> Void)? {
         didSet { updateEmptyTap() }
     }
     fileprivate var acceptsEmptyClick = true {
         didSet { updateEmptyTap() }
     }
-    private lazy var emptyTap: UITapGestureRecognizer = {
-        let tap = UITapGestureRecognizer(target: self, action: #selector(handleEmptyTap))
-        tap.cancelsTouchesInView = false
-        tap.delegate = emptyTapDelegate
-        return tap
-    }()
 
     private func updateEmptyTap() {
         let active = acceptsEmptyClick && onEmptyClick != nil
-        if active, emptyTap.view == nil {
+        if active, emptyTap == nil {
+            let tap = UITapGestureRecognizer(target: self, action: #selector(handleEmptyTap))
+            tap.cancelsTouchesInView = false
+            tap.delegate = emptyTapDelegate
             emptyTapDelegate.shouldReceive = { [weak self] touch in
                 guard let self, self.acceptsEmptyClick, self.onEmptyClick != nil else { return false }
                 let point = touch.location(in: self)
                 return self.bounds.contains(point) && point.y >= self.hostingView.frame.maxY
             }
-            addGestureRecognizer(emptyTap)
+            addGestureRecognizer(tap)
+            emptyTap = tap
         }
-        if emptyTap.view != nil {
-            emptyTap.isEnabled = active
-        }
+        emptyTap?.isEnabled = active
     }
     private let hostingController: UIHostingController<VaporScrollDocument<Content>>
     private var hostingView: UIView { hostingController.view }
