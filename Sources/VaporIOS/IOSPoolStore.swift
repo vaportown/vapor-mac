@@ -133,7 +133,7 @@ final class IOSPoolStore {
     var isBusy = false
     var errorMessage: String?
 
-    // Auth & Billing
+    // Authentication and relay access
     @ObservationIgnored private let draftScopes = ActiveDraftScopes()
     private(set) var currentDraft = CurrentPromptDraft()
 
@@ -202,7 +202,7 @@ final class IOSPoolStore {
     var accountDeletion = AccountDeletionFlow()
 
     // vapor.town update policy
-    private(set) var portalPolicy = CompanionPolicyState(
+    private(set) var updatePolicy = CompanionPolicyState(
         minSupported: UserDefaults.standard.string(forKey: IOSPoolStore.minSupportedKey)
     )
     private var signInExpiredWhileDeleting = false
@@ -210,7 +210,7 @@ final class IOSPoolStore {
     static let signInExpiredNotice = AccountDeletionFlow.signInExpiredNotice
 
     var updateRequired: Bool {
-        !isPreview && portalPolicy.requiresUpdate(current: VaporMacVersion.current)
+        !isPreview && updatePolicy.requiresUpdate(current: VaporMacVersion.current)
     }
 
     // Push Registration
@@ -576,7 +576,7 @@ final class IOSPoolStore {
             if !isPreview { TelemetryController.shared.learnUserId(client: client, token: token) }
             switch action {
             case .deny:
-                blockRelay(upgradeURL: status.upgradeUrl.flatMap(URL.init(string:)))
+                blockRelay()
             case .reconnect:
                 PoolReducer.clearSubscriptionRequired(state: &state)
                 if errorMessage == CompanionStorePolicy.noAccessMessage { errorMessage = nil }
@@ -599,16 +599,16 @@ final class IOSPoolStore {
 
     func recheckAccess() async {
         guard sceneActive, isSignedIn, !updateRequired,
-              state.subscriptionRequired || accessCheck.plan(billing, blocked: false) == .unavailable else { return }
+              state.subscriptionRequired || accessCheck.availability(billing, blocked: false) == .unavailable else { return }
         await refreshBilling()
     }
 
-    private func blockRelay(upgradeURL: URL?) {
+    private func blockRelay() {
         guard !state.subscriptionRequired else { return }
         stopConnection()
         suspendReplica()
         clearConfirmedViews()
-        PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: upgradeURL)
+        PoolReducer.markSubscriptionRequired(state: &state)
     }
 
     // MARK: - Account deletion (App Review guideline 5.1.1(v))
@@ -690,17 +690,14 @@ final class IOSPoolStore {
         return try? await client.fetchCompanionUpdatePolicy(version: VaporMacVersion.current, install: installMethod())
     }
 
-    /// A failed check hides the link and keeps the last minimum version.
-    @discardableResult
-    func refreshUpdatePolicy(force: Bool = false) async -> ContinuousClock.Instant? {
-        guard !isPreview, portalPolicy.beginCheck(at: ContinuousClock.now, force: force) else { return nil }
+    private func refreshUpdatePolicy() async {
+        guard !isPreview, updatePolicy.beginCheck(at: ContinuousClock.now) else { return }
         let result = await Self.fetchPolicy(client)
-        guard let deadline = portalPolicy.finishCheck(result, at: ContinuousClock.now) else {
+        guard updatePolicy.finishCheck(result, at: ContinuousClock.now) != nil else {
             recorder.record(level: .warn, event: "ios_update_check_failed")
-            return nil
+            return
         }
-        UserDefaults.standard.set(portalPolicy.minSupported, forKey: Self.minSupportedKey)
-        return deadline
+        UserDefaults.standard.set(updatePolicy.minSupported, forKey: Self.minSupportedKey)
     }
 
     private func pollAuthLoop(deviceCode: String, intervalSecs: Int, deadline: Date, generation: UUID) async {
@@ -1249,10 +1246,10 @@ final class IOSPoolStore {
         case .ignore: return true
         case .expirePairing:
             handleSignInExpired()
-        case .restrict(let upgradeURL):
+        case .restrict:
             accessCheck.deny()
-            if billing?.isPro == true { billing = nil }
-            blockRelay(upgradeURL: upgradeURL)
+            billing = nil
+            blockRelay()
             errorMessage = CompanionStorePolicy.noAccessMessage
         }
         return true

@@ -1505,13 +1505,6 @@
       "expect": ["journeys.replay"],
       "expectBroken": ["journeys.replay"]
     },
-    "replay.ios-harness-settings-image": {
-      "path": "vlint.journeys.json",
-      "pointer": "/journeys/ios-access-and-hosts/steps/2/image",
-      "value": "ios-harness-settings-wrong.png",
-      "expect": ["journeys.replay"],
-      "expectBroken": ["journeys.replay"]
-    },
     "replay.ios-recent-preview-image": {
       "path": "vlint.journeys.json",
       "pointer": "/journeys/ios-prompt-history/steps/1/image",

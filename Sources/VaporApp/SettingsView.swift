@@ -283,10 +283,9 @@ struct SettingsView: View {
                     .foregroundStyle(VaporTheme.inkMuted)
                 Spacer()
                 if let billing = store.cloudBilling {
-                    VaporMonoChip(
-                        text: billing.isPro ? "Pro" : billing.plan.capitalized,
-                        tint: billing.isPro ? VaporTheme.ok : VaporTheme.warn
-                    )
+                    let available = billing.hasRelayAccess && !store.state.subscriptionRequired
+                    VaporMonoChip(text: available ? "Available" : "Unavailable",
+                                  tint: available ? VaporTheme.ok : VaporTheme.warn)
                 }
             }
 

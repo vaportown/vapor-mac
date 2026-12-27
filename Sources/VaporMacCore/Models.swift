@@ -2076,7 +2076,7 @@ public struct HostSummary: Codable, Equatable, Hashable, Identifiable, Sendable 
     }
 }
 
-/// Billing and subscription status returned by `GET https://vapor.town/api/billing/status`.
+/// Relay access returned by `GET https://vapor.town/api/billing/status`.
 public struct CloudBillingStatus: Codable, Equatable, Hashable, Sendable {
     /// The browser signs in independently. Never put a device token in a web link.
     public static let portalURL = URL(string: "https://vapor.town/account")!
@@ -2084,22 +2084,14 @@ public struct CloudBillingStatus: Codable, Equatable, Hashable, Sendable {
     public let plan: String
     public let active: Bool
     public let subscriptionRequired: Bool
-    public let upgradeUrl: String?
-    public let manageUrl: String?
-    /// This vapor.town sign-in has never had a trial, so checkout starts a 30-day free trial (C7).
-    public var trialEligible: Bool = false
-    /// Prices read from Stripe by vapor.town. Empty from older servers: show no amount.
-    public var plans: [CloudPlan] = []
+    public let free: Bool
 
     enum CodingKeys: String, CodingKey {
         case email
         case plan
         case active
         case subscriptionRequired = "subscription_required"
-        case upgradeUrl = "upgrade_url"
-        case manageUrl = "manage_url"
-        case trialEligible
-        case plans
+        case free
     }
 
     public init(
@@ -2107,15 +2099,13 @@ public struct CloudBillingStatus: Codable, Equatable, Hashable, Sendable {
         plan: String,
         active: Bool,
         subscriptionRequired: Bool = false,
-        upgradeUrl: String? = nil,
-        manageUrl: String? = nil
+        free: Bool = false
     ) {
         self.email = email
         self.plan = plan
         self.active = active
         self.subscriptionRequired = subscriptionRequired
-        self.upgradeUrl = upgradeUrl
-        self.manageUrl = manageUrl
+        self.free = free
     }
 
     public init(from decoder: any Decoder) throws {
@@ -2125,86 +2115,13 @@ public struct CloudBillingStatus: Codable, Equatable, Hashable, Sendable {
         self.active = try container.decodeIfPresent(Bool.self, forKey: .active) ?? false
         self.subscriptionRequired = try container.decodeIfPresent(Bool.self, forKey: .subscriptionRequired)
             ?? (self.plan != "pro" || !self.active)
-        self.upgradeUrl = try container.decodeIfPresent(String.self, forKey: .upgradeUrl)
-        self.manageUrl = try container.decodeIfPresent(String.self, forKey: .manageUrl)
-        self.trialEligible = (try? container.decodeIfPresent(Bool.self, forKey: .trialEligible)) ?? false
-        self.plans = (try? container.decodeIfPresent([CloudPlan].self, forKey: .plans)) ?? []
+        self.free = try container.decodeIfPresent(Bool.self, forKey: .free) ?? false
     }
 
-    public var isPro: Bool {
-        plan == "pro" && active && !subscriptionRequired
-    }
-
-    /// The upgrade button: the trial when one is available, else the lowest-interval price
-    /// vapor.town reports, else no amount. Prices are never written into the app.
-    public var upgradeTitle: String {
-        if trialEligible { return "Start 30-day free trial" }
-        if let price = priceList.first { return "Upgrade for \(price)" }
-        return Self.fallbackUpgradeTitle
-    }
-
-    /// Every price vapor.town reports, monthly first: `$10/mo or $100/yr`. Nil without prices.
-    public var priceSummary: String? {
-        let prices = priceList
-        return prices.isEmpty ? nil : prices.joined(separator: " or ")
-    }
-
-    private var priceList: [String] {
-        var seen = Set<String>()
-        return ["month", "year"].compactMap { interval in
-            plans.first(where: { $0.interval == interval })?.formatted
-        }.filter { seen.insert($0).inserted }
-    }
-
-    /// The upgrade button before billing status loads, or when vapor.town cannot be reached.
-    public static let fallbackUpgradeTitle = "Upgrade to Vapor Pro"
-    public static let upgradePitch = "Vapor Pro syncs your Macs and sends alerts to your iPhone."
-
-    public static func upgradeTitle(for status: CloudBillingStatus?) -> String {
-        status?.upgradeTitle ?? fallbackUpgradeTitle
-    }
-
-    /// The upgrade pitch with the prices and trial vapor.town reports, and no amount without them.
-    public static func upgradeMessage(for status: CloudBillingStatus?) -> String {
-        guard let status else { return upgradePitch }
-        switch (status.trialEligible, status.priceSummary) {
-        case let (true, price?): return "\(upgradePitch) Free for 30 days, then \(price)."
-        case (true, nil): return "\(upgradePitch) Free for 30 days."
-        case let (false, price?): return "\(upgradePitch) \(price)."
-        case (false, nil): return upgradePitch
-        }
-    }
-}
-
-/// One Vapor Pro price from `GET /api/billing/status` `plans`.
-public struct CloudPlan: Codable, Equatable, Hashable, Sendable {
-    public let id: String
-    public let interval: String
-    public let amountCents: Int
-    public let currency: String
-
-    public init(id: String, interval: String, amountCents: Int, currency: String) {
-        self.id = id
-        self.interval = interval
-        self.amountCents = amountCents
-        self.currency = currency
-    }
-
-    /// `$10/mo` or `$100/yr`, in the plan's currency.
-    public var formatted: String? {
-        guard amountCents >= 0, currency.count == 3 else { return nil }
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .currency
-        formatter.locale = Locale(identifier: "en_US")
-        formatter.currencyCode = currency.uppercased()
-        formatter.maximumFractionDigits = amountCents % 100 == 0 ? 0 : 2
-        formatter.minimumFractionDigits = formatter.maximumFractionDigits
-        guard let amount = formatter.string(from: NSNumber(value: Double(amountCents) / 100)) else { return nil }
-        switch interval {
-        case "month": return amount + "/mo"
-        case "year": return amount + "/yr"
-        default: return nil
-        }
+    /// Older servers report access with the plan field. An explicit refusal always wins.
+    // spec[impl identity.hosted.free]
+    public var hasRelayAccess: Bool {
+        active && !subscriptionRequired && (free || plan == "pro")
     }
 }
 
@@ -2380,7 +2297,6 @@ public struct PushTokenRegistrationRequest: Codable, Equatable, Hashable, Sendab
 public enum RelayConnectionMode: Equatable, Hashable, Sendable {
     public static let defaultCloudRelayURL = URL(string: "https://vapor.town/api/relay")!
     public static let defaultCloudBaseURL = URL(string: "https://vapor.town")!
-    public static let defaultPricingURL = URL(string: "https://vapor.town/pricing")!
 
     case local(DaemonEndpoint)
     case cloudRelay(baseURL: URL, token: String)

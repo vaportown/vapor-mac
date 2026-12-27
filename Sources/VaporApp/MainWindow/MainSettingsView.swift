@@ -51,7 +51,7 @@ struct MainSettingsView: View {
     }
 
     // Keep approval above the scrolling sections, including when someone signs in again.
-    // spec[impl ui.empty.next-action] spec[ref identity.local.not-needed] spec[ref vapor-pro.price.from-billing]
+    // spec[impl ui.empty.next-action] spec[ref identity.local.not-needed] spec[impl identity.free.no-sales]
     private var account: some View {
         HStack(spacing: 10) {
             if store.isSigningInToCloud {
@@ -80,14 +80,15 @@ struct MainSettingsView: View {
                 .accessibilityLabel("Cancel sign-in")
                 .accessibilityIdentifier("vapor.settings.cloud.cancel")
             } else {
-                let pro = store.cloudBilling?.isPro == true
                 let recovery = model.settingsSection == .accounts && !store.isConnected && store.connectionMode.isCloudRelay
                 let signIn = !store.isSignedInToCloud && !recovery
                 VStack(alignment: .leading, spacing: 3) {
                     Text("vapor.town account")
                         .font(VaporFont.bold(12))
                         .foregroundStyle(VaporTheme.ink)
-                    Text(pro ? "Manage your devices, invoices, and plan." : CloudBillingStatus.upgradeMessage(for: store.cloudBilling))
+                    Text(store.isSignedInToCloud
+                         ? "Manage your paired devices on vapor.town."
+                         : "Sign in to connect your devices through Cloud Relay for free.")
                         .font(VaporFont.reading(11.5))
                         .foregroundStyle(VaporTheme.inkMuted)
                 }
@@ -104,12 +105,14 @@ struct MainSettingsView: View {
                         .accessibilityLabel("Sign in to vapor.town")
                         .accessibilityIdentifier("vapor.settings.cloud.signIn")
                     }
-                    Button(pro ? "Manage plan" : (store.cloudBilling?.upgradeTitle ?? "Explore Vapor Pro")) {
-                        store.openAccountPortal()
+                    if store.isSignedInToCloud {
+                        Button("Manage devices") {
+                            store.openAccountPortal()
+                        }
+                        .buttonStyle(VaporActionButtonStyle(variant: .secondary, compact: true))
+                        .help("Open your vapor.town account in the browser")
+                        .accessibilityIdentifier("vapor.settings.cloud.devices")
                     }
-                    .buttonStyle(VaporActionButtonStyle(variant: pro || signIn ? .secondary : .accent, compact: true))
-                    .help("Open your vapor.town account in the browser")
-                    .accessibilityIdentifier(pro ? "vapor.settings.cloud.billing" : "vapor.settings.cloud.upgrade")
                 }
                 .layoutPriority(1)
             }

@@ -1,6 +1,6 @@
 # Vapor for iOS: App Store submission
 
-Vapor for iOS includes local Apps, which work without sign-in. Cloud Relay requires a vapor.town account and an active Vapor Pro entitlement. The app offers no in-app purchases. Where the US storefront and the vapor.town update policy both permit it, one link opens the billing portal in the browser.
+Vapor for iOS is free and offers no purchases. Local Apps work without sign-in. Cloud Relay requires a vapor.town account.
 
 ## App Review notes (paste into App Store Connect)
 
@@ -8,14 +8,14 @@ Vapor for iOS includes local Apps, which work without sign-in. Cloud Relay requi
 
 > Vapor for iOS shows coding sessions and quotas from your own Macs. You can start sessions on a Mac through Cloud Relay. Install Vapor on your Mac and sign in there first. The first screen explains how to pair the phone.
 >
-> Demo sign-in: tap "Sign in with vapor.town" on the first screen. The app shows a short pairing code and opens the vapor.town device page in a Safari sheet with that code filled in. On that page, open "Have a review code?" below the email field, enter the demo email and the review code below, and tap "Sign in with review code". No email is sent. Then tap "Approve device"; the app finishes pairing by itself within a few seconds. The demo vapor.town account has Vapor Pro and an always-online host named "Demo Mac", so Sessions, Pool, and Forum show live data, and starting a session, holding a harness, or answering in the Forum works against it.
+> To try the demo, tap "Sign in with vapor.town" on the first screen. The app shows a short pairing code and opens the vapor.town device page in a Safari sheet with that code filled in. On that page, open "Have a review code?" below the email field, enter the demo email and the review code below, and tap "Sign in with review code". No email is sent. Tap "Approve device" and wait a few seconds for the app to finish pairing. The demo vapor.town account includes an always-online host named "Demo Mac". You can start a session, hold a harness, or answer a question in Forum.
 >
 > - Demo email: `appreview@vapor.town`
 > - Review code: entered in App Store Connect's review notes by the owner (also in the password field of App Review information)
 >
-> Deleting the vapor.town account: open Settings and tap the delete button at the bottom. The person types their email to confirm; the app calls vapor.town, which deletes the vapor.town account and its data, ends any subscription, and signs out every device.
+> To delete your vapor.town account, open Settings and tap the delete button at the bottom. Type your email to confirm. This deletes your vapor.town account and its synced data and signs out each device.
 >
-> In the United States storefront, the sign-in screen or Settings can show one link to the billing portal on vapor.town. It opens the website in the browser under guideline 3.1.1(a). The app checks the App Store storefront through StoreKit and the vapor.town update policy. An unknown storefront, a policy failure, or a storefront outside the United States hides the link. The app shows no checkout or pricing.
+> Cloud Relay and local Apps are free on every storefront. The app shows no purchase links.
 >
 > To test background audio, open New session and tap Record. Switch apps or lock the phone. Return to the composer and tap Stop to finish. Hold to dictate ends on release or when you leave the app. Speech recognition runs on the device. The audio mode also supports playback of audio and video selected from Files. Native playback controls remain available outside Vapor. Starting a recording stops playback.
 
@@ -27,8 +27,8 @@ Vapor for iOS includes local Apps, which work without sign-in. Cloud Relay requi
 
 ## Owner work before the first submission
 
-- Done: vaportown#184 (vapor.town account deletion with the device token and `client=ios`, trials, and the annual plan) and vaportown#192 (review-code sign-in) are merged and deployed to vapor.town.
-- Done: the review sign-in is configured in vaportown's `production` environment. `APP_REVIEW_EMAIL` is `appreview@vapor.town`, and `APP_REVIEW_CODE_SHA256` holds the digest of the review code. That address gets Vapor Pro from this setting alone, with no Stripe subscription that could lapse mid-review, and the relay shows it a built-in "Demo Mac" host, so no real Mac has to stay online. vaportown's `docs/app-review-demo.md` describes the demo data and how to rotate or turn off the code.
+- Done: vaportown#184 (vapor.town account deletion with the device token and `client=ios`) and vaportown#192 (review-code sign-in) are merged and deployed to vapor.town.
+- Done: the review sign-in is configured in vaportown's `production` environment. `APP_REVIEW_EMAIL` is `appreview@vapor.town`, and `APP_REVIEW_CODE_SHA256` holds the digest of the review code. The relay provides the built-in "Demo Mac" host for this address. vaportown's `docs/app-review-demo.md` describes the demo data and how to rotate or turn off the code.
 - In App Store Connect, under App Review information, turn on "Sign-in required", enter `appreview@vapor.town` as the user name, and enter the review code as the password. The review code is entered in App Store Connect's review notes by the owner; it is never written in this repository. Paste the notes above into the Notes field.
 - Before each submission, sign in once with the review code on vapor.town/device (or `/auth`) to confirm the code matches its digest. Five wrong attempts from one network address lock that address out for 15 minutes.
 - The App Store Connect record exists ("Vapor for iOS", app 6845132635). Set `CompanionAppStore.appID` in `Sources/VaporMacCore/CompanionAppStore.swift` to `6845132635` once the listing is live, so the update-required screen links to it. Until then that screen names the App Store without a button.
@@ -41,10 +41,10 @@ Vapor for iOS includes local Apps, which work without sign-in. Cloud Relay requi
 
 | Rule | Code |
 | --- | --- |
-| One external link only for the US storefront with permission from vapor.town | `CompanionUpdatePolicy.portalURL(storefront:)`, `testPortalNeedsBothPositivePolicyAndUnitedStatesStorefront`, and `testNeutralCopyNamesNoPriceOrPurchase` |
+| No purchase links on any storefront | `testUpdatePolicyIgnoresLegacyOffers` and `testNeutralCopyNamesNoPriceOrPurchase` |
 | The app explains it needs Vapor on a Mac | The setup steps on `OnboardingSignInView`, `CompanionStorePolicy.noMacs*` empty states |
-| No price in relay errors (`402` text from vapor.town names a price) | `Error.companionDescription`, `VaporClientError.subscriptionRequired` default text |
-| Device sign-in page asks vapor.town to hide pricing (`client=ios`) | `CompanionStorePolicy.deviceSignInURL` |
+| Relay errors omit offers from older servers | `testLegacyDenialDiscardsOffersOnBothPlatforms` |
+| Device sign-in page identifies iOS (`client=ios`) | `CompanionStorePolicy.deviceSignInURL` |
 | Deletion of the vapor.town account (guideline 5.1.1(v)) | The deletion flow in `CompanionAppStore.swift`, its screen in `IOSAccessViews.swift`, and the vapor.town account endpoint from contract C7 |
 | Expired device token (`401 DEVICE_TOKEN_EXPIRED`) returns to sign-in | `IOSPoolStore.handleSignInExpired`; the Mac treats every relay `401` the same way |
 | Minimum supported version blocks the app | `CompanionUpdatePolicy.requiresUpdate`, `IOSUpdateRequiredView` |

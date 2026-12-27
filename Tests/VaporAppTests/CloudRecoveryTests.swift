@@ -11,15 +11,17 @@ private final class CloudRecoveryProtocol: URLProtocol, @unchecked Sendable {
         private let lock = NSLock()
         private var requests: [URLRequest] = []
         private var billing = CloudBillingStatus(plan: "free", active: false)
-        func reset(active: Bool) {
+        private var status = 200
+        func reset(active: Bool, status: Int = 200) {
             lock.withLock {
                 requests = []
+                self.status = status
                 billing = CloudBillingStatus(plan: active ? "pro" : "free", active: active,
-                                             subscriptionRequired: !active)
+                                             subscriptionRequired: !active, free: true)
             }
         }
-        func response(for request: URLRequest) throws -> Data {
-            try lock.withLock { requests.append(request); return try JSONEncoder().encode(billing) }
+        func response(for request: URLRequest) throws -> (Int, Data) {
+            try lock.withLock { requests.append(request); return (status, try JSONEncoder().encode(billing)) }
         }
         func recordedRequests() -> [URLRequest] { lock.withLock { requests } }
     }
@@ -28,8 +30,8 @@ private final class CloudRecoveryProtocol: URLProtocol, @unchecked Sendable {
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
     override func startLoading() {
         do {
-            let data = try Self.fixture.response(for: request)
-            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
+            let (status, data) = try Self.fixture.response(for: request)
+            let response = HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": "application/json"])!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
             client?.urlProtocol(self, didLoad: data)
             client?.urlProtocolDidFinishLoading(self)
@@ -39,13 +41,13 @@ private final class CloudRecoveryProtocol: URLProtocol, @unchecked Sendable {
 }
 
 final class CloudRecoveryTests: XCTestCase {
-    // spec[verify vapor-pro.enforce.server]
+    // spec[verify identity.hosted.free]
     @MainActor
-    func testPortalReturnRefreshesOnceFromTheServiceWithoutTrustingAnUpgradeLink() async {
+    func testDeviceManagementReturnRefreshesOnceFromTheService() async {
         CloudRecoveryProtocol.fixture.reset(active: true)
         let (store, session) = makeStore(cloud: true)
         defer { session.invalidateAndCancel() }
-        PoolReducer.markSubscriptionRequired(state: &store.state, upgradeURL: URL(string: "https://example.test"))
+        PoolReducer.markSubscriptionRequired(state: &store.state)
         await store.refreshAfterPortal()
         XCTAssertTrue(CloudRecoveryProtocol.fixture.recordedRequests().isEmpty)
         store.openAccountPortal { url in
@@ -60,7 +62,7 @@ final class CloudRecoveryTests: XCTestCase {
     }
 
     @MainActor
-    func testExploringProFromLocalModeDoesNotSignInOrChangeConnections() async {
+    func testDeviceManagementFromLocalModeDoesNotSignInOrChangeConnections() async {
         CloudRecoveryProtocol.fixture.reset(active: false)
         let (store, session) = makeStore(cloud: false)
         defer { session.invalidateAndCancel() }
@@ -96,15 +98,29 @@ final class CloudRecoveryTests: XCTestCase {
     }
 
     @MainActor
-    func testCloudRetryClearsSubscriptionGateAfterUpgrade() async {
+    func testCloudRetryRestoresAccessAfterConfirmation() async {
         CloudRecoveryProtocol.fixture.reset(active: true)
         let (store, session) = makeStore(cloud: true)
         defer { session.invalidateAndCancel() }
-        PoolReducer.markSubscriptionRequired(state: &store.state, upgradeURL: nil)
+        PoolReducer.markSubscriptionRequired(state: &store.state)
         await store.retryCloudConnection()
         XCTAssertFalse(store.state.subscriptionRequired)
-        XCTAssertTrue(store.cloudBilling?.isPro == true)
+        XCTAssertTrue(store.cloudBilling?.hasRelayAccess == true)
         XCTAssertEqual(CloudRecoveryProtocol.fixture.recordedRequests().count, 1)
+    }
+
+    // spec[verify identity.hosted.free]
+    @MainActor
+    func testLegacyHTTPRefusalTakesPriorityOverCachedAccess() async {
+        CloudRecoveryProtocol.fixture.reset(active: true)
+        let (store, session) = makeStore(cloud: true)
+        defer { session.invalidateAndCancel() }
+        await store.refreshCloudBilling()
+        XCTAssertTrue(store.cloudBilling?.hasRelayAccess == true)
+        CloudRecoveryProtocol.fixture.reset(active: true, status: 402)
+        await store.refreshCloudBilling()
+        XCTAssertTrue(store.state.subscriptionRequired)
+        XCTAssertNil(store.cloudBilling)
     }
 
     @MainActor

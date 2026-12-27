@@ -72,18 +72,6 @@ struct PoolView: View {
                     }
                 }
 
-                if store.accountPresentation.subscriptionRequired {
-                    VaporUpgradeBanner(
-                        message: CloudBillingStatus.upgradeMessage(for: store.cloudBilling),
-                        upgradeURL: CloudBillingStatus.portalURL,
-                        actionTitle: CloudBillingStatus.upgradeTitle(for: store.cloudBilling)
-                    ) {
-                        store.openAccountPortal()
-                    }
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 6)
-                }
-
                 noticeBanner
 
                 content

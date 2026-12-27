@@ -500,7 +500,7 @@
           "image": "18-cloud-account-setup.png"
         },
         {"action": "Disconnect Cloud Relay while a local loopback endpoint remains saved.", "expect": "Cloud retry and sign-in actions appear; local daemon start or install is not offered for the remote failure.", "image": "17-cloud-offline-recovery.png"},
-        {"action": "Remove the active subscription.", "expect": "The Pro upgrade affordance and Check Subscription action appear; disconnected cloud state contains no previous sessions or local daemon recovery action.", "image": "09-cloud-subscription.png"},
+        {"action": "Simulate a Cloud Relay refusal.", "expect": "Check access and Sign in again appear. Previous sessions and local daemon controls stay hidden.", "image": "09-cloud-subscription.png"},
         {
           "action": "Expire the sign-in token and open Settings in the app window.",
           "expect": "The vapor.town account header offers Sign in above the scrolling section.",
@@ -1417,9 +1417,9 @@
       "title": "Restore Cloud Relay and choose a computer for a draft",
       "start": "On a fresh iPhone simulator, the signed-in app receives a failed access check followed by a simulated approval. The draft stays on the phone.",
       "steps": [
-        {"action": "Refresh Cloud Relay access while the plan check is unavailable.", "expect": "Sessions keeps work hidden and offers another check or Settings.", "image": "ios-access-retry.png"},
-        {"action": "Open Settings.", "expect": "Settings shows an unavailable plan and a refresh action.", "image": "ios-settings-retry.png"},
-        {"action": "Refresh access after approval.", "expect": "Settings shows Vapor Pro and removes the retry action.", "image": "ios-harness-settings.png"},
+        {"action": "Refresh Cloud Relay access while vapor.town is unavailable.", "expect": "Sessions keeps work hidden and offers another check or Settings.", "image": "ios-access-retry.png"},
+        {"action": "Open Settings.", "expect": "Cloud Relay shows Unavailable and offers Refresh.", "image": "ios-settings-retry.png"},
+        {"action": "Refresh access after approval.", "expect": "Cloud Relay shows Available and removes the retry action.", "image": "ios-harness-settings.png"},
         {"action": "Open Computers.", "expect": "The selected Mac Studio is online. Linux PC is offline.", "image": "ios-connected-macs.png"},
         {"action": "Choose Linux PC.", "expect": "Only its sessions appear.", "image": "ios-switched-sessions.png"},
         {"action": "Open New session and choose a computer for the draft.", "expect": "The picker marks Linux PC offline. Send stays disabled until you choose Mac Studio. Sessions stays on Linux PC.", "image": "ios-session-mac-picker.png"},
@@ -1810,7 +1810,7 @@
         {"action": "Terminate the app, reopen it offline and open the saved thread.", "expect": "The original post opens from local SQLite with both changes still queued. The network remains idle.", "image": "11-ios-offline-forum-reopened.png"},
         {"action": "Open Logins for Mac Studio when both hosts share a profile name.", "expect": "Only the selected host's harness and its quota windows appear.", "image": "03-ios-selected-host-pool.png"},
         {"action": "Open Logins with an online Mac and no harnesses.", "expect": "The page explains that adding a harness on the Mac makes usage and quota visible here.", "image": "03a-ios-empty-pool.png"},
-        {"action": "Expire the subscription using the production reducer transition.", "expect": "The Cloud Relay notice offers Refresh to check access and Settings to switch sign-ins. No price or purchase link appears. Prior cloud harnesses, leases, and sessions are cleared.", "image": "04-ios-subscription-recovery.png"},
+        {"action": "Simulate a Cloud Relay refusal with the production reducer.", "expect": "The Cloud Relay notice offers Refresh to check access and Settings to switch sign-ins. No price or purchase link appears. Prior cloud harnesses, leases, and sessions are cleared.", "image": "04-ios-subscription-recovery.png"},
         {"action": "Expire the fixture login.", "expect": "Sign-in is offered again with recovery guidance and no previous harness state.", "image": "05-ios-sign-in-recovery.png"},
         {"action": "Begin a new synthetic device approval.", "expect": "The short confirmation code, browser action and Cancel fit the phone.", "image": "06-ios-device-approval.png"},
         {"action": "Inspect the onboarding Mission on Mac Studio.", "expect": "The linked Forum question and answer field appear above the budget. The onboarding Mission has two shares and the guides Mission has one.", "image": "12-ios-mission-detail.png"},

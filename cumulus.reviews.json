@@ -37,15 +37,15 @@
   },
   "dispatch.diagram": {
     "assessment": "supported",
-    "date": "2026-12-20",
-    "evidence": "Compared both SVG label sets, README and alt text with setup and distribution, the picker and shortcuts in both windows. Dispatch still defaults to four Rex panes on 864030d0. The setup buttons copy a command and neither calls the dispatcher. Terminal commands stay in the terminal. All picker, setup, distribution and keyboard tests passed. Only the session reply accepts input for its own target. The main editor still takes attachments and multiple lines. Window dispatch refuses offline and reply destinations and ambiguous editors.",
-    "fingerprint": "063337ccead6e66bf4f0e587c32636aed09bb81dd03c2901afe412bd2bddbf28"
+    "date": "2026-12-27",
+    "evidence": "Both SVG themes have the same 60 labels. The README and rendered General settings agree with KeyChord, PanelShortcut, and the menu handlers. Command-O opens the window, Command-comma opens Settings, and Command-Return sends a prompt. I checked the Sparkle appcast URL, Rex verification and launch, and the four-pane default at 864030d0. The shortcut and Rex distribution tests passed. The updated sign-in row offers free relay access.",
+    "fingerprint": "7b47e569a3355161d5680b9425bda538383bad31379e38b641a8b0ef5d412881"
   },
   "dispatch.recovery": {
     "assessment": "supported",
     "date": "2026-12-27",
-    "evidence": "Compared the queued, refused, timeout, and receipt paths against b98a34e9. PoolStore.send preserves the default endpoint, host, and connection checks, NativeModelDispatch receipt arguments, and pending row resolution. Receipt checks never count as new dispatches. QueuedDispatchTests verifies one event for the accepted reply and none for refusal.",
-    "fingerprint": "5dc220f80c70c217831574f22ff198aef58981fa187b2f4abb38b865d49c4d39"
+    "evidence": "Compared PoolStore.send at 1dcee77a and 17a1c81f with the combined source. An accepted reply resolves the original pending row. Only a current, uncancelled launch can report dispatch. Receipt lookups and refused launches report none. Relay refusal clears stale views and uses the local message. QueuedDispatchTests asserts the event count for acceptance and refusal. The earlier 1dcee77a model picker, pending row, timeout, and receipt suites passed, and the offscreen refusal hid previous sessions. The caller and receipt checks at 864030d0 precede pane selection.",
+    "fingerprint": "b5d14930c6ee931efd3001c41a84173949c74f0bc9ba0aeb82184f38127ea871"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -73,9 +73,9 @@
   },
   "journeys.replay": {
     "assessment": "supported",
-    "date": "2026-12-22",
-    "evidence": "I checked the hidden Mac paths for approved attention cards, the saved summary lookup and active Codex steering. The 320-point settings replay checks one explicit lookup, its unchanged result, the settings refresh and Open new prompt. A separate cache test blocks a late result after closing the review, accepts a saved fifth turn on the next visit and sends no input. The four new conversation frames check Queue and Steer now in two widths and the submitted reply in both. Synthetic editor tests keep marked text and focus through resize and reject a changed turn. The replay requires offscreen Xcode and Metal for the full window captures.",
-    "fingerprint": "c5684e0f215f878c59929a67e91026ac3e5d2f92a2a200b54d4c500753a00acd"
+    "date": "2026-12-27",
+    "evidence": "vlint 0.9.3 listed 97 journeys and 715 distinct captures. Its summary agrees with the map and it rejected version 2. I traced VLINT_WALK_DIR to the offscreen Home and session windows runners and the iPhone previews. The two iPhone checkpoint lists match the test names. The settings assertions cover Unavailable, Refresh, and Available with no plan link. The image, missing action, extra step, note, and wording probes reopened journeys.replay. The adjacent title probe stayed quiet.",
+    "fingerprint": "362890c243eca2dd277bad0a053fbc58d8bbf4567539dc1a5b37fd3345019b28"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -115,9 +115,9 @@
   },
   "review.scope": {
     "assessment": "supported",
-    "date": "2026-12-22",
-    "evidence": "I compared the pinned journey map with all 21 ordered captures for edit-live-conversation. Four mutations replace the steering images at steps 18 through 21. Substituting scene-submitted.png at either width breaks the image rule. Changes to action or expected text must reopen review. The image guard now requires 78 substitutions. The five wording checks still include the saved summary lookup and the chapter recovery case. I ran 635 shared cases, 83 journey checks and 27 document checks with the pinned Cumulus 0.16.0. The Debug replay also rejects a second local binding and accepts legal shadowing.",
-    "fingerprint": "54d9e8107b53080efe33893a6eccf14335a5b545acdf103bbdc7dfc314e1304a"
+    "date": "2026-12-27",
+    "evidence": "With the CI release of Cumulus 0.16.0, 634 cases, 84 map probes, and 30 document probes passed. In a disposable copy the documented commands and minimum version reopened only review.scope. A shortcut qualifier reopened dispatch.diagram in the full report and was absent from changes-only. The panel default reopened both matching claims. Coverage caught a split, an excluded or moved document, and a missing base. Adding and removing an unmarked term produced candidates. The Required job test rejected failed and skipped detection.",
+    "fingerprint": "c5879674008908c928a19329170ae795d1d6eb2d8a5896ac4119bd8cc9851746"
   },
   "rex.requirements": {
     "assessment": "supported",
@@ -157,8 +157,8 @@
   },
   "spec.pin": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "Cumulus 0.16.0 showed the panel and topic rules at vapor-spec 4c5298400ad78ac8fe7a5f8b5e0de940190d4e1c. Both pin checks passed. The checked-in index matches Git at SHA-256 9f6241987e68caac4073e0d8b5f0df7e713a8d64ecdf77568609e986fa5ad178. In a disposable copy both rejected a different panel rule even with a recomputed digest. The rule probe selected only spec.pin and the date probe selected nothing.",
-    "fingerprint": "614850bd242bb23204f123ae60efc500314cb67e0fc29e828097465701d0eef9"
+    "date": "2026-12-27",
+    "evidence": "Cumulus 0.16.0 showed the panel rule at 44d1603bd1d5bfca58e8130fcd5c3c6d82e22277. The index matched Git. The native and pinned checks passed locally, and the CI script fetched that commit. Both checks rejected a changed index with a matching local digest in a temporary copy. The rule probe reopened only spec.pin. The date probe reopened none.",
+    "fingerprint": "55690d82810b72e2a8a6ee35f0595e52b1b3660634235f35962dc3f9e343ad4f"
   }
 }

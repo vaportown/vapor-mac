@@ -3670,7 +3670,7 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:c7f758d3de8d0437b7842f0628259e3a3bd2b3921533e1344d0f4c9d4a8abef2",
-      "line": 75,
+      "line": 42,
       "note": [],
       "replaced-by": null,
       "source": "decisions/1402-hosted-identity-and-vapor-pro.md",
@@ -3690,7 +3690,7 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:807fc3a301dc300d40a9ae59a1596aab1e7691b0db0096bceabd79a17ed23c4a",
-      "line": 67,
+      "line": 34,
       "note": [],
       "replaced-by": null,
       "source": "owner 2026-12-09",
@@ -4840,6 +4840,27 @@
       "status": "proposed",
       "text": "Every record in a person's Field MUST have one effective visibility for agents, applied after the grants of the caller's mission, and every route that lists, searches, counts, or resolves records MUST apply it to a caller with a session token or a plugin token, answering for a hidden record exactly as for an unknown one.",
       "version": 2,
+      "was": []
+    },
+    "field.boards.local": {
+      "applies": [
+        "core",
+        "web"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/fields.md",
+      "hash": "sha256:4385e43ff0e33b5a94f7cb3216746ff70dbd5a42be2d18bb07cc4d4960b48d87",
+      "line": 444,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-27",
+      "status": "accepted",
+      "text": "Vapor MUST keep project boards local. The website MUST NOT accept new Field boards or edits to saved boards.",
+      "version": 1,
       "was": []
     },
     "field.browse.both": {
@@ -9336,6 +9357,27 @@
       "version": 1,
       "was": []
     },
+    "harness.credentials.file-backed-profile": {
+      "applies": [
+        "core",
+        "mac"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/harnesses.md",
+      "hash": "sha256:79dca430f4fc6813b21a77abe9d92076045174e757fe177b207699b045be2505",
+      "line": 91,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/0002-harness-provider-client-vendor.md",
+      "status": "proposed",
+      "text": "When Vapor starts Codex to sign in to or verify an isolated configuration folder, Vapor MUST pass `cli_auth_credentials_store=\"file\"`. Credentials MUST stay inside that configuration folder and MUST NOT overwrite the host's shared credential store.",
+      "version": 1,
+      "was": []
+    },
     "harness.credentials.untouched": {
       "applies": [
         "core"
@@ -9347,7 +9389,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:75dcb22565170d075048b84c2801a9b48d40305b94065e0646d185581161993f",
-      "line": 76,
+      "line": 106,
       "note": [],
       "replaced-by": null,
       "source": "decisions/0002-harness-provider-client-vendor.md",
@@ -9375,6 +9417,48 @@
       "source": "decisions/0002-harness-provider-client-vendor.md",
       "status": "proposed",
       "text": "When a harness's id changes, Vapor MUST keep resolving the former id to that harness for as long as the harness exists.",
+      "version": 1,
+      "was": []
+    },
+    "harness.id.email-slug-default": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/harnesses.md",
+      "hash": "sha256:0657d32af2d220d06dceca434c33f4fdec8a20a17753e8003a9e1aa53c16f17e",
+      "line": 69,
+      "note": [
+        "Wire and stored provider names stay unchanged; legacy `antigravity:local` harnesses keep resolving without creating duplicates on re-import."
+      ],
+      "replaced-by": null,
+      "source": "decisions/0002-harness-provider-client-vendor.md",
+      "status": "proposed",
+      "text": "When Vapor enrolls or imports a new harness whose login gives an email address without an explicit id, Vapor MUST derive `<prefix>:<slug>` using `claude`, `codex`, or `agy` as `<prefix>`. Vapor MUST join the lowercased local part and domain (dropping the final top-level label when a dot is present) with a hyphen, normalize to ASCII letters, digits, and single hyphens with edge hyphens trimmed, and append `-2`, `-3`, and so on on collision.",
+      "version": 1,
+      "was": []
+    },
+    "harness.id.rename-atomic": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/harnesses.md",
+      "hash": "sha256:78c40ad07f5a68233636d8e503a3f5f59f5fdd901f5fb4adfd11341f485e8aa6",
+      "line": 77,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/0002-harness-provider-client-vendor.md",
+      "status": "proposed",
+      "text": "Renaming a harness MUST atomically re-key active leases while preserving usage meters, readiness, holds, and facets. Vapor MUST refuse empty, whitespace-containing, or colliding target ids (including existing aliases), treat renaming to the same id as a no-op, and retain the former id as an alias under `harness.id.alias`.",
       "version": 1,
       "was": []
     },
@@ -9507,7 +9591,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:30144f93ed802ee960122716fb480c72b86e9714a89627434e1839fbc171063b",
-      "line": 69,
+      "line": 99,
       "note": [],
       "replaced-by": null,
       "source": "decisions/0002-harness-provider-client-vendor.md",
@@ -9534,6 +9618,26 @@
       "source": "decisions/0002-harness-provider-client-vendor.md",
       "status": "proposed",
       "text": "An exclusive-slot switch MUST enter an atomic switching state bounded by a 30-second lease watchdog, MUST verify that only the switching session holds an active lease on that slot before stopping the original client, and on any post-stop switch failure or daemon restart MUST recover by continuing or pausing the session rather than stranding the slot.",
+      "version": 1,
+      "was": []
+    },
+    "harness.slot.partial-group-limit": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/harnesses.md",
+      "hash": "sha256:bd71ed5c75ca3f98fc45c002adb84ea7be30ff48f607c988fa3cc06566af53e1",
+      "line": 84,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/0002-harness-provider-client-vendor.md",
+      "status": "proposed",
+      "text": "When an Antigravity harness carries an unexpired session-observed usage limit and a fresh native meter reading shows both five-hour and weekly Gemini windows not exhausted while only the third-party quota group is exhausted, Vapor MUST lift the harness-level session limit while keeping third-party fallback gated on the third-party meter. When a limit timestamp is recorded, the meter reading MUST be strictly newer, and holds set by a person MUST stay intact.",
       "version": 1,
       "was": []
     },
@@ -10026,14 +10130,14 @@
         "model"
       ],
       "file": "behaviour/turns-and-summaries.md",
-      "hash": "sha256:5200e763d0f43a90dc76ef96383e7f3310307a02c31b196521c86a8c54375839",
+      "hash": "sha256:74c39e6f19ededf5f475cfd7c538d5fb72bc797e93883d9cd8b5d021adcc5597",
       "line": 608,
       "note": [],
       "replaced-by": null,
-      "source": "decisions/0910-helper-is-not-a-session.md",
+      "source": "decisions/0916-local-summary-backup.md",
       "status": "proposed",
-      "text": "A helper call MUST hold a lease on its harness while it runs.",
-      "version": 1,
+      "text": "A helper call through a harness MUST hold a lease on that harness while it runs. The local Ollama backup MUST verify permission and reserve the turn before inference.",
+      "version": 2,
       "was": []
     },
     "helper.metered": {
@@ -10087,14 +10191,14 @@
         "test"
       ],
       "file": "behaviour/turns-and-summaries.md",
-      "hash": "sha256:ad6c352820af02d3a27d2b9fc27fa1957b83ff70a9688af69252fe96fb2c16e4",
+      "hash": "sha256:d7bad9c43a422bfde5aca2857e41427f079b4ae601d7714dbd4e7d1a32b63e9b",
       "line": 551,
       "note": [],
       "replaced-by": null,
-      "source": "decisions/0908-helper-claude-tool-free.md",
+      "source": "decisions/0916-local-summary-backup.md",
       "status": "proposed",
-      "text": "Vapor MUST run a helper call only on a qualified tool-free light-tier launch across Claude (Sonnet), Codex (Terra with web search and MCP servers disabled), or Antigravity (Hydrogen), aborting on any tool or MCP event. Helper selection MUST enforce the session's vendor restriction and MUST skip any exclusive-slot harness while a slot switch is in progress.",
-      "version": 2,
+      "text": "Vapor MUST run a helper call only on a qualified tool-free light-tier launch through Claude (Sonnet), Codex (Terra with web search and MCP servers disabled), Antigravity (Hydrogen) or the local Ollama backup allowed by summary.final.harness-model. Vapor MUST abort on a tool or MCP event, enforce the session's vendor restriction and skip any exclusive-slot harness during a slot switch. The local backup MUST connect only over loopback and MUST NOT launch OpenCode or use OpenRouter.",
+      "version": 3,
       "was": []
     },
     "helper.not-a-session": {
@@ -10190,14 +10294,14 @@
         "test"
       ],
       "file": "behaviour/turns-and-summaries.md",
-      "hash": "sha256:448269df5608e5041d3322baa9a80ee9a372ac6aecdd7f07746e32e3cd0e56e7",
+      "hash": "sha256:268acf3d13fcffd1dc1e167a9bc6166de383153a455cc8c9eb8947abd42671e6",
       "line": 559,
       "note": [],
       "replaced-by": null,
-      "source": "owner 2026-12-08",
+      "source": "decisions/0916-local-summary-backup.md",
       "status": "accepted",
-      "text": "A helper call for summaries or titles MUST use a model from the small-tier model set.",
-      "version": 1,
+      "text": "A helper call for summaries or titles MUST use a model from the small-tier model set. Only for the last automatic summary backup, this set MAY include verified local Ollama weights of at most eight billion parameters already installed on the host. Vapor MUST reject an unknown size, remote inference or insufficient context.",
+      "version": 2,
       "was": []
     },
     "helper.tiers": {
@@ -10273,7 +10377,7 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:ecdc29776cdc196d612007fed648dc20a9e4c150c759a0b1965ed7aa01df8235",
-      "line": 101,
+      "line": 70,
       "note": [],
       "replaced-by": null,
       "source": "decisions/1402-hosted-identity-and-vapor-pro.md",
@@ -10297,7 +10401,7 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:2c369292c2b5cfffd535acb37a2874968a1b36914ac840d1ef77deb271f59e94",
-      "line": 92,
+      "line": 61,
       "note": [],
       "replaced-by": null,
       "source": "decisions/1402-hosted-identity-and-vapor-pro.md",
@@ -10327,7 +10431,7 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:6792f16187459c3d51eb2e28a14f33406e04ac52c1f173344e94f456f5532604",
-      "line": 84,
+      "line": 53,
       "note": [],
       "replaced-by": null,
       "source": "owner 2026-12-09",
@@ -10337,6 +10441,60 @@
       "was": [
         "vapor-id.delete.in-app"
       ]
+    },
+    "identity.free.no-sales": {
+      "applies": [
+        "web",
+        "core",
+        "tui",
+        "mac",
+        "windows",
+        "linux",
+        "ios",
+        "android",
+        "browser"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/vapor-town-account.md",
+      "hash": "sha256:4b9abe9167b281c4b663c6b4ac734be09f9de52666b2f020454f5be67836206b",
+      "line": 24,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-27",
+      "status": "accepted",
+      "text": "Every Vapor feature MUST be free to use. Vapor MUST NOT offer a paid plan, trial, checkout, or purchase link for Vapor on any storefront.",
+      "version": 1,
+      "was": []
+    },
+    "identity.hosted.free": {
+      "applies": [
+        "web",
+        "core",
+        "mac",
+        "windows",
+        "linux",
+        "ios",
+        "android"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/vapor-town-account.md",
+      "hash": "sha256:faa2cd681f852a43ee9f014eb77b860b0bcd4bcc6354afc009a1346e40ca7484",
+      "line": 16,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-27",
+      "status": "accepted",
+      "text": "The relay, push notifications, personal sync, and shared spaces, including creating and hosting a space, MUST work without a paid plan. For each request, vapor.town MUST verify the caller’s identity and permissions independently of billing history.",
+      "version": 1,
+      "was": []
     },
     "identity.ios.required": {
       "applies": [
@@ -10352,7 +10510,7 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:3aeea44ecec21d82d0628dc390835e46e66b8334d56182fae7acd3161d99d8b3",
-      "line": 120,
+      "line": 87,
       "note": [],
       "replaced-by": null,
       "source": "owner 2026-12-09",
@@ -10381,7 +10539,7 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:e4014d4ff75f0a1df278876b9e28d12e7ba7bb65c665e55a5e47699044a83411",
-      "line": 9,
+      "line": 7,
       "note": [],
       "replaced-by": null,
       "source": "owner 2026-12-09",
@@ -16857,6 +17015,830 @@
       "version": 1,
       "was": []
     },
+    "person.ask.away-bit": {
+      "applies": [
+        "core"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:325398401a89561947e1f7924d0c0964b06bdbe353cff83b6d1931a8c0b60ce9",
+      "line": 180,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-18",
+      "status": "accepted",
+      "text": "Of the presence reading, only whether the person is away MAY leave the host.",
+      "version": 1,
+      "was": []
+    },
+    "person.ask.away-bit-by-surface": {
+      "applies": [
+        "core"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:39bf33ea179cc31b1be2888539f328d67e2b6e58c97badbfdf0500b90149c7b3",
+      "line": 188,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2801-one-program-holds-the-persons-attention.md",
+      "status": "proposed",
+      "text": "Whether the person is away MUST leave the host only as the surface a delivery chose, never as a presence state.",
+      "version": 1,
+      "was": []
+    },
+    "person.ask.away-to-phone": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:aceca3b549d14065a68b43c967e1cd6039bce982cc37e17a734dd0a13f867d6f",
+      "line": 127,
+      "note": [
+        "A phone delivery carries no text an agent wrote unless the person turned that on (`notification.push.no-agent-text`)."
+      ],
+      "replaced-by": null,
+      "source": "owner 2026-12-18",
+      "status": "accepted",
+      "text": "When a question's notification is delivered to wherever the person is and the person is away, the daemon MUST deliver it to the phone instead of this host's screen.",
+      "version": 1,
+      "was": []
+    },
+    "person.ask.hold-limit": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:75a4cbb5b148855eb9671110ed442bf931fdea3aa3a0438811400a1d8856a7e7",
+      "line": 166,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2801-one-program-holds-the-persons-attention.md",
+      "status": "proposed",
+      "text": "`vapor ask` MUST stop extending its hold on the person's attention ten minutes after the hold was granted.",
+      "version": 1,
+      "was": []
+    },
+    "person.ask.open-without-attention": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:424a9c5f6271ea73adef9ce0bcf4fb2ebfb797a9437c7de5099e3c2a5597e113",
+      "line": 159,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-19",
+      "status": "accepted",
+      "text": "As an exception to `person.ask.takes-attention`, when `vapor ask` does not hold the person's attention after 60 seconds, after the whole `--wait` when that is shorter, or at once with `--no-wait`, it MAY open the question without the attention.",
+      "version": 1,
+      "was": []
+    },
+    "person.ask.quiet": {
+      "applies": [
+        "core"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:41f2bd92ef49d85833beb0031f3c215aaaf0cb1561d5448018e59436619f19bb",
+      "line": 135,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2801-one-program-holds-the-persons-attention.md",
+      "status": "proposed",
+      "text": "When a question's notification is delivered to wherever the person is and the person is on a call or sharing, the daemon MUST mark the delivery to show without a window or a sound.",
+      "version": 1,
+      "was": []
+    },
+    "person.ask.quiet-when-held": {
+      "applies": [
+        "core"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:821b1f86e1bee74d27ae8725b40009df86026afd85d32dd22859a0d2c46a8a3d",
+      "line": 151,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2801-one-program-holds-the-persons-attention.md",
+      "status": "proposed",
+      "text": "When a question's notification is delivered to wherever the person is and another program holds the person's attention, the daemon MUST mark the delivery to show without a window or a sound.",
+      "version": 1,
+      "was": []
+    },
+    "person.ask.release": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:db713986493757a322fd26895eb2c75d90dd8bff02e2fc636f17d5d7a5181885",
+      "line": 173,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2801-one-program-holds-the-persons-attention.md",
+      "status": "proposed",
+      "text": "`vapor ask` MUST release the person's attention when the wait for the answer ends, or at once when it does not wait.",
+      "version": 1,
+      "was": []
+    },
+    "person.ask.takes-attention": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:36d68feff1dfbbc7fba331435f7eb33d7ba71e645b57e4c0b68178b1fa26c91d",
+      "line": 143,
+      "note": [
+        "person.ask.open-without-attention is an accepted exception to this rule."
+      ],
+      "replaced-by": null,
+      "source": "owner 2026-12-18",
+      "status": "accepted",
+      "text": "When the person is neither away, on a call, nor sharing, `vapor ask` MUST hold the person's attention before it opens the question.",
+      "version": 1,
+      "was": []
+    },
+    "person.attention.abandoned": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:23e58c1a5cf357cd5631306d603b847642e8ee1003f2c71cdffa20f6df0d9d4f",
+      "line": 51,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2801-one-program-holds-the-persons-attention.md",
+      "status": "proposed",
+      "text": "A waiting request MUST end when the program that made it has not asked about it for fifteen seconds past the end of its last wait.",
+      "version": 1,
+      "was": []
+    },
+    "person.attention.away": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:0e9552f757f0e43e335e78c0d45fb82ab003295861b22e7179dc88d920cc371c",
+      "line": 67,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-18",
+      "status": "accepted",
+      "text": "While the person is away, the daemon MUST NOT grant a request that is neither urgent nor marked to show at once.",
+      "version": 1,
+      "was": []
+    },
+    "person.attention.call": {
+      "applies": [
+        "core"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:86a5a3220f6536f0897f7a102e4afbf0abc5f8d08bd896c5e3d78ad4ad3be1b0",
+      "line": 74,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-18",
+      "status": "accepted",
+      "text": "While the person is on a call or sharing, the daemon MUST grant the request with a presentation that opens behind the active window and takes no focus.",
+      "version": 1,
+      "was": []
+    },
+    "person.attention.ends": {
+      "applies": [
+        "core"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:bcc21bfbad9b80f073bf61f1868a0f9b5b945aab7caa50a21034883d125493fc",
+      "line": 36,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-18",
+      "status": "accepted",
+      "text": "A hold MUST end when its holder releases it, when its time runs out, or when the process or session that holds it exits.",
+      "version": 1,
+      "was": []
+    },
+    "person.attention.next": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:e2ab8ad82970334e70c6ccbb68af0679821b2ef1656a7cd0600771ab6658eb70",
+      "line": 44,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-18",
+      "status": "accepted",
+      "text": "When a hold ends, the daemon MUST apply the presence rules to the next request in line without waiting for another request to arrive.",
+      "version": 1,
+      "was": []
+    },
+    "person.attention.one-holder": {
+      "applies": [
+        "core"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:1b2bee148b7b96b2efd3ff9d7d30d6b560d31e653963222fbd502ba62ce9c9f3",
+      "line": 7,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-18",
+      "status": "accepted",
+      "text": "Each host's daemon MUST let at most one program hold the person's attention at a time.",
+      "version": 1,
+      "was": []
+    },
+    "person.attention.order": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:f4e7c436f011eb6dbbdd661df074ce5cd3aa73fc8ebf191b2d4e4aa2c94ab589",
+      "line": 29,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2801-one-program-holds-the-persons-attention.md",
+      "status": "proposed",
+      "text": "Requests MUST wait in one line per host, urgent requests ahead of the rest, and otherwise in the order they arrived.",
+      "version": 1,
+      "was": []
+    },
+    "person.attention.override": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:c14171f78d075a1d20c7f2186f6999f69386d55ee23143a4391609b5fd3cbcf8",
+      "line": 96,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-18",
+      "status": "accepted",
+      "text": "A request that is urgent or marked to show at once MUST ignore the presence state and be granted with a presentation that takes focus.",
+      "version": 1,
+      "was": []
+    },
+    "person.attention.override-waits": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:2beb2b10927291dbdffa56d63e5e8c89de158e669cb7ff5bd8c54c0eebfce6e7",
+      "line": 103,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2801-one-program-holds-the-persons-attention.md",
+      "status": "proposed",
+      "text": "A request that is urgent or marked to show at once MUST still wait for the current holder to finish.",
+      "version": 1,
+      "was": []
+    },
+    "person.attention.purposes": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:41e47a7f41480fb998b5b9f4bd653c677edf2b6be029187001ad0091f66ea4dc",
+      "line": 22,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2801-one-program-holds-the-persons-attention.md",
+      "status": "proposed",
+      "text": "The purpose of an attention request MUST be one of window, question, or approval.",
+      "version": 1,
+      "was": []
+    },
+    "person.attention.renew": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:bc610b9713ca76704d9dd4628d59547b1d996dc4a4843b45cd244df43ac05a59",
+      "line": 58,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2801-one-program-holds-the-persons-attention.md",
+      "status": "proposed",
+      "text": "The holder MAY extend its hold by asking again before the hold ends.",
+      "version": 1,
+      "was": []
+    },
+    "person.attention.request": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:b739981e77af2c957b6e71eb16c70639a99409d1493df73f2532ba133846622d",
+      "line": 15,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-18",
+      "status": "accepted",
+      "text": "A local program MUST be able to ask for the person's attention with a purpose and an urgency, and MAY mark the request to show at once.",
+      "version": 1,
+      "was": []
+    },
+    "person.attention.stays-on-host": {
+      "applies": [
+        "core"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:2140c9b39055651723ef53ea1e5dc8f3249038819a2d916877ab37cbbc7103e2",
+      "line": 117,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2801-one-program-holds-the-persons-attention.md",
+      "status": "proposed",
+      "text": "The daemon MUST serve attention requests only on its Unix socket and loopback listener.",
+      "version": 1,
+      "was": []
+    },
+    "person.attention.typing": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:341e40082bb1854598d5492c199952446af7c02e257fa3e63255000c71d27a7e",
+      "line": 89,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-18",
+      "status": "accepted",
+      "text": "While the person is typing, the daemon MUST wait for a 1.5 second pause before it grants the request at the head of the line, and after 8 seconds at the head of the line MUST grant it with a presentation that shows without taking focus.",
+      "version": 1,
+      "was": []
+    },
+    "person.attention.unknown": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:1af26f1e2b07fe3c6eee8454b9a011df40ece1ebba9a3f267fd22bf12a5da2e1",
+      "line": 110,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2801-one-program-holds-the-persons-attention.md",
+      "status": "proposed",
+      "text": "When the presence state is unknown, idle, or available, the daemon MUST grant the request with a presentation that takes focus.",
+      "version": 1,
+      "was": []
+    },
+    "person.attention.watching": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/attention.md",
+      "hash": "sha256:55aee249666296f92ec06eaa8a5491fb4b9af8aaefba07eaaae67b6a980bd0c3",
+      "line": 82,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-18",
+      "status": "accepted",
+      "text": "While the person is watching, the daemon MUST grant the request with a presentation that shows without taking focus.",
+      "version": 1,
+      "was": []
+    },
+    "person.presence.away": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/presence.md",
+      "hash": "sha256:606d6fdbf9aa65b583b4be885d59921dac96f5757f2bd6f443485654c8e5a882",
+      "line": 53,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2800-person-presence-on-the-host.md",
+      "status": "proposed",
+      "text": "The state MUST be away while the screen is locked, another login has the console, or no display is on.",
+      "version": 1,
+      "was": []
+    },
+    "person.presence.change-event": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/presence.md",
+      "hash": "sha256:0ba34045b55113599b33de8149c0cf2ebce5206aab8b4b510c19aa5fbe3922ec",
+      "line": 105,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-18",
+      "status": "accepted",
+      "text": "When the presence state changes and the new state holds, the daemon MUST record one event with the new state and the time it began.",
+      "version": 1,
+      "was": []
+    },
+    "person.presence.coarse": {
+      "applies": [
+        "core"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/presence.md",
+      "hash": "sha256:d519643359d4a2ad9ebcf528db8b7fd75041deed66db4eedd5c009a76ed49b39",
+      "line": 14,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-18",
+      "status": "accepted",
+      "text": "A presence reading MUST NOT name an application, a window title, a process, or a page.",
+      "version": 1,
+      "was": []
+    },
+    "person.presence.fields": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/presence.md",
+      "hash": "sha256:58e555c875539e5331aebfeb10ae204b324080f9496fdb13ad4ebd6164c4e9c5",
+      "line": 22,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2800-person-presence-on-the-host.md",
+      "status": "proposed",
+      "text": "A presence reading MUST carry only its state, the time the state began, the time of the sample, and the probes the host could not read.",
+      "version": 1,
+      "was": []
+    },
+    "person.presence.idle": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/presence.md",
+      "hash": "sha256:815570f872b1966fec8839f91f0f210f5c733bffd7c25b2f5be2011bebce16a3",
+      "line": 88,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2800-person-presence-on-the-host.md",
+      "status": "proposed",
+      "text": "The state MUST be idle while the last keyboard, mouse, or trackpad input is older than the idle period.",
+      "version": 1,
+      "was": []
+    },
+    "person.presence.on-call": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/presence.md",
+      "hash": "sha256:caf7f827c76c21618c66efe9b04af50cd53f3bada15401c1097fc33c842112eb",
+      "line": 60,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2800-person-presence-on-the-host.md",
+      "status": "proposed",
+      "text": "The state MUST be on a call while any program other than Vapor uses a microphone or a camera.",
+      "version": 1,
+      "was": []
+    },
+    "person.presence.one-reading": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/presence.md",
+      "hash": "sha256:5c64e85468bacc50332573418b21c4d03caf2feea6e4897e16336a692fdc6b26",
+      "line": 7,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-18",
+      "status": "accepted",
+      "text": "Each host's daemon MUST keep one presence reading for the person at that host. It MUST serve that reading to local programs as a state and the time the state began.",
+      "version": 1,
+      "was": []
+    },
+    "person.presence.precedence": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/presence.md",
+      "hash": "sha256:0bb73898fb3c79f265cc87bc2b4f66ae8a432621f08af2a34a7dbf285568309a",
+      "line": 46,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2800-person-presence-on-the-host.md",
+      "status": "proposed",
+      "text": "The state MUST be the first that holds of unknown, away, on a call, sharing, watching, typing, idle, and available.",
+      "version": 1,
+      "was": []
+    },
+    "person.presence.settle": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/presence.md",
+      "hash": "sha256:4bfe72466c72b936292323d063dba0bfd8e6befb3f01232be08aad359d6cb992",
+      "line": 112,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2800-person-presence-on-the-host.md",
+      "status": "proposed",
+      "text": "The daemon MUST record a change only after the new state has held for the settling period, so a brief state records nothing.",
+      "version": 1,
+      "was": []
+    },
+    "person.presence.sharing": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/presence.md",
+      "hash": "sha256:d3b46fc3681fd3e8dd8cf8e06e10b55f7d6de9505361c3043b1531c1a3d939df",
+      "line": 67,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2800-person-presence-on-the-host.md",
+      "status": "proposed",
+      "text": "The state MUST be sharing while the operating system's screen sharing serves the host.",
+      "version": 1,
+      "was": []
+    },
+    "person.presence.stays-on-host": {
+      "applies": [
+        "core"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/presence.md",
+      "hash": "sha256:b4d31fb69f090e03bc093942632f17bef5e188a52f185f9f8ae2424f8e83b841",
+      "line": 29,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-18",
+      "status": "accepted",
+      "text": "The daemon MUST NOT serve a presence reading or its change events through the relay or through a listener on another interface.",
+      "version": 1,
+      "was": []
+    },
+    "person.presence.typing": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/presence.md",
+      "hash": "sha256:5b92f4664c5a0fa7a4e36f0c13224e809037e1823c3d3462ab7f6557fae192c4",
+      "line": 81,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2800-person-presence-on-the-host.md",
+      "status": "proposed",
+      "text": "The state MUST be typing while the last key press falls within the typing window.",
+      "version": 1,
+      "was": []
+    },
+    "person.presence.unknown": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/presence.md",
+      "hash": "sha256:4befbfa96d10c87330a22ec01759d9bad5aef5ffa17760e95c9ed6470009f588",
+      "line": 39,
+      "note": [],
+      "replaced-by": null,
+      "source": "owner 2026-12-18",
+      "status": "accepted",
+      "text": "When a host cannot read the person's session, such as on a platform without a probe or outside a graphical login, the state MUST be unknown.",
+      "version": 1,
+      "was": []
+    },
+    "person.presence.unread-is-busy": {
+      "applies": [
+        "core"
+      ],
+      "critical": true,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/presence.md",
+      "hash": "sha256:38a040e3dae2ae1ebc22e0b6e392e0cec62672b5e9ed670c69992e99f71f871b",
+      "line": 95,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2800-person-presence-on-the-host.md",
+      "status": "proposed",
+      "text": "While the session is readable, a probe that would make the person busy MUST count as present when the host cannot read it. An unread microphone reads as on a call.",
+      "version": 1,
+      "was": []
+    },
+    "person.presence.wait": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/presence.md",
+      "hash": "sha256:249e34f7ada5592ca8cfbc61d93ece5b429a40f38c6fcc69aef1a11a446a785f",
+      "line": 119,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2800-person-presence-on-the-host.md",
+      "status": "proposed",
+      "text": "A local program MAY wait for the state to reach one of a set of states. The wait MUST end at its time limit with the state at that moment.",
+      "version": 1,
+      "was": []
+    },
+    "person.presence.watching": {
+      "applies": [
+        "core"
+      ],
+      "critical": false,
+      "editorial": [],
+      "evidence": [
+        "test"
+      ],
+      "file": "behaviour/presence.md",
+      "hash": "sha256:f7a4707e838a1550160d8f94e4e9f0d307193ba6a162c3913d22588932907425",
+      "line": 74,
+      "note": [],
+      "replaced-by": null,
+      "source": "decisions/2800-person-presence-on-the-host.md",
+      "status": "proposed",
+      "text": "The state MUST be watching while a program keeps the display awake the way a video player does, and a keep-awake utility or an agent MUST NOT count.",
+      "version": 1,
+      "was": []
+    },
     "placement.capability.discover": {
       "applies": [
         "core"
@@ -21985,7 +22967,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:d6b7155d58e0dfbf550d1c62c8491f81b53219d024cca64d549e6d1b39be382a",
-      "line": 143,
+      "line": 173,
       "note": [],
       "replaced-by": null,
       "source": "decisions/0408-manual-switch-in-the-rotation-machine.md",
@@ -23970,7 +24952,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:aad0a64cf2f5afa17d68305631da923823ca2ded906abea6a983e1314cc82b72",
-      "line": 221,
+      "line": 251,
       "note": [
         "This holds for sessions in a mission too."
       ],
@@ -23995,7 +24977,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:d68c645512f199e8c91ede2b7728aa61826d2bb0f2c7a75d25aa1cb30da30eff",
-      "line": 236,
+      "line": 266,
       "note": [
         "Inside a mission, `mission.session.limit-pause` applies instead."
       ],
@@ -24017,7 +24999,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:bf60baf2fdf35dfde7a7de41c4ef5c926254be1d6972aad699276ee8c8261456",
-      "line": 229,
+      "line": 259,
       "note": [],
       "replaced-by": null,
       "source": "decisions/0002-harness-provider-client-vendor.md",
@@ -24504,7 +25486,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:92335bf0eb93edb1e2e9c728b868a477b6224d790c4eab836bcd3be64b06c88f",
-      "line": 124,
+      "line": 154,
       "note": [],
       "replaced-by": null,
       "source": "decisions/0402-who-asked-from-ingress.md",
@@ -24571,7 +25553,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:e1cb6e9844209544d2e2a9f77e22b59b10ac2f496560aa004ca05bd87c9e676a",
-      "line": 117,
+      "line": 147,
       "note": [],
       "replaced-by": null,
       "source": "decisions/0408-manual-switch-in-the-rotation-machine.md",
@@ -24595,7 +25577,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:2d9676da26d9d28415805fb5c0359b571af54eee7972ea7b6037573590a77954",
-      "line": 88,
+      "line": 118,
       "note": [],
       "replaced-by": null,
       "source": "owner 2026-12-07",
@@ -24615,7 +25597,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:c26bf4c13a626f2bbfd356ecb98697ac6ed5d12ec623b836692bdbb554113981",
-      "line": 132,
+      "line": 162,
       "note": [],
       "replaced-by": null,
       "source": "decisions/0402-who-asked-from-ingress.md",
@@ -24636,7 +25618,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:e16d898a2daa6ca1381bd55f9ee4bbd6331c4b355b1d638d4b0d5cb597b2a01f",
-      "line": 109,
+      "line": 139,
       "note": [],
       "replaced-by": null,
       "source": "decisions/0408-manual-switch-in-the-rotation-machine.md",
@@ -24658,7 +25640,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:9ed85a8f71af8a29709db1b7555c4916f842532ae005302edcbd37eb07d8ba6f",
-      "line": 95,
+      "line": 125,
       "note": [],
       "replaced-by": null,
       "source": "owner 2026-12-07",
@@ -24703,7 +25685,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:9d8ea1bb0ba0e50cb889b36bb7efe7f1c0a441acd8fb86e99c4d773c113505b4",
-      "line": 102,
+      "line": 132,
       "note": [],
       "replaced-by": null,
       "source": "decisions/0408-manual-switch-in-the-rotation-machine.md",
@@ -24723,7 +25705,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:e54c0f0d276a69a5cfd3fa6e6d998458f188781e7dd86c87b004add864947041",
-      "line": 151,
+      "line": 181,
       "note": [
         "Sessions started by a release without the command channel cannot receive commands."
       ],
@@ -26481,21 +27463,23 @@
         "core"
       ],
       "critical": true,
-      "editorial": [],
+      "editorial": [
+        "sha256:88620ba0a51eb381f3cbbb8a25fba2b5f3db6a28c96bd139606776698f1cdde0"
+      ],
       "evidence": [
         "test"
       ],
       "file": "behaviour/turns-and-summaries.md",
-      "hash": "sha256:680b040f0f6c2b3dffbbdca49b840ae8c7368ad9756e2fc162745a3da02d1927",
+      "hash": "sha256:b8c0a9501c8d9223d8e0b81b9ce78b7a22a31d9f5951998bde1d9e56ff8d0a02",
       "line": 228,
       "note": [
         "Milestone MVP"
       ],
       "replaced-by": null,
-      "source": "owner 2026-12-08",
+      "source": "decisions/0916-local-summary-backup.md",
       "status": "accepted",
-      "text": "Vapor MUST summarize, classify, and extract a final response with a model run through a harness, and MUST NOT use a local model for it.",
-      "version": 1,
+      "text": "Vapor MUST use a harness to summarize, classify and extract a final response except for the last local backup described here. For automatic summaries, if Sonnet cannot start, Vapor MUST consider only the backups the person enabled, in order of Codex, Antigravity and local Ollama. Only that last option MAY run a local model directly on the same host. Once a call may have been sent, Vapor MUST NOT send the turn to another helper.",
+      "version": 2,
       "was": []
     },
     "summary.final.limits-enforced": {
@@ -30936,7 +31920,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:03393eebfeb2b1b3188b9e78831e81773562e22ba8aa2890b3dc53af90fd1891",
-      "line": 201,
+      "line": 231,
       "note": [
         "Zero-width characters stay allowed in text the person or Vapor wrote, because several scripts and emoji sequences need them."
       ],
@@ -30958,7 +31942,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:344863c3e621e0102902ba01f8c39eb31fdf2a98ae761dbe5b1c972f0c7c7671",
-      "line": 194,
+      "line": 224,
       "note": [],
       "replaced-by": null,
       "source": "decisions/1613-typed-prompts-refuse-what-is-not-text.md",
@@ -30978,7 +31962,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:eda4eadfe55b6a1c8002149361399d313bb7a45230e366a96a297941beae6989",
-      "line": 163,
+      "line": 193,
       "note": [],
       "replaced-by": null,
       "source": "decisions/1613-typed-prompts-refuse-what-is-not-text.md",
@@ -30998,7 +31982,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:9d63d0ff48c7d5d55a7c4b2a5e1bf8882dac175a962f92f17435b8119d75b7fe",
-      "line": 210,
+      "line": 240,
       "note": [],
       "replaced-by": null,
       "source": "decisions/1613-typed-prompts-refuse-what-is-not-text.md",
@@ -31018,7 +32002,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:9f008c12cb6005bb8766d848873dcd67852e206face2e33c145e42dbaa5868ae",
-      "line": 171,
+      "line": 201,
       "note": [],
       "replaced-by": null,
       "source": "decisions/1613-typed-prompts-refuse-what-is-not-text.md",
@@ -31038,7 +32022,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:b4c02aa763d6f653e39f2844b1fdc115e02774c1d6b3179bb19480325441d2b0",
-      "line": 179,
+      "line": 209,
       "note": [],
       "replaced-by": null,
       "source": "decisions/1613-typed-prompts-refuse-what-is-not-text.md",
@@ -31058,7 +32042,7 @@
       ],
       "file": "behaviour/harnesses.md",
       "hash": "sha256:990b29da48e4bd6d8e4c23169fa9e642d9368e90845eb99b8b7dbf27ee5bf788",
-      "line": 186,
+      "line": 216,
       "note": [],
       "replaced-by": null,
       "source": "decisions/1613-typed-prompts-refuse-what-is-not-text.md",
@@ -32785,7 +33769,8 @@
         "mac",
         "ios",
         "tui",
-        "browser"
+        "browser",
+        "music"
       ],
       "critical": false,
       "editorial": [
@@ -32798,7 +33783,7 @@
       "hash": "sha256:27d743e7ff344e19bf8454f4f8d506b2bb774b569b518a5449b8c3b05cc60f79",
       "line": 11,
       "note": [
-        "Checked by a test in each repository that its manifest depends on vapor-ui and that its literal count does not rise."
+        "Checked by a test in each repository that its manifest depends on vapor-ui and that its literal count does not rise. Vapor Music is MIT, so its editor carries a copy of the MIT token stylesheet pinned to a vapor-ui commit, and its test compares the copy with the pin. Owner 2026-12-18, on Vapor, Vapor Browser, and Vapor Music: \"make sure we have a good system for sharing ui across these 3 desktop apps\"."
       ],
       "replaced-by": null,
       "source": "owner 2026-12-07",
@@ -33422,11 +34407,11 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:382cb304bf01024502036cb3488d62c377c8834e928a1c4357558cc9c055e6f6",
-      "line": 34,
+      "line": 125,
       "note": [],
-      "replaced-by": null,
+      "replaced-by": "identity.hosted.free",
       "source": "owner 2026-12-09",
-      "status": "accepted",
+      "status": "retired",
       "text": "Vapor Pro MUST count as active while the plan is paid or in trial, and for seven days after a renewal payment fails.",
       "version": 1,
       "was": []
@@ -33443,7 +34428,7 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:bc235f5662aaeb622c73f28435631565bc3e4f4e2905f3e3f8563fc903ad3ed3",
-      "line": 158,
+      "line": 95,
       "note": [],
       "replaced-by": null,
       "source": "decisions/2604-android-native-app-and-mobile-qualification.md",
@@ -33469,11 +34454,11 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:ff46ed4602e52774ef018e37af4c20a1231634dc674af000ca2266abbaa8ac0d",
-      "line": 26,
+      "line": 116,
       "note": [],
-      "replaced-by": null,
+      "replaced-by": "identity.hosted.free",
       "source": "owner 2026-12-09",
-      "status": "accepted",
+      "status": "retired",
       "text": "vapor.town MUST check Vapor Pro on every request for a hosted feature, and a client's copy of the plan MUST change only what the client shows.",
       "version": 1,
       "was": []
@@ -33489,11 +34474,11 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:63a4bf62cb164068f4f589f5a1e29aa29af6506d13f2efd181d95d552bdf96ab",
-      "line": 18,
+      "line": 107,
       "note": [],
-      "replaced-by": null,
+      "replaced-by": "identity.hosted.free",
       "source": "owner 2026-12-13",
-      "status": "accepted",
+      "status": "retired",
       "text": "Creating or hosting a shared space, the relay, push notifications, and personal sync MUST require an active Vapor Pro plan on the caller's vapor.town account, except that an invited member with a free vapor.town account MAY read and post inside a shared space hosted by an active Vapor Pro subscriber. All storage, bandwidth, and push quota for that shared space MUST meter strictly against the hosting subscriber's Vapor Pro plan, and writes to the space MUST freeze if that plan lapses past the 7-day grace period.",
       "version": 2,
       "was": []
@@ -33509,7 +34494,7 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:a76c604386318fa4ecd145869e2c32c727cc31ff6548226a33c6712587163ae7",
-      "line": 113,
+      "line": 80,
       "note": [],
       "replaced-by": null,
       "source": "owner 2026-12-09",
@@ -33529,11 +34514,11 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:62510993a82f5259a673524ac69ae6b6cc86a46d4b348e5c4a405ee9ab8f86ed",
-      "line": 142,
+      "line": 174,
       "note": [],
-      "replaced-by": null,
+      "replaced-by": "identity.free.no-sales",
       "source": "owner 2026-12-09",
-      "status": "accepted",
+      "status": "retired",
       "text": "On every storefront other than the United States, the iOS app MUST NOT show a price, purchase wording, or a link to buy.",
       "version": 1,
       "was": []
@@ -33549,11 +34534,11 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:f799c9f86017b714d0d6cdd5dec419649e8af29ee5c9c498e2a59ff46a6e840b",
-      "line": 150,
+      "line": 183,
       "note": [],
-      "replaced-by": null,
+      "replaced-by": "identity.free.no-sales",
       "source": "decisions/1402-hosted-identity-and-vapor-pro.md",
-      "status": "proposed",
+      "status": "retired",
       "text": "The iOS app MUST decide what it shows about buying from the App Store storefront, never from the device's region or language.",
       "version": 1,
       "was": []
@@ -33569,11 +34554,11 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:f1b2e12868803bc2a4cfd6be1e6d7773e754db945b33bd15e49bfa37045e1343",
-      "line": 128,
+      "line": 158,
       "note": [],
-      "replaced-by": null,
+      "replaced-by": "identity.free.no-sales",
       "source": "owner 2026-12-09",
-      "status": "accepted",
+      "status": "retired",
       "text": "On the United States storefront, the iOS app MUST show one link that opens vapor.town in the browser to subscribe to Vapor Pro, except while vapor.town has the link turned off.",
       "version": 1,
       "was": []
@@ -33590,11 +34575,11 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:164efa985307a6365b4a6399da3fecc0594ce9cbb07f0cd831b9fb10864c5b69",
-      "line": 135,
+      "line": 166,
       "note": [],
-      "replaced-by": null,
+      "replaced-by": "identity.free.no-sales",
       "source": "decisions/1402-hosted-identity-and-vapor-pro.md",
-      "status": "proposed",
+      "status": "retired",
       "text": "The iOS app MUST show the subscribe link only while vapor.town's update policy has the link turned on.",
       "version": 1,
       "was": []
@@ -33610,11 +34595,11 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:aa85a21cfe4a95c52d936a84a8f1eb0a84f4c94e26a5d5549116a562ad12ac4e",
-      "line": 43,
+      "line": 133,
       "note": [],
-      "replaced-by": null,
+      "replaced-by": "identity.free.no-sales",
       "source": "owner 2026-12-09",
-      "status": "accepted",
+      "status": "retired",
       "text": "Vapor Pro MUST be offered as a monthly plan and as an annual plan.",
       "version": 1,
       "was": []
@@ -33634,11 +34619,11 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:4d75d50585bf44839bbfc6e6fef87b55a50c28f89900ae16ebc5deb1e7c7b00a",
-      "line": 58,
+      "line": 150,
       "note": [],
-      "replaced-by": null,
+      "replaced-by": "identity.free.no-sales",
       "source": "owner 2026-12-09",
-      "status": "accepted",
+      "status": "retired",
       "text": "Every price that Vapor shows for Vapor Pro MUST come from the billing provider's price records and never from a number written in code.",
       "version": 1,
       "was": []
@@ -33656,11 +34641,11 @@
       ],
       "file": "behaviour/vapor-town-account.md",
       "hash": "sha256:46d71f0ebacf3cf2eef28682f7bbb71061a850998b90ebd6841e5da2fb70f19b",
-      "line": 50,
+      "line": 141,
       "note": [],
-      "replaced-by": null,
+      "replaced-by": "identity.free.no-sales",
       "source": "owner 2026-12-09",
-      "status": "accepted",
+      "status": "retired",
       "text": "A vapor.town account MUST receive at most one free trial of Vapor Pro, lasting 30 days, and starting it MUST require a payment card.",
       "version": 1,
       "was": []
@@ -34739,7 +35724,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 439,
+      "line": 454,
       "never": [],
       "note": [
         "Written with a capital letter in prose, so that it stays apart from a routing decision or a manager's choice."
@@ -34754,7 +35739,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 774,
+      "line": 790,
       "never": [
         "board"
       ],
@@ -34773,7 +35758,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 804,
+      "line": 820,
       "never": [
         "inspector"
       ],
@@ -34788,7 +35773,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 796,
+      "line": 812,
       "never": [
         "dashboard view",
         "board"
@@ -34806,7 +35791,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 707,
+      "line": 723,
       "never": [
         "board",
         "wiki"
@@ -34824,7 +35809,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 300,
+      "line": 315,
       "never": [],
       "note": [],
       "since": "2026-12-12",
@@ -34837,22 +35822,22 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 949,
+      "line": 965,
       "never": [],
       "note": [
-        "The owner's name for the plan. It waits for the owner to rule on it as a term."
+        "Decision 1405 ends the offer. Older clients and historical rules use this name."
       ],
       "since": "2026-12-09",
       "source": "decisions/1402-hosted-identity-and-vapor-pro.md",
       "status": "proposed",
-      "text": "The paid plan on vapor.town, monthly or annual, that turns on the relay, push notifications, and sync for a vapor.town account.",
+      "text": "The name of the paid plan in earlier releases of Vapor.",
       "was": []
     },
     "Vapor context": {
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 221,
+      "line": 236,
       "never": [
         "injected context"
       ],
@@ -34867,7 +35852,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 312,
+      "line": 327,
       "never": [
         "busy time",
         "wall time"
@@ -34883,7 +35868,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 258,
+      "line": 273,
       "never": [
         "status line"
       ],
@@ -34898,7 +35883,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 199,
+      "line": 214,
       "never": [
         "parser",
         "importer"
@@ -34916,7 +35901,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 784,
+      "line": 800,
       "never": [],
       "note": [],
       "since": "2026-12-12",
@@ -34929,7 +35914,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 612,
+      "line": 628,
       "never": [
         "permission prompt",
         "approval prompt"
@@ -34947,7 +35932,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 913,
+      "line": 929,
       "never": [
         "dismiss",
         "hide"
@@ -34962,11 +35947,27 @@
       "text": "A person's choice to hide a session or a mission from the live grid without ending or deleting it. Unarchive returns it.",
       "was": []
     },
+    "attention": {
+      "file": "glossary.md",
+      "ignore": [],
+      "kept": null,
+      "line": 31,
+      "never": [],
+      "note": [
+        "Attention is the turn to interrupt, not the state of something that needs the person. A session that cannot continue without the person needs you.",
+        "The owner kept both words on 2026-12-19. \"Needs you\" names what waits on the person. \"Attention\" names the turn a program takes to show it. Use each only in its own sense."
+      ],
+      "since": "2026-12-19",
+      "source": "owner 2026-12-19",
+      "status": "ruled",
+      "text": "The turn to interrupt the person at one host, which one program holds at a time. A program asks for it, waits in line, and releases it when it has shown what it needed.",
+      "was": []
+    },
     "autonomy": {
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 306,
+      "line": 321,
       "never": [],
       "note": [],
       "since": "2026-12-12",
@@ -34979,7 +35980,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 100,
+      "line": 115,
       "never": [],
       "note": [],
       "since": "2026-12-10",
@@ -34992,7 +35993,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 557,
+      "line": 572,
       "never": [
         "snapshot",
         "export"
@@ -35008,7 +36009,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 843,
+      "line": 859,
       "never": [
         "component library",
         "design system"
@@ -35024,7 +36025,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 162,
+      "line": 177,
       "never": [],
       "note": [],
       "since": "2026-12-10",
@@ -35037,7 +36038,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 537,
+      "line": 552,
       "never": [
         "lock",
         "ownership"
@@ -35053,7 +36054,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 544,
+      "line": 559,
       "never": [],
       "note": [
         "A Forum post's holder is a different thing."
@@ -35068,7 +36069,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 60,
+      "line": 75,
       "never": [
         "agent CLI",
         "vendor CLI"
@@ -35084,7 +36085,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 87,
+      "line": 102,
       "never": [],
       "note": [
         "A client alone is the agent program a harness runs. A client program is never that."
@@ -35099,7 +36100,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 466,
+      "line": 481,
       "never": [],
       "note": [],
       "since": "2026-12-09",
@@ -35112,7 +36113,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 1030,
+      "line": 1046,
       "never": [
         "legacy module",
         "shim"
@@ -35128,7 +36129,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 94,
+      "line": 109,
       "never": [],
       "note": [],
       "since": "2026-12-10",
@@ -35141,7 +36142,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 446,
+      "line": 461,
       "never": [
         "config"
       ],
@@ -35156,7 +36157,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 595,
+      "line": 610,
       "never": [
         "banner"
       ],
@@ -35173,7 +36174,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 956,
+      "line": 972,
       "never": [],
       "note": [],
       "since": "2026-12-09",
@@ -35186,7 +36187,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 900,
+      "line": 916,
       "never": [
         "flavor",
         "provider syntax"
@@ -35202,7 +36203,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 265,
+      "line": 280,
       "never": [],
       "note": [
         "A recap is a deterministic rendering of a trail for another harness. A digest is model output for a person."
@@ -35217,7 +36218,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 432,
+      "line": 447,
       "never": [
         "side effect",
         "action"
@@ -35233,7 +36234,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 492,
+      "line": 507,
       "never": [
         "implicit mission",
         "scratch mission"
@@ -35249,7 +36250,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 319,
+      "line": 334,
       "never": [],
       "note": [],
       "since": "2026-12-08",
@@ -35262,7 +36263,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 566,
+      "line": 581,
       "never": [
         "signal"
       ],
@@ -35279,7 +36280,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 479,
+      "line": 494,
       "never": [],
       "note": [],
       "since": "2026-12-09",
@@ -35292,7 +36293,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 325,
+      "line": 340,
       "never": [],
       "note": [],
       "since": "2026-12-10",
@@ -35305,7 +36306,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 764,
+      "line": 780,
       "never": [
         "lock"
       ],
@@ -35322,7 +36323,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 581,
+      "line": 596,
       "never": [
         "execution",
         "invocation"
@@ -35338,7 +36339,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 293,
+      "line": 308,
       "never": [
         "code host",
         "git host"
@@ -35354,7 +36355,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 235,
+      "line": 250,
       "never": [
         "credits",
         "cost units",
@@ -35374,7 +36375,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 392,
+      "line": 407,
       "never": [
         "allowance",
         "fuel cap"
@@ -35392,7 +36393,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 207,
+      "line": 222,
       "never": [],
       "note": [
         "A provider login's quota counters are its \"usage meters\", a different thing."
@@ -35407,7 +36408,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 453,
+      "line": 468,
       "never": [],
       "note": [],
       "since": "2026-12-09",
@@ -35420,7 +36421,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 664,
+      "line": 680,
       "never": [
         "score",
         "rating"
@@ -35438,7 +36439,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 472,
+      "line": 487,
       "never": [
         "permission set",
         "role"
@@ -35454,7 +36455,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 907,
+      "line": 923,
       "never": [],
       "note": [],
       "since": "2026-12-08",
@@ -35467,7 +36468,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 511,
+      "line": 526,
       "never": [],
       "note": [],
       "since": "2026-12-09",
@@ -35484,7 +36485,7 @@
         "\\baccount/(?:read|rateLimits|rateLimitResetCredit|login|logout|updated)\\b"
       ],
       "kept": "\"Account\" stays correct for the vapor.town account and for accounts outside Vapor, such as a GitHub, Stripe, or Apple account. The sign-in at a provider is a \"provider login\".",
-      "line": 33,
+      "line": 48,
       "never": [
         "seat",
         "subscription"
@@ -35508,7 +36509,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 272,
+      "line": 287,
       "never": [
         "background session",
         "side session"
@@ -35524,7 +36525,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 755,
+      "line": 771,
       "never": [
         "assignee",
         "claimant"
@@ -35543,7 +36544,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 640,
+      "line": 656,
       "never": [],
       "note": [
         "Plugins of the current protocol advise at hook points, replacing the earlier multi-plugin decision-point model of superseded decision 0207. A hook point is not a Decision: a Decision may wait for a person, and a dispatch cannot."
@@ -35573,7 +36574,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 531,
+      "line": 546,
       "never": [],
       "note": [],
       "since": "2026-12-09",
@@ -35586,7 +36587,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 969,
+      "line": 985,
       "never": [],
       "note": [],
       "since": "2026-12-09",
@@ -35599,7 +36600,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 879,
+      "line": 895,
       "never": [],
       "note": [
         "A Forum \"work item\" is a post of the work item shape, a different thing."
@@ -35614,7 +36615,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 408,
+      "line": 423,
       "never": [
         "audit log"
       ],
@@ -35631,7 +36632,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 620,
+      "line": 636,
       "never": [
         "classifier",
         "approver"
@@ -35647,7 +36648,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 499,
+      "line": 514,
       "never": [],
       "note": [],
       "since": "2026-12-09",
@@ -35660,7 +36661,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 987,
+      "line": 1003,
       "never": [],
       "note": [],
       "since": "2026-12-09",
@@ -35673,7 +36674,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 175,
+      "line": 190,
       "never": [
         "sidechain",
         "branch"
@@ -35691,7 +36692,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 689,
+      "line": 705,
       "never": [
         "coordinator",
         "orchestrator",
@@ -35711,7 +36712,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 551,
+      "line": 566,
       "never": [],
       "note": [],
       "since": "2026-12-09",
@@ -35724,7 +36725,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 425,
+      "line": 440,
       "never": [],
       "note": [
         "The earlier wake inbox of a mission is its mailbox, and a wake is one kind of entry."
@@ -35739,7 +36740,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 354,
+      "line": 369,
       "never": [
         "orchestrator",
         "supervisor",
@@ -35759,7 +36760,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 339,
+      "line": 354,
       "never": [
         "job",
         "automation"
@@ -35777,7 +36778,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 418,
+      "line": 433,
       "never": [
         "tick",
         "iteration"
@@ -35793,7 +36794,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 286,
+      "line": 301,
       "never": [
         "model line",
         "model name"
@@ -35809,7 +36810,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 672,
+      "line": 688,
       "never": [
         "tier list",
         "model group",
@@ -35829,7 +36830,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 1023,
+      "line": 1039,
       "never": [
         "term lint",
         "vocabulary lint"
@@ -35845,7 +36846,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 128,
+      "line": 143,
       "never": [
         "provider session",
         "client session"
@@ -35861,7 +36862,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 603,
+      "line": 618,
       "never": [
         "blocked",
         "waiting",
@@ -35869,6 +36870,7 @@
       ],
       "note": [
         "Shown as \"Needs you\" in interfaces.",
+        "A program that has something that needs you takes the person's attention to show it. The state is never called attention (owner 2026-12-19).",
         "Since 2026-12-08 it also covers side notes in a response that could be followed up. Vapor lists them as passive needs-you notifications that do not count toward the needs-you count (proposed, decision 0905)."
       ],
       "since": "2026-12-07",
@@ -35881,7 +36883,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 588,
+      "line": 603,
       "never": [
         "alert",
         "toast"
@@ -35897,7 +36899,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 80,
+      "line": 95,
       "never": [
         "route option",
         "model slot"
@@ -35913,7 +36915,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 383,
+      "line": 398,
       "never": [
         "stage",
         "node"
@@ -35932,7 +36934,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 251,
+      "line": 266,
       "never": [
         "blocked",
         "stall"
@@ -35965,7 +36967,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 183,
+      "line": 198,
       "never": [
         "chunk",
         "blob"
@@ -35983,7 +36985,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 656,
+      "line": 672,
       "never": [
         "routing memo",
         "brief"
@@ -36001,7 +37003,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 74,
+      "line": 89,
       "never": [],
       "note": [],
       "since": "2026-12-07",
@@ -36014,7 +37016,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 731,
+      "line": 747,
       "never": [
         "entry",
         "card"
@@ -36029,11 +37031,26 @@
       "text": "One authored entry in Forum. Every reply, work item, question, and decision is a post.",
       "was": []
     },
+    "presence": {
+      "file": "glossary.md",
+      "ignore": [],
+      "kept": null,
+      "line": 24,
+      "never": [],
+      "note": [
+        "Presence describes the person. It never names the application, window, or process behind a state."
+      ],
+      "since": "2026-12-18",
+      "source": "decisions/2800-person-presence-on-the-host.md",
+      "status": "proposed",
+      "text": "What a host can tell about whether its person is free to be interrupted. It is one coarse state: away, idle, typing, watching, on a call, sharing, available, or unknown.",
+      "was": []
+    },
     "price basis": {
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 244,
+      "line": 259,
       "never": [
         "rate card",
         "price version"
@@ -36049,7 +37066,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 214,
+      "line": 229,
       "never": [
         "preamble",
         "preload"
@@ -36065,7 +37082,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 485,
+      "line": 500,
       "never": [
         "script"
       ],
@@ -36080,7 +37097,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 279,
+      "line": 294,
       "never": [
         "workspace",
         "repo group"
@@ -36096,7 +37113,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 865,
+      "line": 881,
       "never": [
         "suggestion",
         "draft"
@@ -36112,7 +37129,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 24,
+      "line": 39,
       "never": [
         "vendor",
         "backend"
@@ -36131,7 +37148,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 50,
+      "line": 65,
       "never": [
         "payer"
       ],
@@ -36150,7 +37167,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 228,
+      "line": 243,
       "never": [
         "handoff bundle"
       ],
@@ -36165,7 +37182,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 811,
+      "line": 827,
       "never": [],
       "note": [
         "Grammar: `reference = kind \"/\" id [ \"#\" fragment ]`. The kind runs to the first slash; an id percent-encodes any `/`, `#`, or `@`; a part or a revision of a thing goes in the fragment (`trail/<id>#<event id>`). `@<host>` is not part of a reference: a search document id appends it, always last, to name the host its row came from.",
@@ -36181,7 +37198,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 850,
+      "line": 866,
       "never": [
         "zone",
         "slot",
@@ -36200,7 +37217,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 740,
+      "line": 756,
       "never": [
         "edge",
         "association"
@@ -36218,7 +37235,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 627,
+      "line": 643,
       "never": [
         "Cloud Relay"
       ],
@@ -36233,7 +37250,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 975,
+      "line": 991,
       "never": [],
       "note": [],
       "since": "2026-12-09",
@@ -36246,7 +37263,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 981,
+      "line": 997,
       "never": [],
       "note": [],
       "since": "2026-12-09",
@@ -36259,7 +37276,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 524,
+      "line": 539,
       "never": [
         "constraint",
         "affinity"
@@ -36275,7 +37292,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 400,
+      "line": 415,
       "never": [
         "allocation",
         "escrow"
@@ -36293,7 +37310,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 649,
+      "line": 665,
       "never": [
         "dispatching",
         "scheduling"
@@ -36309,7 +37326,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 517,
+      "line": 532,
       "never": [
         "status badge"
       ],
@@ -36324,7 +37341,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 459,
+      "line": 474,
       "never": [],
       "note": [
         "A routing rule, which chooses a model set, is a different thing and keeps its qualifier."
@@ -36339,7 +37356,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 363,
+      "line": 378,
       "never": [
         "pass",
         "execution",
@@ -36361,7 +37378,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 924,
+      "line": 940,
       "never": [
         "memory",
         "knowledge base"
@@ -36377,7 +37394,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 168,
+      "line": 183,
       "never": [
         "leg",
         "hop",
@@ -36404,7 +37421,7 @@
         "(?i)\\btask[- ]list[- ]items?\\b|\\bmd-task\\w*"
       ],
       "kept": "\"Task\" stays correct for a unit of work a person or agent takes on in Vapor Forum, and for the language features named Task.",
-      "line": 108,
+      "line": 123,
       "never": [
         "conversation",
         "chat",
@@ -36426,7 +37443,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 893,
+      "line": 909,
       "never": [
         "headline",
         "status line"
@@ -36442,7 +37459,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 748,
+      "line": 764,
       "never": [
         "post type"
       ],
@@ -36457,7 +37474,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 790,
+      "line": 806,
       "never": [],
       "note": [],
       "since": "2026-12-13",
@@ -36470,7 +37487,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 858,
+      "line": 874,
       "never": [
         "breakpoint",
         "form factor"
@@ -36486,7 +37503,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 723,
+      "line": 739,
       "never": [
         "channel",
         "room"
@@ -36504,7 +37521,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 1015,
+      "line": 1031,
       "never": [
         "vendored spec"
       ],
@@ -36521,7 +37538,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 505,
+      "line": 520,
       "never": [],
       "note": [],
       "since": "2026-12-09",
@@ -36534,7 +37551,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 886,
+      "line": 902,
       "never": [],
       "note": [
         "A mission step is a different thing: one commit of a mission. Statements about missions say \"step\" only for that."
@@ -36549,7 +37566,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 827,
+      "line": 843,
       "never": [
         "frontend"
       ],
@@ -36566,7 +37583,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 135,
+      "line": 150,
       "never": [
         "swap"
       ],
@@ -36584,7 +37601,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 962,
+      "line": 978,
       "never": [
         "analytics",
         "tracking"
@@ -36600,7 +37617,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 931,
+      "line": 947,
       "never": [
         "mirror",
         "export"
@@ -36616,7 +37633,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 872,
+      "line": 888,
       "never": [
         "transcript view",
         "chat view",
@@ -36633,7 +37650,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 144,
+      "line": 159,
       "never": [
         "transcript",
         "history",
@@ -36653,7 +37670,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 634,
+      "line": 650,
       "never": [],
       "note": [],
       "since": "2026-12-07",
@@ -36666,7 +37683,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 191,
+      "line": 206,
       "never": [
         "trail item",
         "trail record"
@@ -36684,7 +37701,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 574,
+      "line": 589,
       "never": [
         "hook",
         "automation rule"
@@ -36700,7 +37717,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 153,
+      "line": 168,
       "never": [
         "exchange",
         "round"
@@ -36719,7 +37736,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 331,
+      "line": 346,
       "never": [],
       "note": [],
       "since": "2026-12-10",
@@ -36732,7 +37749,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 681,
+      "line": 697,
       "never": [
         "swarm mode",
         "parallel mode"
@@ -36750,7 +37767,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 698,
+      "line": 714,
       "never": [
         "lane limit",
         "lane cap"
@@ -36766,7 +37783,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 995,
+      "line": 1011,
       "never": [],
       "note": [],
       "since": "2026-12-07",
@@ -36779,7 +37796,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 1008,
+      "line": 1024,
       "never": [
         "trail-ui",
         "chat UI"
@@ -36795,7 +37812,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 1001,
+      "line": 1017,
       "never": [],
       "note": [
         "Owner: vapor-ui is \"mostly intended for internal modularity\", and outside customization is \"a secondary goal\"."
@@ -36810,7 +37827,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 940,
+      "line": 956,
       "never": [],
       "note": [
         "Owner decision 2026-12-10: the spec calls this identity the \"vapor.town account\". It replaces \"Vapor ID\", which decision 1402 first used and no ruled term records.",
@@ -36827,7 +37844,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 67,
+      "line": 82,
       "never": [
         "model maker",
         "lab"
@@ -36843,7 +37860,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 835,
+      "line": 851,
       "never": [
         "view spec",
         "layout file",
@@ -36862,7 +37879,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 374,
+      "line": 389,
       "never": [
         "tick",
         "kick"
@@ -36881,7 +37898,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 819,
+      "line": 835,
       "never": [
         "panel",
         "card",
@@ -36900,7 +37917,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 715,
+      "line": 731,
       "never": [
         "trigger comment"
       ],
@@ -36917,7 +37934,7 @@
       "file": "glossary.md",
       "ignore": [],
       "kept": null,
-      "line": 347,
+      "line": 362,
       "never": [],
       "note": [
         "A revision describes the steps. The mission holds the state of each run."

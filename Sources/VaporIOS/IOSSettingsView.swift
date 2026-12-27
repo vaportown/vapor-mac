@@ -43,14 +43,14 @@ struct IOSSettingsView: View {
                     IOSGroup(title: "vapor.town account") {
                         IOSValueRow(label: "Email", value: store.accountEmail ?? store.billing?.email ?? "Signed in")
                         IOSRowDivider()
-                        let plan = store.accessCheck.plan(store.billing, blocked: store.state.subscriptionRequired)
-                        IOSValueRow(label: "Plan", value: plan.rawValue,
-                                    tint: plan == .pro ? VaporTheme.ok : VaporTheme.inkMuted)
+                        let access = store.accessCheck.availability(store.billing, blocked: store.state.subscriptionRequired)
+                        IOSValueRow(label: "Cloud Relay", value: access.rawValue,
+                                    tint: access == .available ? VaporTheme.ok : VaporTheme.inkMuted)
                             .accessibilityElement(children: .ignore)
-                            .accessibilityLabel("Plan")
-                            .accessibilityValue(plan.rawValue)
-                            .accessibilityIdentifier("ios.settings.planStatus")
-                        if store.state.subscriptionRequired || plan == .unavailable {
+                            .accessibilityLabel("Cloud Relay")
+                            .accessibilityValue(access.rawValue)
+                            .accessibilityIdentifier("ios.settings.relayAccess")
+                        if store.state.subscriptionRequired || access == .unavailable {
                             IOSRowDivider()
                             if store.state.subscriptionRequired {
                                 Text(store.accessCheck.recoveryMessage)
@@ -61,7 +61,6 @@ struct IOSSettingsView: View {
                             IOSAccessRefresh(store: store, inSettings: true)
                                 .padding(.horizontal, 14).padding(.bottom, 12)
                         }
-                        IOSAccountPortalLink(store: store, inSettings: true)
                     }
 
                     IOSGroup(title: "Appearance") {

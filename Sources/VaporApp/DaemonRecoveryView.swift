@@ -6,8 +6,7 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
-/// What to do when the daemon or the relay cannot be reached: start it, install it, sign
-/// in again or upgrade. Shown in place of the lists on every surface.
+/// Recovery for the selected connection, with local setup only for a local daemon.
 struct DaemonRecoveryView: View {
     @Bindable var store: PoolStore
     /// Where "Settings" and "Sign In" lead. The main window shows its own settings; the
@@ -44,14 +43,14 @@ struct DaemonRecoveryView: View {
             VStack(alignment: .leading, spacing: 10) {
                 if store.connectionMode.isCloudRelay {
                     Text(store.state.subscriptionRequired
-                         ? "Upgrade to Vapor Pro, then check your subscription to reconnect your Macs."
+                         ? CompanionStorePolicy.noAccessMessage
                          : "Reconnect to vapor.town to see your Macs, sessions, and harnesses.")
                         .font(VaporFont.reading(12.5))
                         .foregroundStyle(VaporTheme.inkMuted)
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
                         if store.isSignedInToCloud {
-                            Button(store.state.subscriptionRequired ? "Check Subscription" : "Retry Cloud Relay") {
+                            Button(store.state.subscriptionRequired ? "Check access" : "Retry Cloud Relay") {
                                 Task { await store.retryCloudConnection() }
                             }
                             .buttonStyle(VaporActionButtonStyle(variant: .inverted))
@@ -59,7 +58,7 @@ struct DaemonRecoveryView: View {
                             .accessibilityIdentifier("vapor.cloud.retry")
                         }
                         if !store.isSigningInToCloud {
-                            Button(store.isSignedInToCloud ? "Sign In Again" : "Sign In") {
+                            Button(store.isSignedInToCloud ? "Sign in again" : "Sign in") {
                                 showSettings()
                                 Task { await store.startCloudSignIn() }
                             }

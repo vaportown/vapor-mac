@@ -257,13 +257,13 @@ final class CompanionAppStoreTests: XCTestCase {
         XCTAssertTrue(check.finishPushRegistration(second))
         XCTAssertEqual(CompanionStorePolicy.accessFailure(denied, current: check.finishPushRegistration(first),
                                                          relayConnection: false), .ignore)
-        XCTAssertEqual(check.plan(pro, blocked: false), .pro)
+        XCTAssertEqual(check.availability(pro, blocked: false), .available)
 
         let earlier = check.beginPushRegistration()
         let latest = check.beginPushRegistration()
         XCTAssertFalse(check.finishPushRegistration(earlier))
         XCTAssertEqual(CompanionStorePolicy.accessFailure(denied, current: check.finishPushRegistration(latest),
-                                                         relayConnection: false), .restrict(RelayConnectionMode.defaultPricingURL))
+                                                         relayConnection: false), .restrict)
         XCTAssertFalse(check.finishPushRegistration(latest))
 
         let beforePlan = check.beginPushRegistration()
@@ -286,7 +286,7 @@ final class CompanionAppStoreTests: XCTestCase {
                 let result = CompanionStorePolicy.accessFailure(error, current: true, relayConnection: relay)
                 switch status {
                 case 401: XCTAssertEqual(result, .expirePairing)
-                case 402: XCTAssertEqual(result, .restrict(RelayConnectionMode.defaultPricingURL))
+                case 402: XCTAssertEqual(result, .restrict)
                 case 403: XCTAssertEqual(result, relay ? .expirePairing : .report)
                 default: XCTAssertEqual(result, .report)
                 }
@@ -295,22 +295,22 @@ final class CompanionAppStoreTests: XCTestCase {
         XCTAssertEqual(CompanionStorePolicy.accessFailure(VaporClientError.invalidResponse, current: true, relayConnection: true), .report)
     }
 
-    func testSettingsPlanFollowsTheLatestAccessCheck() throws {
+    func testSettingsFollowsTheLatestAccessCheck() throws {
         var check = CompanionAccessCheck()
         let pro = CloudBillingStatus(plan: "pro", active: true)
-        XCTAssertEqual(check.plan(nil, blocked: false), .unavailable)
+        XCTAssertEqual(check.availability(nil, blocked: false), .unavailable)
         let checkID = try XCTUnwrap(check.begin())
-        XCTAssertEqual(check.plan(pro, blocked: false), .checking)
+        XCTAssertEqual(check.availability(pro, blocked: false), .checking)
         XCTAssertTrue(check.fail(checkID))
-        XCTAssertEqual(check.plan(pro, blocked: false), .unavailable)
+        XCTAssertEqual(check.availability(pro, blocked: false), .unavailable)
         let retry = try XCTUnwrap(check.begin())
         XCTAssertEqual(check.finish(retry, status: pro, blocked: true), .reconnect)
-        XCTAssertEqual(check.plan(pro, blocked: false), .pro)
+        XCTAssertEqual(check.availability(pro, blocked: false), .available)
         check.deny()
-        XCTAssertEqual(check.plan(pro, blocked: true), .unavailable)
-        XCTAssertEqual(check.plan(.init(plan: "free", active: false), blocked: true), .free)
-        XCTAssertEqual(check.plan(.init(plan: "pro", active: false), blocked: true), .inactive)
-        XCTAssertEqual(check.plan(.init(plan: "other", active: false), blocked: true), .unavailable)
+        XCTAssertEqual(check.availability(pro, blocked: true), .unavailable)
+        XCTAssertEqual(check.availability(.init(plan: "free", active: false), blocked: true), .unavailable)
+        XCTAssertEqual(check.availability(.init(plan: "pro", active: false), blocked: true), .unavailable)
+        XCTAssertEqual(check.availability(.init(plan: "other", active: false), blocked: true), .unavailable)
     }
 
     func testCachedAndAmbiguousMacChoicesCannotClaimAvailability() {
@@ -509,88 +509,54 @@ final class CompanionAppStoreTests: XCTestCase {
 
     // MARK: Companion copy and update policy
 
-    // spec[verify vapor-pro.ios.us-link-switch] spec[verify vapor-pro.ios.other-storefronts]
-    func testPortalNeedsBothPositivePolicyAndUnitedStatesStorefront() throws {
-        let decode = { (json: String) in
-            try JSONDecoder().decode(CompanionUpdatePolicy.self, from: Data(json.utf8))
-        }
-        let policy = try decode(#"{"minSupported":"0.15.0","iosPurchaseLinkEnabled":true,"upgrade_url":"https://example.test"}"#)
-        XCTAssertEqual(policy.minSupported, "0.15.0")
-        XCTAssertEqual(policy.portalURL(storefront: "USA")?.absoluteString, "https://vapor.town/account")
-        for storefront: String? in [nil, "", "US", "usa", "USA ", "CAN", "GBR", "PRI", "FRA", "JPN"] {
-            XCTAssertNil(policy.portalURL(storefront: storefront))
-        }
-        for json in ["{}", #"{"minSupported":7}"#, #"{"iosPurchaseLinkEnabled":false}"#,
-                     #"{"iosPurchaseLinkEnabled":"true"}"#, #"{"iosPurchaseLinkEnabled":1}"#] {
-            XCTAssertNil(try decode(json).portalURL(storefront: "USA"))
-        }
-        XCTAssertNil(CompanionUpdatePolicy().portalURL(storefront: "USA"))
+    // spec[verify identity.hosted.free]
+    func testFreeRelayRecoversWithoutDisplayingALegacyPlan() throws {
+        let reply = Data(#"{"plan":"pro","free":true,"active":true,"subscription_required":false}"#.utf8)
+        let status = try JSONDecoder().decode(CloudBillingStatus.self, from: reply)
+        var check = CompanionAccessCheck()
+        let first = try XCTUnwrap(check.begin())
+        XCTAssertEqual(check.finish(first, status: status, blocked: true), .reconnect)
+        XCTAssertEqual(check.availability(status, blocked: false).rawValue, "Available")
+        check.deny()
+        XCTAssertEqual(check.availability(status, blocked: true), .unavailable)
     }
 
-    // spec[verify vapor-pro.ios.us-link-switch]
-    func testVisiblePortalApprovalExpiresAtTheReadDeadline() throws {
-        let enabled = try JSONDecoder().decode(CompanionUpdatePolicy.self,
-            from: Data(#"{"minSupported":"0.14.0","iosPurchaseLinkEnabled":true}"#.utf8))
+    // spec[verify identity.free.no-sales]
+    func testUpdatePolicyIgnoresLegacyOffers() throws {
+        for value in ["true", "false", "1", #""bad""#] {
+            let json = #"{"minSupported":"0.15.0","iosPurchaseLinkEnabled":\#(value),"upgrade_url":"https://example.test"}"#
+            let policy = try JSONDecoder().decode(CompanionUpdatePolicy.self, from: Data(json.utf8))
+            XCTAssertEqual(policy, CompanionUpdatePolicy(minSupported: "0.15.0"))
+        }
+    }
+
+    func testUpdateCheckKeepsTheLastMinimumAcrossFailureAndSuspension() throws {
         var state = CompanionPolicyState()
         let start = ContinuousClock.now
         let expiry = start + .seconds(300)
-        XCTAssertNil(state.portalURL(storefront: "USA", at: start))
         XCTAssertTrue(state.beginCheck(at: start))
-        XCTAssertFalse(state.beginCheck(at: start + .seconds(1)), "Scene and Settings share one read")
-        XCTAssertEqual(state.finishCheck(enabled, at: start + .seconds(2)), expiry)
-        XCTAssertEqual(state.portalURL(storefront: "USA", at: expiry - .seconds(1)), CloudBillingStatus.portalURL)
-        XCTAssertNil(state.portalURL(storefront: "CAN", at: expiry - .seconds(1)))
+        XCTAssertFalse(state.beginCheck(at: start + .seconds(1)))
+        XCTAssertEqual(state.finishCheck(.init(minSupported: "0.15.0"), at: start + .seconds(2)), expiry)
         XCTAssertFalse(state.beginCheck(at: expiry - .seconds(1)))
-        XCTAssertNil(state.portalURL(storefront: "USA", at: expiry))
         XCTAssertTrue(state.beginCheck(at: expiry))
-        XCTAssertNil(state.portalURL(storefront: "USA", at: expiry + .seconds(1)))
-        XCTAssertNotNil(state.finishCheck(CompanionUpdatePolicy(), at: expiry + .seconds(2)))
-        XCTAssertNil(state.portalURL(storefront: "USA", at: expiry + .seconds(3)))
-    }
-
-    // spec[verify vapor-pro.ios.us-link-switch]
-    func testTapRecheckFailsClosedWithoutDroppingMinimumOrRetryingOnEveryAppearance() throws {
-        let enabled = try JSONDecoder().decode(CompanionUpdatePolicy.self,
-            from: Data(#"{"minSupported":"0.15.0","iosPurchaseLinkEnabled":true}"#.utf8))
-        let start = ContinuousClock.now
-        var state = CompanionPolicyState()
-        XCTAssertTrue(state.beginCheck(at: start))
-        XCTAssertNotNil(state.finishCheck(enabled, at: start))
-        let tap = start + .seconds(4)
-        XCTAssertTrue(state.beginCheck(at: tap, force: true))
-        XCTAssertNil(state.portalURL(storefront: "USA", at: tap))
-        XCTAssertFalse(state.beginCheck(at: tap, force: true))
-        XCTAssertFalse(state.beginCheck(at: tap))
-        XCTAssertNil(state.finishCheck(nil, at: tap))
+        XCTAssertNil(state.finishCheck(nil, at: expiry))
         XCTAssertEqual(state.minSupported, "0.15.0")
-        XCTAssertNil(state.portalURL(storefront: "USA", at: tap + .seconds(1)))
-        XCTAssertFalse(state.beginCheck(at: tap + .seconds(1)))
+        XCTAssertFalse(state.beginCheck(at: expiry + .seconds(1)))
         let retry = try XCTUnwrap(state.nextCheck)
         XCTAssertTrue(state.beginCheck(at: retry))
-        XCTAssertNotNil(state.finishCheck(enabled, at: retry))
-        XCTAssertEqual(state.portalURL(storefront: "USA", at: retry), CloudBillingStatus.portalURL)
-    }
-
-    func testAReadThatOutlivesItsApprovalWindowCannotReenableThePortal() throws {
-        let enabled = try JSONDecoder().decode(CompanionUpdatePolicy.self,
-            from: Data(#"{"iosPurchaseLinkEnabled":true}"#.utf8))
-        var state = CompanionPolicyState(minSupported: "0.15.0")
-        let start = ContinuousClock.now
-        let resume = start + .seconds(301)
-        XCTAssertTrue(state.beginCheck(at: start))
-        XCTAssertNil(state.finishCheck(enabled, at: resume))
-        XCTAssertNil(state.portalURL(storefront: "USA", at: resume))
+        let resume = retry + .seconds(301)
+        XCTAssertNil(state.finishCheck(.init(minSupported: "0.14.0"), at: resume))
         XCTAssertEqual(state.minSupported, "0.15.0")
         XCTAssertFalse(state.beginCheck(at: resume))
     }
 
-    func testPlanLinksDoNotCarryAPriceEmailOrDeviceCredentials() {
+    func testDeviceManagementLinkCarriesNoEmailOrDeviceCredentials() {
         XCTAssertEqual(CloudBillingStatus.portalURL.absoluteString, "https://vapor.town/account")
     }
 
     func testNeutralCopyNamesNoPriceOrPurchase() {
         for text in [CompanionStorePolicy.noAccessMessage, CompanionStorePolicy.signInFooter,
-                     VaporClientError.subscriptionRequired(upgradeURL: nil, message: nil).localizedDescription] {
+                     VaporClientError.subscriptionRequired.localizedDescription] {
             for banned in ["$", "/mo", "price", "upgrade", "buy", "subscribe", "pricing", "Pro"] {
                 XCTAssertFalse(text.localizedCaseInsensitiveContains(banned), "\(text) contains \(banned)")
             }
@@ -716,26 +682,13 @@ final class CompanionAppStoreTests: XCTestCase {
         XCTAssertEqual(flow.phase, .signedOut)
     }
 
-    func testCompanionNeverShowsTheRelayPriceText() throws {
-        // The production relay's 402 body, from vaportown apps/web/src/worker.ts.
-        let production = Data(#"{"ok":false,"error":{"code":"SUBSCRIPTION_REQUIRED","message":"Vapor Pro ($10/mo) is required for Cloud Relay.","upgradeUrl":"https://vapor.town/pricing"}}"#.utf8)
-        guard case .subscriptionRequired(_, let message) = VaporClient.classifyHTTPError(statusCode: 402, data: production) else {
-            return XCTFail("402 is a subscription error")
-        }
-        XCTAssertEqual(message, "Vapor Pro ($10/mo) is required for Cloud Relay.")
-        let companion = CompanionStorePolicy.subscriptionRequiredDescription(serverMessage: message, companion: true)
-        XCTAssertEqual(companion, CompanionStorePolicy.noAccessMessage)
-        XCTAssertFalse(companion.contains("$"))
-        XCTAssertEqual(CompanionStorePolicy.subscriptionRequiredDescription(serverMessage: message, companion: false), message,
-                       "Vapor for Mac keeps the relay's words")
-        XCTAssertEqual(CompanionStorePolicy.subscriptionRequiredDescription(serverMessage: "", companion: false),
-                       CompanionStorePolicy.noAccessMessage)
-        #if os(iOS)
-        XCTAssertEqual(VaporClient.classifyHTTPError(statusCode: 402, data: production).localizedDescription,
-                       CompanionStorePolicy.noAccessMessage)
-        #else
-        XCTAssertFalse(CompanionStorePolicy.isCompanionBuild)
-        #endif
+    // spec[verify identity.free.no-sales]
+    func testLegacyDenialDiscardsOffersOnBothPlatforms() {
+        let legacy = Data(#"{"ok":false,"error":{"code":"SUBSCRIPTION_REQUIRED","message":"Vapor Pro ($10/mo) is required for Cloud Relay.","upgradeUrl":"https://vapor.town/pricing"}}"#.utf8)
+        let error = VaporClient.classifyHTTPError(statusCode: 402, data: legacy)
+        XCTAssertEqual(error, .subscriptionRequired)
+        XCTAssertEqual(error.localizedDescription, CompanionStorePolicy.noAccessMessage)
+        XCTAssertFalse(error.localizedDescription.contains("$"))
     }
 
     func testAnUnansweredDeleteMakesALaterSignOutSayTheAccountMayBeGone() {
@@ -770,16 +723,5 @@ final class CompanionAppStoreTests: XCTestCase {
         flow.finish(error: VaporClientError.httpError(statusCode: 500, message: String(repeating: "x", count: 500)))
         XCTAssertEqual(flow.phase, .failed("vapor.town could not finish the deletion (HTTP 500). Try again later."))
         XCTAssertFalse(flow.earlierAttemptUnanswered)
-    }
-
-    func testRelayPriceTextIsNotTheDefault() {
-        let withPrice = Data(#"{"ok":false,"error":{"code":"SUBSCRIPTION_REQUIRED","message":"Vapor Pro ($10/mo) is required for Cloud Relay.","upgradeUrl":"https://vapor.town/pricing"}}"#.utf8)
-        guard case .subscriptionRequired(_, let message) = VaporClient.classifyHTTPError(statusCode: 402, data: withPrice) else {
-            return XCTFail("402 is a subscription error")
-        }
-        // The Mac keeps the relay's words; Vapor for iOS replaces them (IOSAccessViews.companionDescription).
-        XCTAssertNotNil(message)
-        XCTAssertEqual(VaporClientError.subscriptionRequired(upgradeURL: nil, message: nil).localizedDescription,
-                       CompanionStorePolicy.noAccessMessage)
     }
 }

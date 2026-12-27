@@ -126,7 +126,6 @@ struct OnboardingSignInView: View {
                                 .accessibilityHint("Open apps saved on this device.")
                                 .accessibilityIdentifier("ios.onboarding.apps")
                         }
-                        IOSAccountPortalLink(store: store, inSettings: false)
                     }
                 }
 

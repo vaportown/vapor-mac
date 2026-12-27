@@ -1700,13 +1700,13 @@ final class PoolStore {
     func openAccountPortal(open: (URL) -> Bool = { NSWorkspace.shared.open($0) }) {
         let portal = CloudBillingStatus.portalURL
         guard open(portal) else {
-            showNotice(VaporNotice(tone: .warning, message: "The browser could not open. Visit \(portal.absoluteString) to manage your plan."))
+            showNotice(VaporNotice(tone: .warning, message: "The browser could not open. Visit \(portal.absoluteString) to manage your devices."))
             return
         }
         awaitingPortalReturn = isSignedInToCloud
     }
 
-    // spec[impl vapor-pro.enforce.server]
+    // spec[impl identity.hosted.free]
     func refreshAfterPortal() async {
         guard awaitingPortalReturn else { return }
         awaitingPortalReturn = false
@@ -1728,12 +1728,15 @@ final class PoolStore {
             guard cloudToken == token, !Task.isCancelled else { return }
             cloudBilling = billing
             TelemetryController.shared.learnUserId(client: client, token: token)
-            if billing.subscriptionRequired && useCloudRelay {
-                let url = billing.upgradeUrl.flatMap(URL.init(string:)) ?? RelayConnectionMode.defaultPricingURL
-                PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: url)
+            if !billing.hasRelayAccess && connectionMode.isCloudRelay {
+                _ = handleReadDenial(.subscriptionRequired)
             } else {
                 PoolReducer.clearSubscriptionRequired(state: &state)
             }
+        } catch VaporClientError.subscriptionRequired {
+            guard cloudToken == token, !Task.isCancelled else { return }
+            cloudBilling = nil
+            if connectionMode.isCloudRelay { _ = handleReadDenial(.subscriptionRequired) }
         } catch VaporClientError.unauthorized {
             if cloudToken == token { handleCloudUnauthorized() }
         } catch {
@@ -2078,10 +2081,10 @@ final class PoolStore {
             invalidateConnection()
             state = PoolState()
             handleCloudUnauthorized()
-        case .subscriptionRequired(let url, _):
+        case .subscriptionRequired:
             if connectionMode.isCloudRelay { relayDenials &+= 1 }
             sessionsLoaded = false
-            PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: url)
+            PoolReducer.markSubscriptionRequired(state: &state)
         default:
             return false
         }
@@ -2535,9 +2538,9 @@ final class PoolStore {
             }
             let message: String
             switch error {
-            case VaporClientError.subscriptionRequired(let upgradeURL, let serverMessage):
-                PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: upgradeURL)
-                message = serverMessage ?? error.localizedDescription
+            case VaporClientError.subscriptionRequired:
+                PoolReducer.markSubscriptionRequired(state: &state)
+                message = error.localizedDescription
             case VaporClientError.unauthorized where destination.mode.isCloudRelay:
                 // Nothing was sent. A 401 can be a passing error, so the prompt is kept
                 // with Retry; if the sign-in is confirmed expired, `expireCloudSession`
@@ -2595,7 +2598,7 @@ final class PoolStore {
     static let switchedBeforeSendMessage = "The connection changed before this prompt was sent."
     static let switchedBeforeAnswerMessage = "The connection changed before the daemon answered."
 
-    /// The daemon itself answered with an error. A relay that asks for a subscription or
+    /// The daemon itself answered with an error. A relay that refuses access or requests
     /// a sign-in, a request that never connected, and a timeout say nothing about it.
     static func isDaemonAnswer(_ error: Error) -> Bool {
         switch error {
@@ -3009,9 +3012,9 @@ final class PoolStore {
         } catch {
             guard !Task.isCancelled, usageSyncOperation == operation,
                   connectionMode == targetClient.mode else { return }
-            if case VaporClientError.subscriptionRequired(let upgradeURL, let message) = error {
-                PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: upgradeURL)
-                errorMessage = message ?? error.localizedDescription
+            if case VaporClientError.subscriptionRequired = error {
+                PoolReducer.markSubscriptionRequired(state: &state)
+                errorMessage = error.localizedDescription
                 return
             }
             if case VaporClientError.unauthorized = error {
@@ -3807,9 +3810,9 @@ final class PoolStore {
             return nil
         } catch VaporClientError.conflict(let activeSessions) {
             return activeSessions
-        } catch VaporClientError.subscriptionRequired(let upgradeURL, let message) {
-            PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: upgradeURL)
-            errorMessage = message ?? VaporClientError.subscriptionRequired(upgradeURL: upgradeURL, message: message).localizedDescription
+        } catch VaporClientError.subscriptionRequired {
+            PoolReducer.markSubscriptionRequired(state: &state)
+            errorMessage = CompanionStorePolicy.noAccessMessage
             return nil
         } catch {
             errorMessage = error.localizedDescription
@@ -3841,9 +3844,9 @@ final class PoolStore {
             return isCurrent()
         } catch where !isCurrent() {
             return false
-        } catch VaporClientError.subscriptionRequired(let upgradeURL, let message) {
-            PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: upgradeURL)
-            errorMessage = message ?? VaporClientError.subscriptionRequired(upgradeURL: upgradeURL, message: message).localizedDescription
+        } catch VaporClientError.subscriptionRequired {
+            PoolReducer.markSubscriptionRequired(state: &state)
+            errorMessage = CompanionStorePolicy.noAccessMessage
             return false
         } catch {
             errorMessage = error.localizedDescription
@@ -4406,9 +4409,9 @@ final class PoolStore {
             try await work()
         } catch where !isCurrent() {
             return
-        } catch VaporClientError.subscriptionRequired(let upgradeURL, let message) {
-            PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: upgradeURL)
-            errorMessage = message ?? VaporClientError.subscriptionRequired(upgradeURL: upgradeURL, message: message).localizedDescription
+        } catch VaporClientError.subscriptionRequired {
+            PoolReducer.markSubscriptionRequired(state: &state)
+            errorMessage = CompanionStorePolicy.noAccessMessage
             if let eventName {
                 recorder.record(level: .warn, event: "\(eventName)_subscription_required", detail: errorMessage)
             }

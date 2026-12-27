@@ -60,7 +60,7 @@ final class CloudRelayAndMultiHostTests: XCTestCase {
         XCTAssertEqual(poll.userId, "acct_fixture")
         XCTAssertNotNil(poll.accessToken)
         XCTAssertEqual(try decode(RegisteredDevice.self, "pushResponse").environment, "sandbox")
-        XCTAssertTrue(try decode(CloudBillingStatus.self, "billingStatus").isPro)
+        XCTAssertTrue(try decode(CloudBillingStatus.self, "billingStatus").hasRelayAccess)
         XCTAssertEqual(try decode(HealthResponse.self, "relayHealth").status, "ok")
         XCTAssertEqual(try decode([HostSummary].self, "hosts").first?.hostId, "mac-studio")
         XCTAssertEqual(try decode([TaskRecord].self, "tasks").first?.hostId, "mac-studio")
@@ -190,7 +190,7 @@ final class CloudRelayAndMultiHostTests: XCTestCase {
         }
         """
         let billing = try decoder.decode(CloudBillingStatus.self, from: Data(billingJSON.utf8))
-        XCTAssertTrue(billing.isPro)
+        XCTAssertTrue(billing.hasRelayAccess)
         XCTAssertEqual(billing.email, "dev@vapor.town")
 
         let deviceJSON = """
@@ -229,7 +229,7 @@ final class CloudRelayAndMultiHostTests: XCTestCase {
         let body = Data(#"{"ok":false,"error":{"code":"NO_HOSTS","message":"Connect a Mac first."}}"#.utf8)
         XCTAssertEqual(VaporClient.classifyHTTPError(statusCode: 503, data: body), .httpError(statusCode: 503, message: "Connect a Mac first."))
         let upgrade = Data(#"{"error":{"code":"SUBSCRIPTION_REQUIRED","message":"Vapor Pro is required."},"upgrade_url":"https://vapor.town/pricing"}"#.utf8)
-        XCTAssertEqual(VaporClient.classifyHTTPError(statusCode: 402, data: upgrade), .subscriptionRequired(upgradeURL: RelayConnectionMode.defaultPricingURL, message: "Vapor Pro is required."))
+        XCTAssertEqual(VaporClient.classifyHTTPError(statusCode: 402, data: upgrade), .subscriptionRequired)
     }
 
     func testPushMetadataRoutesQuotaAlertsAndTaskAttentionToTheirHost() throws {
@@ -311,15 +311,14 @@ final class CloudRelayAndMultiHostTests: XCTestCase {
         XCTAssertNil(state.selectedHostId)
         XCTAssertFalse(state.showsSessionHost)
 
-        // 402 subscription gating
-        let upgrade = URL(string: "https://vapor.town/pricing?plan=pro")!
-        PoolReducer.markSubscriptionRequired(state: &state, upgradeURL: upgrade)
+        // A legacy relay denial hides the old host's private data.
+        PoolReducer.markSubscriptionRequired(state: &state)
         XCTAssertTrue(state.subscriptionRequired)
-        XCTAssertEqual(state.upgradeURL, upgrade)
+        XCTAssertTrue(state.tasks.isEmpty)
+        XCTAssertTrue(state.hosts.isEmpty)
 
         PoolReducer.clearSubscriptionRequired(state: &state)
         XCTAssertFalse(state.subscriptionRequired)
-        XCTAssertNil(state.upgradeURL)
     }
 
     func testVaporClientCloudRelayURLsBearerAuthAndErrorClassification() throws {
@@ -351,13 +350,7 @@ final class CloudRelayAndMultiHostTests: XCTestCase {
         // 402 Payment Required classification
         let body402 = Data(#"{"error":"Upgrade to Pro","upgrade_url":"https://vapor.town/pricing"}"#.utf8)
         let err402 = VaporClient.classifyHTTPError(statusCode: 402, data: body402)
-        XCTAssertEqual(
-            err402,
-            .subscriptionRequired(
-                upgradeURL: URL(string: "https://vapor.town/pricing"),
-                message: "Upgrade to Pro"
-            )
-        )
+        XCTAssertEqual(err402, .subscriptionRequired)
 
         // 401 Unauthorized classification
         XCTAssertEqual(VaporClient.classifyHTTPError(statusCode: 401, data: Data()), .unauthorized)

@@ -10,7 +10,7 @@ enum IOSTabError: Error {
     var recovery: String {
         switch self {
         case .unavailable: "No tab is available. On your Mac, choose iPhone in the handoff window, then Share tab."
-        case .access: "Access ended. Check your Vapor subscription and reconnect your Mac."
+        case .access: "Access ended. Check Cloud Relay access and reconnect your Mac."
         case .busy: "Your Mac is busy. Wait a moment before opening the tab."
         case .invalid: "Vapor couldn’t verify the shared tab. Stop sharing on your Mac and share the tab again."
         case .pairing: "Pairing didn’t finish. If your Mac shows this iPhone, forget it there. Then scan a new code."

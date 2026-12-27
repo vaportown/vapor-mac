@@ -1,0 +1,1 @@
+- Connect your computers and iPhone through Cloud Relay for free. Settings shows relay access and lets you manage paired devices on your Mac.
