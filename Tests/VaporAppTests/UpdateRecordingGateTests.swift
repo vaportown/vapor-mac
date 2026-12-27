@@ -27,6 +27,13 @@ final class UpdateRecordingGateTests: XCTestCase {
         SparkleReceipt.installing(version: "0.14.2", build: "12", defaults: defaults)
         XCTAssertEqual(consume(), "sparkle")
         XCTAssertEqual(consume(), "unknown")
+        let started = Date(timeIntervalSince1970: 1_765_000_000)
+        for (elapsed, expected) in [(-1.0, "unknown"), (0.0, "sparkle"), (604_800.0, "sparkle"), (604_801.0, "unknown")] {
+            SparkleReceipt.installing(version: "0.14.2", build: "12", defaults: defaults, now: started)
+            let method = SparkleReceipt.consume(version: "0.14.2", build: "12", defaults: defaults,
+                                                now: started.addingTimeInterval(elapsed))
+            XCTAssertEqual(method.rawValue, expected)
+        }
     }
 
     /// A timer the test fires by hand.

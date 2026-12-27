@@ -12,13 +12,13 @@ import VaporUI
 enum SparkleReceipt {
     private static let receiptKey = "vapor.telemetry.sparkle.pending"
 
-    static func installing(version: String, build: String, defaults: UserDefaults = .standard) {
+    static func installing(version: String, build: String, defaults: UserDefaults = .standard, now: Date = Date()) {
         clear(defaults: defaults)
         guard version.utf8.count <= 64, build.utf8.count <= 16,
               CompanionVersion.components(version)?.count == 3,
               version.allSatisfy({ $0 == "." || $0.isASCII && $0.isNumber }),
               !build.isEmpty, build.allSatisfy({ $0.isASCII && $0.isNumber }) else { return }
-        defaults.set([version, build], forKey: Self.receiptKey)
+        defaults.set([version, build, String(now.timeIntervalSince1970)], forKey: Self.receiptKey)
     }
 
     static func clear(defaults: UserDefaults = .standard) {
@@ -26,9 +26,13 @@ enum SparkleReceipt {
     }
 
     static func consume(version: String = VaporMacVersion.current, build: String = VaporMacVersion.buildNumber,
-                        defaults: UserDefaults = .standard) -> TelemetryInstallMethod {
+                        defaults: UserDefaults = .standard, now: Date = Date()) -> TelemetryInstallMethod {
         defer { clear(defaults: defaults) }
-        return defaults.stringArray(forKey: Self.receiptKey) == [version, build] ? .sparkle : .unknown
+        guard let receipt = defaults.stringArray(forKey: Self.receiptKey),
+              receipt.count == 3, receipt[0] == version, receipt[1] == build,
+              let started = Double(receipt[2]), started.isFinite,
+              (0...TelemetryClient.maxAge).contains(now.timeIntervalSince1970 - started) else { return .unknown }
+        return .sparkle
     }
 }
 

@@ -293,6 +293,35 @@ final class TelemetryTests: XCTestCase {
         XCTAssertEqual(store.consent?.enabled, true)
     }
 
+    // spec[verify telemetry.consent.overrides+2]
+    func testDoNotTrackSuppressesAllFeaturesAndConfigEvenAfterNotice() async {
+        for flags in [["DO_NOT_TRACK": "1"], ["DO_NOT_TRACK": "yes", "VAPOR_TELEMETRY_DEBUG": "1"],
+                      ["VAPOR_TELEMETRY_DISABLED": "true"], ["CI": ""]] {
+            let suite = "telemetry-dnt-" + UUID().uuidString
+            let (previous, store, _) = makeClient(version: "0.14.1", defaults: suite)
+            _ = await previous.setEnabled(true)
+            await previous.awaitConfigRequest()
+            await previous.flush()
+            let old = await previous.status()
+            let env = TelemetryEnvironment(variables: flags, isOfficialBuild: true, managedDisabled: false)
+            let (client, _, transport) = makeClient(store: store, environment: env, defaults: suite)
+            await client.start()
+            let status = await client.becameActive()
+            XCTAssertNotNil(status.block)
+            for feature in TelemetryFeature.allCases {
+                await client.recordFeature(feature, since: old)
+                await client.recordFeature(feature, since: status)
+                await client.record(.featureUsed(feature))
+            }
+            await client.awaitConfigRequest()
+            await client.flush()
+            let remaining = await client.spooled
+            XCTAssertTrue(remaining.isEmpty)
+            XCTAssertEqual(transport.configFetchCount, 0)
+            XCTAssertEqual(transport.sendCount, 0)
+        }
+    }
+
     func testOverriddenRunsNeverCreateTheRecord() async {
         let store = MemoryConsentStore()
         let (client, _, _) = makeClient(store: store, environment: TelemetryEnvironment(
