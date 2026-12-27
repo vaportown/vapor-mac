@@ -10,7 +10,7 @@ import VaporUI
 /// installation callback to the exact version and build on the next launch.
 /// The marker is local, consumed once, and contains no device or account data.
 enum SparkleReceipt {
-    private static let key = "vapor.telemetry.sparkle.pending"
+    private static let receiptKey = "vapor.telemetry.sparkle.pending"
 
     static func installing(version: String, build: String, defaults: UserDefaults = .standard) {
         clear(defaults: defaults)
@@ -18,17 +18,17 @@ enum SparkleReceipt {
               CompanionVersion.components(version)?.count == 3,
               version.allSatisfy({ $0 == "." || $0.isASCII && $0.isNumber }),
               !build.isEmpty, build.allSatisfy({ $0.isASCII && $0.isNumber }) else { return }
-        defaults.set([version, build], forKey: key)
+        defaults.set([version, build], forKey: Self.receiptKey)
     }
 
     static func clear(defaults: UserDefaults = .standard) {
-        defaults.removeObject(forKey: key)
+        defaults.removeObject(forKey: Self.receiptKey)
     }
 
     static func consume(version: String = VaporMacVersion.current, build: String = VaporMacVersion.buildNumber,
                         defaults: UserDefaults = .standard) -> TelemetryInstallMethod {
         defer { clear(defaults: defaults) }
-        return defaults.stringArray(forKey: key) == [version, build] ? .sparkle : .unknown
+        return defaults.stringArray(forKey: Self.receiptKey) == [version, build] ? .sparkle : .unknown
     }
 }
 

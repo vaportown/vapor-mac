@@ -17,7 +17,28 @@ public struct VaporTownTelemetryTransport: TelemetryTransport {
     public static let base = URL(string: "https://vapor.town/t/")!
     private let session: URLSession
 
-    public init(session: URLSession = .shared) { self.session = session }
+    // spec[impl telemetry.proxy.only-destination]
+    final class DenyRedirects: NSObject, URLSessionTaskDelegate {
+        func urlSession(_ session: URLSession, task: URLSessionTask,
+                        willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                        completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+            completionHandler(nil)
+        }
+    }
+
+    static func configuration() -> URLSessionConfiguration {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.urlCredentialStorage = nil
+        config.urlCache = nil
+        config.timeoutIntervalForResource = 20
+        return config
+    }
+
+    private static let isolated = URLSession(configuration: configuration(), delegate: DenyRedirects(), delegateQueue: nil)
+
+    public init() { session = Self.isolated }
 
     public func send(_ body: Data) async -> Bool {
         var request = URLRequest(url: Self.base.appendingPathComponent("batch"), timeoutInterval: 15)
@@ -27,15 +48,24 @@ public struct VaporTownTelemetryTransport: TelemetryTransport {
         request.httpShouldHandleCookies = false
         request.httpBody = body
         guard let (_, response) = try? await session.data(for: request) else { return false }
-        return ((response as? HTTPURLResponse)?.statusCode ?? 0) / 100 == 2
+        return response.url == request.url && ((response as? HTTPURLResponse)?.statusCode ?? 0) / 100 == 2
     }
 
     public func fetchConfig() async -> TelemetryRemoteConfig? {
         var request = URLRequest(url: Self.base.appendingPathComponent("config"), timeoutInterval: 15)
         request.httpShouldHandleCookies = false
         guard let (data, response) = try? await session.data(for: request),
-              (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return try? JSONDecoder().decode(TelemetryRemoteConfig.self, from: data)
+              response.url == request.url, (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return Self.decodeConfig(data)
+    }
+
+    /// A malformed reply cannot lift a cached stop. The local cache has its
+    /// own backward-compatible decoder.
+    static func decodeConfig(_ data: Data) -> TelemetryRemoteConfig? {
+        struct WireConfig: Decodable { let enabled: Bool; let sampleRate: Double }
+        guard data.count <= 16_384, let value = try? JSONDecoder().decode(WireConfig.self, from: data),
+              (0...1).contains(value.sampleRate) else { return nil }
+        return TelemetryRemoteConfig(enabled: value.enabled, sampleRate: value.sampleRate)
     }
 }
 
@@ -69,6 +99,7 @@ struct TelemetryLocalState: Codable, Equatable {
     var firstRunSent = false
     var lastActiveDay: String?
     var lastVersion: String?
+    var lastVersionInstall: String?
     /// The opaque vapor.town user id while signed in. Never an e-mail address.
     var userId: String?
     /// `install_id|user_id` of the last `$identify`, so it is sent once per pairing.
@@ -89,7 +120,13 @@ public actor TelemetryClient {
     private let consentStore: any TelemetryConsentStore
     private let defaults: UserDefaults
     private let stateKey: String
-    private let environment: TelemetryEnvironment
+    private let launchEnvironment: TelemetryEnvironment
+    private let managedDisable: @Sendable () -> Bool
+    private var environment: TelemetryEnvironment {
+        var current = launchEnvironment
+        current.managedDisabled = current.managedDisabled || managedDisable()
+        return current
+    }
     private let transport: any TelemetryTransport
     private let spoolURL: URL?
     private let updateMethod: TelemetryInstallMethod
@@ -123,6 +160,7 @@ public actor TelemetryClient {
     public init(common: TelemetryCommon, consentStore: any TelemetryConsentStore, defaultsSuite: String? = nil,
                 environment: TelemetryEnvironment, transport: any TelemetryTransport, spoolURL: URL?,
                 updateMethod: TelemetryInstallMethod, flushDelay: Duration = .seconds(10), batchSize: Int = 100,
+                managedDisable: @escaping @Sendable () -> Bool = { false },
                 now: @escaping @Sendable () -> Date = { Date() },
                 log: @escaping @Sendable (String) -> Void = { FileHandle.standardError.write(Data(($0 + "\n").utf8)) }) {
         self.common = common
@@ -130,7 +168,8 @@ public actor TelemetryClient {
         let defaults = defaultsSuite.flatMap(UserDefaults.init(suiteName:)) ?? .standard
         self.defaults = defaults
         self.stateKey = "vapor.telemetry.state.\(common.app.rawValue)"
-        self.environment = environment
+        self.launchEnvironment = environment
+        self.managedDisable = managedDisable
         self.transport = transport
         self.spoolURL = spoolURL
         self.updateMethod = updateMethod
@@ -153,22 +192,43 @@ public actor TelemetryClient {
     @discardableResult
     public func start() -> TelemetryStatus {
         reloadConsent()
-        let current = common.appVersion
-        if let previous = local.lastVersion,
-           CompanionVersion.isBelow(TelemetryVersion.sanitized(previous), minimum: TelemetryVersion.sanitized(current)) {
-            record(.updateApplied(from: previous, to: current, method: updateMethod))
-        }
-        local.lastVersion = current
-        saveLocal()
+        observeVersion(atLaunch: true)
         recordDailyActive()
         refreshRemoteConfigIfStale()
         scheduleFlush(after: .zero)
         return status()
     }
 
+    /// Only two permitted launches in one installation can establish an update.
+    /// An older copy cannot move the baseline back and recount the same upgrade.
+    // spec[impl telemetry.identity.re-enable-rotates]
+    private func observeVersion(atLaunch: Bool = false) {
+        let current = TelemetryVersion.sanitized(common.appVersion)
+        guard block() == nil, let install = consent?.installId, current != "unknown" else {
+            clearVersion()
+            return
+        }
+        if local.lastVersionInstall == install, let previous = local.lastVersion {
+            guard atLaunch, CompanionVersion.isBelow(previous, minimum: current) else { return }
+            record(.updateApplied(from: previous, to: current, method: updateMethod))
+        }
+        local.lastVersion = current
+        local.lastVersionInstall = install
+        saveLocal()
+    }
+
+    private func clearVersion() {
+        guard local.lastVersion != nil || local.lastVersionInstall != nil else { return }
+        local.lastVersion = nil
+        local.lastVersionInstall = nil
+        saveLocal()
+    }
+
     /// The app came to the front: the consent record may have changed in the CLI meanwhile.
     public func becameActive() -> TelemetryStatus {
         reloadConsent()
+        observeVersion()
+        refreshRemoteConfigIfStale()
         recordDailyActive()
         return status()
     }
@@ -194,6 +254,7 @@ public actor TelemetryClient {
             local.appNoticeShown = true
             saveLocal()
         }
+        observeVersion()
         if !local.firstRunSent, block() == nil {
             local.firstRunSent = true
             saveLocal()
@@ -210,6 +271,7 @@ public actor TelemetryClient {
         identityRevision = UUID()
         if !enabled {
             local.needsFreshIdentity = true
+            clearVersion()
             saveLocal()
         }
         let time = now()
@@ -239,6 +301,7 @@ public actor TelemetryClient {
         local.appNoticeShown = true
         local.identified = nil
         saveLocal()
+        observeVersion()
         // Turned on before the notice ever counted: this is the install's first event.
         if enabled, !local.firstRunSent, block() == nil {
             local.firstRunSent = true
@@ -282,6 +345,7 @@ public actor TelemetryClient {
         record(.accountSignedOut)
         local.userId = nil
         local.identified = nil
+        clearVersion()
         if local.needsFreshIdentity == true {
             // A failed opt-out must survive sign-out. Only an explicit choice
             // can authorize sending again.
@@ -312,6 +376,7 @@ public actor TelemetryClient {
         if !sameChoice || generation != expected || consent == nil { spool.removeAll() }
         generation = consent?.installId
         saveSpool()
+        observeVersion()
     }
 
     public var signedInUserId: String? { local.userId }
@@ -486,10 +551,24 @@ public actor TelemetryClient {
               environment.override == nil, consent?.enabled == true,
               // Nothing reaches vapor.town, not even this request, before the notice was seen.
               local.appNoticeShown, consent?.hasSeenNotice == true else { return }
-        configTask = Task { [weak self, transport] in
-            let config = await transport.fetchConfig()
-            await self?.applyRemote(config)
+        let expected = consent?.installId
+        configTask = Task { [weak self] in
+            await self?.fetchConfig(install: expected)
         }
+    }
+
+    // spec[impl telemetry.consent.remote-off]
+    private func fetchConfig(install: String?) async {
+        defer { configTask = nil }
+        func permitted() -> Bool {
+            reloadConsent()
+            return install != nil && consent?.installId == install &&
+                TelemetryGate.block(consent: consent, environment: environment,
+                                    appNoticeShown: local.appNoticeShown, remote: nil) == nil
+        }
+        guard permitted() else { return }
+        let config = await transport.fetchConfig()
+        if permitted() { applyRemote(config) }
     }
 
     private func applyRemote(_ config: TelemetryRemoteConfig?) {
@@ -497,6 +576,7 @@ public actor TelemetryClient {
         guard let config else { return }
         local.remote = config
         local.remoteFetchedAt = now().timeIntervalSince1970
+        observeVersion()
         saveLocal()
     }
 

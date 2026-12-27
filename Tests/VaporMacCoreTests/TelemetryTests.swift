@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: FSL-1.1-MIT
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import XCTest
 @testable import VaporMacCore
 
@@ -31,8 +34,12 @@ private final class RecordingTransport: TelemetryTransport, @unchecked Sendable 
     private var configFetches = 0
     var succeeds = true
     var onSend: (@Sendable () -> Void)?
+    var onConfig: (@Sendable () -> TelemetryRemoteConfig?)?
     func send(_ body: Data) async -> Bool { lock.withLock { bodies.append(body) }; onSend?(); return succeeds }
-    func fetchConfig() async -> TelemetryRemoteConfig? { lock.withLock { configFetches += 1 }; return nil }
+    func fetchConfig() async -> TelemetryRemoteConfig? {
+        lock.withLock { configFetches += 1 }
+        return onConfig?()
+    }
     var configFetchCount: Int { lock.withLock { configFetches } }
     var events: [[String: Any]] {
         lock.withLock { bodies }.flatMap { body -> [[String: Any]] in
@@ -49,6 +56,7 @@ final class TelemetryTests: XCTestCase {
 
     private func makeClient(store: MemoryConsentStore = MemoryConsentStore(), transport: RecordingTransport = RecordingTransport(),
                             environment: TelemetryEnvironment? = nil, version: String = "0.14.3",
+                            managedDisable: @escaping @Sendable () -> Bool = { false },
                             defaults: String? = nil, batchSize: Int = 100, spool: URL? = nil) -> (TelemetryClient, MemoryConsentStore, RecordingTransport) {
         let suite = defaults ?? "telemetry-tests-\(UUID().uuidString)"
         let common = TelemetryCommon(app: .vaporMac, appVersion: version, build: "46", channel: .stable, os: "macos",
@@ -57,7 +65,7 @@ final class TelemetryTests: XCTestCase {
         let client = TelemetryClient(common: common, consentStore: store, defaultsSuite: suite,
                                      environment: environment ?? official, transport: transport, spoolURL: spool,
                                      updateMethod: .sparkle, flushDelay: .seconds(3600), batchSize: batchSize,
-                                     now: { fixed }, log: { _ in })
+                                     managedDisable: managedDisable, now: { fixed }, log: { _ in })
         return (client, store, transport)
     }
 
@@ -159,6 +167,86 @@ final class TelemetryTests: XCTestCase {
         XCTAssertEqual(transport.configFetchCount, 1)
     }
 
+    // spec[verify telemetry.proxy.only-destination]
+    func testTelemetryTransportIsIsolatedAndRejectsRedirects() throws {
+        let configuration = VaporTownTelemetryTransport.configuration()
+        XCTAssertNil(configuration.urlCredentialStorage)
+        XCTAssertNil(configuration.urlCache)
+        XCTAssertNil(configuration.httpCookieStorage)
+        XCTAssertFalse(configuration.httpShouldSetCookies)
+        let session = URLSession(configuration: configuration)
+        defer { session.invalidateAndCancel() }
+        let endpoint = VaporTownTelemetryTransport.base.appendingPathComponent("batch")
+        let task = session.dataTask(with: endpoint)
+        let other = try XCTUnwrap(URL(string: "https://example.invalid/"))
+        let callback = LockedLines()
+        for code in [301, 302, 303, 307, 308] {
+            let response = try XCTUnwrap(HTTPURLResponse(url: endpoint, statusCode: code, httpVersion: nil, headerFields: nil))
+            VaporTownTelemetryTransport.DenyRedirects().urlSession(session, task: task,
+                willPerformHTTPRedirection: response, newRequest: URLRequest(url: other)) { redirected in
+                    callback.append(redirected == nil ? "denied" : "followed")
+                }
+        }
+        XCTAssertEqual(callback.lines, Array(repeating: "denied", count: 5))
+    }
+
+    // spec[verify telemetry.consent.remote-off]
+    func testMalformedConfigCannotLiftAStop() {
+        func decode(_ text: String) -> TelemetryRemoteConfig? {
+            VaporTownTelemetryTransport.decodeConfig(Data(text.utf8))
+        }
+        for invalid in ["{}", "[]", #"{"enabled":false}"#, #"{"sampleRate":1}"#,
+                        #"{"enabled":1,"sampleRate":1}"#, #"{"enabled":true,"sampleRate":-1}"#,
+                        #"{"enabled":true,"sampleRate":1.1}"#, #"{"enabled":true,"sampleRate":null}"#,
+                        String(repeating: " ", count: 16_384) + #"{"enabled":true,"sampleRate":1}"#] {
+            XCTAssertNil(decode(invalid))
+        }
+        XCTAssertEqual(decode(#"{"enabled":true,"sampleRate":1.0,"minVersion":{}}"#), .init(enabled: true, sampleRate: 1))
+        XCTAssertEqual(decode(#"{"enabled":false,"sampleRate":0}"#), .init(enabled: false, sampleRate: 0))
+    }
+
+    func testManagedPolicyStopsTheNextBatchAndConfigReply() async {
+        let policy = LockedLines()
+        let (client, _, transport) = makeClient(managedDisable: { !policy.lines.isEmpty }, batchSize: 1)
+        transport.onConfig = {
+            policy.append("disabled")
+            return .init(enabled: false, sampleRate: 0)
+        }
+        _ = await client.setEnabled(true)
+        await client.awaitConfigRequest()
+        await client.flush()
+        let status = await client.status()
+        XCTAssertEqual(status.block, .managedPolicy)
+        XCTAssertEqual(transport.sendCount, 0)
+        let next = LockedLines()
+        let (active, _, batches) = makeClient(managedDisable: { !next.lines.isEmpty }, batchSize: 1)
+        batches.onSend = { next.append("disabled") }
+        _ = await active.setEnabled(true)
+        await active.record(.featureUsed(.dispatch))
+        await active.record(.featureUsed(.openInRex))
+        await active.flush()
+        XCTAssertEqual(batches.sendCount, 1)
+        let remaining = await active.spooled
+        XCTAssertTrue(remaining.isEmpty)
+    }
+
+    func testConfigReplyCannotCrossAnExternalReset() async {
+        let (client, store, transport) = makeClient()
+        let time = now
+        transport.onConfig = {
+            _ = try? store.update { current in
+                guard case .loaded(var record) = current else { return nil }
+                record.rotate(now: time)
+                return record
+            }
+            return .init(enabled: false, sampleRate: 1)
+        }
+        _ = await client.setEnabled(true)
+        await client.awaitConfigRequest()
+        let status = await client.status()
+        XCTAssertNil(status.block)
+    }
+
     func testTurningOnInSettingsCountsTheInstallOnce() async {
         let (client, _, transport) = makeClient()
         await client.start()
@@ -254,12 +342,47 @@ final class TelemetryTests: XCTestCase {
     func testRelaunchRollbackAndUnknownVersionDoNotCountAsUpdates() async {
         let defaults = "telemetry-tests-" + UUID().uuidString
         let store = MemoryConsentStore()
-        for version in ["0.14.10", "0.14.10", "0.14.9", "unknown", "0.14.11"] {
+        for version in ["0.14.10", "0.14.10", "0.14.9", "0.14.10", "unknown", "0.14.11"] {
             let (client, _, transport) = makeClient(store: store, version: version, defaults: defaults)
             await client.start()
             await client.noticeShown()
             await client.flush()
             XCTAssertFalse(transport.events.contains { $0["event"] as? String == "update_applied" })
+        }
+    }
+
+    // spec[verify telemetry.identity.re-enable-rotates]
+    func testVersionHistoryCannotSpanAnOptOutOverrideOrReset() async throws {
+        for action in ["disable", "reset", "override", "notice"] {
+            let suite = "telemetry-version-tests-" + UUID().uuidString
+            let (first, store, _) = makeClient(version: "0.13.0", defaults: suite)
+            await first.start()
+            if action != "notice" { await first.noticeShown() }
+            await first.awaitConfigRequest()
+            await first.flush()
+            if action == "disable" { _ = await first.setEnabled(false) }
+            if action == "reset" || action == "disable" {
+                _ = try store.update { current in
+                    guard case .loaded(var record) = current else { return nil }
+                    if action == "reset" { record.rotate(now: now) } else { record.enable(now: now) }
+                    return record
+                }
+            }
+            if action == "override" {
+                let disabled = TelemetryEnvironment(variables: ["DO_NOT_TRACK": "1"], isOfficialBuild: true, managedDisabled: false)
+                let (hidden, _, _) = makeClient(store: store, environment: disabled, version: "0.14.0", defaults: suite)
+                await hidden.start()
+                await hidden.flush()
+            }
+            let (next, _, transport) = makeClient(store: store, version: "0.15.0", defaults: suite)
+            await next.start()
+            await next.noticeShown()
+            await next.flush()
+            XCTAssertFalse(transport.events.contains { $0["event"] as? String == "update_applied" }, action)
+            let (later, _, accepted) = makeClient(store: store, version: "0.16.0", defaults: suite)
+            await later.start()
+            await later.flush()
+            XCTAssertEqual(accepted.events.filter { $0["event"] as? String == "update_applied" }.count, 1, action)
         }
     }
 

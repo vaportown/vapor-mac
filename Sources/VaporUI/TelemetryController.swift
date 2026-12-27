@@ -36,7 +36,7 @@ public final class TelemetryController {
         let environment = environment ?? TelemetryEnvironment(
             variables: ProcessInfo.processInfo.environment,
             isOfficialBuild: OfficialBuild.isOfficial,
-            managedDisabled: Self.managedDisabled())
+            managedDisabled: false)
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(cachesFolder, isDirectory: true)
         let client = TelemetryClient(
@@ -44,7 +44,7 @@ public final class TelemetryController {
             consentStore: consentStore, environment: environment,
             transport: VaporTownTelemetryTransport(),
             spoolURL: caches.appendingPathComponent("telemetry-spool.json"),
-            updateMethod: updateMethod)
+            updateMethod: updateMethod, managedDisable: { Self.managedDisabled() })
         self.client = client
         Task {
             let status = await client.start()
@@ -59,7 +59,7 @@ public final class TelemetryController {
         #if canImport(MetricKit) && (os(macOS) || os(iOS))
         // Crash collection runs only where events could be sent or printed; a debug or fork
         // build leaves no exception marker behind.
-        guard environment.override == nil || environment.isDebugPrinting else { return }
+        guard !Self.managedDisabled(), environment.override == nil || environment.isDebugPrinting else { return }
         let collector = CrashCollector(appModules: ["Vapor"], markerURL: markerURL) { exception in
             Task { await client.record(.exception(exception)) }
         }
@@ -141,7 +141,7 @@ public final class TelemetryController {
     }
 
     /// macOS managed preference `town.vapor` `DisableTelemetry`.
-    static func managedDisabled() -> Bool {
+    nonisolated static func managedDisabled() -> Bool {
         #if os(macOS)
         let value = CFPreferencesCopyAppValue("DisableTelemetry" as CFString, "town.vapor" as CFString)
         return (value as? Bool) == true
