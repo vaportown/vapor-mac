@@ -142,6 +142,7 @@ extension PairedInputTests {
         for item in resumed.items.reversed() { await resumed.check(item) }
         XCTAssertEqual(lookedUp, ids + ids.reversed())
         XCTAssertEqual(resumed.items.map(\.phase), [.submitted, .submitted])
+        XCTAssertNil(resumed.submittedReplyID, "A recovered receipt belongs to a previous visit.")
         XCTAssertEqual(resumed.draft, "Preserve this next draft.")
         XCTAssertEqual(f.checks, [false, false, false, false])
         XCTAssertTrue(f.saved.isEmpty)
@@ -231,15 +232,18 @@ extension PairedInputTests {
         f.onSend = { [weak editor] in
             XCTAssertNotNil(editor?.sending)
             XCTAssertEqual(editor?.sending, editor?.items.last?.id)
+            XCTAssertNil(editor?.submittedReplyID)
         }
         f.outcome = "outcome_unknown"
         await editor.submit(try XCTUnwrap(editor.intent(for: .queue)))
         f.onRead = nil
         XCTAssertNil(editor.sending)
         XCTAssertEqual(editor.items.last?.phase, .unknown)
+        XCTAssertNil(editor.submittedReplyID)
         f.outcome = "submitted"
         await editor.refresh()
         XCTAssertEqual(editor.items.last?.phase, .submitted)
+        XCTAssertEqual(editor.submittedReplyID, editor.items.last?.id)
         XCTAssertEqual(f.sent.count, 1)
     }
 
@@ -332,6 +336,7 @@ extension PairedInputTests {
         XCTAssertTrue(editor.changed)
         XCTAssertEqual(editor.items.first, queue)
         XCTAssertEqual(editor.items.last?.phase, .submitted)
+        XCTAssertEqual(editor.submittedReplyID, steering.id)
         XCTAssertEqual(editor.items.last?.status, "Steering submitted to the turn you chose.")
         XCTAssertEqual(f.saved.map(\.id), [queue.id])
         XCTAssertEqual(f.checks, [false, false, false])
@@ -344,6 +349,7 @@ extension PairedInputTests {
         f.outcome = "cancelled"
         await editor.check(queue, cancel: true)
         XCTAssertEqual(editor.items.map(\.phase), [.cancelled, .submitted])
+        XCTAssertEqual(editor.submittedReplyID, steering.id)
         XCTAssertEqual(f.checks.last, true)
         XCTAssertTrue(f.saved.isEmpty)
     }
@@ -421,6 +427,9 @@ extension PairedInputTests {
             }
             XCTAssertEqual(f.sent.count, 1)
             XCTAssertEqual(observed, [expected])
+            XCTAssertEqual(editor.submittedReplyID, outcome == "submitted" && !mismatch ? editor.items.last?.id : nil)
+            editor.stop()
+            XCTAssertNil(editor.submittedReplyID)
         }
     }
 

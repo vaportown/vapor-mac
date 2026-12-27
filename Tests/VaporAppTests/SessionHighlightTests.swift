@@ -3,6 +3,7 @@
 
 import AppKit
 import SwiftUI
+import VaporUI
 import XCTest
 @testable import VaporApp
 
@@ -14,6 +15,8 @@ final class SessionHighlightTests: XCTestCase {
         var state = "Working"
         var label = "Build"
         var tint = Color.orange
+        var foreground = true
+        var current = true
     }
 
     private struct Row: View {
@@ -21,12 +24,34 @@ final class SessionHighlightTests: XCTestCase {
         var body: some View {
             Text(verbatim: item.label)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .flashOnChange(of: item.state, key: item.key, tint: item.tint)
+                .flashOnChange(of: item.state, key: item.key, current: item.current, tint: item.tint)
+                .environment(\.controlActiveState, item.foreground ? .key : .inactive)
         }
     }
 
     private final class Fixture: NSWindow {
         override var occlusionState: NSWindow.OcclusionState { [.visible] }
+    }
+
+    // spec[verify ui.motion.reduced] spec[verify session.grid.activity]
+    func testTheKeyMenuMayStayAboveAnotherApplication() {
+        _ = NSApplication.shared
+        final class Panel: NSPanel {
+            var reportsKey = true
+            var reportsVisible = true
+            override var isKeyWindow: Bool { reportsKey }
+            override var occlusionState: NSWindow.OcclusionState { reportsVisible ? [.visible] : [] }
+        }
+        let panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                          backing: .buffered, defer: true)
+        panel.isReleasedWhenClosed = false
+        defer { panel.close() }
+        XCTAssertTrue(VaporMotion.acceptsActivity(in: panel, appActive: false))
+        panel.reportsKey = false
+        XCTAssertFalse(VaporMotion.acceptsActivity(in: panel, appActive: true))
+        panel.reportsKey = true
+        panel.reportsVisible = false
+        XCTAssertFalse(VaporMotion.acceptsActivity(in: panel, appActive: false))
     }
 
     private func settle(_ host: NSView) async {
@@ -62,7 +87,7 @@ final class SessionHighlightTests: XCTestCase {
         XCTAssertTrue(highlights(root).isEmpty)
         item.state = "Waiting"
         await settle(host)
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast {
             XCTAssertTrue(highlights(root).isEmpty)
             return
         }
@@ -93,6 +118,19 @@ final class SessionHighlightTests: XCTestCase {
         await settle(host)
         XCTAssertTrue(highlights(root).isEmpty)
         XCTAssertNil(first.animation(forKey: "sessionChange"))
+        item.foreground = false
+        item.state = "Waiting"
+        await settle(host)
+        XCTAssertTrue(highlights(root).isEmpty)
+        item.foreground = true
+        await settle(host)
+        XCTAssertTrue(highlights(root).isEmpty)
+        item.current = false
+        item.state = "Done"
+        await settle(host)
+        item.current = true
+        await settle(host)
+        XCTAssertTrue(highlights(root).isEmpty)
         XCTAssertFalse(window.isVisible)
     }
 }

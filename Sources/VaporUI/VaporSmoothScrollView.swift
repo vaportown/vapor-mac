@@ -235,6 +235,7 @@ private struct VaporScrollDocument<Content: View>: View {
 
     private var measuredContent: some View {
         content
+            .coordinateSpace(name: VaporScrollController.documentSpace)
             #if os(macOS)
             // Report the natural height even while the host has the previous
             // document's frame. An inserted row can then grow past that frame.
@@ -252,6 +253,7 @@ private struct VaporScrollDocument<Content: View>: View {
             .tint(VaporTheme.accent)
             .redacted(reason: environment.redactionReasons)
             .environment(\.scenePhase, environment.scenePhase)
+            .environment(\.vaporSessionMotionVisible, environment.vaporSessionMotionVisible)
             .environment(environment[VaporOverlayCoordinator.self])
             .environment(environment[WorkflowNavigation.self])
             .environment(\.vaporProjectLabels, environment.vaporProjectLabels)
@@ -686,6 +688,11 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
         return true
     }
 
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        // Even a bounce on a short page is a reading gesture.
+        motion?.stopSweep()
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         motion?.moved(in: self, to: bounds, height: contentSize.height)
         guard window != nil, updateIndicatorGeometry() else { return }
@@ -729,6 +736,24 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
 /// Programmatic scroll controller shared by macOS (`NSScrollView`) and iOS (`UIScrollView`).
 @MainActor
 public final class VaporScrollController {
+    static let documentSpace = "vaporScrollDocument"
+    weak var sweep: ActivitySweep.Playback?
+
+    fileprivate func stopSweep() {
+        sweep?.pass = nil
+        sweep = nil
+    }
+
+    func allowsSweep(in frame: CGRect) -> Bool {
+        guard let scrollView, let window = scrollView.window, visibleBounds?.intersects(frame) == true else { return false }
+        #if os(macOS)
+        return window.occlusionState.contains(.visible) && !scrollView.inLiveResize
+        #elseif os(iOS)
+        return window.windowScene?.activationState == .foregroundActive
+            && !scrollView.isTracking && !scrollView.isDragging && !scrollView.isDecelerating
+        #endif
+    }
+
     /// A restricted reader replaces its one authorized window as the person
     /// scrolls. Revealing a selected row must not request another window.
     var onScroll: ((CGRect, CGFloat, Bool) -> Void)?
@@ -740,7 +765,9 @@ public final class VaporScrollController {
         let y = min(max(0, bounds.minY), max(0, height - bounds.height))
         let previous = lastY
         lastY = y
-        guard !revealing, y != previous else { return }
+        guard y != previous else { return }
+        stopSweep()
+        guard !revealing else { return }
         #if os(macOS)
         movement &+= 1
         onMovement?()
