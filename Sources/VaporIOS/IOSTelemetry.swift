@@ -13,15 +13,10 @@ enum IOSTelemetry {
     // A reply can arrive after sign-out or after the person changes sharing.
     // The generation stays in memory. Only a fixed outcome reaches the client.
     @MainActor static func reporter() -> @MainActor (TelemetryFeature) -> Void {
-        let controller = TelemetryController.shared
-        guard let status = controller.status, status.enabled, !status.needsNotice, status.block == nil else {
-            return { _ in }
-        }
+        let report = TelemetryController.shared.featureReporter()
         let started = generation
         return { feature in
-            guard generation == started, let current = controller.status,
-                  current.enabled, !current.needsNotice, current.block == nil else { return }
-            controller.record(.featureUsed(feature))
+            if generation == started { report(feature) }
         }
     }
 
@@ -34,8 +29,7 @@ enum IOSTelemetry {
 
     @MainActor static func configure() {
         // TestFlight builds carry a sandbox receipt; App Store builds do not.
-        let testFlight = Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
-        let method: TelemetryInstallMethod = testFlight ? .testflight : .appstore
+        let method = TelemetryInstallMethod.phone(receipt: Bundle.main.appStoreReceiptURL?.lastPathComponent)
         TelemetryController.shared.configure(
             app: .vaporIOS, installMethod: method, updateMethod: method,
             consentStore: TelemetryConsentDefaults(), cachesFolder: "town.vapor.ios")

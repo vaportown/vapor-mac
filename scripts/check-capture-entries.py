@@ -405,7 +405,7 @@ DEFAULTS_KEYS = {
     "Sources/VaporIOS/IOSReviewedSessions.swift": {"Self.modeKey"},
     "Sources/VaporIOS/IOSSettingsView.swift": {"VaporHaptics.preferenceKey"},
     "Sources/VaporUI/VaporHaptics.swift": {"preferenceKey"},
-    "Sources/VaporApp/UpdaterDelegate.swift": {"Self.betaChannelKey"},
+    "Sources/VaporApp/UpdaterDelegate.swift": {"Self.betaChannelKey", "Self.receiptKey"},
     "Sources/VaporMacCore/Telemetry/TelemetryClient.swift": {"stateKey"},
     "Sources/VaporMacCore/Telemetry/TelemetryConsent.swift": {"Self.key"},
     "Sources/VaporUI/TelemetryController.swift": {'"DisableTelemetry"'},

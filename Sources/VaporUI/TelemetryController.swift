@@ -36,7 +36,7 @@ public final class TelemetryController {
         let environment = environment ?? TelemetryEnvironment(
             variables: ProcessInfo.processInfo.environment,
             isOfficialBuild: OfficialBuild.isOfficial,
-            managedDisabled: Self.managedDisabled())
+            managedDisabled: false)
         let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent(cachesFolder, isDirectory: true)
         let client = TelemetryClient(
@@ -44,7 +44,7 @@ public final class TelemetryController {
             consentStore: consentStore, environment: environment,
             transport: VaporTownTelemetryTransport(),
             spoolURL: caches.appendingPathComponent("telemetry-spool.json"),
-            updateMethod: updateMethod)
+            updateMethod: updateMethod, managedDisable: { Self.managedDisabled() })
         self.client = client
         Task {
             let status = await client.start()
@@ -59,7 +59,7 @@ public final class TelemetryController {
         #if canImport(MetricKit) && (os(macOS) || os(iOS))
         // Crash collection runs only where events could be sent or printed; a debug or fork
         // build leaves no exception marker behind.
-        guard environment.override == nil || environment.isDebugPrinting else { return }
+        guard !Self.managedDisabled(), environment.override == nil || environment.isDebugPrinting else { return }
         let collector = CrashCollector(appModules: ["Vapor"], markerURL: markerURL) { exception in
             Task { await client.record(.exception(exception)) }
         }
@@ -82,6 +82,19 @@ public final class TelemetryController {
         update { await $0.becameActive() }
     }
 
+    /// Capture consent before starting work. The actor checks it again when
+    /// the result arrives, including resets from another app.
+    public func featureReporter() -> @MainActor (TelemetryFeature) -> Void {
+        guard let began = status, began.enabled, !began.needsNotice, began.block == nil else {
+            return { _ in }
+        }
+        let revision = identityRevision
+        return { [weak self] feature in
+            guard let self, revision == self.identityRevision else { return }
+            self.update { await $0.recordFeature(feature, since: began) }
+        }
+    }
+
     public func record(_ event: TelemetryEvent) {
         guard let client else { return }
         Task { await client.record(event) }
@@ -90,8 +103,10 @@ public final class TelemetryController {
     /// `userId` is the opaque vapor.town account id, never the e-mail address.
     public func signedIn(userId: String, freshSignIn: Bool) {
         identityRevision = UUID()
-        guard let client else { return }
-        Task { await client.signedIn(userId: userId, freshSignIn: freshSignIn) }
+        update { client in
+            await client.signedIn(userId: userId, freshSignIn: freshSignIn)
+            return await client.status()
+        }
     }
 
     /// A sign-in from before this version: learn its account id once from vapor.town.
@@ -101,6 +116,7 @@ public final class TelemetryController {
         Task {
             guard revision == identityRevision else { return }
             await telemetry.learnUserId { try await client.fetchCurrentDeviceUserId(token: token) }
+            if revision == identityRevision { self.status = await telemetry.status() }
         }
     }
 
@@ -125,7 +141,7 @@ public final class TelemetryController {
     }
 
     /// macOS managed preference `town.vapor` `DisableTelemetry`.
-    static func managedDisabled() -> Bool {
+    nonisolated static func managedDisabled() -> Bool {
         #if os(macOS)
         let value = CFPreferencesCopyAppValue("DisableTelemetry" as CFString, "town.vapor" as CFString)
         return (value as? Bool) == true

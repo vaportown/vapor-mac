@@ -185,10 +185,13 @@ final class OpenInRexTests: XCTestCase {
 
     func testRexComesForwardOnceTheDaemonHasShownTheSession() async {
         let store = makeStore()
+        var reported: [TelemetryFeature] = []
+        store.featureReporter = { { reported.append($0) } }
         FocusProtocol.fixture.set("a", .init(body: found("a", shown: true)))
 
         await store.focusTask(task("a"))
         await settle()
+        XCTAssertEqual(reported, [.openInRex])
 
         // Rex's app switched itself, so there is no script to run: it is brought forward.
         XCTAssertEqual(rex.scripts.count, 1)
@@ -199,11 +202,14 @@ final class OpenInRexTests: XCTestCase {
 
     func testTheScriptShowsTheSessionWhenRexsAppDidNot() async {
         let store = makeStore()
+        var reported: [TelemetryFeature] = []
+        store.featureReporter = { { reported.append($0) } }
         FocusProtocol.fixture.set("a", .init(body: found("a", shown: false)))
         rex.scriptError = -1743
 
         await store.focusTask(task("a"))
         await settle()
+        XCTAssertEqual(reported, [])
 
         XCTAssertEqual(rex.scripts.count, 1)
         XCTAssertTrue(rex.scripts.first??.contains(#"whose id ends with "a""#) == true)
@@ -213,12 +219,15 @@ final class OpenInRexTests: XCTestCase {
 
     func testRexStaysWhereItIsWhenTheSessionIsGone() async {
         let store = makeStore()
+        var reported: [TelemetryFeature] = []
+        store.featureReporter = { { reported.append($0) } }
         FocusProtocol.fixture.set("a", .init(body: """
             {"focused_block":false,"needs_app_activate":true,"rex_session":"","rex_block":"block:1"}
             """))
 
         await store.focusTask(task("a"))
         await settle()
+        XCTAssertEqual(reported, [])
 
         XCTAssertTrue(rex.scripts.isEmpty)
         XCTAssertEqual(store.notice?.message, "That session is no longer open in Rex.")

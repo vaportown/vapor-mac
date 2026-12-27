@@ -25,9 +25,9 @@
   },
   "browser.shortcut": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "Replayed browser-open-and-recovery offscreen at 049c4420 with vlint 0.9.3. Each unique expected result now checks its entire line including action, shortcut and checkpoint filename. The source selectors still bind the four actions and images to their original positions. All 532 edit cases passed.",
-    "fingerprint": "1a19657ee63249b9bf5a6802c2335b0cdcc68b1323171d5eb0fdf17b146600a0"
+    "date": "2026-12-27",
+    "evidence": "Compared the browser shortcut path with b98a34e9 and the replay expectations for empty, stopped, missing, and selected tabs. AppDelegate, the main window key handler, and the View menu call openVaporBrowser. The new counter follows the existing showWindow reply. BrowserOpenTests checks one reported tab opening and zero for the failed RPC.",
+    "fingerprint": "79a7450404221e58dbda532e35bdec1a8e71ef0bfcec9f1b37e775499c7b580c"
   },
   "chat.local": {
     "assessment": "supported",
@@ -43,9 +43,9 @@
   },
   "dispatch.recovery": {
     "assessment": "supported",
-    "date": "2026-12-20",
-    "evidence": "Compared the pending, refusal, timeout, missing and ambiguous launch checkpoints. Model picker, timeout, queue, sequence, file, connection, ordering and receipt tests passed against local fixtures, including restart and another host. The draft stays associated with its original host and request. At 864030d0 model_dispatch.rs requires the local caller and state.rs checks the stored receipt before selecting a pane. A lookup cannot start work. Neither OpenCode choice calls this API. The 0.7.81 proposal checks for peer answers are separate from launch receipt lookup.",
-    "fingerprint": "c09f1e9ca662a71b7d18de9ce4575915e6dc196ad44d8c33c638de14df3a5a06"
+    "date": "2026-12-27",
+    "evidence": "Compared the queued, refused, timeout, and receipt paths against b98a34e9. PoolStore.send preserves the default endpoint, host, and connection checks, NativeModelDispatch receipt arguments, and pending row resolution. Receipt checks never count as new dispatches. QueuedDispatchTests verifies one event for the accepted reply and none for refusal.",
+    "fingerprint": "5dc220f80c70c217831574f22ff198aef58981fa187b2f4abb38b865d49c4d39"
   },
   "fuel.paired": {
     "assessment": "supported",

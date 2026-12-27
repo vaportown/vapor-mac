@@ -8,6 +8,34 @@ import XCTest
 /// asks again after the limit instead of relaunching under the person.
 @MainActor
 final class UpdateRecordingGateTests: XCTestCase {
+    // spec[verify telemetry.event.enumerated]
+    func testSparkleRequiresOneMatchingInstallAndRelaunch() throws {
+        let name = "sparkle-receipt-tests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        func consume() -> String {
+            SparkleReceipt.consume(version: "0.14.2", build: "12", defaults: defaults).rawValue
+        }
+        XCTAssertEqual(consume(), "unknown")
+        for (version, build) in [("0.14.2", "13"), ("0.14.1", "12"), ("unexpected", "12")] {
+            SparkleReceipt.installing(version: version, build: build, defaults: defaults)
+            XCTAssertEqual(consume(), "unknown")
+        }
+        SparkleReceipt.installing(version: "0.14.2", build: "12", defaults: defaults)
+        SparkleReceipt.clear(defaults: defaults)
+        XCTAssertEqual(consume(), "unknown")
+        SparkleReceipt.installing(version: "0.14.2", build: "12", defaults: defaults)
+        XCTAssertEqual(consume(), "sparkle")
+        XCTAssertEqual(consume(), "unknown")
+        let started = Date(timeIntervalSince1970: 1_765_000_000)
+        for (elapsed, expected) in [(-1.0, "unknown"), (0.0, "sparkle"), (604_800.0, "sparkle"), (604_801.0, "unknown")] {
+            SparkleReceipt.installing(version: "0.14.2", build: "12", defaults: defaults, now: started)
+            let method = SparkleReceipt.consume(version: "0.14.2", build: "12", defaults: defaults,
+                                                now: started.addingTimeInterval(elapsed))
+            XCTAssertEqual(method.rawValue, expected)
+        }
+    }
+
     /// A timer the test fires by hand.
     private final class Timers {
         var armed: [(delay: TimeInterval, body: @MainActor () -> Void, cancelled: Bool)] = []

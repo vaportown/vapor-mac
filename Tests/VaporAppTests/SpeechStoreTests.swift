@@ -85,6 +85,8 @@ final class SpeechStoreTests: XCTestCase {
 
     // spec[verify app.notes.transcribe]
     func testFinishingMeetingReleasesTheMicBeforeTheDraftBecomesAvailable() async throws {
+        var reported: [TelemetryFeature] = []
+        store.featureReporter = { { reported.append($0) } }
         store.dispatchPrompt = "Unsent"
         store.recordMeeting(from: first)
         let microphone = try XCTUnwrap(capture)
@@ -99,6 +101,7 @@ final class SpeechStoreTests: XCTestCase {
         store.recordMeeting(from: first)
         XCTAssertEqual(captures.count, 1)
         await settle()
+        XCTAssertEqual(reported, [])
         XCTAssertFalse(store.finishingMeeting)
         XCTAssertNil(store.meetingCapture)
         XCTAssertEqual(store.currentDraft.meeting.draft.body.text, "Discussed release")
@@ -788,6 +791,8 @@ final class SpeechStoreTests: XCTestCase {
     /// A held relaunch is let go only once the dictated words are in the draft: never inside
     /// the change that finished the recording, before its words were inserted.
     func testAHeldRelaunchIsLetGoOnlyAfterTheWordsAreIn() async {
+        var reported: [TelemetryFeature] = []
+        store.featureReporter = { { reported.append($0) } }
         var inserted = false
         var releases: [(inserted: Bool, pending: SpeechInsertionRequest?)] = []
         store.onDictationHoldChange = { [unowned self] holds in
@@ -797,6 +802,7 @@ final class SpeechStoreTests: XCTestCase {
         capture?.say("keep these words")
         store.finishSpeech()
         await settle()
+        XCTAssertEqual(reported, [.dictation])
         XCTAssertEqual(store.speech.phase, .idle)
         XCTAssertTrue(releases.isEmpty, "finished, but the words are not in the draft yet")
         guard let request = store.speechInsertion else { return XCTFail("no insertion") }
@@ -874,9 +880,12 @@ final class SpeechStoreTests: XCTestCase {
     }
 
     func testALostInputFailsTheControlAndTurnsTheMarkOff() async {
+        var reported: [TelemetryFeature] = []
+        store.featureReporter = { { reported.append($0) } }
         startListening()
         capture?.loseInput()
         await settle()
+        XCTAssertEqual(reported, [])
         XCTAssertEqual(store.speech.phase, .failed)
         XCTAssertEqual(store.speech.failure, SpeechControlWords.microphoneStopped)
         XCTAssertFalse(store.isMicrophoneOpen)

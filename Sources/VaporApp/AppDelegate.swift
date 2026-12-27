@@ -295,7 +295,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
             // Usage data and crash reports: nothing is sent until the panel's first-run
             // notice has been shown, and only from the release-signed app.
             TelemetryController.shared.configure(
-                app: .vaporMac, installMethod: .dmg, updateMethod: .sparkle,
+                app: .vaporMac, installMethod: .unknown, updateMethod: SparkleReceipt.consume(),
                 consentStore: TelemetryConsentFile(url: TelemetryConsentFile.defaultURL()),
                 cachesFolder: "town.vapor.mac")
             NotificationManager.shared.registerDelegateIfBundled()
