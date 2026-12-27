@@ -19,9 +19,9 @@
   },
   "browser.bundle": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "Checked the release wrapper, pin and installer for Browser 0.13.9 (build 69). Staged immutable asset 902814022 through the release script, checked the Developer ID and Gatekeeper result, then compared the staged Browser with the separately verified release using verify-embedded-browser.py. The wrapper supplies the admitted app with --preserve-browser-signature. The helper and staging regression tests passed.",
-    "fingerprint": "5d8fed7fcc3ce779250440f3ed003e0f7a3edda3a4c67e1a7c8adb99a9880ff7"
+    "date": "2026-12-27",
+    "evidence": "Confirmed Browser 0.15.4 build 98 at bdc69ceb with immutable GitHub asset 952444334. The release stager checked the tag, digest, published checksums, bundle metadata, Developer ID, notarization, and Gatekeeper. Verified an isolated copy against the admitted helper with verify-embedded-browser.py. All 19 staging and helper tests passed. LocalBrowserDiscovery and the release wrapper agree on the version. The previous signed parent 0.14.116 matched its admitted Browser 0.13.9.",
+    "fingerprint": "28116b57cdb658476c85a1c3b5335652b915569959fb324fe9794e10c99659a4"
   },
   "browser.shortcut": {
     "assessment": "supported",
