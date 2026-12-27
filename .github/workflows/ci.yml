@@ -153,11 +153,13 @@ jobs:
             Package.resolved
             scripts/apple-toolchain.sh
             scripts/check-ios.sh
+            scripts/check-ios-sdk.py
             scripts/check-apple-sqlite.py
             scripts/replay-ios.sh
             scripts/replay-ios-share.py
             scripts/cut-release.py
             .github/workflows/ci.yml
+            .github/workflows/ios-testflight.yml
           )
           if ! git diff --quiet --no-renames "$BASE_SHA"...HEAD -- "${IOS_PATHS[@]}"; then
             echo "run_ios=true" >> "$GITHUB_OUTPUT"
@@ -283,11 +285,12 @@ jobs:
     name: iOS companion build
     needs: detect-mac-changes
     if: needs.detect-mac-changes.outputs.run_ios == 'true'
-    runs-on: macos-26 # cost-lint: native-surface
+    runs-on: xcode-27 # cost-lint: native-surface
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Read active Xcode build identifier
@@ -304,10 +307,9 @@ jobs:
         uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: dist/ios-Debug
-          key: macos-26-ios-arm64-${{ steps.xcode.outputs.build }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          key: xcode-27-ios-arm64-${{ steps.xcode.outputs.build }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
           restore-keys: |
-            macos-26-ios-arm64-${{ steps.xcode.outputs.build }}-
-            macos-26-ios-arm64-
+            xcode-27-ios-arm64-${{ steps.xcode.outputs.build }}-
 
       - name: Discard the cached app so every check reads a fresh product
         run: |
@@ -333,18 +335,25 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Build for devices when the TestFlight workflow or SDK check changes
+        if: github.event_name == 'pull_request'
+        run: |
+          if ! git diff --quiet --no-renames HEAD^1 HEAD -- .github/workflows/ios-testflight.yml scripts/check-ios-sdk.py; then
+            bash scripts/check-ios.sh Release device
+          fi
+
       - name: Save compiled iOS dependencies
         if: github.ref == 'refs/heads/main' && steps.cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
         with:
           path: dist/ios-Debug
-          key: macos-26-ios-arm64-${{ steps.xcode.outputs.build }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          key: xcode-27-ios-arm64-${{ steps.xcode.outputs.build }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
 
   ios-journey:
     name: iOS companion (${{ matrix.journey }})
     needs: [detect-mac-changes, ios-compile]
     if: needs.detect-mac-changes.outputs.run_ios == 'true'
-    runs-on: macos-26 # cost-lint: native-surface
+    runs-on: xcode-27 # cost-lint: native-surface
     # Allow ten minutes for cold migration, installation and screenshots.
     # The prebuilt XCTest command has its own shared 20-minute deadline.
     timeout-minutes: 30
