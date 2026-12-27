@@ -31,6 +31,7 @@ process opens the microphone.
 """
 
 import functools
+import hashlib
 import pathlib
 import plistlib
 import re
@@ -520,6 +521,16 @@ CAPTURE_SYMBOLS = {
         "_OBJC_CLASS_$_AVCaptureDevice",
     },
 }
+# Vapor Browser 0.15.4 (98), bdc69ceb, Sources/VaporBrowserUI/PresenceProbe.swift.
+# cameraInUse (lines 357-379) reads the device list and running flags. responsiblePID
+# (line 238) resolves responsibility_get_pid_responsible_for_pid to exclude Browser's
+# own WebKit processes when checking microphone activity. Neither opens an input.
+# Match the signed executable itself, in addition to the release ZIP and signature
+# checks in stage-browser-release.py. A different build requires another review.
+BROWSER_EXECUTABLE = "Contents/Helpers/VaporBrowser.app/Contents/MacOS/vapor-browser"
+BROWSER_PRESENCE_SHA256 = "13d9d97442bf45f8d78869607cd499b36567ebee4e978aa7f24e5fb23b0341b4"
+BROWSER_PRESENCE_IMPORTS = {"_CMIOObjectGetPropertyData", "_CMIOObjectGetPropertyDataSize", "_dlsym"}
+
 # Browser starts this helper after the person chooses the phone for a passkey
 # (WindowPhonePasskeys.present). OpenSSL uses dlopen and dlsym for its module
 # loader, and objc2 resolves classes for CoreBluetooth. Pin the helper alone.
@@ -765,10 +776,17 @@ def scan_binary(root):
         return [f"{SYMBOL_LABEL}: {MAIN_EXECUTABLE} is not in {root}"]
     listings = {name: subprocess.run(["nm", "-u", "-j", "-arch", "all", str(path)], capture_output=True, text=True, check=True).stdout
                 for name, path in files.items()}
-    return scan_symbols(listings)
+    browser_digest = None
+    if BROWSER_EXECUTABLE in files:
+        digest = hashlib.sha256()
+        with files[BROWSER_EXECUTABLE].open("rb") as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(chunk)
+        browser_digest = digest.hexdigest()
+    return scan_symbols(listings, browser_digest=browser_digest)
 
 
-def scan_symbols(listings):
+def scan_symbols(listings, *, browser_digest=None):
     """What differs from the pinned capture symbols in `nm -u -j` listings, by file."""
     if isinstance(listings, str):
         # The main executable's listing, beside a speech service that imports its pinned set.
@@ -783,7 +801,10 @@ def scan_symbols(listings):
     for name in sorted(set(listings) | {MAIN_EXECUTABLE}):
         found = capture_symbols(listings.get(name, ""), lookups=name != MAIN_EXECUTABLE)
         before = len(problems)
-        compare(problems, f"{SYMBOL_LABEL} in {name}", found, CAPTURE_SYMBOLS.get(name, set()))
+        expected = CAPTURE_SYMBOLS.get(name, set())
+        if name == BROWSER_EXECUTABLE and browser_digest == BROWSER_PRESENCE_SHA256:
+            expected = BROWSER_PRESENCE_IMPORTS
+        compare(problems, f"{SYMBOL_LABEL} in {name}", found, expected)
         if len(problems) > before:
             problems.append(f"{SYMBOL_LABEL} imported by {name}: " + (", ".join(sorted(found)) or "none"))
     return problems

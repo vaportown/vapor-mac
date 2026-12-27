@@ -4,6 +4,7 @@
 
 """Tests for check-capture-entries.py: the repository passes, and planted ways in fail."""
 
+import hashlib
 import pathlib
 import runpy
 import subprocess
@@ -11,6 +12,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SCANNER = str(ROOT / "scripts" / "check-capture-entries.py")
@@ -217,6 +219,57 @@ class CaptureEntryTests(unittest.TestCase):
             (root / "Contents/Info.plist").write_bytes(b"<plist/>")
             (root / "Contents/MacOS/link").symlink_to(root / entries.MAIN_EXECUTABLE)
             self.assertEqual(sorted(entries.mach_o_files(root)), ["Contents/Helpers/Tool.app/Contents/MacOS/Tool", entries.MAIN_EXECUTABLE])
+
+    def test_only_the_admitted_browser_binary_can_read_camera_status(self):
+        path = "Contents/Helpers/VaporBrowser.app/Contents/MacOS/vapor-browser"
+        digest = "13d9d97442bf45f8d78869607cd499b36567ebee4e978aa7f24e5fb23b0341b4"
+        symbols = ["_CMIOObjectGetPropertyData", "_CMIOObjectGetPropertyDataSize", "_dlsym"]
+        listing = "\n".join(symbols)
+        bundle = {entries.MAIN_EXECUTABLE: SERVICE + "_OBJC_CLASS_$_AVCaptureDevice\n",
+                  entries.SPEECH_EXECUTABLE: SERVICE, entries.PDF_EXECUTABLE: ""}
+        self.assertFalse(entries.scan_symbols(bundle))
+        self.assertEqual(entries.scan_symbols({**bundle, path: listing}, browser_digest=digest), [])
+        for changed in [None, "0" + digest[1:], digest[:-1]]:
+            with self.subTest(changed=changed):
+                failures = entries.scan_symbols({**bundle, path: listing}, browser_digest=changed)
+                for symbol in symbols:
+                    self.assertIn(f"capture symbols in {path}: {symbol} is not listed", failures)
+        for symbol in symbols:
+            reduced = "\n".join(item for item in symbols if item != symbol)
+            failures = entries.scan_symbols({**bundle, path: reduced}, browser_digest=digest)
+            self.assertIn(f"capture symbols in {path}: {symbol} is listed but no longer found", failures)
+        for symbol in ["_CMIOStreamDeckPlay", "_CMIOObjectSetPropertyData", "_dlopen", "_AudioQueueNewInput",
+                       "_OBJC_CLASS_$_AVCaptureDevice", "_OBJC_CLASS_$_AVAudioEngine"]:
+            failures = entries.scan_symbols({**bundle, path: listing + "\n" + symbol}, browser_digest=digest)
+            self.assertIn(f"capture symbols in {path}: {symbol} is not listed", failures)
+        sibling = path + "-other"
+        failures = entries.scan_symbols({**bundle, sibling: listing}, browser_digest=digest)
+        for symbol in symbols:
+            self.assertIn(f"capture symbols in {sibling}: {symbol} is not listed", failures)
+
+    def test_browser_import_approval_follows_the_executable_bytes(self):
+        listings = {entries.MAIN_EXECUTABLE: SERVICE + "_OBJC_CLASS_$_AVCaptureDevice\n",
+                    entries.SPEECH_EXECUTABLE: SERVICE, entries.PDF_EXECUTABLE: "",
+                    entries.BROWSER_EXECUTABLE: "_CMIOObjectGetPropertyData\n_CMIOObjectGetPropertyDataSize\n_dlsym"}
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            initial = b"\xcf\xfa\xed\xfe" + bytes(28)
+            for name in listings:
+                target = root / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(initial)
+
+            def nm(command, **options):
+                self.assertEqual(command[:-1], ["nm", "-u", "-j", "-arch", "all"])
+                name = pathlib.Path(command[-1]).relative_to(root).as_posix()
+                return subprocess.CompletedProcess(command, 0, stdout=listings[name])
+
+            synthetic = {"BROWSER_PRESENCE_SHA256": hashlib.sha256(initial).hexdigest()}
+            with mock.patch.object(subprocess, "run", side_effect=nm), mock.patch.dict(entries.scan_binary.__globals__, synthetic):
+                self.assertEqual(entries.scan_binary(root), [])
+                (root / entries.BROWSER_EXECUTABLE).write_bytes(initial + b"changed")
+                self.assertIn(f"capture symbols in {entries.BROWSER_EXECUTABLE}: _dlsym is not listed",
+                              entries.scan_binary(root))
 
     def test_only_the_bundled_phone_passkey_helper_can_use_its_three_lookups(self):
         path = "Contents/Helpers/VaporBrowser.app/Contents/MacOS/vapor-phone-passkey"
