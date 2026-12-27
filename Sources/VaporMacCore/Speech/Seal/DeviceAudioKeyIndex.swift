@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 /// The value of the device audio keychain's single index item. It contains key identifiers only.
 /// Each change produces a complete proposed replacement for one atomic item update.

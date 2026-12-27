@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 from contextlib import redirect_stdout
 import base64

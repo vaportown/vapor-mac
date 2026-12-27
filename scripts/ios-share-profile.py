@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 """Qualify the two fixed App Store profiles needed by the iOS prompt share extension."""
 import argparse

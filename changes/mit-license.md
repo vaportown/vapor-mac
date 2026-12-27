@@ -1,0 +1,1 @@
+- Use, modify, and distribute the Mac and iPhone app source code under the MIT license, including in commercial products. Bundled components keep their own licenses.

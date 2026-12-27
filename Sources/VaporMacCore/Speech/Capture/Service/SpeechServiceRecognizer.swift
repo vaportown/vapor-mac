@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 // What turns a finished prompt recording into words, for push-to-talk in the speech service.
 // The service's transport calls it off the core's rules and hands its result back to

@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 // What Return, Tab, and Shift-Tab do in a list or a block quote, as pure edits of the text.
 //

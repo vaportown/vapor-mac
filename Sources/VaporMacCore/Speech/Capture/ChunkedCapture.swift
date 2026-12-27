@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 // Chunked capture: a stream of audio buffers becomes 30-second PCM chunk files and manifest
 // lines in a recording's working folder, `<root>/<id>/`.

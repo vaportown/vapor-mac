@@ -24,6 +24,8 @@ targets:
       - path: Fixtures/TabFixture.swift
       - path: PrivacyInfo.xcprivacy
         buildPhase: resources
+      - path: ../LICENSE
+        buildPhase: resources
       - path: ../Resources/Builtins/VaporSwift-NOTICES.txt
         buildPhase: resources
       - path: ../Resources/Builtins/VaporAppCore-NOTICES.txt
@@ -54,7 +56,7 @@ targets:
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        NSHumanReadableCopyright: "Copyright © 2026 XTE Industries LLC. All rights reserved."
+        NSHumanReadableCopyright: "Copyright © 2026 XTE Industries LLC."
         CFBundleURLTypes:
           - CFBundleURLName: town.vapor.workspace
             CFBundleTypeRole: Viewer

@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 /// One foreground alert per request, whether the socket or the matching push arrives first.
 /// Only the identifiers and delivery times stay in memory. A reconnect requires a new list.

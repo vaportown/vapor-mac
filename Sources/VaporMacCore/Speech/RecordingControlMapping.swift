@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 // The one mapping from a recording's state to what the composer's speech control shows.
 // The recording, and so its manifest, is the source of truth; the control adds only what

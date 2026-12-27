@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 /// Each section starts a new row. A short row may borrow a nearer column
 /// for a step, but reversing direction should land on the original item.

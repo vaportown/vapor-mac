@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 // The composer's Markdown styler: which ranges of a line to draw as what, with every character
 // of markup left in place. Styling never edits text; the editor sets attributes from these ranges.

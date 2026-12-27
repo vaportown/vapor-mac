@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 # Drive the iPhone app on a dedicated, persistent simulator so UI changes can be iterated on from a terminal.
 #   scripts/ios-drive.sh start            create the simulator if needed, build, and start the driver (background)

@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 /// The Mac's sleeps waiting for a recording's pause. The system asks before it sleeps; while
 /// a recording listens, the answer waits until its pause is on disk (`release`), or until

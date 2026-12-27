@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 // The code-signing requirements each end of the speech service's connection sets on the other.
 // The system checks them for the sender of every message (`xpc_connection_set_peer_code_signing_requirement`,

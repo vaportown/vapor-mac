@@ -1,5 +1,5 @@
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 # Source from Apple build entry points. Xcode can register Metal as a separate
 # toolchain while its default metal shim still reports the component missing.

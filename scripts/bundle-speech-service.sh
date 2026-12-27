@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 # The speech service in Vapor.app: Contents/XPCServices/VaporSpeech.xpc, an XPC service that
 # only the app instance containing it can reach. scripts/bundle-app.sh runs both steps, and

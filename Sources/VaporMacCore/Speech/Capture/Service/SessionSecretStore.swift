@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 // Where the process holding a recording keeps its session secret, behind a protocol so a later
 // keychain store can take the place of memory. The XPC service keeps it in memory: it dies with

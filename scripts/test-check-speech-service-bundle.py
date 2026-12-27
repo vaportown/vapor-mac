@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 """Tests for check-speech-service-bundle.py: the committed files pass, and planted faults in
 them or in a built bundle fail. codesign, nm, and otool are stood in for, so this runs on Linux;
