@@ -35,21 +35,22 @@ final class SessionHighlightTests: XCTestCase {
 
     // spec[verify ui.motion.reduced] spec[verify session.grid.activity]
     func testTheKeyMenuMayStayAboveAnotherApplication() {
+        _ = NSApplication.shared
         final class Panel: NSPanel {
-            var key = true
-            var visible = true
-            override var isKeyWindow: Bool { key }
-            override var occlusionState: NSWindow.OcclusionState { visible ? [.visible] : [] }
+            var reportsKey = true
+            var reportsVisible = true
+            override var isKeyWindow: Bool { reportsKey }
+            override var occlusionState: NSWindow.OcclusionState { reportsVisible ? [.visible] : [] }
         }
         let panel = Panel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
                           backing: .buffered, defer: true)
         panel.isReleasedWhenClosed = false
         defer { panel.close() }
         XCTAssertTrue(VaporMotion.acceptsActivity(in: panel, appActive: false))
-        panel.key = false
+        panel.reportsKey = false
         XCTAssertFalse(VaporMotion.acceptsActivity(in: panel, appActive: true))
-        panel.key = true
-        panel.visible = false
+        panel.reportsKey = true
+        panel.reportsVisible = false
         XCTAssertFalse(VaporMotion.acceptsActivity(in: panel, appActive: false))
     }
 
