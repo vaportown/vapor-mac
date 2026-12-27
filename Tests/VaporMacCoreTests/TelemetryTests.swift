@@ -8,11 +8,13 @@ import XCTest
 private final class MemoryConsentStore: TelemetryConsentStore, @unchecked Sendable {
     private let lock = NSLock()
     var rejectWrites = false
+    var unreadable = false
     private var stored: TelemetryConsentLoad
     init(_ initial: TelemetryConsentLoad = .missing) { stored = initial }
-    func load() -> TelemetryConsentLoad { lock.withLock { stored } }
+    func load() -> TelemetryConsentLoad { lock.withLock { unreadable ? .unreadable : stored } }
     func update(_ change: (TelemetryConsentLoad) -> TelemetryConsent?) throws -> TelemetryConsentLoad {
         try lock.withLock {
+            if unreadable { return .unreadable }
             if let next = change(stored) {
                 if rejectWrites { throw CocoaError(.fileWriteNoPermission) }
                 stored = .loaded(next)
@@ -337,6 +339,62 @@ final class TelemetryTests: XCTestCase {
         let permitted = await restart.setEnabled(true)
         XCTAssertNil(permitted.block)
         XCTAssertNotEqual(store.consent?.installId, prior)
+    }
+
+    func testFailedDisableAndUnreadableSignOutCannotSilentlyResume() async throws {
+        for signingOut in [false, true] {
+            let suite = UUID().uuidString
+            let store = MemoryConsentStore(.loaded(.fresh(now: now)))
+            let (client, _, _) = makeClient(store: store, defaults: suite)
+            await client.noticeShown()
+            let first = try XCTUnwrap(store.consent?.installId)
+            if signingOut {
+                await client.signedIn(userId: "previous", freshSignIn: true)
+                store.unreadable = true
+                _ = await client.becameActive()
+                await client.signedOut()
+                store.unreadable = false
+            } else {
+                await client.signedIn(userId: "previous", freshSignIn: true)
+                store.rejectWrites = true
+                await client.setEnabled(false)
+                store.rejectWrites = false
+                await client.signedOut()
+            }
+            let active = await client.becameActive()
+            XCTAssertNotNil(active.block)
+            let (restart, _, transport) = makeClient(store: store, defaults: suite)
+            let restored = await restart.becameActive()
+            XCTAssertNotNil(restored.block)
+            await restart.record(.featureUsed(.iosReplySent))
+            await restart.flush()
+            XCTAssertEqual(transport.sendCount, 0)
+            let choice = await restart.setEnabled(true)
+            XCTAssertNil(choice.block)
+            XCTAssertNotEqual(store.consent?.installId, first)
+        }
+    }
+
+    func testStaleAccountLookupCannotIdentifyAFreshChoiceOrAccount() async {
+        for transition in 0...3 {
+            let store = MemoryConsentStore(.loaded(.fresh(now: now)))
+            let (client, _, _) = makeClient(store: store)
+            await client.noticeShown()
+            await client.learnUserId {
+                switch transition {
+                case 0: await client.signedOut()
+                case 1: await client.signedIn(userId: "replacement", freshSignIn: true)
+                case 2:
+                    await client.setEnabled(false)
+                    await client.setEnabled(true)
+                default: break
+                }
+                return "initial"
+            }
+            let account = await client.signedInUserId
+            let expected: String? = transition == 3 ? "initial" : (transition == 1 ? "replacement" : nil)
+            XCTAssertEqual(account, expected)
+        }
     }
 
     func testSpoolGenerationSurvivesRestartButStaysOffWire() async throws {
