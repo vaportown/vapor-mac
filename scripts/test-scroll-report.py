@@ -385,6 +385,49 @@ class ReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "window host without grid document"):
             report([sample])
 
+    def with_opening_clocks(self):
+        sample = self.with_grid_document()
+        window = sample["sceneWindow"]
+        # Match the hosted mount-to-narrow differences on 2026-12-27.
+        # The host used 56 µs more than the display interval and 6 µs
+        # less than the main-thread interval.
+        window["windowHost"] = dict(
+            mount=dict(constraints=dict(calls=1, cpuMs=.8), layout=dict(calls=0, cpuMs=0)),
+            narrow=dict(constraints=dict(calls=1, cpuMs=.8), layout=dict(calls=1, cpuMs=2.056)),
+            editor=dict(constraints=dict(calls=1, cpuMs=.8), layout=dict(calls=1, cpuMs=2.7)))
+        window["layoutTrace"] = dict(version=1, dropped=0, events=[
+            dict(name="select", cpuMs=0), dict(name="mount", cpuMs=.82),
+            dict(name="hostLayoutBegin", cpuMs=1), dict(name="narrow", cpuMs=2.882),
+            dict(name="hostLayoutEnd", cpuMs=3.2), dict(name="editor", cpuMs=3.99)])
+        return sample
+
+    def test_opening_checks_cpu_intervals_but_reports_display_times(self):
+        sample = self.with_opening_clocks()
+        window = sample["sceneWindow"]
+        self.assertIn("| Suite 1 | narrow | 3.00 | 1 | 0.80 | 1 | 2.06 | 2.86 |", report([sample]))
+        window["windowHost"]["narrow"]["layout"]["cpuMs"] = 2.113
+        with self.assertRaisesRegex(ValueError, "window host interval"):
+            report([sample])
+        # The grid has 7 ms of elapsed time but only 1.108 ms of CPU left.
+        window["windowHost"]["narrow"]["layout"]["cpuMs"] = 2.056
+        window["gridDocument"]["editor"]["layout"]["cpuMs"] = .8
+        with self.assertRaisesRegex(ValueError, "grid document interval"):
+            report([sample])
+
+    def test_incomplete_or_inconsistent_cpu_trace_cannot_extend_a_display_interval(self):
+        for index, key, value in [
+                (None, "version", 2), (None, "dropped", 1), (None, "events", []),
+                (0, "cpuMs", .01), (1, "name", "other"), (2, "name", "mount"),
+                (2, "cpuMs", True), (2, "cpuMs", float("nan")), (2, "cpuMs", .1),
+                (3, "cpuMs", 3.08), (5, "cpuMs", 5), (5, "name", "other")]:
+            sample = self.with_opening_clocks()
+            trace = sample["sceneWindow"]["layoutTrace"]
+            entry = trace if index is None else trace["events"][index]
+            entry[key] = value
+            with self.subTest(index=index, key=key, value=value), self.assertRaisesRegex(
+                    ValueError, "window host interval"):
+                report([sample])
+
     def test_grid_cpu_must_fit_each_interval_even_when_total_cost_fits(self):
         for stamp, at in (("mountedMs", .1), ("gridNarrowedMs", 1.1)):
             sample = self.with_grid_document()
