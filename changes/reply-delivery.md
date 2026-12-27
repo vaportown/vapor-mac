@@ -1,1 +1,0 @@
-- Follow a reply from Sending to Submitted in the menu bar, the Mac window, and on iPhone. Vapor checks the same reply while the session catches up. A queued reply can be cancelled before the session takes it.

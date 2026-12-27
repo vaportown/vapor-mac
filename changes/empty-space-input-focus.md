@@ -1,1 +1,0 @@
-- Clicking or tapping empty space below the prompt, inside search fields, or around reply composers focuses the input in the menu bar, Mac window, and iPhone app.
