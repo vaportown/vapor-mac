@@ -15,6 +15,10 @@ extension VaporScene {
         var detail: String = ""
         var latestResult = ""
         var hasProgress = false
+        var titleMotion: Motion?
+        var showingPreview = false
+        var summaryStatus = false
+        var isSwitching = false
         var needsYou: Bool = false
         var visual: Ornament?
         var state = ""
@@ -28,6 +32,7 @@ extension VaporScene {
     }
 
     struct Reader: Equatable, Sendable, Identifiable {
+        static let submittedLabel = "✓ Submitted"
         struct CompletedTurn: Equatable, Sendable {
             let number: Int
             let generated: Bool
@@ -45,6 +50,8 @@ extension VaporScene {
         let epoch: UInt64
         var title: String
         var status: String = ""
+        var isSwitching = false
+        var confirmation: UInt64?
         var launchPrompt: String = ""
         var chapter: String = ""
         var latest: String = ""
@@ -111,7 +118,9 @@ extension VaporScene {
             guard let other else { return false }
             return id.utf8.elementsEqual(other.id.utf8) && title.utf8.elementsEqual(other.title.utf8)
                 && (chapterTitle ?? "").utf8.elementsEqual((other.chapterTitle ?? "").utf8)
-                && status.utf8.elementsEqual(other.status.utf8) && chapter.utf8.elementsEqual(other.chapter.utf8)
+                && confirmation == other.confirmation && isSwitching == other.isSwitching
+                && status.utf8.elementsEqual(other.status.utf8)
+                && chapter.utf8.elementsEqual(other.chapter.utf8)
                 && launchPrompt.utf8.elementsEqual(other.launchPrompt.utf8) && latest.utf8.elementsEqual(other.latest.utf8)
                 && outgoing.utf8.elementsEqual(other.outgoing.utf8)
                 && speaker.utf8.elementsEqual(other.speaker.utf8)

@@ -217,7 +217,9 @@ struct IOSPairedInput: View {
                                     ProgressView("Sending reply").controlSize(.small)
                                 } else {
                                     if item.phase == .submitted {
-                                        Image(systemName: "checkmark.circle.fill").accessibilityHidden(true)
+                                        // spec[impl session.live.reply] spec[impl session.live.retry]
+                                        Image(systemName: "checkmark.circle.fill")
+                                            .foregroundStyle(VaporTheme.ok).accessibilityHidden(true)
                                     } else if item.phase == .queued {
                                         Image(systemName: "clock").accessibilityHidden(true)
                                     } else if item.phase == .unknown {
@@ -227,6 +229,8 @@ struct IOSPairedInput: View {
                                         .accessibilityIdentifier("ios.input.receipt.\(item.timing.rawValue).\(item.phase.rawValue)")
                                 }
                             }
+                            .modifier(SubmissionTint(receipt: editor.submittedReplyID == item.id ? item.id : nil,
+                                                     active: scene == .active && !fixture))
                             if editor.canEdit(item) {
                                 Button("Edit message") {
                                     guard scene == .active, editor.editMessage(item) else { return }
