@@ -51,6 +51,7 @@ private final class InputFixture {
     var saved: [PairedInputEditor.Key] = []
     var sent: [Data] = []
     var checks: [Bool] = []
+    var receipts: [String: Data] = [:]
     var outcome = "queued"
     var wrongReceipt = false
     var onSend: (() -> Void)?
@@ -63,14 +64,15 @@ private final class InputFixture {
     init() throws { locator = try Self.approved.get() }
 
     func receipt(_ id: String) throws -> Data {
+        if let receipt = receipts[id] { return receipt }
         if outcome == "dropped" { throw URLError(.timedOut) }
         return try JSONEncoder().encode([
             "request_id": wrongReceipt ? String(repeating: "f", count: 32) : id, "phase": outcome
         ])
     }
 
-    func open(current: (@MainActor () -> Bool)? = nil) -> PairedInputEditor {
-        PairedInputEditor(locator: locator, channel: .init(current: current ?? { self.active }, read: {
+    func open(current: (@MainActor () -> Bool)? = nil, nextID: (@MainActor () -> String)? = nil) -> PairedInputEditor {
+        var channel = PairedInputEditor.Channel(current: current ?? { self.active }, read: {
             await self.onRead?()
             return try JSONEncoder().encode(Offer(locator: self.locator, actions: self.allowed,
                 prompt_revision: self.revision, idle: self.idle, steer_turn: self.turn))
@@ -85,11 +87,67 @@ private final class InputFixture {
             self.checks.append(cancel)
             await self.onCheck?(id)
             return try self.receipt(id)
-        }, load: { self.saved }, save: { self.saved = $0; self.onSave?() }, now: { self.now }))
+        }, load: { self.saved }, save: { self.saved = $0; self.onSave?() }, now: { self.now })
+        if let nextID { channel.nextID = nextID }
+        return PairedInputEditor(locator: locator, channel: channel)
     }
 }
 
 extension PairedInputTests {
+    // spec[verify session.live.queue] spec[verify session.live.steer] spec[verify session.live.retry]
+    // Replay the same sends and receipts as vapor-store's paired input test.
+    @MainActor func testReopenAfterLosingBothQueueAndSteeringReceipts() async throws {
+        let url = try XCTUnwrap(Bundle.module.url(forResource: "paired-input", withExtension: "json", subdirectory: "Fixtures"))
+        let fixture = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: [String: NSDictionary]])
+        let timings: [PairedInputEditor.Timing] = [.queue, .steer]
+        let cases = try timings.map { try XCTUnwrap(fixture[$0.rawValue]) }
+        let sends = try cases.map { try XCTUnwrap($0["send"]) }
+        let ids = try sends.map { try XCTUnwrap($0["request_id"] as? String) }
+        let f = try InputFixture()
+        f.outcome = "dropped"
+        var requests = ids.makeIterator()
+        let editor = f.open(nextID: { requests.next() ?? "" })
+        await editor.refresh()
+        for (i, timing) in timings.enumerated() {
+            editor.draft = try XCTUnwrap(sends[i]["text"] as? String)
+            let intent = try XCTUnwrap(editor.intent(for: timing))
+            f.beforeSend = { XCTAssertEqual(f.saved.last, .init(id: ids[i], timing: timing)) }
+            await editor.submit(intent)
+            await editor.submit(intent)
+            XCTAssertEqual(editor.items.last?.phase, .unknown)
+            XCTAssertTrue(editor.draft.isEmpty)
+        }
+        f.beforeSend = nil
+        XCTAssertEqual(try f.sent.map { try XCTUnwrap(JSONSerialization.jsonObject(with: $0) as? NSDictionary) }, sends)
+        editor.stop()
+
+        func respond(_ key: String) throws {
+            for (i, example) in cases.enumerated() {
+                f.receipts[ids[i]] = try JSONSerialization.data(withJSONObject: XCTUnwrap(example[key]))
+            }
+        }
+        try respond("recovered")
+        var lookedUp: [String] = []
+        f.onCheck = { lookedUp.append($0) }
+        f.revision += 1
+        f.turn = String(repeating: "f", count: 32)
+        let resumed = f.open()
+        await resumed.refresh()
+        XCTAssertEqual(lookedUp, ids)
+        XCTAssertEqual(resumed.items.map(\.timing), timings)
+        XCTAssertEqual(resumed.items.map(\.phase), [.queued, .unknown])
+        XCTAssertTrue(resumed.timings.isEmpty)
+        resumed.draft = "Preserve this next draft."
+        try respond("confirmed")
+        for item in resumed.items.reversed() { await resumed.check(item) }
+        XCTAssertEqual(lookedUp, ids + ids.reversed())
+        XCTAssertEqual(resumed.items.map(\.phase), [.submitted, .submitted])
+        XCTAssertEqual(resumed.draft, "Preserve this next draft.")
+        XCTAssertEqual(f.checks, [false, false, false, false])
+        XCTAssertTrue(f.saved.isEmpty)
+        XCTAssertEqual(f.sent.count, 2)
+    }
+
     // spec[verify library.reader.summary] spec[verify session.live.revocation]
     @MainActor func testSummaryRequestNeedsTheReviewedArticleAndSeparateInputCode() async throws {
         let f = try InputFixture()
