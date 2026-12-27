@@ -88,7 +88,7 @@ final class VaporSceneViewTests: XCTestCase {
             XCTAssertNil(slot.artwork, "An offscreen window cannot start a pass")
 
             // Exercise the foreground decision in virtual time. Keep the test window hidden.
-            func offer(_ previous: VaporScene.Motion?, time: UInt64 = 102) {
+            @MainActor func offer(_ previous: VaporScene.Motion?, time: UInt64 = 102) {
                 slot.updateSweep(from: previous, allowed: true, now: time, ink: .black)
             }
             offer(nil)
