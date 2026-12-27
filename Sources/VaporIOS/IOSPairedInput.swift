@@ -115,7 +115,7 @@ struct IOSPairedInput: View {
                                 Text(verbatim: name).font(IOSType.title).accessibilityAddTraits(.isHeader)
                                 if let project = session.project { Text(verbatim: project).foregroundStyle(VaporTheme.inkMuted) }
                             }
-                            InputControls(editor: editor, compact: match != nil, reading: reading,
+                            InputControls(editor: editor, fixture: fixture, compact: match != nil, reading: reading,
                                           invitation: invitation, current: current)
                         } else { Text("Checking session access…") }
                     }
@@ -191,6 +191,7 @@ struct IOSPairedInput: View {
 
     private struct InputControls: View {
         @Bindable var editor: PairedInputEditor
+        let fixture: Bool
         let compact: Bool
         let reading: NearbyReading.Reader?
         let invitation: UUID?
@@ -279,7 +280,10 @@ struct IOSPairedInput: View {
                                 Button(title(timing, compact: compact)) {
                                     guard let intent else { return }
                                     writing = false
-                                    run { await editor.submit(intent) }
+                                    let report = fixture ? nil : IOSTelemetry.reporter()
+                                    run {
+                                        await editor.submit(intent) { phase in report?(.reply(phase)) }
+                                    }
                                 }
                                 .disabled(intent == nil)
                                 .accessibilityLabel(title(timing, compact: false))

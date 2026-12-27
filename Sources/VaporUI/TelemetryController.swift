@@ -16,6 +16,7 @@ public final class TelemetryController {
     /// Nil until configured.
     public private(set) var status: TelemetryStatus?
     @ObservationIgnored private var client: TelemetryClient?
+    @ObservationIgnored private var identityRevision = UUID()
     @ObservationIgnored private var collector: AnyObject?
 
     public init() {}
@@ -73,6 +74,7 @@ public final class TelemetryController {
     }
 
     public func setEnabled(_ enabled: Bool) {
+        identityRevision = UUID()
         update { await $0.setEnabled(enabled) }
     }
 
@@ -87,6 +89,7 @@ public final class TelemetryController {
 
     /// `userId` is the opaque vapor.town account id, never the e-mail address.
     public func signedIn(userId: String, freshSignIn: Bool) {
+        identityRevision = UUID()
         guard let client else { return }
         Task { await client.signedIn(userId: userId, freshSignIn: freshSignIn) }
     }
@@ -94,15 +97,15 @@ public final class TelemetryController {
     /// A sign-in from before this version: learn its account id once from vapor.town.
     public func learnUserId(client: VaporClient, token: String) {
         guard let telemetry = self.client else { return }
+        let revision = identityRevision
         Task {
-            // No request for the id while telemetry cannot send: it would only be thrown away.
-            guard await telemetry.status().block == nil, await telemetry.signedInUserId == nil,
-                  let id = try? await client.fetchCurrentDeviceUserId(token: token) else { return }
-            await telemetry.signedIn(userId: id, freshSignIn: false)
+            guard revision == identityRevision else { return }
+            await telemetry.learnUserId { try await client.fetchCurrentDeviceUserId(token: token) }
         }
     }
 
     public func signedOut() {
+        identityRevision = UUID()
         update { client in
             await client.signedOut()
             return await client.status()

@@ -23,6 +23,34 @@ public enum TelemetryFeature: String, Sendable, CaseIterable {
     case mainWindow = "main_window"
     case browserOpen = "browser_open"
     case daemonUpdate = "daemon_update"
+    case iosPairStarted = "ios_pair_started"
+    case iosPairReady = "ios_pair_ready"
+    case iosPairFailed = "ios_pair_failed"
+    case iosRecovered = "ios_recovered"
+    case iosReplySent = "ios_reply_sent"
+    case iosReplyFailed = "ios_reply_failed"
+    case iosReplyUnknown = "ios_reply_unknown"
+
+    // spec[impl telemetry.event.enumerated]
+    public static func reply(_ phase: PairedInputEditor.Phase) -> Self {
+        switch phase {
+        case .submitted: .iosReplySent
+        case .expired, .refused, .cancelled: .iosReplyFailed
+        case .unknown, .queued: .iosReplyUnknown
+        }
+    }
+}
+
+/// One recovery needs an interrupted feed followed by a fresh list of sessions.
+/// A connection callback or a cached list cannot confirm recovery.
+public struct PhoneRecovery: Sendable {
+    private var waiting = false
+    public init() {}
+    public mutating func interrupted() { waiting = true }
+    public mutating func confirmedList() -> TelemetryFeature? {
+        defer { waiting = false }
+        return waiting ? .iosRecovered : nil
+    }
 }
 
 public enum TelemetryUpdateCheckResult: String, Sendable, CaseIterable {

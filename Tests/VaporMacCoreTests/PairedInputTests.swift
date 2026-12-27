@@ -398,6 +398,32 @@ extension PairedInputTests {
 
     // spec[verify session.live.reply] spec[verify session.live.retry]
     // spec[verify session.live.phone]
+    @MainActor func testReplyObservableOnlyForStartedSendAndMatchingReceipt() async throws {
+        for (outcome, mismatch, expected) in [
+            ("submitted", false, TelemetryFeature.iosReplySent),
+            ("submitted", true, .iosReplyUnknown),
+            ("refused", false, .iosReplyFailed),
+            ("dropped", false, .iosReplyUnknown),
+            ("queued", false, .iosReplyUnknown)
+        ] {
+            let f = try InputFixture()
+            f.idle = true
+            f.turn = nil
+            f.outcome = outcome
+            f.wrongReceipt = mismatch
+            let editor = f.open()
+            await editor.refresh()
+            editor.draft = "Private text"
+            let intent = try XCTUnwrap(editor.intent(for: .reply))
+            var observed = [TelemetryFeature]()
+            for _ in 0..<2 {
+                await editor.submit(intent) { phase in observed.append(.reply(phase)) }
+            }
+            XCTAssertEqual(f.sent.count, 1)
+            XCTAssertEqual(observed, [expected])
+        }
+    }
+
     @MainActor func testLostReplyIsCheckedAfterReopenWithoutResending() async throws {
         let f = try InputFixture()
         f.idle = true

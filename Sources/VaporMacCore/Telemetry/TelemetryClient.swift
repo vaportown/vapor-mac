@@ -22,6 +22,7 @@ public struct VaporTownTelemetryTransport: TelemetryTransport {
     public func send(_ body: Data) async -> Bool {
         var request = URLRequest(url: Self.base.appendingPathComponent("batch"), timeoutInterval: 15)
         request.httpMethod = "POST"
+        request.setValue("1", forHTTPHeaderField: "X-Vapor-Confirm")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpShouldHandleCookies = false
         request.httpBody = body
@@ -60,6 +61,7 @@ public struct TelemetryStatus: Equatable, Sendable {
 /// This app's own telemetry bookkeeping, beside the shared consent record.
 struct TelemetryLocalState: Codable, Equatable {
     var appNoticeShown = false
+    var needsFreshIdentity: Bool?
     var firstRunSent = false
     var lastActiveDay: String?
     var lastVersion: String?
@@ -95,6 +97,14 @@ public actor TelemetryClient {
 
     private var consent: TelemetryConsent?
     private var local: TelemetryLocalState
+    // A signed-in envelope identifies the account, so its distinct ID cannot
+    // tell us which local consent authorized a retry. Keep that fact off wire.
+    private struct SavedSpool: Codable {
+        let generation: String
+        let events: [TelemetryEnvelope]
+    }
+    private var generation: String?
+    private var identityRevision = UUID()
     private var spool: [TelemetryEnvelope]
     private var flushTask: Task<Void, Never>?
     private var configTask: Task<Void, Never>?
@@ -120,8 +130,10 @@ public actor TelemetryClient {
         self.log = log
         self.local = defaults.data(forKey: stateKey).flatMap { try? JSONDecoder().decode(TelemetryLocalState.self, from: $0) }
             ?? TelemetryLocalState()
-        self.spool = spoolURL.flatMap { try? Data(contentsOf: $0) }
-            .flatMap { try? JSONDecoder().decode([TelemetryEnvelope].self, from: $0) } ?? []
+        let saved = spoolURL.flatMap { try? Data(contentsOf: $0) }
+            .flatMap { try? JSONDecoder().decode(SavedSpool.self, from: $0) }
+        self.generation = saved?.generation
+        self.spool = saved?.events ?? []
     }
 
     // MARK: - Lifecycle
@@ -158,6 +170,7 @@ public actor TelemetryClient {
     /// The first-run notice is on screen. Only now may events be sent; the first one counts the install.
     @discardableResult
     public func noticeShown() -> TelemetryStatus {
+        guard local.needsFreshIdentity != true else { return status() }
         let time = now()
         change { current in
             guard case .loaded(var record) = current, !record.hasSeenNotice else { return nil }
@@ -181,13 +194,18 @@ public actor TelemetryClient {
     /// The settings switch. Turning it on starts a new anonymous identity (C1).
     @discardableResult
     public func setEnabled(_ enabled: Bool) -> TelemetryStatus {
+        identityRevision = UUID()
+        if !enabled {
+            local.needsFreshIdentity = true
+            saveLocal()
+        }
         let time = now()
         change { current in
             var record: TelemetryConsent
             switch current {
             case .loaded(let stored):
                 record = stored
-                if enabled, !stored.enabled { record.enable(now: time) }
+                if enabled, !stored.enabled || local.needsFreshIdentity == true { record.enable(now: time) }
                 if !enabled { record.disable(now: time) }
             case .missing:
                 record = TelemetryConsent.fresh(now: time, enabled: enabled)
@@ -200,6 +218,7 @@ public actor TelemetryClient {
             record.markNoticeShown(now: time)
             return record
         }
+        if consent?.enabled == enabled { local.needsFreshIdentity = nil }
         if !enabled {
             spool.removeAll()
             saveSpool()
@@ -223,6 +242,7 @@ public actor TelemetryClient {
     /// an e-mail address is refused. `freshSignIn` is false when the id is learned for a
     /// sign-in that happened before.
     public func signedIn(userId raw: String, freshSignIn: Bool) {
+        identityRevision = UUID()
         guard let userId = Self.validUserId(raw) else { return }
         local.userId = userId
         saveLocal()
@@ -230,20 +250,55 @@ public actor TelemetryClient {
         if freshSignIn { record(.accountSignedIn) }
     }
 
+    /// Account discovery is asynchronous. A later sign-in, sign-out, or
+    /// consent change supersedes the lookup even when the user ID was nil.
+    public func learnUserId(_ fetch: @Sendable () async throws -> String?) async {
+        guard block() == nil, local.userId == nil, let initial = consent?.installId else { return }
+        let revision = identityRevision
+        guard let account = try? await fetch(), !Task.isCancelled, revision == identityRevision else { return }
+        reloadConsent()
+        guard consent?.installId == initial, block() == nil, local.userId == nil else { return }
+        signedIn(userId: account, freshSignIn: false)
+    }
+
     /// Signed out: the last event goes under the account, then the install gets new
     /// anonymous identifiers (C1 reset) and events are anonymous again.
     public func signedOut() {
+        identityRevision = UUID()
         guard local.userId != nil else { return }
         record(.accountSignedOut)
         local.userId = nil
         local.identified = nil
+        if local.needsFreshIdentity == true {
+            // A failed opt-out must survive sign-out. Only an explicit choice
+            // can authorize sending again.
+            saveLocal()
+            spool.removeAll()
+            saveSpool()
+            return
+        }
+        // Fence the old install before the separate consent write. A crash
+        // or read-only preference file must not revive its anonymous ID.
+        local.needsFreshIdentity = true
         saveLocal()
         let time = now()
+        // Sign-out deliberately sends the final account event under that
+        // account. An external reset, even while signing out, revokes the batch.
+        let expected = consent?.installId
+        var sameChoice = false
         change { current in
             guard case .loaded(var record) = current else { return nil }
+            sameChoice = record.enabled && record.installId == expected
             record.rotate(now: time)
             return record
         }
+        if consent != nil, consent?.installId != expected {
+            local.needsFreshIdentity = nil
+            saveLocal()
+        }
+        if !sameChoice || generation != expected || consent == nil { spool.removeAll() }
+        generation = consent?.installId
+        saveSpool()
     }
 
     public var signedInUserId: String? { local.userId }
@@ -298,6 +353,9 @@ public actor TelemetryClient {
     }
 
     private func append(_ envelope: TelemetryEnvelope) {
+        guard let consent else { return }
+        if generation != consent.installId { spool.removeAll() }
+        generation = consent.installId
         spool.append(envelope)
         if spool.count > Self.maxSpool { spool.removeFirst(spool.count - Self.maxSpool) }
         saveSpool()
@@ -375,6 +433,10 @@ public actor TelemetryClient {
     /// spooled if it was turned off (not just waiting for the notice).
     private func droppedBecauseBlocked() -> Bool {
         reloadConsent()
+        if !spool.isEmpty, generation != consent?.installId {
+            spool.removeAll()
+            saveSpool()
+        }
         guard block() != nil else { return false }
         if !spool.isEmpty, environment.override != nil || consent?.enabled != true || local.remote?.enabled == false {
             spool.removeAll()
@@ -430,6 +492,7 @@ public actor TelemetryClient {
     /// Reads the record. A missing one is created only where telemetry could run; a run
     /// under an override never writes the shared file.
     private func reloadConsent() {
+        guard local.needsFreshIdentity != true else { consent = nil; return }
         switch consentStore.load() {
         case .loaded(let record): consent = record
         case .unreadable: consent = nil
@@ -441,7 +504,8 @@ public actor TelemetryClient {
         do {
             if case .loaded(let record) = try consentStore.update(body) { consent = record } else { consent = nil }
         } catch {
-            log("vapor telemetry: could not save consent: \(error)")
+            consent = nil
+            log("vapor telemetry: could not save consent")
         }
     }
 
@@ -455,7 +519,8 @@ public actor TelemetryClient {
             try? FileManager.default.removeItem(at: spoolURL)
             return
         }
-        guard let data = try? JSONEncoder().encode(spool) else { return }
+        guard let generation,
+              let data = try? JSONEncoder().encode(SavedSpool(generation: generation, events: spool)) else { return }
         try? FileManager.default.createDirectory(at: spoolURL.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: spoolURL, options: .atomic)
     }
