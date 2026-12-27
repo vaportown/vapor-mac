@@ -202,12 +202,13 @@ def suite_budgets(budgets, suite=DEFAULT_SUITE):
     return {key: spec for key, spec in budgets["budgets"].items() if spec.get("suite", DEFAULT_SUITE) == suite}
 
 
-def budget_rows(budgets, measured, suite=DEFAULT_SUITE):
+def budget_rows(budgets, measured, suite=DEFAULT_SUITE, *, cpu=None):
     """One table row per budget of `suite`, and whether any of them failed."""
     rows, failed = [], False
     for key, spec in suite_budgets(budgets, suite).items():
         unit = spec.get("unit", "")
-        mx = float(spec["max"])
+        # Match the complete model and logical CPU count printed above the table.
+        mx = float(spec.get("maxByRunnerCPU", {}).get(cpu, spec["max"]))
         goal = spec.get("goal")
         if key not in measured:
             rows.append(f"| `{key}` | **MISSING** | <= {mx:g} {unit} | {goal} {unit} | FAIL |")
@@ -285,7 +286,7 @@ def main(argv):
                            "It is not comparable with class-sum figures.", ""]
         measured = {key: float(tests_sum if by_test else class_sum), overhead_key(key): float(overhead)}
         measured.update(perf_metrics(runs[0][2]))
-        rows, failed = budget_rows(budgets, measured, suite)
+        rows, failed = budget_rows(budgets, measured, suite, cpu=cpu)
         if problems:
             rows.append("| per-test times | **" + "; ".join(problems) + "** | | | FAIL |")
             failed = True
