@@ -414,6 +414,12 @@ class ReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "grid document interval"):
             report([sample])
 
+    def test_opening_work_cannot_borrow_elapsed_time_from_an_earlier_interval(self):
+        sample = self.with_opening_clocks()
+        sample["sceneWindow"]["readerOpening"]["mountedMs"] = 2.9
+        with self.assertRaisesRegex(ValueError, "grid document interval"):
+            report([sample])
+
     def test_incomplete_or_inconsistent_cpu_trace_cannot_extend_a_display_interval(self):
         for index, key, value in [
                 (None, "version", 2), (None, "dropped", 1), (None, "events", []),

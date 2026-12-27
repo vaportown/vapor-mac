@@ -174,9 +174,17 @@ def opening_work_events(view, cpu):
     if not events or events[-1][0] != "editor" or events[-1][1] > cpu + SAMPLE_SKEW_MS:
         return display
     marks = [(name, at) for name, at in events[1:] if name in ("select", "mount", "narrow", "editor")]
-    if len(marks) != len(display) or any(name != event or at > elapsed + SAMPLE_SKEW_MS
-                                        for (name, at), (event, elapsed) in zip(marks, display)):
+    if len(marks) != len(display):
         return display
+    last_cpu = last_display = 0
+    for (name, at), (event, elapsed) in zip(marks, display):
+        if name != event or at > elapsed + SAMPLE_SKEW_MS:
+            return display
+        # Each endpoint samples the two clocks separately. Bound the
+        # difference here so an earlier idle period cannot hide excess work.
+        if at - last_cpu > elapsed - last_display + 2 * SAMPLE_SKEW_MS:
+            return display
+        last_cpu, last_display = at, elapsed
     return marks
 
 
