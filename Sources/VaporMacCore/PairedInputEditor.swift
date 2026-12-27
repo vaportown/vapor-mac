@@ -121,6 +121,16 @@ public final class PairedInputEditor {
     public private(set) var sending: String?
     public private(set) var changed = false
     public private(set) var items: [Item] = []
+    // spec[impl session.live.outcome] spec[impl session.live.retry]
+    // Rechecking a saved receipt can update the text. Only a submission
+    // started here can tint the latest message in this open editor.
+    private var latestSendID: String?
+    public var submittedReplyID: String? {
+        guard sending == nil, let latestSendID, let last = items.last,
+              last.id == latestSendID, last.phase == .submitted else { return nil }
+        return latestSendID
+    }
+
     public var draft = "" {
         didSet {
             if !draft.utf8.elementsEqual(oldValue.utf8) {
@@ -148,6 +158,7 @@ public final class PairedInputEditor {
 
     public func stop() {
         unavailable = true
+        latestSendID = nil
         sending = nil
         reading = nil
         offer = nil
@@ -285,6 +296,7 @@ public final class PairedInputEditor {
                 steer_turn: intent.timing == .steer ? offered.steer_turn : nil))
             let item = Item(id: id, timing: intent.timing, phase: .unknown)
             let previous = items
+            latestSendID = nil
             sending = id
             defer { sending = nil }
             items = items.filter(\.unsettled) + [item]
@@ -298,6 +310,7 @@ public final class PairedInputEditor {
                         throw PairedInputError.unavailable
                     }
                     started = true
+                    latestSendID = id
                     let submission = (id, draft, draftCurrent)
                     draft = ""
                     lastSubmission = submission

@@ -2597,12 +2597,33 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn(r'page.firstMissingTurn.map { "No summary yet for turn \($0)." }', card)
         self.assertIn('?? "No newer summary yet."', card)
         self.assertIn("SummaryShimmer(active: true, repeats: false)", card)
+        detail = (ROOT / "Sources/VaporIOS/IOSSessionsView.swift").read_text()
+        self.assertIn(".onPreferenceChange(SummaryHighlightActive.self)", detail)
+        self.assertIn("!highlightingSummary && display.activity == task.headline", detail)
+        self.assertIn(r".environment(\.vaporSessionMotionVisible, parentVisible && conversationVisible && !showingBrowser", detail)
+        field = (ROOT / "Sources/VaporUI/VaporFieldDetail.swift").read_text()
+        self.assertIn(r".transformEnvironment(\.vaporSessionMotionVisible) { $0 = $0 && !sheet }", field)
+        scroll = (ROOT / "Sources/VaporUI/VaporSmoothScrollView.swift").read_text()
+        self.assertIn(r".environment(\.vaporSessionMotionVisible, environment.vaporSessionMotionVisible)", scroll)
+        self.assertIn("motion?.stopSweep()", scroll)
         self.assertNotIn("Summarizing", card)
         shimmer = (ROOT / "Sources/VaporUI/SummaryShimmer.swift").read_text()
         self.assertIn("repeats: Bool = true", shimmer)
-        self.assertIn("active && !reduceMotion && interactive", shimmer)
-        self.assertIn("Highlight(repeats: repeats)", shimmer)
-        self.assertIn("repeats ? pass.repeatForever(autoreverses: false) : pass", shimmer)
+        self.assertIn("private var motion = VaporMotion.Activity()", shimmer)
+        self.assertIn("if active, let pass = motion.pass", shimmer)
+        self.assertIn("Highlight(pass: pass, repeats: repeats)", shimmer)
+        motion = (ROOT / "Sources/VaporUI/VaporMotion.swift").read_text()
+        activity = motion.split("struct Activity: DynamicProperty", 1)[1].split("\n    }", 1)[0]
+        for guard in ("accessibilityReduceMotion", "reduceMotion: reduceMotion",
+                      "contrast != .increased", "activationPolicy() != .prohibited", "acceptsActivity(in: key",
+                      "guard visible, scene == .active", "!VaporHaptics.isRecording"):
+            self.assertIn(guard, activity)
+        self.assertIn("reduceMotion ? nil : animation", motion)
+        self.assertIn("if repeats {", shimmer)
+        self.assertIn("withAnimation(pass.repeatForever(autoreverses: false))", shimmer)
+        self.assertIn("withAnimation(pass, completionCriteria: .removed)", shimmer)
+        self.assertIn("completion: { finished = true }", shimmer)
+        self.assertIn(".preference(key: SummaryHighlightActive.self, value: !finished)", shimmer)
         text = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         body = text.split("func testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect()", 1)[1].split("\n    }", 1)[0]
         position = 0

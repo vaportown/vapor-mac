@@ -18,8 +18,12 @@ public struct PublicSessionActivity: Equatable, Sendable {
         fileprivate let label: String
 
         public init?(_ task: TaskRecord, current: Bool) {
+            self.init(task, current: current, includeWorking: false)
+        }
+
+        fileprivate init?(_ task: TaskRecord, current: Bool, includeWorking: Bool) {
             guard current, task.state == .working, !task.needsYou,
-                  let label = TaskPresentation.activity(task.headline), label != "Working",
+                  let label = TaskPresentation.activity(task.headline), includeWorking || label != "Working",
                   !task.id.isEmpty else { return nil }
             let native = task.facets["vapor.native_session"]
             let ids: [String?] = [task.hostId, task.id, task.sessionId, task.accountId, task.provider.rawValue,
@@ -56,5 +60,40 @@ public struct PublicSessionActivity: Equatable, Sendable {
     private func continues(_ sample: Sample?) -> Bool {
         guard let sample, let last else { return false }
         return sample.scope == last.scope && sample.updated >= last.updated
+    }
+}
+
+/// The renderer supplies visibility, selection, and connection state. A mounted
+/// row establishes a baseline, including a generic Working label. Only a newer
+/// public activity on this same wrapper can light the row.
+// spec[impl session.live.freshness] spec[impl session.live.activity] spec[impl ui.motion.reduced]
+public struct ActivitySweepState: Equatable, Sendable {
+    private let sample: PublicSessionActivity.Sample?
+
+    public init(task: TaskRecord, active: Bool) {
+        let eligible = active && task.updatedAtSecs > 0 && task.updatedAtSecs >= task.createdAtSecs
+            && task.landing == nil
+        sample = .init(task, current: eligible, includeWorking: true)
+    }
+
+    public var active: Bool { sample.map { $0.label != "Working" } ?? false }
+
+    /// Coalesce updates during a pass. Neither a clock tick nor a repeated
+    /// snapshot is evidence of new work, even when the task timestamp advances.
+    public func shouldPlay(previous: Self?, now: UInt64, playing: Bool = false) -> Bool {
+        guard !playing, let before = previous?.sample, let sample,
+              sample.updated > before.updated, sample.label != before.label else { return false }
+        return continues(before, now: now, maxAge: 3)
+    }
+
+    public func canContinue(previous: Self?, now: UInt64) -> Bool {
+        guard let previous, previous.active, let before = previous.sample else { return false }
+        return continues(before, now: now, maxAge: 10)
+    }
+
+    private func continues(_ before: PublicSessionActivity.Sample, now: UInt64, maxAge: UInt64) -> Bool {
+        guard active, let sample, sample.scope == before.scope, sample.updated >= before.updated,
+              sample.updated <= now else { return false }
+        return now - sample.updated <= maxAge
     }
 }

@@ -3,6 +3,7 @@
 
 import AppKit
 import QuartzCore
+import VaporUI
 
 /// A single native surface owns presentation, input and accessibility.
 /// Never derive hit targets from layers in flight or from a second layout.
@@ -52,6 +53,24 @@ final class VaporSceneView: NSView {
     private var entryFrame: Task<Void, Never>?
     private(set) var textLayouts = 0
     private(set) var reducedMotion = true
+    // spec[impl ui.motion.reduced]
+    var sessionMotionSuspended = false {
+        didSet {
+            if sessionMotionSuspended != oldValue { updateMotion(allowed: allowsSessionMotion) }
+        }
+    }
+
+    var allowsSessionMotion: Bool {
+        guard !sessionMotionSuspended, !reducedMotion, !NSWorkspace.shared.accessibilityDisplayShouldIncreaseContrast,
+              let app = NSApp, app.activationPolicy() != .prohibited, let window,
+              !inLiveResize, !isHiddenOrHasHiddenAncestor else { return false }
+        return VaporMotion.acceptsActivity(in: window, appActive: app.isActive)
+    }
+
+    private static let motionNotifications = [
+        NSWindow.didBecomeKeyNotification, NSWindow.didChangeOcclusionStateNotification,
+        NSWindow.willStartLiveResizeNotification, NSWindow.didEndLiveResizeNotification
+    ]
     private let surface = CALayer()
     private var order = [VaporScene.ID]()
     private var tracking: NSTrackingArea?
@@ -262,6 +281,9 @@ final class VaporSceneView: NSView {
             )
             NotificationCenter.default.removeObserver(self, name: NSWindow.didResignKeyNotification, object: window)
             NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: window)
+            for name in Self.motionNotifications {
+                NotificationCenter.default.removeObserver(self, name: name, object: window)
+            }
             reset()
         }
         super.viewWillMove(toWindow: newWindow)
@@ -292,6 +314,9 @@ final class VaporSceneView: NSView {
         for name in [NSWindow.didResignKeyNotification, NSWindow.willCloseNotification] {
             NotificationCenter.default.addObserver(self, selector: #selector(lostCapture(_:)), name: name, object: window)
         }
+        for name in Self.motionNotifications {
+            NotificationCenter.default.addObserver(self, selector: #selector(motionChanged(_:)), name: name, object: window)
+        }
         refresh()
         // An unattached view can already have a pending request. Arm the
         // new window once regardless of whether layout came first.
@@ -300,10 +325,21 @@ final class VaporSceneView: NSView {
     }
 
     @objc private func motionChanged(_ note: Notification) {
-        let reduced = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        guard reducedMotion != reduced else { return }
-        reducedMotion = reduced
-        for slot in slots.values { slot.artwork?.setReducedMotion(reduced) }
+        reducedMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        updateMotion(allowed: note.name != NSWindow.willStartLiveResizeNotification && allowsSessionMotion)
+    }
+
+    private func updateMotion(allowed: Bool) {
+        for slot in slots.values {
+            if !allowed, slot.node.motion == .switching { slot.stopSwitch() }
+            if !allowed, slot.node.id == "reader.status" { slot.stopConfirmation() }
+            guard let artwork = slot.artwork else { continue }
+            if artwork.shimmer != nil || artwork.sweep != nil {
+                artwork.setReducedMotion(!allowed)
+            } else if artwork.pulse != nil {
+                artwork.setReducedMotion(reducedMotion)
+            }
+        }
     }
 
     override func viewDidChangeBackingProperties() {
@@ -426,6 +462,7 @@ final class VaporSceneView: NSView {
         var changedChildren = false
         var movedLinks = false
         let panel = frame.nodes.first { $0.style == .panel && $0.target?.intent == .action("read") }
+        let priorReceipt = panel.flatMap { slots[$0.id]?.node.motion }
         let switched = reading?.target != panel?.target
         if switched {
             reading = panel?.target.map { VaporSceneReading(owner: self, target: $0) }
@@ -458,6 +495,12 @@ final class VaporSceneView: NSView {
                     input = node
                     editorIndex = children.count
                 }
+            }
+            // The panel stays mounted when the status line is too small.
+            // Growing the window must not replay a receipt that arrived then.
+            if let panel, let status = slots["reader.status"], priorReceipt != nil || panel.motion != nil {
+                let allowed = !switched && !rebuild && allowsSessionMotion && visibleRect.intersects(status.clip.frame)
+                status.updateConfirmation(from: priorReceipt, to: panel.motion, allowed: allowed)
             }
         }
         if incoming != order {
@@ -573,6 +616,7 @@ final class VaporSceneView: NSView {
     }
 
     @objc private func lostCapture(_ note: Notification) {
+        updateMotion(allowed: false)
         cancelReview?()
         clearHover()
         cancelCapture()

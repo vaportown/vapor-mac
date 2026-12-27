@@ -14,6 +14,48 @@ final class SessionCardContentTests: XCTestCase {
         return nodes
     }
 
+    // spec[verify session.grid.zoom] spec[verify summary.pending.original] spec[verify session.grid.activity]
+    func testEverySizeReservesTitleLightForSelectionAndUnderlinesOnlyThePendingTurn() throws {
+        let task = TaskRecord(id: "book", prompt: "Review", title: "Estimates", provider: .codex,
+                              cwd: "/fixture", project: "Books", rexSession: "shell", state: .working,
+                              headline: "Thinking", createdAtSecs: 1, updatedAtSecs: 2, hostId: "studio")
+        let motion = VaporScene.Motion.activity(.init(task: task, active: true), epoch: 1)
+        var card = VaporScene.Card(id: "book", epoch: 1, title: "Estimates", status: "Thinking",
+                                   detail: "First turn", latestResult: "First turn", hasProgress: true,
+                                   titleMotion: motion, state: "working")
+        for density in GridDensity.allCases {
+            let nodes = draw(card, density)
+            let lit = nodes.filter { $0.motion != nil }
+            XCTAssertEqual(lit.map(\.style), [.title])
+            XCTAssertEqual(lit.first?.motion, motion)
+            let bounds = try XCTUnwrap(nodes.first?.rect)
+            var unselected = [VaporScene.Node]()
+            card.place(bounds, clip: bounds, selected: false, hovered: false, into: &unselected)
+            XCTAssertTrue(unselected.allSatisfy { $0.motion == nil })
+            XCTAssertEqual(nodes.map(\.rect), unselected.map(\.rect))
+            XCTAssertEqual(nodes.map(\.target), unselected.map(\.target))
+            var switching = card
+            switching.isSwitching = true
+            switching.status = "Looking for a login with room"
+            let lookup = draw(switching, density)
+            XCTAssertEqual(lookup.filter { $0.motion != nil }.map(\.text), [switching.status])
+            XCTAssertEqual(lookup.first { $0.motion != nil }?.motion, .switching)
+            XCTAssertEqual(lookup.map(\.target), nodes.map(\.target))
+            var pending = card
+            pending.showingPreview = true
+            pending.summaryStatus = true
+            pending.detail = "Original second turn"
+            pending.status = "Summarizing"
+            let preview = draw(pending, density)
+            let marking = preview.filter { $0.motion != nil }
+            XCTAssertEqual(marking.map(\.motion), [.summarizing])
+            XCTAssertEqual(marking.first?.text, density == .standard || density == .large ? pending.detail : pending.status)
+            XCTAssertTrue(preview.contains { $0.text == pending.latestResult && $0.motion == nil })
+        }
+        card.needsYou = true
+        XCTAssertTrue(draw(card, .list).allSatisfy { $0.motion == nil })
+    }
+
     // spec[verify session.grid.zoom] spec[verify session.grid.activity]
     func testResultAndActivityStaySeparateDuringHoverAtEveryZoom() throws {
         let card = VaporScene.Card(id: "press", epoch: 1, title: "Check the proof",

@@ -21,9 +21,22 @@ struct RecentSessionTools<Content: View>: View {
 
 extension PoolStore {
     func liveToolSample(_ task: TaskRecord, display: SessionDisplay, visible: Bool) -> PublicSessionActivity.Sample? {
-        let current = visible && sessionsCurrent && display.activity == task.headline
+        PublicSessionActivity.Sample(task, current: visible && liveActivity(task, display: display))
+    }
+
+    private func liveActivity(_ task: TaskRecord, display: SessionDisplay) -> Bool {
+        sessionsCurrent && display.activity == task.headline
             && (!connectionMode.isCloudRelay || accountPresentation.uniqueHost(task.hostId)?.online == true)
-        return PublicSessionActivity.Sample(task, current: current)
+    }
+
+    // spec[impl session.live.freshness] spec[impl session.grid.activity]
+    // Only the public activity the person can read can light the title.
+    // A request or a pending summary gets the row's attention instead.
+    func canSweep(_ task: TaskRecord, display: SessionDisplay) -> Bool {
+        task.state == .working && !task.needsYou && task.browserNeed == nil
+            && !display.isSwitching && !display.showingPreview && !display.reportsLanding && !selectionNeedsSessionList
+            && wakeHosts == nil && liveActivity(task, display: display)
+            && sessionRequests[row: Data(task.id.utf8)].isEmpty
     }
 }
 

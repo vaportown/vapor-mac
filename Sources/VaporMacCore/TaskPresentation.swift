@@ -278,16 +278,27 @@ public enum TaskPresentation {
         }
     }
 
-    /// State and headline can arrive separately. Only the exact activity labels expire.
+    static let switchingLogin = "Looking for a login with room"
+
+    /// These host states interrupt tool activity. Older hosts included a
+    /// reason in the headline. Show the same public label for both formats.
+    // spec[impl session.live.activity] spec[impl session.activity.no-arguments]
+    static func currentActivity(_ headline: String) -> String? {
+        if headline == switchingLogin || headline.hasPrefix("Switching harness: ") { return switchingLogin }
+        if headline == "Compacting the conversation" { return headline }
+        return activity(headline)
+    }
+
+    /// State and headline can arrive separately. Retire the host's previous
+    /// status, including the older switch format with its private reason.
     package static func isActivityHeadline(_ headline: String) -> Bool {
-        activity(headline) != nil || headline == "Waiting for client status"
+        currentActivity(headline) != nil || headline == "Waiting for client status"
     }
 
     /// When an older wrapper resumes without a new activity, the headline can
     /// contain the question the person answered. Keep only host status reports.
     private static func workingStatus(_ task: TaskRecord) -> String? {
-        if let label = activity(task.headline) { return label }
-        if task.headline.hasPrefix("Switching harness: ") { return "Switching harness" }
+        if let label = currentActivity(task.headline) { return label }
         for prefix in ["Running on ", "Continued on "] where task.headline.hasPrefix(prefix) {
             let account = task.headline.dropFirst(prefix.count)
             if let current = task.accountId {

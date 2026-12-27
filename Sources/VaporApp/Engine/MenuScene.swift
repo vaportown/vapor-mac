@@ -146,7 +146,9 @@ extension VaporScene {
         let leading: Ornament
         let side: CGFloat
         let title: String?
+        let titleMotion: Motion?
         let progress: String?
+        let isSwitching: Bool
         let tools: [String]
         let working: Bool
         let detail: String?
@@ -158,7 +160,8 @@ extension VaporScene {
 
         @MainActor
         init?(task: TaskRecord, display: SessionDisplay, slots: VaporSessionSlotProjection,
-              detail: String, plainDetail: Bool, plainTitle: Bool, recent: [VaporGlyph] = []) {
+              detail: String, plainDetail: Bool, plainTitle: Bool, recent: [VaporGlyph] = [],
+              active: Bool = false) {
             let mark = TaskPresentation.mark(for: task)
             switch slots.node(.sessionRowLeadingVisual, task: task) {
             case .defaultSlot:
@@ -175,7 +178,11 @@ extension VaporScene {
             if plainTitle, case .defaultSlot = slots.node(.sessionRowTitle, task: task) {
                 title = VaporMarkdownPreview.literalTitle(display.titleSource)
             } else { title = nil }
+            // The offer resets the whole scene on a new visit or binding.
+            titleMotion = active && title != nil && !task.needsYou && !display.isSwitching && !display.showingPreview
+                ? .activity(.init(task: task, active: true), epoch: 0) : nil
             progress = title != nil ? display.progress : nil
+            isSwitching = display.isSwitching
             tools = title == nil ? [] : recent.suffix(3).map(\.rawValue)
             working = mark == .working
             if title != nil, plainDetail, case .defaultSlot = slots.node(.sessionRowMeta, task: task) {
@@ -186,6 +193,7 @@ extension VaporScene {
 
         func matches(_ other: Self) -> Bool {
             guard leading == other.leading, side == other.side, working == other.working, tools == other.tools,
+                  titleMotion == other.titleMotion, isSwitching == other.isSwitching,
                   SessionIdentity.same(title, other.title), SessionIdentity.same(progress, other.progress),
                   SessionIdentity.same(detail, other.detail), SessionIdentity.same(provider, other.provider) else {
                 return false
@@ -233,11 +241,12 @@ extension VaporScene {
                 }
                 if let label, width > 0 {
                     let box = CGRect(x: x + iconSpace, y: 0, width: width, height: 15)
-                    result.append(Node(id: "menu.progress", rect: box, clip: clip, style: active, text: label))
+                    result.append(Node(id: "menu.progress", rect: box, clip: clip, style: active, text: label,
+                                       motion: isSwitching ? .switching : nil))
                 }
             }
             result.append(Node(id: "menu.title", rect: CGRect(x: indent, y: 0, width: nameWidth, height: 15),
-                               clip: clip, style: .menuTitle, text: title))
+                               clip: clip, style: .menuTitle, text: title, motion: titleMotion))
             if let detail {
                 result.append(Node(id: "menu.provider", rect: CGRect(x: indent, y: Self.secondLine + 2, width: 10, height: 10),
                                    clip: clip, style: .label, ornament: .provider(provider)))
@@ -258,6 +267,7 @@ struct MenuSceneSurface: NSViewRepresentable {
     @Environment(\.isEnabled) private var isEnabled
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func makeCoordinator() -> Driver { Driver() }
 
@@ -273,6 +283,7 @@ struct MenuSceneSurface: NSViewRepresentable {
     }
 
     func updateNSView(_ view: VaporSceneView, context: Context) {
+        view.sessionMotionSuspended = reduceMotion || contrast == .increased
         context.coordinator.bind(to: frames)
         context.coordinator.offer(row, for: offer, scheme: scheme, contrast: contrast, enabled: isEnabled)
     }

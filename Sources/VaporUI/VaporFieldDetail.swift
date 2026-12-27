@@ -434,6 +434,9 @@ public struct VaporFieldDetail<Detail: View>: View {
                         .padding(.vertical, 4)
                 }
                 detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    #if os(iOS)
+                    .transformEnvironment(\.vaporSessionMotionVisible) { $0 = $0 && !sheet }
+                    #endif
                     .environment(\.conversationShowsBrowser, open && allowed && reading?.choosingApp != true
                                  && tab?.localApp == .browser && browser != nil)
             }

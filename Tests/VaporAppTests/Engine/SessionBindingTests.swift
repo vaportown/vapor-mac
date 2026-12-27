@@ -1730,6 +1730,7 @@ final class SessionBindingTests: XCTestCase {
                 XCTAssertEqual(sending?.epoch, open.epoch)
                 XCTAssertEqual(sending?.status, "◷ Sending reply")
                 XCTAssertEqual(sending?.outgoing, "")
+                XCTAssertNil(sending?.confirmation)
                 XCTAssertNil(sending?.composer)
             }
             XCTAssertTrue(bindings.submit(try XCTUnwrap(bindings.reader())))
@@ -1742,9 +1743,11 @@ final class SessionBindingTests: XCTestCase {
             XCTAssertEqual(sent.epoch, open.epoch)
             XCTAssertEqual(sent.outgoing, "Inspect the package")
             XCTAssertTrue(sent.status.hasPrefix("✓ Submitted"))
+            let confirmation = try XCTUnwrap(sent.confirmation)
             XCTAssertNotEqual(first, bindings.refreshKey())
             await bindings.refresh()
             XCTAssertEqual(bindings.reader()?.outgoing, sent.outgoing)
+            XCTAssertEqual(bindings.reader()?.confirmation, confirmation)
             XCTAssertEqual(bindings.reader()?.composer?.draft, "")
             let target = VaporScene.Target(id: "reader", epoch: sent.epoch, intent: .action("read"), session: sent.id)
             let reply = VaporScene.Node(id: "outgoing", rect: .zero, clip: .zero, style: .request,
@@ -1752,6 +1755,7 @@ final class SessionBindingTests: XCTestCase {
             XCTAssertTrue(bindings.permitsCopy(reply, in: target))
             bindings.detach()
             XCTAssertEqual(bindings.reader()?.outgoing, "")
+            XCTAssertNil(bindings.reader()?.confirmation)
             XCTAssertFalse(bindings.permitsCopy(reply, in: target))
             XCTAssertEqual(host.calls, ["read", "send", "read"])
         }

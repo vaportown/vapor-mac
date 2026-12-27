@@ -17,6 +17,7 @@ final class SessionBindings {
     private let passages = SessionPassages()
     private let earlierTurns = SessionEarlier()
     private var previousSubmission: String?
+    private var confirmedSubmission: (id: String, change: UInt64)?
     private var observed: TaskState?
     private var panel: Visit?
     private var field: Field?
@@ -94,9 +95,14 @@ final class SessionBindings {
         if display.showingPreview, let pending = entry?.pending {
             detail = (display.prose?.prefix ?? "") + pending
         }
+        let motion: VaporScene.Motion? = store.canSweep(row, display: display)
+            ? .activity(.init(task: row, active: true), epoch: visit.epoch) : nil
         return VaporScene.Card(id: id, epoch: visit.epoch, title: display.title, project: row.project,
                                status: display.progress ?? SessionMarkView.spokenState(TaskPresentation.mark(for: row)),
                                detail: detail, latestResult: latest, hasProgress: display.progress != nil,
+                               titleMotion: motion, showingPreview: display.showingPreview,
+                               summaryStatus: display.showingPreview && display.activity == nil,
+                               isSwitching: display.isSwitching,
                                needsYou: row.needsYou, supplement: supplement)
     }
 
@@ -239,6 +245,7 @@ final class SessionBindings {
         let outline = SessionChapterDisplay(summary: summary)
         var result = VaporScene.Reader(id: visit.source.id, epoch: visit.epoch, title: display.title,
                                       status: display.progress ?? SessionMarkView.spokenState(TaskPresentation.mark(for: task)),
+                                      isSwitching: display.isSwitching,
                                       launchPrompt: SessionFacts.hasPrompt(task) ? task.prompt : "")
         result.speaker = task.provider.displayName
         // The host may have indexed more turns without returning a live
@@ -281,12 +288,18 @@ final class SessionBindings {
         if let editor = current.editor {
             if editor.sending != nil {
                 result.status = "◷ Sending reply"
+                result.isSwitching = false
                 field = nil
                 return result
             }
-            if let text = submittedText(current) {
+            // spec[impl session.live.reply] spec[impl session.live.retry]
+            // Keep the request ID with the editor. Two confirmed replies
+            // can contain the same words and still have distinct receipts.
+            if let text = submittedText(current), let id = editor.submittedReplyID {
+                if confirmedSubmission?.id != id { confirmedSubmission = (id, next()) }
+                result.confirmation = confirmedSubmission?.change
                 result.outgoing = text
-                result.status = result.status.isEmpty ? "✓ Submitted" : "✓ Submitted · " + result.status
+                result.status = VaporScene.Reader.submittedLabel + (result.status.isEmpty ? "" : " · " + result.status)
             }
         }
         guard let editor = current.editor, refreshed == key(current, visit, editor),
@@ -539,6 +552,7 @@ final class SessionBindings {
         earlierTurns.clear()
         panel = nil
         previousSubmission = nil
+        confirmedSubmission = nil
         observed = nil
         retained = nil
         refreshed = nil
