@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 // Chunk files are Core Audio Format files of 16-bit little-endian mono PCM. Each is written
 // with its data size unknown (-1), which the format allows for a final data chunk, so a file

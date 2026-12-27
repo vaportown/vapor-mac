@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 """Verify that every non-system dependency reachable from the Mac executable ships in its app."""
 import os

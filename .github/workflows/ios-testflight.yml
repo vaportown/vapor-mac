@@ -91,6 +91,7 @@ jobs:
         run: |
           set -euo pipefail
           app="$RUNNER_TEMP/Vapor.xcarchive/Products/Applications/Vapor.app"
+          cmp LICENSE "$app/LICENSE"
           cmp Resources/Builtins/VaporSwift-NOTICES.txt "$app/VaporSwift-NOTICES.txt"
           cmp Resources/Builtins/VaporAppCore-NOTICES.txt "$app/VaporAppCore-NOTICES.txt"
           python3 scripts/check-apple-sqlite.py "$app" iphoneos

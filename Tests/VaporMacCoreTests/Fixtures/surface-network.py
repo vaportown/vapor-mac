@@ -1,5 +1,5 @@
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 """Expose the existing synthetic daemon fixture through TCP, paired relay and Unix sockets."""
 from http.server import ThreadingHTTPServer

@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 // A SwiftUI onAppear checkpoint can precede the first composited frame.
 // Check for visible content independently of the app's model assertions.

@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 // Where a piece of captured audio ends, which audio each recognition segment reads, and how
 // closed pieces are grouped into parts of about five minutes.

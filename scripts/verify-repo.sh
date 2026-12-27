@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 # Code-enforced repo hygiene, supply-chain pinning, and VaporMacCore purity gate.
 set -euo pipefail
@@ -18,6 +18,27 @@ import hashlib, json, pathlib, re, sys
 
 root = pathlib.Path(".")
 errors = []
+
+# The previous license also included a future MIT grant. Check the title and the grant.
+license_text = (root / "LICENSE").read_text(encoding="utf-8")
+if (not license_text.startswith("MIT License\n\nCopyright (c) ")
+        or "Permission is hereby granted, free of charge," not in license_text
+        or "copies or substantial portions of the Software." not in license_text):
+    errors.append("LICENSE: include the MIT license for the Apple app sources")
+
+# Dependency notices and the generated SDK files keep the upstream terms.
+def check_header(path):
+    with path.open("rb") as source:
+        header = source.read(256)
+    if b"XTE Industries LLC" in header and not re.search(rb"(?m)SPDX-License-Identifier: MIT(?: -->)?$", header):
+        errors.append(f"{path}: use the MIT identifier for the app's source")
+
+for manifest in root.glob("Package*.swift"):
+    check_header(manifest)
+for directory in ("Sources", "Tests", "ios", "scripts"):
+    for path in (root / directory).rglob("*"):
+        if path.suffix in {".swift", ".sh", ".py", ".m", ".mjs", ".html"} and path.is_file():
+            check_header(path)
 
 whistle = root / "Vendor/WhistleEngine/Resources/whistle.cact"
 if not whistle.is_file() or hashlib.sha256(whistle.read_bytes()).hexdigest() != "b6e02f048568ac5d01a2042556c658061e699acbc0aa2a1439f52f3d461dffeb":

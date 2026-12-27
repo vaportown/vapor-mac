@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 # Checks of the speech service that need a real Mac and a signed Vapor.app, not CI. Run it by
 # hand on a build from scripts/bundle-app.sh (Developer ID signed for the full set):

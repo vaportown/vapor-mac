@@ -131,7 +131,7 @@ jobs:
             exit 0
           fi
           # Only a successful, empty diff can skip a platform.
-          if ! git diff --quiet --no-renames "$BASE_SHA"...HEAD -- Sources Tests Resources Vendor ios Package.swift Package.resolved scripts .github; then
+          if ! git diff --quiet --no-renames "$BASE_SHA"...HEAD -- Sources Tests Resources Vendor ios LICENSE Package.swift Package.resolved scripts .github; then
             echo "run_mac=true" >> "$GITHUB_OUTPUT"
           else
             echo "run_mac=false" >> "$GITHUB_OUTPUT"
@@ -146,6 +146,7 @@ jobs:
             Sources/VaporUI
             Sources/VaporApp/Resources/Fonts
             Vendor
+            LICENSE
             Resources/Builtins/VaporSwift-NOTICES.txt
             Resources/Builtins/VaporAppCore-NOTICES.txt
             Package.swift
@@ -214,6 +215,7 @@ jobs:
           source scripts/apple-toolchain.sh
           products="$(vapor_swift_build -c debug --show-bin-path)"
           bash scripts/release-bundle-app.sh --binary "$products/Vapor" --out "$RUNNER_TEMP/packaging/Vapor.app"
+          cmp LICENSE "$RUNNER_TEMP/packaging/Vapor.app/Contents/Resources/LICENSE"
           # This job bundles one architecture. A release has two, so the service's bundling
           # is also run on small two-architecture executables built here.
           python3 scripts/test-bundle-speech-service.py

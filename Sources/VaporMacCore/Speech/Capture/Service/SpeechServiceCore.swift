@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 // The speech service's rules, apart from any transport: who becomes the app, what the app may
 // ask, and what happens when the app goes away. Every input is a call with the time read

@@ -13,9 +13,9 @@
   },
   "apps.spaces": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "Traced Spaces, joining by invitation, membership refresh and the signed exchange through SpacesView, SpaceItems, SpaceReview, SpacesModel and SpaceService. Opening and filtering only read items. Confirm sends the reviewed copy. The view choice and the saved item position are local. SpaceServiceTests and SpacesFlowTests cover request fields, sign-out, 60 new items above the selected guide, filter changes and lost access.",
-    "fingerprint": "27b8f6e9ab139975a94d96a52fa06a40518f9cdd9b522ee74c7805431af73a55"
+    "date": "2026-12-27",
+    "evidence": "Compared SpacesView, SpaceItems, SpaceReview, SpacesModel, SpaceService, and both test files with 17a39441. Only the license headers differ. The invitation and membership checks, reviewed copy before posting, and local view choice match the three README passages.",
+    "fingerprint": "d9aedf7a63a8b0d33a850f89fd199e2903a7ec32c7bcca403b02d4a6c9827aaa"
   },
   "browser.bundle": {
     "assessment": "supported",
@@ -44,8 +44,8 @@
   "dispatch.recovery": {
     "assessment": "supported",
     "date": "2026-12-27",
-    "evidence": "Compared PoolStore.send at 1dcee77a and 17a1c81f with the combined source. An accepted reply resolves the original pending row. Only a current, uncancelled launch can report dispatch. Receipt lookups and refused launches report none. Relay refusal clears stale views and uses the local message. QueuedDispatchTests asserts the event count for acceptance and refusal. The earlier 1dcee77a model picker, pending row, timeout, and receipt suites passed, and the offscreen refusal hid previous sessions. The caller and receipt checks at 864030d0 precede pane selection.",
-    "fingerprint": "b5d14930c6ee931efd3001c41a84173949c74f0bc9ba0aeb82184f38127ea871"
+    "evidence": "Compared PendingDispatchActions, PendingDispatchFile, and PendingDispatchStore with 17a39441. Only the license headers differ. The original request and host identify the saved launch. Check launch reads that receipt and leaves a separate send to the person.",
+    "fingerprint": "8fd47b34203f575c517f956e91bffbea10fa0c440ead001155be0ae9a2c91c5a"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -74,14 +74,14 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2026-12-27",
-    "evidence": "vlint 0.9.3 listed 97 journeys and 715 distinct captures. Its summary agrees with the map and it rejected version 2. I traced VLINT_WALK_DIR to the offscreen Home and session windows runners and the iPhone previews. The two iPhone checkpoint lists match the test names. The settings assertions cover Unavailable, Refresh, and Available with no plan link. The image, missing action, extra step, note, and wording probes reopened journeys.replay. The adjacent title probe stayed quiet.",
-    "fingerprint": "362890c243eca2dd277bad0a053fbc58d8bbf4567539dc1a5b37fd3345019b28"
+    "evidence": "Compared the six scene renderers, SessionReaderSlotsTests, and CheckFrame with 17a39441. Only the license headers differ. The runners write to VLINT_WALK_DIR. The pinned vlint 0.9.3 map and summary list 97 journeys and 715 distinct images. All 114 map and document probes passed.",
+    "fingerprint": "9964cec2bc7f62312ceceabdbfff72fb9be1cd4d65fbe2b7ef03b23dd198be19"
   },
   "mac.minimum": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "At 83a8c36e, Package.swift sets macOS v14 and scripts/bundle-app.sh sets LSMinimumSystemVersion to 14.0. README, AGENTS and all seven journey prerequisites still agree. The separate Rex requirement stays in place. Pinned 0.16.0 located all 12 passages and detected a change at each revised journey pointer.",
-    "fingerprint": "22b0ade1a6ddfc1de3fbef211b9d56eceab6a296ad20101503908082e64e0b00"
+    "date": "2026-12-27",
+    "evidence": "The README opening specifies macOS 14+ and Apple silicon. Package.swift sets macOS v14 and the Mac bundle sets LSMinimumSystemVersion to 14.0. All 12 passages agree on the minimum. Removing the licensing label from the opening leaves the system requirement intact.",
+    "fingerprint": "0a3e9b0989094eeae22316389873a6b64a4d529009075b4a1aaa9c6c7bd847cd"
   },
   "opencode.setup": {
     "assessment": "supported",
@@ -116,8 +116,8 @@
   "review.scope": {
     "assessment": "supported",
     "date": "2026-12-27",
-    "evidence": "With the CI release of Cumulus 0.16.0, 634 cases, 84 map probes, and 30 document probes passed. In a disposable copy the documented commands and minimum version reopened only review.scope. A shortcut qualifier reopened dispatch.diagram in the full report and was absent from changes-only. The panel default reopened both matching claims. Coverage caught a split, an excluded or moved document, and a missing base. Adding and removing an unmarked term produced candidates. The Required job test rejected failed and skipped detection.",
-    "fingerprint": "c5879674008908c928a19329170ae795d1d6eb2d8a5896ac4119bd8cc9851746"
+    "evidence": "Compared scripts/check-cumulus.py with 17a39441. Its only edit is the license header. Cumulus passed all 634 cases, 84 iPhone probes, and 30 document probes. Coverage reported no gaps in three documents. The required review and coverage commands in CI match the guide.",
+    "fingerprint": "685f49f108eafcd56e06bcef8709a9de27abaff9dc55032e2d4586b7851a63e3"
   },
   "rex.requirements": {
     "assessment": "supported",
@@ -133,9 +133,9 @@
   },
   "session.archive": {
     "assessment": "supported",
-    "date": "2026-12-21",
-    "evidence": "Inspected MainWindowModel and SessionArchive on 9ec944fb. A move cannot run in Archive, and taking a snapshot only reads the managed connection and registered rows. Archiving still checks host identity and wrapper, offers to stop a working session, and waits for the host before changing its mark. Unarchive clears the mark without restarting a pane. The existing 24-row paging, filter retention and preview paths are unchanged.",
-    "fingerprint": "163ef20f0af80dee62e1af7d9c14ce03c4c49c6f6c0fab31411532d441c7a555"
+    "date": "2026-12-27",
+    "evidence": "Compared SessionArchive and OlderSessionTests with 17a39441. Only the license headers differ. The Stop offer and the host confirmation before recording the archive match the README. Unarchive, paging by 24, sparse search, and retry keep the behavior reviewed at 17a39441.",
+    "fingerprint": "02792823ad35fda720892317a3dec6154f4ec6dca3cb2acae686f417a7768663"
   },
   "session.prompts": {
     "assessment": "supported",
@@ -145,15 +145,15 @@
   },
   "share.draft": {
     "assessment": "supported",
-    "date": "2026-12-22",
-    "evidence": "The three captures in artifact 17515470811 on cef48194 show review before adding and the exact original draft with one link after relaunch. The app and extension paths are unchanged. In job 157417597819 the sheet was still blank when Save was due. The new fixture spends only unused sheet time on a read of that same foreground sheet. It cannot select the activity a third time. All six clock cases, 12 focused checks and the Swift parse passed. The same draft, save, cancel and duplicate assertions remain in the simulator journey for CI.",
-    "fingerprint": "b3e9728e79b7c0e36b6c7623d3ae6add19117224eb614e7321b66f79ee107a27"
+    "date": "2026-12-27",
+    "evidence": "Compared the extension, review, inbox, transfer, and two test files with 17a39441. Only the license headers differ. The extension stages a link and Add to draft writes it before acknowledging it. PromptShareTests checks one copy after relaunch. The failed write and interrupted transfer cases in PromptShareInboxTests are intact.",
+    "fingerprint": "d9466707445da65936fdb1e472b52d41418239564c3fa8f262ee3cc9fc3bb835"
   },
   "shortcut.notation": {
     "assessment": "supported",
-    "date": "2026-12-15",
-    "evidence": "On aaa512a with the optional shortcut, all six KeyChordTests passed. The suggested Option-Space and a recorded Command-Option-K use the same keycap order as their symbols and spoken names. The tooltip follows the same order. scripts/verify-repo.sh ran the repository scan and all eight notation tests, including reversed modifiers and a symbol outside the catalog.",
-    "fingerprint": "6b5faa0de2e7582e004519e29f6311a55b41e3e327fd499c9bd6ded2cebeb4cc"
+    "date": "2026-12-27",
+    "evidence": "Compared scripts/check-shortcut-notation.py with 17a39441. Only the license header differs. KeyChord lists Command, Control, Option, and Shift in that order. The repository scan and all eight notation tests passed.",
+    "fingerprint": "577f0e3305cf29231d73f9a59db64547f6bb5734de1c06ce8be7f02ada82ac0b"
   },
   "spec.pin": {
     "assessment": "supported",

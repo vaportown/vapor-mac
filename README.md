@@ -8,7 +8,7 @@
 
 <p align="center">
   Start Claude Code, Codex, and Antigravity sessions from the menu bar,
-  and follow your sessions, Missions, and Forum threads in one window (macOS 14+, Apple silicon, FSL-1.1-MIT).
+  and follow your sessions, Missions, and Forum threads in one window (macOS 14+, Apple silicon).
   <br /><br />
   <a href="#install">Install</a>
   ·
@@ -393,4 +393,6 @@ See [`AGENTS.md`](AGENTS.md) for the Mac and iPhone replay commands, Mac scroll 
 
 ## License
 
-[FSL-1.1-MIT](LICENSE) (Functional Source License, MIT future license). You may use, modify, and redistribute Vapor for Mac for any purpose other than a competing commercial product or service. Each release converts to MIT two years after publication.
+The [MIT license](LICENSE) lets you use and modify the Mac and iPhone app source code, including in products you sell. Include the copyright and permission notices in copies or substantial portions of the software.
+
+For a particular release, see the license at its Git tag. Bundled components have separate terms, including [Vapor App Core](Resources/Builtins/VaporAppCore-NOTICES.txt), [Swift dependencies](Resources/Builtins/VaporSwift-NOTICES.txt), and Vapor Browser.
