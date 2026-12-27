@@ -50,6 +50,10 @@ public struct TelemetryStatus: Equatable, Sendable {
     /// An environment variable, managed policy, or build type keeps telemetry off whatever the switch says.
     public var override: TelemetryBlock?
 
+    // A process-local capability for an action, unrelated to the install ID.
+    // A caller constructing a status cannot authorize an event.
+    fileprivate var recordingRevision: UUID?
+
     public init(enabled: Bool, needsNotice: Bool, block: TelemetryBlock?, override: TelemetryBlock?) {
         self.enabled = enabled
         self.needsNotice = needsNotice
@@ -95,7 +99,13 @@ public actor TelemetryClient {
     /// Events per request; 100 in the app, smaller in tests.
     private let batchSize: Int
 
-    private var consent: TelemetryConsent?
+    private var consent: TelemetryConsent? {
+        didSet {
+            if oldValue?.installId != consent?.installId || oldValue?.enabled != consent?.enabled {
+                identityRevision = UUID()
+            }
+        }
+    }
     private var local: TelemetryLocalState
     // A signed-in envelope identifies the account, so its distinct ID cannot
     // tell us which local consent authorized a retry. Keep that fact off wire.
@@ -144,7 +154,8 @@ public actor TelemetryClient {
     public func start() -> TelemetryStatus {
         reloadConsent()
         let current = common.appVersion
-        if let previous = local.lastVersion, previous != current {
+        if let previous = local.lastVersion,
+           CompanionVersion.isBelow(TelemetryVersion.sanitized(previous), minimum: TelemetryVersion.sanitized(current)) {
             record(.updateApplied(from: previous, to: current, method: updateMethod))
         }
         local.lastVersion = current
@@ -163,8 +174,10 @@ public actor TelemetryClient {
     }
 
     public func status() -> TelemetryStatus {
-        TelemetryStatus(enabled: consent?.enabled ?? false, needsNotice: !local.appNoticeShown,
-                        block: block(), override: environment.override)
+        var current = TelemetryStatus(enabled: consent?.enabled ?? false, needsNotice: !local.appNoticeShown,
+                                      block: block(), override: environment.override)
+        if current.block == nil { current.recordingRevision = identityRevision }
+        return current
     }
 
     /// The first-run notice is on screen. Only now may events be sent; the first one counts the install.
@@ -321,6 +334,18 @@ public actor TelemetryClient {
     }
 
     // MARK: - Events
+
+    /// An action can finish after a reset in another Vapor app. Recheck the
+    /// shared choice and the original account before accepting its outcome.
+    // spec[impl telemetry.event.enumerated]
+    @discardableResult
+    public func recordFeature(_ feature: TelemetryFeature, since began: TelemetryStatus) -> TelemetryStatus {
+        reloadConsent()
+        if began.recordingRevision == identityRevision, block() == nil {
+            record(.featureUsed(feature))
+        }
+        return status()
+    }
 
     public func record(_ event: TelemetryEvent) {
         guard let consent else { return }

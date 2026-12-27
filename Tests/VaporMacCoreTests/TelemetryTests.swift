@@ -244,6 +244,25 @@ final class TelemetryTests: XCTestCase {
         XCTAssertFalse(String(describing: events).contains("@"), "no e-mail address is ever sent")
     }
 
+    func testPhoneInstallMethodRequiresKnownReceipt() {
+        XCTAssertEqual(TelemetryInstallMethod.phone(receipt: "receipt"), .appstore)
+        XCTAssertEqual(TelemetryInstallMethod.phone(receipt: "sandboxReceipt"), .testflight)
+        XCTAssertEqual(TelemetryInstallMethod.phone(receipt: nil), .unknown)
+        XCTAssertEqual(TelemetryInstallMethod.phone(receipt: "other"), .unknown)
+    }
+
+    func testRelaunchRollbackAndUnknownVersionDoNotCountAsUpdates() async {
+        let defaults = "telemetry-tests-" + UUID().uuidString
+        let store = MemoryConsentStore()
+        for version in ["0.14.10", "0.14.10", "0.14.9", "unknown", "0.14.11"] {
+            let (client, _, transport) = makeClient(store: store, version: version, defaults: defaults)
+            await client.start()
+            await client.noticeShown()
+            await client.flush()
+            XCTAssertFalse(transport.events.contains { $0["event"] as? String == "update_applied" })
+        }
+    }
+
     func testAppUpdateBetweenLaunchesIsReported() async {
         let defaults = "telemetry-tests-\(UUID().uuidString)"
         let store = MemoryConsentStore()
@@ -260,6 +279,60 @@ final class TelemetryTests: XCTestCase {
         XCTAssertEqual(properties?["from_version"] as? String, "0.14.2")
         XCTAssertEqual(properties?["to_version"] as? String, "0.14.3")
         XCTAssertEqual(properties?["method"] as? String, "sparkle")
+    }
+
+    // spec[verify telemetry.event.enumerated]
+    func testOnlyAcceptedNewDispatchesAndNewlyVisibleWindowsCount() {
+        for current in [false, true] {
+            for preview in [false, true] {
+                for recheck in [false, true] {
+                    let event = TelemetryFeature.acceptedDispatch(current: current, preview: preview, recheck: recheck)
+                    XCTAssertEqual(event, current && !preview && !recheck ? .dispatch : nil)
+                }
+                XCTAssertEqual(TelemetryFeature.openedWindow(wasVisible: preview, visible: current),
+                               current && !preview ? .mainWindow : nil)
+            }
+        }
+    }
+
+    // spec[verify telemetry.identity.re-enable-rotates]
+    func testDelayedActionsRequireTheSamePermissionAndAccount() async throws {
+        let store = MemoryConsentStore(.loaded(.fresh(now: now)))
+        let (client, _, _) = makeClient(store: store)
+        let pending = await client.becameActive()
+        let allowed = await client.noticeShown()
+        await client.recordFeature(.dispatch, since: pending)
+        await client.recordFeature(.dispatch, since: TelemetryStatus(
+            enabled: true, needsNotice: false, block: nil, override: nil))
+        await client.signedIn(userId: "test-account", freshSignIn: false)
+        await client.recordFeature(.openInRex, since: allowed)
+        let beforeReset = await client.status()
+        _ = try store.update { current in
+            guard case .loaded(var record) = current else { return nil }
+            record.rotate(now: now)
+            return record
+        }
+        let afterReset = await client.recordFeature(.browserOpen, since: beforeReset)
+        let beforeOptOut = await client.spooled
+        XCTAssertFalse(beforeOptOut.contains { $0.event == "feature_used" })
+        _ = await client.setEnabled(false)
+        let reenabled = await client.setEnabled(true)
+        await client.recordFeature(.dictation, since: afterReset)
+        await client.recordFeature(.iosPairReady, since: allowed)
+        let beforeSignOut = await client.spooled
+        XCTAssertFalse(beforeSignOut.contains { $0.event == "feature_used" })
+        await client.signedOut()
+        await client.recordFeature(.iosReplySent, since: reenabled)
+        let rejected = await client.spooled
+        XCTAssertFalse(rejected.contains { $0.event == "feature_used" })
+        let current = await client.status()
+        let outcomes: [TelemetryFeature] = [.dictation, .dispatch, .mainWindow, .browserOpen, .openInRex]
+        for feature in outcomes {
+            XCTAssertEqual(TelemetryEvent.featureUsed(feature).properties, ["feature": .string(feature.rawValue)])
+            await client.recordFeature(feature, since: current)
+        }
+        let accepted = await client.spooled
+        XCTAssertEqual(accepted.filter { $0.event == "feature_used" }.count, outcomes.count)
     }
 
     // spec[verify telemetry.event.never-content]

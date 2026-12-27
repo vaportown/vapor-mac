@@ -78,6 +78,7 @@ final class MainWindowController: NSObject, NSWindowDelegate {
 
     /// Brings the window forward, optionally on a pane or a session.
     func show(pane: MainPane? = nil, selecting taskId: String? = nil, on screen: NSScreen? = nil) {
+        let report = store.featureReporter()
         let window = self.window ?? makeWindow()
         self.window = window
         bindGrid(in: window)
@@ -114,6 +115,9 @@ final class MainWindowController: NSObject, NSWindowDelegate {
             window.setFrame(window.constrainFrameRect(frame, to: screen), display: false)
         }
         window.makeKeyAndOrderFront(nil)
+        if let outcome = TelemetryFeature.openedWindow(wasVisible: wasVisible, visible: window.isVisible) {
+            report(outcome)
+        }
         NSApp.activate(ignoringOtherApps: true)
         installKeyMonitor()
         syncVisibility()

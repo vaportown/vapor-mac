@@ -82,6 +82,19 @@ public final class TelemetryController {
         update { await $0.becameActive() }
     }
 
+    /// Capture consent before starting work. The actor checks it again when
+    /// the result arrives, including resets from another app.
+    public func featureReporter() -> @MainActor (TelemetryFeature) -> Void {
+        guard let began = status, began.enabled, !began.needsNotice, began.block == nil else {
+            return { _ in }
+        }
+        let revision = identityRevision
+        return { [weak self] feature in
+            guard let self, revision == self.identityRevision else { return }
+            self.update { await $0.recordFeature(feature, since: began) }
+        }
+    }
+
     public func record(_ event: TelemetryEvent) {
         guard let client else { return }
         Task { await client.record(event) }
@@ -90,8 +103,10 @@ public final class TelemetryController {
     /// `userId` is the opaque vapor.town account id, never the e-mail address.
     public func signedIn(userId: String, freshSignIn: Bool) {
         identityRevision = UUID()
-        guard let client else { return }
-        Task { await client.signedIn(userId: userId, freshSignIn: freshSignIn) }
+        update { client in
+            await client.signedIn(userId: userId, freshSignIn: freshSignIn)
+            return await client.status()
+        }
     }
 
     /// A sign-in from before this version: learn its account id once from vapor.town.
@@ -101,6 +116,7 @@ public final class TelemetryController {
         Task {
             guard revision == identityRevision else { return }
             await telemetry.learnUserId { try await client.fetchCurrentDeviceUserId(token: token) }
+            if revision == identityRevision { self.status = await telemetry.status() }
         }
     }
 

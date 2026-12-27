@@ -1040,6 +1040,7 @@ final class IOSPoolStore {
               let launch = CompanionLaunchTarget(host: hostId, state: state, visit: visit) else { return false }
 
         let target = client
+        let report = IOSTelemetry.reporter()
         func activeWorkspace() -> Bool {
             sceneActive && isSignedIn && !updateRequired && !state.subscriptionRequired
                 && target.mode == client.mode && currentDraft === owner
@@ -1073,6 +1074,9 @@ final class IOSPoolStore {
             // spec[impl library.capture.prompt-links+2]
             // Phone context can contain copied text from a page or file.
             let resp = try await target.dispatchTask(req, personPrompt: capture == nil && context == nil)
+            if let outcome = TelemetryFeature.acceptedDispatch(
+                current: !Task.isCancelled && accountVisit == visit && activeWorkspace(), preview: isPreview, recheck: false
+            ) { report(outcome) }
             // The host has accepted the prompt. Only the original visit can show its reply.
             if activeWorkspace() {
                 recordTaskMutation()

@@ -13,6 +13,14 @@ public enum TelemetryChannel: String, Sendable { case stable, beta, dev }
 
 public enum TelemetryInstallMethod: String, Sendable, CaseIterable {
     case script, brew, npm, pip, dmg, sparkle, appstore, testflight, source, unknown
+
+    public static func phone(receipt: String?) -> Self {
+        switch receipt {
+        case "sandboxReceipt": .testflight
+        case "receipt": .appstore
+        default: .unknown
+        }
+    }
 }
 
 /// Features the apps report with `feature_used`. Enumerated so no free text can travel.
@@ -32,6 +40,14 @@ public enum TelemetryFeature: String, Sendable, CaseIterable {
     case iosReplyUnknown = "ios_reply_unknown"
 
     // spec[impl telemetry.event.enumerated]
+    public static func acceptedDispatch(current: Bool, preview: Bool, recheck: Bool) -> Self? {
+        current && !preview && !recheck ? .dispatch : nil
+    }
+
+    public static func openedWindow(wasVisible: Bool, visible: Bool) -> Self? {
+        !wasVisible && visible ? .mainWindow : nil
+    }
+
     public static func reply(_ phase: PairedInputEditor.Phase) -> Self {
         switch phase {
         case .submitted: .iosReplySent

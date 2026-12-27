@@ -694,6 +694,10 @@ final class PoolStore {
     let locateRex: () -> URL?
     /// Brings Rex forward. Tests replace it.
     @ObservationIgnored private let rexPresenter: RexPresenter
+    @ObservationIgnored var featureReporter: @MainActor () -> @MainActor (TelemetryFeature) -> Void = {
+        TelemetryController.shared.featureReporter()
+    }
+    @ObservationIgnored private var dictationReporter: (@MainActor (TelemetryFeature) -> Void)?
     /// Counts the requests to open a session in Rex. Only the latest one's answer acts.
     @ObservationIgnored private var focusRequests = 0
     var rexInstallPhase: RexInstallPhase = .idle
@@ -2173,7 +2177,6 @@ final class PoolStore {
               ComposerPrompt.canSubmit(text: dispatchPrompt, attachments: composerAttachments) else { return }
         // Direct endpoints share a draft, including its local attachment paths.
         if let problem = destinationProblem { errorMessage = problem; return }
-        TelemetryController.shared.record(.featureUsed(.dispatch))
         // Without Rex there is nowhere to open the pane: explain that instead of queueing.
         if explainMissingRexIfNeeded() { return }
         let revision = currentDraft.revision
@@ -2359,6 +2362,7 @@ final class PoolStore {
         let start = Date()
         var receipt: NativeModelDispatch.Receipt?
         let checking = pending.launchID != nil
+        let report = featureReporter()
         do {
             if checking {
                 guard case .local(let endpoint) = destination.mode, endpoint == .defaultLocal,
@@ -2471,6 +2475,9 @@ final class PoolStore {
             // Settle an accepted prompt exactly once, even after losing access.
             // Only the original relay visit can display, select, or refresh the result.
             pendingDispatches.resolve(pending.id, with: task)
+            if let outcome = TelemetryFeature.acceptedDispatch(
+                current: currentDestination && !Task.isCancelled, preview: false, recheck: checking
+            ) { report(outcome) }
             guard currentDestination, !Task.isCancelled else { return }
             noteDaemonAnswered()
             acceptDispatchedTask(task, hostId: target)
@@ -2666,6 +2673,7 @@ final class PoolStore {
             return self.matchesSessionTarget(task, on: host, requiresListing: requiresListing)
         }
         guard isCurrent() else { return }
+        let report = featureReporter()
         if isLocal { rexPresenter.yieldActivation() }
         await performBusyAction(eventName: "focus_task", failure: "Couldn't open this session in Rex") {
             let resp: FocusTaskResponse
@@ -2697,7 +2705,9 @@ final class PoolStore {
                 let script = resp.needsAppActivate
                     ? RexFocusHelper.appleScript(session: resp.rexSession, label: resp.rexSessionLabel)
                     : nil
-                self.presentRex(script: script, isCurrent: isCurrent)
+                self.presentRex(script: script, isCurrent: isCurrent, report: report)
+            } else if sessionFound, !resp.needsAppActivate {
+                report(.openInRex)
             }
             if !resp.focusedBlock {
                 if !sessionFound {
@@ -2855,10 +2865,17 @@ final class PoolStore {
 
     /// Brings Rex forward, after running `script` when the daemon could not make Rex's
     /// app show the session itself.
-    private func presentRex(script: String?, isCurrent: @escaping RexPresenter.IsCurrent) {
+    private func presentRex(script: String?, isCurrent: @escaping RexPresenter.IsCurrent,
+                            report: @escaping @MainActor (TelemetryFeature) -> Void) {
         let presenter = rexPresenter
         Task { @MainActor in
-            guard isCurrent(), let errorCode = await presenter.present(script, isCurrent), isCurrent() else { return }
+            guard isCurrent() else { return }
+            let error = await presenter.present(script, isCurrent)
+            guard isCurrent() else { return }
+            guard let errorCode = error else {
+                report(.openInRex)
+                return
+            }
             self.recorder.record(level: .warn, event: "focus_task_script", detail: "code=\(errorCode)")
             self.showNotice(VaporNotice(
                 tone: .warning,
@@ -4227,6 +4244,7 @@ final class PoolStore {
     func openVaporBrowser(tabId: String? = nil) async {
         guard !isOpeningBrowser else { return }
         isOpeningBrowser = true
+        let report = featureReporter()
         defer { isOpeningBrowser = false }
         await performBusyAction(eventName: "open_vapor_browser") {
             await self.performBrowserStatusRefresh()
@@ -4260,6 +4278,7 @@ final class PoolStore {
                 target = created.tabId
             }
             let _: BrowserWindowResult = try await self.browserRPC(.showWindow(tabId: target, visible: true))
+            if !Task.isCancelled { report(.browserOpen) }
             await self.performBrowserStatusRefresh()
         }
     }
@@ -5454,6 +5473,7 @@ final class PoolStore {
         }
         do {
             try capture.start()
+            dictationReporter = featureReporter()
             let now = Date()
             captureBegan = now
             capturedTime = nil
@@ -5484,6 +5504,8 @@ final class PoolStore {
             return
         }
         speechCaptureID = nil
+        let report = dictationReporter
+        dictationReporter = nil
         // Synchronous: the input is closed before this returns, whatever follows.
         capture.stop()
         let endedAt = Date()
@@ -5532,6 +5554,9 @@ final class PoolStore {
                     return .none
                 }
                 return
+            }
+            if !Task.isCancelled, error == nil, !result.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                report?(.dictation)
             }
             if let draftOwner, draftOwner !== currentDraft {
                 let words = speech.isHold ? heldSpeech.takeNewWords(from: result.text) : result.text

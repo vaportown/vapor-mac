@@ -645,9 +645,12 @@ final class QueuedDispatchTests: XCTestCase {
     @MainActor
     func testAcceptedDispatchBecomesTheSessionUnderTheQueuedRowKey() async {
         let (store, session) = makeStore(succeeds: true)
+        var reported: [TelemetryFeature] = []
+        store.featureReporter = { { reported.append($0) } }
         defer { session.invalidateAndCancel() }
 
         await store.dispatchAndWaitForRefresh()
+        XCTAssertEqual(reported, [.dispatch])
 
         XCTAssertEqual(store.dispatchPrompt, "", "the composer clears on send")
         XCTAssertTrue(store.pendingDispatches.isEmpty, "the queued row became the session")
@@ -664,9 +667,12 @@ final class QueuedDispatchTests: XCTestCase {
     @MainActor
     func testRefusedDispatchStaysListedAndCanBeRetriedOrEdited() async {
         let (store, session) = makeStore(succeeds: false)
+        var reported: [TelemetryFeature] = []
+        store.featureReporter = { { reported.append($0) } }
         defer { session.invalidateAndCancel() }
 
         await store.dispatchAndWaitForRefresh()
+        XCTAssertEqual(reported, [])
 
         XCTAssertEqual(store.dispatchPrompt, "")
         XCTAssertEqual(store.pendingDispatches.pending.count, 1)

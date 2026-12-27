@@ -8,6 +8,27 @@ import XCTest
 /// asks again after the limit instead of relaunching under the person.
 @MainActor
 final class UpdateRecordingGateTests: XCTestCase {
+    // spec[verify telemetry.event.enumerated]
+    func testSparkleRequiresOneMatchingInstallAndRelaunch() throws {
+        let name = "sparkle-receipt-tests-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer { defaults.removePersistentDomain(forName: name) }
+        func consume() -> String {
+            SparkleReceipt.consume(version: "0.14.2", build: "12", defaults: defaults).rawValue
+        }
+        XCTAssertEqual(consume(), "unknown")
+        for (version, build) in [("0.14.2", "13"), ("0.14.1", "12"), ("unexpected", "12")] {
+            SparkleReceipt.installing(version: version, build: build, defaults: defaults)
+            XCTAssertEqual(consume(), "unknown")
+        }
+        SparkleReceipt.installing(version: "0.14.2", build: "12", defaults: defaults)
+        SparkleReceipt.clear(defaults: defaults)
+        XCTAssertEqual(consume(), "unknown")
+        SparkleReceipt.installing(version: "0.14.2", build: "12", defaults: defaults)
+        XCTAssertEqual(consume(), "sparkle")
+        XCTAssertEqual(consume(), "unknown")
+    }
+
     /// A timer the test fires by hand.
     private final class Timers {
         var armed: [(delay: TimeInterval, body: @MainActor () -> Void, cancelled: Bool)] = []
