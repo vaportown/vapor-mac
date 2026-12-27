@@ -15,7 +15,7 @@ public enum VaporHaptics {
     public static let preferenceKey = "vapor.haptics.enabled"
     // A recording can begin while a pass is visible. Make that change visible
     // to SwiftUI even if the session itself has no new activity.
-    @Observable private final class Microphone {
+    @Observable fileprivate final class Microphone {
         var recording = false
     }
 
