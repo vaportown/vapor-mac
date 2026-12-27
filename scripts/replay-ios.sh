@@ -116,19 +116,25 @@ def inventory(kind):
 runtimes = [r for r in inventory('runtimes') if r.get('isAvailable') and '.iOS-' in r['identifier']]
 if not runtimes:
     sys.exit('No available iOS simulator runtime; provision one on the dedicated runner.')
-version = lambda r: tuple(int(n) for n in re.findall(r'\d+', r['version']))
-runtime = max(runtimes, key=version)
 types = inventory('devicetypes')
 parse = lambda v: tuple((list(map(int, re.findall(r'\d+', v))) + [0, 0, 0])[:3])
-runtime_version = parse(runtime['version'])
-compatible = [t for t in types if t['name'].startswith('iPhone')
-              and parse(t.get('minRuntimeVersionString', '0')) <= runtime_version
-              and runtime_version <= parse(t.get('maxRuntimeVersionString', '65535.255.255'))]
-device_type = next((t for name in ['iPhone 16', 'iPhone 17', 'iPhone 16 Pro', 'iPhone 15'] for t in compatible if t['name'] == name), None)
-if device_type is None and compatible:
-    device_type = compatible[-1]
-if device_type is None:
+preferred = {'iPhone 16': 4, 'iPhone 17': 3, 'iPhone 16 Pro': 2, 'iPhone 15': 1}
+# Xcode 27 can list a model-specific image alongside the general image
+# for the same iOS version. Rank pairs only after checking each image.
+pairs = []
+for runtime in runtimes:
+    version = parse(runtime['version'])
+    supported = {d['identifier'] for d in runtime.get('supportedDeviceTypes', types)}
+    for phone in types:
+        if not phone['name'].startswith('iPhone') or phone['identifier'] not in supported:
+            continue
+        if (parse(phone.get('minRuntimeVersionString', '0')) <= version
+                <= parse(phone.get('maxRuntimeVersionString', '65535.255.255'))):
+            pairs.append((runtime, phone))
+if not pairs:
     sys.exit('No supported iPhone simulator device type; provision one on the dedicated runner.')
+runtime, device_type = max(pairs, key=lambda pair: (
+    parse(pair[0]['version']), preferred.get(pair[1]['name'], 0)))
 record = {'runtime': runtime['identifier'], 'runtimeVersion': runtime['version'],
           'deviceType': device_type['identifier'], 'deviceName': device_type['name'], 'previewBuild': 'Debug',
           'liveAPNsQualified': False}

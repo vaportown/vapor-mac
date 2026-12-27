@@ -2256,6 +2256,53 @@ class CIScopeTests(unittest.TestCase):
                 self.assertEqual(result.stdout, "cleanup\n")
                 self.assertEqual(result.returncode, expected)
 
+    def test_simulator_create_pairs_each_runtime_with_a_supported_phone(self):
+        import io
+        import json
+        from unittest.mock import patch
+        replay = (ROOT / "scripts/replay-ios.sh").read_text()
+        setup = replay.split('python3 - "$OUT_DIR/runner.json" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
+        create = compile(setup, "setup", "exec")
+        phone = {"identifier": "phone", "name": "iPhone 16"}
+        special = {"identifier": "special", "name": "iPhone 18 Pro"}
+        tablet = {"identifier": "tablet", "name": "iPad Pro"}
+        # Run 52157494248 exposed two images with the same iOS version.
+        general = dict(identifier="runtime.iOS-27-2", version="27.2", isAvailable=True,
+                       supportedDeviceTypes=[phone, tablet])
+        limited = dict(general, identifier="runtime.iOS-27-2-iPhone19-4", supportedDeviceTypes=[special])
+        older = dict(general, identifier="runtime.iOS-27-1", version="27.1")
+        for runtimes, expected in (
+            ([limited, general], (phone, general)),
+            ([general, limited], (phone, general)),
+            ([older, limited], (special, limited)),
+            ([dict(general, supportedDeviceTypes=[tablet]), older], (phone, older)),
+            ([dict(general, supportedDeviceTypes=[]), dict(limited, isAvailable=False)], None),
+        ):
+            with self.subTest(runtimes=runtimes), tempfile.TemporaryDirectory() as folder:
+                path = Path(folder, "runner.json")
+                inventory = {"runtimes": runtimes, "devicetypes": [special, phone, tablet]}
+
+                def capture(args, *, timeout):
+                    self.assertEqual(args[:2], ["xcrun", "simctl"])
+                    if args[2] == "list":
+                        return json.dumps(inventory).encode()
+                    self.assertEqual(args[2], "create")
+                    self.assertIsNotNone(expected)
+                    self.assertEqual(args[-2:], [item["identifier"] for item in expected])
+                    return b"12345678-90AB-4CDE-8123-0123456789AB"
+
+                with patch("sys.argv", ["-", str(path)]), patch("sys.stdout", new=io.StringIO()), \
+                        patch("subprocess.check_output", capture):
+                    if expected is None:
+                        with self.assertRaisesRegex(SystemExit, "No supported iPhone"):
+                            exec(create, {})
+                        self.assertFalse(path.exists())
+                    else:
+                        exec(create, {})
+                        record = json.loads(path.read_text())
+                        self.assertEqual((record["deviceType"], record["runtime"]),
+                                         tuple(item["identifier"] for item in expected))
+
     def test_slow_boot_leaves_one_bounded_window_for_status_and_keyboard_on_the_owned_device(self):
         import io
         import json
