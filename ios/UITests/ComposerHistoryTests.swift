@@ -350,6 +350,15 @@ final class ComposerHistoryTests: XCTestCase {
         XCTAssertFalse(app.alerts.firstMatch.exists)
     }
 
+    func testDeleteTargetsOnlyTheSameKeyInsideTheKeyboard() {
+        let keyboard = CGRect(x: 16, y: 500, width: 320, height: 240)
+        let key = CGRect(x: 276, y: 600, width: 40, height: 40)
+        XCTAssertEqual(keyboardKeyCenter(key, in: keyboard, confirming: key), CGVector(dx: 0.875, dy: 0.5))
+        XCTAssertNil(keyboardKeyCenter(key, in: keyboard, confirming: key.offsetBy(dx: -1, dy: 0)))
+        XCTAssertNil(keyboardKeyCenter(key, in: keyboard.offsetBy(dx: -21, dy: 0), confirming: key))
+        XCTAssertNil(keyboardKeyCenter(.zero, in: keyboard, confirming: .zero))
+    }
+
     // spec[verify compose.draft.recover]
     func testHistoryRecoversBothDraftsAcrossRelaunchWithoutSending() {
         let app = XCUIApplication()
@@ -391,13 +400,9 @@ final class ComposerHistoryTests: XCTestCase {
             editor.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.15)).tap()
             XCTAssertTrue(hideKeyboard.waitForExistence(timeout: 5))
         }
-        // One deletion creates just one checkpoint. A series of backspaces
-        // also retains the last fragment, and double tapping can miss a word.
-        // Tap the software key once. Check the edit independently of Send
-        // so a missing key event and a stale button have distinct failures.
-        let delete = app.keyboards.firstMatch.keys["delete"]
-        XCTAssertTrue(delete.wait(for: \.isHittable, toEqual: true, timeout: 5))
-        delete.tap()
+        // One deletion creates one checkpoint. Verify the edit before
+        // checking Send so a missed key and a stale button fail separately.
+        pressKeyboardKey("delete", on: app.keyboards.firstMatch, in: app)
         // An empty UITextView can report nil or the empty string.
         let empty = NSPredicate(format: "exists == YES AND (value == nil OR value == '')")
         if !empty.evaluate(with: editor) {

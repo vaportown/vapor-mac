@@ -265,10 +265,10 @@ func typeLetter(_ letter: String, in field: XCUIElement) {
 }
 
 // XCTest can finish a tap on a visible key without entering anything.
-// Press the settled key once. The caller checks each exact prefix.
+// Press the settled key once. The caller checks the resulting edit.
 @MainActor
-private func settledLetter(_ letter: String, on keyboard: XCUIElement) -> (XCUIElement, CGRect)? {
-    let key = keyboard.keys[letter]
+private func settledKey(_ name: String, on keyboard: XCUIElement) -> (XCUIElement, CGRect)? {
+    let key = keyboard.keys[name]
     let target = measureSheetTarget(
         now: { ProcessInfo.processInfo.systemUptime },
         pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) },
@@ -279,7 +279,7 @@ private func settledLetter(_ letter: String, on keyboard: XCUIElement) -> (XCUIE
         }
     )
     guard target.stable, let frame = target.frame else {
-        XCTFail("Expected the \(letter) key to settle on the visible keyboard.")
+        XCTFail("Expected the \(name) key to settle on the visible keyboard.")
         return nil
     }
     return (key, frame)
@@ -287,24 +287,24 @@ private func settledLetter(_ letter: String, on keyboard: XCUIElement) -> (XCUIE
 
 @MainActor
 func tapLetter(_ letter: String, on keyboard: XCUIElement) {
-    guard let (key, _) = settledLetter(letter, on: keyboard) else { return }
+    guard let (key, _) = settledKey(letter, on: keyboard) else { return }
     key.press(forDuration: 0.2)
 }
 
-// XCTest completed both a tap and a press on P with the tab name still
-// empty. Use the measured center on the software keyboard exactly once.
+// A tap on Delete or a letter can complete without changing the text.
+// Press its center relative to the keyboard after confirming the key stayed put.
 @MainActor
-func pressTabLetter(_ letter: String, on keyboard: XCUIElement, in app: XCUIApplication) {
-    guard let (key, frame) = settledLetter(letter, on: keyboard) else { return }
+func pressKeyboardKey(_ name: String, on keyboard: XCUIElement, in app: XCUIApplication) {
+    guard let (key, frame) = settledKey(name, on: keyboard) else { return }
     guard app.state == .runningForeground, app.frame.contains(frame),
           let snapshot = try? key.snapshot(), snapshot.isEnabled, key.isHittable,
-          let center = tabLetterCenter(frame, in: keyboard.frame, confirming: snapshot.frame) else {
-        return XCTFail("The \(letter) key moved or became unavailable in the tab editor.")
+          let center = keyboardKeyCenter(frame, in: keyboard.frame, confirming: snapshot.frame) else {
+        return XCTFail("The \(name) key moved or became unavailable.")
     }
     keyboard.coordinate(withNormalizedOffset: center).press(forDuration: 0.2)
 }
 
-func tabLetterCenter(_ frame: CGRect, in keyboard: CGRect, confirming current: CGRect) -> CGVector? {
+func keyboardKeyCenter(_ frame: CGRect, in keyboard: CGRect, confirming current: CGRect) -> CGVector? {
     guard current == frame, !frame.isEmpty, !frame.isInfinite, !keyboard.isEmpty,
           !keyboard.isInfinite, keyboard.contains(frame) else { return nil }
     return CGVector(dx: (frame.midX - keyboard.minX) / keyboard.width,
