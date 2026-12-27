@@ -261,8 +261,8 @@ struct IOSPairedInput: View {
                         TextField("Message this session", text: $editor.draft)
                             .font(IOSType.reading).focused($writing).submitLabel(.done)
                             .onSubmit { writing = false }
-                            .accessibilityIdentifier("ios.input.text")
                             .padding(.horizontal, 10).frame(minHeight: IOSMetric.touch)
+                            .accessibilityIdentifier("ios.input.text")
                             .background {
                                 RoundedRectangle(cornerRadius: IOSMetric.groupRadius)
                                     .fill(VaporTheme.fieldBg)

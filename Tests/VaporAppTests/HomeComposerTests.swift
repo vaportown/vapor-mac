@@ -245,15 +245,14 @@ final class HomeComposerTests: XCTestCase {
 
         // 1. VaporSmoothScrollView invokes onEmptyClick only for clicks strictly below documentView,
         // ignores inside-document clicks (including while scrolled), and respects .disabled(true).
-        var emptyClicks = 0
-        var disabled = false
-        let makeScrollRoot = {
-            VaporSmoothScrollView(onEmptyClick: { emptyClicks += 1 }) {
+        let emptyClicks = ClickCounter()
+        @MainActor func makeScrollRoot(disabled: Bool) -> some View {
+            VaporSmoothScrollView(onEmptyClick: { emptyClicks.count += 1 }) {
                 Text("Row").frame(height: 30)
             }
             .disabled(disabled)
         }
-        let scrollHost = NSHostingView(rootView: makeScrollRoot())
+        let scrollHost = NSHostingView(rootView: makeScrollRoot(disabled: false))
         let scrollWindow = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 320, height: 320),
             styleMask: [.borderless], backing: .buffered, defer: false
@@ -269,19 +268,18 @@ final class HomeComposerTests: XCTestCase {
         let docHeight = try XCTUnwrap(scrollView.documentView?.frame.height)
         XCTAssertLessThan(docHeight, 100)
         try click(scrollView, contentY: 10, in: scrollWindow)
-        XCTAssertEqual(emptyClicks, 0, "Clicking inside the document must not trigger onEmptyClick")
+        XCTAssertEqual(emptyClicks.count, 0, "Clicking inside the document must not trigger onEmptyClick")
         try click(scrollView, contentY: docHeight + 40, in: scrollWindow)
-        XCTAssertEqual(emptyClicks, 1, "Clicking below the document must trigger onEmptyClick")
-        disabled = true
-        scrollHost.rootView = makeScrollRoot()
+        XCTAssertEqual(emptyClicks.count, 1, "Clicking below the document must trigger onEmptyClick")
+        scrollHost.rootView = makeScrollRoot(disabled: true)
         scrollHost.layoutSubtreeIfNeeded()
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         try click(scrollView, contentY: docHeight + 40, in: scrollWindow)
-        XCTAssertEqual(emptyClicks, 1, "Disabled scroll view must ignore empty clicks")
+        XCTAssertEqual(emptyClicks.count, 1, "Disabled scroll view must ignore empty clicks")
 
         // Scrolled tall document: clicking inside visible scrolled rows must not trigger onEmptyClick.
-        var scrolledClicks = 0
-        let tallHost = NSHostingView(rootView: VaporSmoothScrollView(onEmptyClick: { scrolledClicks += 1 }) {
+        let scrolledClicks = ClickCounter()
+        let tallHost = NSHostingView(rootView: VaporSmoothScrollView(onEmptyClick: { scrolledClicks.count += 1 }) {
             VStack(spacing: 0) {
                 ForEach(0..<30, id: \.self) { index in
                     Text("Row \(index)").frame(height: 24)
@@ -303,7 +301,7 @@ final class HomeComposerTests: XCTestCase {
         tallScroll.contentView.scroll(to: NSPoint(x: 0, y: 120))
         tallScroll.reflectScrolledClipView(tallScroll.contentView)
         try click(tallScroll, contentY: 200, in: tallWindow)
-        XCTAssertEqual(scrolledClicks, 0, "Clicking inside a scrolled document must not trigger onEmptyClick")
+        XCTAssertEqual(scrolledClicks.count, 0, "Clicking inside a scrolled document must not trigger onEmptyClick")
 
         // 2. Desktop window: clicking below a short session grid requests prompt focus;
         // pendingNavigation blocks empty clicks; filtering focuses filter only on .sessions.
@@ -432,6 +430,11 @@ final class HomeComposerTests: XCTestCase {
         let menuWhileAdd = menuStore.promptFocusRequest
         try click(menuScroll, contentY: expandedDocHeight + 20, in: menuWindow)
         XCTAssertEqual(menuStore.promptFocusRequest, menuWhileAdd)
+    }
+
+    @MainActor
+    private final class ClickCounter {
+        var count = 0
     }
 
     private func scrollViews(in view: NSView) -> [NSScrollView] {

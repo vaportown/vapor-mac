@@ -318,6 +318,7 @@ struct IOSSearchField: View {
                 }
                 .accessibilityAction(.escape, onFinish)
                 .iosTouchTarget()
+                .onTapGesture { focus.wrappedValue = true }
                 .accessibilityIdentifier(scope + ".search")
             if !text.isEmpty {
                 IOSIconButton(glyph: .close, label: "Clear search", tint: VaporTheme.inkMuted) { text = "" }
