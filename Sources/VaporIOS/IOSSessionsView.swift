@@ -2443,6 +2443,7 @@ private struct IOSSessionDetail: View {
     @State private var reading = NearbyReading.Reader()
     @State private var files = NearbyFilePreview.Reader()
     @Environment(\.conversationShowsBrowser) private var showingBrowser
+    @Environment(\.vaporSessionMotionVisible) private var parentVisible
     @Environment(\.scenePhase) private var scene
     @State private var tools = PublicSessionActivity()
 
@@ -2494,7 +2495,7 @@ private struct IOSSessionDetail: View {
                     }.id(input.id)
                 }
             }
-            .environment(\.vaporSessionMotionVisible, conversationVisible && !showingBrowser && readingVisible()
+            .environment(\.vaporSessionMotionVisible, parentVisible && conversationVisible && !showingBrowser && readingVisible()
                          && detailVisible() && store.selectedTab == .tasks && !store.updateRequired && !store.state.subscriptionRequired)
         }
         .onChange(of: input?.id) { _, id in
