@@ -36,7 +36,9 @@
     "subscription": {
       "active": true,
       "plan": "pro",
-      "status": "active"
+      "status": "active",
+      "free": true,
+      "subscription_required": false
     }
   },
   "pushRequest": {
@@ -67,24 +69,19 @@
   },
   "billingStatus": {
     "plan": "pro",
-    "status": "active",
+    "free": true,
     "active": true,
+    "status": "active",
+    "subscription_required": false,
+    "priceMonthlyUsd": null,
+    "plans": [],
+    "configured": false,
+    "trialEligible": false,
     "currentPeriodEndMs": null,
     "cancelAtPeriodEnd": false,
-    "priceMonthlyUsd": 10,
-    "configured": true,
-    "trialEligible": true,
     "trialEndsAtMs": null,
     "interval": null,
-    "graceEndsAtMs": null,
-    "plans": [
-      {
-        "id": "monthly",
-        "interval": "month",
-        "amountCents": 1000,
-        "currency": "usd"
-      }
-    ]
+    "graceEndsAtMs": null
   },
   "relayHealth": {
     "status": "ok",

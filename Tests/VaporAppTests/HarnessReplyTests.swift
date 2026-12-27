@@ -271,7 +271,7 @@ final class HarnessReplyTests: XCTestCase {
         }
     }
 
-    // spec[verify ui.action.primary] spec[verify vapor-pro.enforce.server]
+    // spec[verify ui.action.primary] spec[verify identity.hosted.free]
     func testHoldPaymentErrorCannotDisconnectTheNewLocalPool() async throws {
         let (store, session, target) = fixture()
         defer { session.invalidateAndCancel() }
@@ -298,7 +298,6 @@ final class HarnessReplyTests: XCTestCase {
         let pending = try XCTUnwrap(current)
         XCTAssertTrue(store.isBusy)
         XCTAssertFalse(store.state.subscriptionRequired)
-        XCTAssertNil(store.state.upgradeURL)
         XCTAssertEqual(store.state.accounts, [local])
         XCTAssertEqual(store.errorMessage, "Local")
         pending.answer(200)
@@ -331,7 +330,7 @@ final class HarnessReplyTests: XCTestCase {
         }
     }
 
-    // spec[verify ui.action.primary] spec[verify vapor-pro.enforce.server]
+    // spec[verify ui.action.primary] spec[verify identity.hosted.free]
     func testExplicitReconnectInvalidatesResetButCurrentPaymentFailureTakesEffect() async {
         let (store, session, target) = fixture()
         defer { session.invalidateAndCancel() }
@@ -345,12 +344,11 @@ final class HarnessReplyTests: XCTestCase {
         HarnessReply.next = { $0.answer(402) }
         await store.updateRouting(target, hold: true)
         XCTAssertTrue(store.state.subscriptionRequired)
-        XCTAssertEqual(store.state.upgradeURL?.absoluteString, "https://example.invalid/upgrade")
-        XCTAssertEqual(store.errorMessage, "From relay")
+        XCTAssertEqual(store.errorMessage, CompanionStorePolicy.noAccessMessage)
         XCTAssertFalse(store.isBusy)
     }
 
-    // spec[verify ui.action.primary] spec[verify vapor-pro.enforce.server]
+    // spec[verify ui.action.primary] spec[verify identity.hosted.free]
     func testRemoveCannotOfferForceOrReportAccessFailureAfterReconnect() async {
         for status in [409, 401, 402] {
             let (store, session, target) = fixture()

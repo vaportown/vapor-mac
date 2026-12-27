@@ -1,100 +1,16 @@
 // Copyright 2026 XTE Industries LLC
 // SPDX-License-Identifier: FSL-1.1-MIT
 
-import StoreKit
 import SwiftUI
 import UIKit
 import VaporMacCore
 import VaporUI
 
 extension Error {
-    /// The relay's 402 text can name a price. The App Store build shows its own words instead.
-    var companionDescription: String {
-        if case VaporClientError.subscriptionRequired? = self as Error as? VaporClientError {
-            return CompanionStorePolicy.noAccessMessage
-        }
-        return localizedDescription
-    }
+    var companionDescription: String { localizedDescription }
 }
 
-/// The sign-in screen and Settings are mutually exclusive. The portal never receives a
-/// device code, email, or app credential. The browser establishes its own sign-in.
-/// spec[impl vapor-pro.ios.us-link] spec[impl vapor-pro.ios.storefront-decides]
-struct IOSAccountPortalLink: View {
-    let store: IOSPoolStore
-    let inSettings: Bool
-    @Environment(\.scenePhase) private var scenePhase
-    @State private var storefront: String?
-    @State private var opening: Task<Void, Never>?
-    @State private var isVisible = false
-
-    private var nextCheck: ContinuousClock.Instant? {
-        guard scenePhase == .active, storefront == "USA", !store.isPreview else { return nil }
-        return store.portalPolicy.nextCheck
-    }
-
-    var body: some View {
-        VStack(spacing: 0) {
-            if scenePhase == .active, !store.updateRequired, store.portalPolicy.portalURL(storefront: storefront) != nil {
-                if inSettings {
-                    IOSRowDivider()
-                    IOSActionRow(title: store.billing?.isPro == true ? "Manage plan on vapor.town" : "Explore Vapor Pro on vapor.town",
-                                 chevron: true, action: open)
-                        .accessibilityIdentifier("ios.settings.plan")
-                } else {
-                    Button("Explore Vapor Pro on vapor.town", action: open)
-                        .buttonStyle(.ios(.ghost))
-                        .accessibilityIdentifier("ios.onboarding.plan")
-                }
-            }
-        }
-        .disabled(opening != nil)
-        .onAppear { isVisible = true }
-        .onDisappear {
-            isVisible = false
-            opening?.cancel()
-            storefront = nil
-        }
-        .task(id: nextCheck) {
-            guard let deadline = nextCheck else { return }
-            do { try await ContinuousClock().sleep(until: deadline) } catch { return }
-            guard !Task.isCancelled else { return }
-            await store.refreshUpdatePolicy()
-        }
-        .task(id: scenePhase) {
-            storefront = nil
-            guard scenePhase == .active, !store.isPreview else {
-                opening?.cancel()
-                return
-            }
-            let current = await Storefront.current
-            guard !Task.isCancelled else { return }
-            storefront = current?.countryCode
-            for await change in Storefront.updates {
-                guard !Task.isCancelled else { return }
-                storefront = change.countryCode
-            }
-        }
-    }
-
-    private func open() {
-        guard opening == nil, isVisible, scenePhase == .active, !store.updateRequired,
-              store.portalPolicy.portalURL(storefront: storefront) != nil else { return }
-        opening = Task {
-            defer { opening = nil }
-            guard !Task.isCancelled, let deadline = await store.refreshUpdatePolicy(force: true),
-                  !Task.isCancelled else { return }
-            let current = await Storefront.current?.countryCode
-            guard !Task.isCancelled, isVisible, UIApplication.shared.applicationState == .active,
-                  current == storefront, store.portalPolicy.nextCheck == deadline,
-                  store.isSignedIn == inSettings, !store.updateRequired,
-                  let url = store.portalPolicy.portalURL(storefront: current) else { return }
-            await UIApplication.shared.open(url)
-        }
-    }
-}
-
-/// The relay's access banner stays neutral on every storefront.
+// spec[impl identity.free.no-sales]
 struct IOSAccessBanner: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -203,7 +119,7 @@ struct IOSDeleteAccountView: View {
                 if deleting { ProgressView().tint(VaporTheme.inkMuted) }
             }
             VStack(alignment: .leading, spacing: 14) {
-                Text("This permanently deletes your vapor.town account and its synced data, ends any subscription on it, and signs out all of your devices. Sessions stored on your computers stay there.")
+                Text("This permanently deletes your vapor.town account and its synced data and signs out all of your devices. Sessions stored on your computers stay there.")
                     .font(IOSType.reading)
                     .foregroundStyle(VaporTheme.inkMuted)
                     .fixedSize(horizontal: false, vertical: true)

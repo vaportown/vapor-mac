@@ -199,7 +199,7 @@ enum IOSPreview {
             return
         }
         store.cloudToken = "fixture-only"
-        store.billing = CloudBillingStatus(email: "dev@example.test", plan: "pro", active: true)
+        store.billing = CloudBillingStatus(email: "dev@example.test", plan: "pro", active: true, free: true)
         store.state = workspace(scenario)
         if let check = store.notifications.begin(.inspect) {
             _ = store.notifications.checked(check, access: .notDetermined)
@@ -988,7 +988,7 @@ enum IOSPreview {
             valid = !store.isSignedIn && store.state.accounts.isEmpty && store.errorMessage == nil
         case .tasks, .sessionRowActions, .compactPrompt, .sessionArchive:
             let extra = scenario == .sessionRowActions ? laterSessions.count : 0
-            valid = store.isSignedIn && store.billing?.isPro == true && store.state.hosts.count == 2
+            valid = store.isSignedIn && store.billing?.hasRelayAccess == true && store.state.hosts.count == 2
                 && store.state.filteredTasks.count == 2 + extra && store.state.filteredTasks.allSatisfy { $0.hostId == "studio" }
                 && (scenario != .tasks || store.state.filteredTasks.filter(\.needsYou).map(\.id) == ["studio-review"])
         case .pool:
@@ -1236,7 +1236,7 @@ final class IOSPreviewNetworkBlocker: URLProtocol, @unchecked Sendable {
                 client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
             } else {
                 client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
-                client?.urlProtocol(self, didLoad: Data(#"{"plan":"pro","active":true,"subscription_required":false}"#.utf8))
+                client?.urlProtocol(self, didLoad: Data(#"{"plan":"pro","free":true,"active":true,"subscription_required":false}"#.utf8))
                 client?.urlProtocolDidFinishLoading(self)
             }
             return

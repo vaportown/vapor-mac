@@ -59,7 +59,7 @@ public enum VaporClientError: Error, Equatable, LocalizedError, Sendable {
     /// The request was sent and no answer came back in time. The daemon may act on it all the same.
     case requestTimedOut(DaemonRoute)
     case unauthorized
-    case subscriptionRequired(upgradeURL: URL?, message: String?)
+    case subscriptionRequired
     case conflict(activeSessions: UInt32)
     case httpError(statusCode: Int, message: String)
 
@@ -83,8 +83,8 @@ public enum VaporClientError: Error, Equatable, LocalizedError, Sendable {
             return "Invalid response from server."
         case .unauthorized:
             return "Sign-in expired. Please sign in to vapor.town again."
-        case .subscriptionRequired(_, let message):
-            return CompanionStorePolicy.subscriptionRequiredDescription(serverMessage: message)
+        case .subscriptionRequired:
+            return CompanionStorePolicy.noAccessMessage
         case .conflict(let activeSessions):
             return "This harness has \(activeSessions) active session\(activeSessions == 1 ? "" : "s")."
         case .httpError(let statusCode, let message):
@@ -310,11 +310,8 @@ public struct VaporClient: Sendable {
         if statusCode == 401 {
             return .unauthorized
         }
-        if statusCode == 402 {
-            let rawURL = payload?["upgrade_url"] as? String ?? payload?["upgradeUrl"] as? String
-            let upgradeURL = rawURL.flatMap(URL.init(string:)) ?? RelayConnectionMode.defaultPricingURL
-            return .subscriptionRequired(upgradeURL: upgradeURL, message: message)
-        }
+        // A legacy relay can return an offer in a 402. Preserve the denial and discard the offer.
+        if statusCode == 402 { return .subscriptionRequired }
         if statusCode == 409,
            let conflict = try? JSONDecoder().decode(DeleteAccountConflict.self, from: data) {
             return .conflict(activeSessions: conflict.activeSessions)

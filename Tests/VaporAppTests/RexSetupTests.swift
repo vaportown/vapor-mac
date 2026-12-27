@@ -724,7 +724,7 @@ extension RexSetupTests {
         }
     }
 
-    // spec[verify ui.empty.next-action] spec[verify identity.local.not-needed]
+    // spec[verify ui.empty.next-action] spec[verify identity.local.not-needed] spec[verify identity.free.no-sales]
     @MainActor
     func testSettingsKeepsSignInAndApprovalInReachWithoutRepeatingControls() throws {
         for width in [CGFloat(PaneSplit.minimumPanelWidth), 664] {
@@ -755,7 +755,8 @@ extension RexSetupTests {
                 return item
             }
             _ = try control("signIn")
-            _ = try control("upgrade")
+            XCTAssertNil(element(root, "vapor.settings.cloud.upgrade"))
+            XCTAssertNil(element(root, "vapor.settings.cloud.devices"))
             store.isSigningInToCloud = true
             _ = try control("cancel")
             XCTAssertNil(element(root, "vapor.settings.cloud.signIn"))
@@ -780,7 +781,8 @@ extension RexSetupTests {
             XCTAssertFalse(store.isSigningInToCloud)
             XCTAssertNil(store.cloudAuthSession)
             XCTAssertTrue(store.isSignedInToCloud)
-            _ = try control("upgrade")
+            _ = try control("devices")
+            XCTAssertNil(element(root, "vapor.settings.cloud.upgrade"))
             XCTAssertNil(element(root, "vapor.settings.cloud.code"))
             XCTAssertTrue(RecordingProtocol.recorded.isEmpty)
         }

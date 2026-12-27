@@ -726,7 +726,7 @@ final class CompanionRecoveryTests: XCTestCase {
         )
         guard failed, app.state == .runningForeground, sessions.isSelected, unavailable.exists, refresh.isEnabled else {
             capture("ios-access-refresh-failed")
-            return XCTFail("The first Cloud Relay refresh did not show the unavailable plan.")
+            return XCTFail("The first Cloud Relay refresh did not show the unavailable access status.")
         }
         XCTAssertFalse(app.buttons["vapor.sessions.row.studio:studio-review"].exists)
         capture("ios-access-retry") { unavailable.exists }
@@ -741,23 +741,24 @@ final class CompanionRecoveryTests: XCTestCase {
             capture("ios-access-settings-unavailable")
             return
         }
-        let plan = app.descendants(matching: .any)["ios.settings.planStatus"]
-        guard plan.waitForExistence(timeout: 5) else {
+        let relayAccess = app.descendants(matching: .any)["ios.settings.relayAccess"]
+        guard relayAccess.waitForExistence(timeout: 5) else {
             capture("ios-access-settings-failed")
-            return XCTFail("Open settings did not show the Cloud Relay plan.")
+            return XCTFail("Settings did not show Cloud Relay access.")
         }
         XCTAssertTrue(app.buttons["vapor.compact.tab.settings"].isSelected)
         XCTAssertFalse(sessions.isSelected)
-        XCTAssertEqual(plan.value as? String, "Unavailable")
+        XCTAssertEqual(relayAccess.value as? String, "Unavailable")
         XCTAssertTrue(app.staticTexts["Vapor couldn't check Cloud Relay access. Check your connection and try again."].exists)
-        capture("ios-settings-retry") { plan.value as? String == "Unavailable" }
+        capture("ios-settings-retry") { relayAccess.value as? String == "Unavailable" }
         button("ios.settings.refresh").tap()
-        let approved = NSPredicate(format: "value == %@", "Vapor Pro")
-        let changed = expectation(for: approved, evaluatedWith: plan)
+        let approved = NSPredicate(format: "value == %@", "Available")
+        let changed = expectation(for: approved, evaluatedWith: relayAccess)
         wait(for: [changed], timeout: 5)
         XCTAssertFalse(app.buttons["ios.settings.refresh"].exists)
+        XCTAssertFalse(app.buttons["ios.settings.plan"].exists)
         capture("ios-harness-settings") {
-            plan.value as? String == "Vapor Pro" && !self.app.buttons["ios.settings.refresh"].exists
+            relayAccess.value as? String == "Available" && !self.app.buttons["ios.settings.refresh"].exists
         }
 
         let computers = button("ios.settings.macs")

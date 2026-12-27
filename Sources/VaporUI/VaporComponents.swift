@@ -336,68 +336,7 @@ public struct VaporTaskRowContent: View {
     }
 }
 
-// MARK: - Shared Pro Upgrade Banner & Empty / Offline Cards
-
-#if os(macOS)
-// Names a price and links to purchase, so the App Store build never compiles it.
-public struct VaporUpgradeBanner: View {
-    public let message: String
-    public let upgradeURL: URL
-    /// From `CloudBillingStatus.upgradeTitle`: the trial, the price vapor.town reports, or neither.
-    public let actionTitle: String
-    public var onUpgrade: (() -> Void)?
-
-    public init(
-        message: String = CloudBillingStatus.upgradePitch,
-        upgradeURL: URL = RelayConnectionMode.defaultPricingURL,
-        actionTitle: String = CloudBillingStatus.fallbackUpgradeTitle,
-        onUpgrade: (() -> Void)? = nil
-    ) {
-        self.message = message
-        self.upgradeURL = upgradeURL
-        self.actionTitle = actionTitle
-        self.onUpgrade = onUpgrade
-    }
-
-    public var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Image(systemName: "bolt.fill")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(VaporTheme.accent)
-
-            Text(message)
-                .font(VaporFont.reading(12))
-                .foregroundStyle(VaporTheme.ink)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-
-            if let onUpgrade {
-                Button(actionTitle, action: onUpgrade)
-                    .buttonStyle(VaporActionButtonStyle(variant: .accent, compact: true))
-            } else {
-                Link(actionTitle, destination: upgradeURL)
-                    .font(VaporFont.bold(11.5))
-                    .foregroundStyle(VaporTheme.ink)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(
-                        RoundedRectangle(cornerRadius: 7, style: .continuous)
-                            .fill(VaporTheme.accent)
-                    )
-            }
-        }
-        .padding(10)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(VaporTheme.accent.opacity(0.12))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(VaporTheme.accent.opacity(0.32), lineWidth: 0.5)
-        )
-    }
-}
-#endif
+// MARK: - Empty and offline cards
 
 public struct VaporStatusCard<Actions: View>: View {
     public let title: String

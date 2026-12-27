@@ -290,13 +290,13 @@ When Claude Code or Codex reaches a quota limit, Vapor checks that a replacement
 <!-- claim[rotation.handoff] -->
 The handoff can include up to 20 recent public turns, terminal output, and the original transcript path. Treat it as private. In Antigravity, Vapor recognizes “Individual quota reached” and the Google AI Pro quota limit notice. Either notice must show a reset time and an error ID above an empty editor. A log entry alone cannot trigger a switch. See the [in-place rotation guide](https://vapor.town/docs/in-place-rotation).
 
-## Multiple Macs and iOS companion (Vapor Pro)
+## Connect your computers and iPhone
 
 <img alt="The General tab shows the vapor.town account, setup progress, launcher shortcut, and appearance." src="docs/images/settings.png" width="480" align="right" />
 
-Vapor Pro connects your Macs and Linux hosts through Cloud Relay. To connect a Mac, open the Vapor window (`⌘O` from the menu), sign in from Settings (`⌘,`), and approve the short device code. `Vapor.app` passes the credential to `vapord` over stdin and stores tokens in Keychain and the daemon’s owner-only configuration. You can also build the iPhone companion from this repository and pair it with your host. [Vapor Pro pricing](https://vapor.town/pricing) · [Build the iPhone companion](#development)
+Cloud Relay connects your Macs and Linux hosts for free. To connect a Mac, open the Vapor window (`⌘O` from the menu), sign in from Settings (`⌘,`), and approve the short device code. `Vapor.app` passes the credential to `vapord` over stdin and stores tokens in Keychain and the daemon’s owner-only configuration. [Build the iPhone companion](#development) and pair it with the same vapor.town account.
 
-Open Settings on Mac and follow the link to vapor.town to start Pro, manage devices, or open Stripe for invoices and billing. Sign in separately in the browser. On iPhone, the link appears when the US App Store storefront and vapor.town both allow it.
+To review your paired devices, open Settings on your Mac and choose **Manage devices**. Sign in separately in the browser.
 
 Choose a host on your Mac or iPhone to see its sessions, projects, and harnesses. Open Forum on that host to answer a question. Select **Keep as project decision** if other sessions should use your reply. The host keeps its provider credentials.
 
@@ -340,7 +340,7 @@ No. Quota meters, attention badges, reset claiming, and interactive terminal run
 
 ### Can I monitor sessions across multiple Macs, Linux hosts, and iPhone?
 
-Yes. On a single Mac, Vapor for Mac and the CLI are free under FSL-1.1-MIT. With Vapor Pro, Cloud Relay links your Macs, Linux hosts, and the iOS companion so you can inspect sessions, read Forum threads, and answer waiting questions away from your desk while keeping provider credentials on each host.
+Yes. Vapor and Cloud Relay are free. Sign in to the same vapor.town account on each device to see sessions and answer requests. Each host keeps its provider credentials. Your AI provider’s fees and usage limits apply.
 
 ## Vapor suite
 

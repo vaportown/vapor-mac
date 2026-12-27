@@ -1399,7 +1399,8 @@ class CIScopeTests(unittest.TestCase):
         # Run image replacements separately to leave room for new journeys in
         # the shared JSON scan. Wording edits must reopen the review only.
         images = {name for name, edit in cases.items() if edit["pointer"].endswith("/image")}
-        self.assertEqual(len(images), 78)
+        self.assertEqual(len(images), 79)
+        self.assertIn("replay.ios-harness-settings-image", images)
         for width in (320, 560):
             self.assertTrue({f"replay.scene-steer-{width}", f"replay.scene-steered-{width}"} <= images)
         self.assertIn("replay.session-behind", images)
@@ -1415,7 +1416,7 @@ class CIScopeTests(unittest.TestCase):
             self.assertEqual(edit["expect"], ["journeys.replay"])
             self.assertEqual(edit["expectBroken"], edit["expect"] if edit["pointer"].endswith("/image") else [])
         documents = json.loads(script["DOCUMENT_CASES"].read_bytes())
-        self.assertEqual(len(documents), 27)
+        self.assertEqual(len(documents), 30)
         for step in ("manual", "local", "paid", "folder", "charge", "requested", "uncertain", "check", "upgrade"):
             self.assertEqual(documents[f"opencode.setup.{step}"]["expect"], ["opencode.setup"])
         # Keep edits to the on-screen wording out of the shared quote scan.
@@ -1424,12 +1425,13 @@ class CIScopeTests(unittest.TestCase):
             "browser.shortcut": ("browser.empty", "browser.installer", "docs.browser.tabs", "docs.browser.stopped"),
             "reset.recovery": ("docs.reset.recovery-copy",),
             "session.archive": ("docs.archive.page", "docs.archive.menu"),
+            "journeys.replay": ("docs.access-refused", "docs.access-allowed"),
         }.items():
             for name in names:
                 self.assertEqual(documents[name]["expect"], [claim])
         self.assertEqual({name for name, edit in documents.items() if not edit["expect"]}, {
             "replay.windows-caption", "replay.nearby-ios-title", "browser.other-outcome",
-            "docs.host.neighbor", "docs.fuel.neighbor", "docs.reset.unrelated-menu",
+            "docs.host.neighbor", "docs.fuel.neighbor", "docs.reset.unrelated-menu", "docs.access-title",
         })
         standard = json.loads((ROOT / "cumulus.tests.json").read_bytes())["cases"]
         self.assertTrue(cases.keys().isdisjoint(standard))
@@ -2139,10 +2141,10 @@ class CIScopeTests(unittest.TestCase):
         for step in ('button("ios.access.settings")', 'app.state == .runningForeground', "sessions.isSelected",
                      "unavailable.exists", "settings.isEnabled", 'guard pressConfirmedButton(settings,',
                      "sessions.isSelected && unavailable.exists", 'capture("ios-access-settings-unavailable")', 'return',
-                     '["ios.settings.planStatus"]',
-                     "guard plan.waitForExistence(timeout: 5)", 'capture("ios-access-settings-failed")',
+                     '["ios.settings.relayAccess"]',
+                     "guard relayAccess.waitForExistence(timeout: 5)", 'capture("ios-access-settings-failed")',
                      "return XCTFail", 'XCTAssertTrue(app.buttons["vapor.compact.tab.settings"].isSelected)',
-                     'XCTAssertFalse(sessions.isSelected)', 'XCTAssertEqual(plan.value as? String, "Unavailable")'):
+                     'XCTAssertFalse(sessions.isSelected)', 'XCTAssertEqual(relayAccess.value as? String, "Unavailable")'):
             position = flow.index(step, position) + len(step)
 
     def test_queue_cancellation_refocuses_before_typing_each_message_once(self):

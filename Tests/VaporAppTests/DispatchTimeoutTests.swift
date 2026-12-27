@@ -328,7 +328,7 @@ final class DispatchTimeoutTests: XCTestCase {
         await store.dispatchAndWaitForRefresh()
         XCTAssertEqual(store.pendingDispatches.pending.first?.failureCause, .refused)
         XCTAssertEqual(store.daemonTimeouts, 1, "only the daemon's own answer clears a slow daemon")
-        XCTAssertFalse(PoolStore.isDaemonAnswer(VaporClientError.subscriptionRequired(upgradeURL: nil, message: nil)))
+        XCTAssertFalse(PoolStore.isDaemonAnswer(VaporClientError.subscriptionRequired))
         XCTAssertFalse(PoolStore.isDaemonAnswer(VaporClientError.unauthorized))
         XCTAssertFalse(PoolStore.isDaemonAnswer(VaporClientError.requestTimedOut(.relay)))
         XCTAssertFalse(PoolStore.isDaemonAnswer(VaporClientError.httpError(statusCode: 504, message: "")))

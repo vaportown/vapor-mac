@@ -201,9 +201,9 @@ Save `cumulus record ID supported --evidence 'Source, revision, and result' > re
 
 Cloud client changes require the Worker golden fixture in `Tests/VaporMacCoreTests/Fixtures/cloud-contract-v1.json` to match `vaportown` byte for byte. Run `bash scripts/check-apple.sh` on macOS for the native auth-race and subprocess cancellation tests as well as core tests. `bash scripts/check-ios.sh` and `bash scripts/check-ios.sh Release` verify generated APNs configuration and both companion builds. No test may use a live token or provider login.
 
-The offscreen `cloud-host-and-auth-recovery` journey renders shipping Mac views with synthetic host, subscription, and device-approval state. Replay it directly with the pinned `vlint walk` command below. It checks layout and state projection; the Worker integration and Swift network tests cover protocol behavior. Signed iOS distribution and live APNs delivery need separate live evidence.
+The offscreen `cloud-host-and-auth-recovery` journey renders shipping Mac views with synthetic host, relay access, and device-approval state. Replay it directly with the pinned `vlint walk` command below. It checks layout and state projection. The Worker integration and Swift network tests cover protocol behavior. Signed iOS distribution and live APNs delivery need separate live evidence.
 
-Cloud fixtures use an injected cloud connection mode with a fixture token while keeping a saved local endpoint. Initialization overrides the local endpoint to skip Keychain, disables lifecycle connections, and injects no-op service and auth writers. Inspect both disconnected and subscription-gated checkpoints: they must offer Cloud Relay retry, sign-in, and upgrade recovery without starting or installing the local daemon. `CloudRecoveryTests` verify billing recheck and subscription recovery with mocked HTTP.
+Cloud fixtures use an injected cloud connection mode with a fixture token while keeping a saved local endpoint. Initialization overrides the local endpoint to skip Keychain, disables lifecycle connections, and injects no-op service and auth writers. Check recovery after a disconnect and a relay refusal. Verify that you can retry, sign in again, or check access without starting or installing the local daemon. Run `CloudRecoveryTests` to verify access checks and recovery with mocked HTTP.
 
 <!-- claim[journeys.replay] -->
 Read [the journey map](vlint.journeys.json) with the pinned release. The map lists the steps without launching an app. The runners write checkpoints to `VLINT_WALK_DIR` during a replay.
@@ -387,7 +387,7 @@ The writing replay searches Recent prompts, reopens a draft after relaunch, and 
 
 The dedicated runner needs Xcode, XcodeGen, and an available iOS simulator runtime. The script creates a fresh simulator and checks the app's state before capturing each preview. If only the system bars have appeared, it retries the screenshot without repeating the action. The limit of eight captures includes one allowed simulator timeout. The next attempt uses a fresh file. A blank XCTest attachment fails immediately. Inspect every PNG for the expected content and check `runner.json` to confirm the simulator was removed.
 
-Preview initialization skips Keychain and lifecycle networking, blocks accidental HTTP, disables interaction, and never requests APNs permissions. The checkpoints cover onboarding, selected-host sessions and quotas, and subscription and login recovery. Live authentication and push delivery require separate evidence.
+Preview initialization skips Keychain and lifecycle networking, blocks accidental HTTP, disables interaction, and never requests APNs permissions. The checkpoints cover onboarding, sessions and quotas on the selected host, and recovery after a relay refusal or expired sign-in. Live authentication and push delivery require separate evidence.
 
 The offline Forum checkpoints use a fixture SQLite database in the fresh simulator. The real application queues a post, terminates, then reopens the thread with its original body and both pending operations.
 

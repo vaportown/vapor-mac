@@ -391,7 +391,6 @@ public struct PoolState: Equatable, Sendable {
 
     public var selectedHostId: String?
     public var subscriptionRequired: Bool
-    public var upgradeURL: URL?
     public var metadata: [String: String]
     public var lastSnapshotAtSecs: UInt64?
     public var notificationPolicy: NotificationPolicy
@@ -407,7 +406,6 @@ public struct PoolState: Equatable, Sendable {
         hosts: [HostSummary] = [],
         selectedHostId: String? = nil,
         subscriptionRequired: Bool = false,
-        upgradeURL: URL? = nil,
         metadata: [String: String] = [:],
         lastSnapshotAtSecs: UInt64? = nil,
         notificationPolicy: NotificationPolicy = NotificationPolicy(),
@@ -421,7 +419,6 @@ public struct PoolState: Equatable, Sendable {
         self.hosts = hosts
         self.selectedHostId = selectedHostId
         self.subscriptionRequired = subscriptionRequired
-        self.upgradeURL = upgradeURL
         self.metadata = metadata
         self.lastSnapshotAtSecs = lastSnapshotAtSecs
         self.notificationPolicy = notificationPolicy
@@ -621,11 +618,8 @@ public enum PoolReducer {
         state.selectedHostId = hostId
     }
 
-    /// Records a `402 Payment Required` subscription gate with an optional upgrade URL.
-    public static func markSubscriptionRequired(
-        state: inout PoolState,
-        upgradeURL: URL? = RelayConnectionMode.defaultPricingURL
-    ) {
+    /// A relay refusal clears the previous connection's private data.
+    public static func markSubscriptionRequired(state: inout PoolState) {
         state.accounts = []
         state.leases = []
         state.tasks = []
@@ -635,13 +629,10 @@ public enum PoolReducer {
         state.lastSnapshotAtSecs = nil
         state.connection = .disconnected
         state.subscriptionRequired = true
-        state.upgradeURL = upgradeURL ?? RelayConnectionMode.defaultPricingURL
     }
 
-    /// Clears any active subscription gate once the user upgrades or disconnects.
     public static func clearSubscriptionRequired(state: inout PoolState) {
         state.subscriptionRequired = false
-        state.upgradeURL = nil
     }
 
     static func precedes(_ lhs: TaskRecord, _ rhs: TaskRecord) -> Bool {

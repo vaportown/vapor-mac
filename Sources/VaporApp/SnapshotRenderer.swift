@@ -88,7 +88,7 @@ enum SnapshotRenderer {
             }),
             ("09-cloud-subscription.png", {
                 let store = makeCloudStore(nowSecs: baseNow)
-                PoolReducer.markSubscriptionRequired(state: &store.state, upgradeURL: nil)
+                PoolReducer.markSubscriptionRequired(state: &store.state)
                 return AnyView(makeRoot(store: store))
             }),
             ("12-browser-existing-tabs.png", {
@@ -1283,7 +1283,7 @@ enum SnapshotRenderer {
             mode: .cloudRelay(baseURL: RelayConnectionMode.defaultCloudRelayURL, token: "fixture"))
         store.useCloudRelay = true
         store.cloudToken = "fixture"
-        store.cloudBilling = CloudBillingStatus(plan: "pro", active: true)
+        store.cloudBilling = CloudBillingStatus(plan: "pro", active: true, free: true)
         store.state.hosts = [
             HostSummary(hostId: "studio", name: "Mac Studio", online: true, lastSeenSecs: nowSecs, projectCount: 1, activeTasks: 1),
             HostSummary(hostId: "laptop", name: "MacBook", online: false, lastSeenSecs: nowSecs - 60, projectCount: 1, activeTasks: 0),

@@ -6,18 +6,16 @@ import Foundation
 import FoundationNetworking
 #endif
 
-/// One billing request at a time per pairing. A relay denial, a new
+/// One access check at a time per pairing. A relay denial, a new
 /// pairing, or leaving the foreground invalidates outstanding replies.
 /// spec[impl ui.empty.next-action]
 public struct CompanionAccessCheck: Sendable {
     public enum Phase: Equatable, Sendable { case idle, checking, denied, unavailable }
     public enum Action: Equatable, Sendable { case deny, reconnect, keepConnection }
-    public enum Plan: String, Sendable {
+    public enum Availability: String, Sendable {
         case checking = "Checking…"
         case unavailable = "Unavailable"
-        case free = "Free"
-        case pro = "Vapor Pro"
-        case inactive = "Vapor Pro inactive"
+        case available = "Available"
     }
     public private(set) var phase: Phase = .idle
     private var request: UUID?
@@ -25,14 +23,10 @@ public struct CompanionAccessCheck: Sendable {
 
     public init() {}
 
-    /// A missing check is not evidence of a free plan. A relay denial
-    /// also supersedes a previously active subscription.
-    public func plan(_ status: CloudBillingStatus?, blocked: Bool) -> Plan {
+    /// A relay refusal supersedes even a recent successful access check.
+    public func availability(_ status: CloudBillingStatus?, blocked: Bool) -> Availability {
         if phase == .checking { return .checking }
-        guard phase != .unavailable, let status else { return .unavailable }
-        if status.plan == "free" { return .free }
-        if status.plan == "pro", !status.active { return .inactive }
-        return status.isPro && !blocked && phase != .denied ? .pro : .unavailable
+        return phase == .idle && !blocked && status?.hasRelayAccess == true ? .available : .unavailable
     }
 
     /// Foreground refresh and APNs can register the same device token concurrently.
@@ -58,7 +52,7 @@ public struct CompanionAccessCheck: Sendable {
 
     public mutating func finish(_ id: UUID, status: CloudBillingStatus, blocked: Bool) -> Action? {
         guard id == request else { return nil }
-        guard status.isPro else {
+        guard status.hasRelayAccess else {
             deny()
             return .deny
         }
@@ -355,7 +349,7 @@ public struct CompanionSessionSaves: Sendable {
 /// Relay errors and device pairing use the same neutral copy on every storefront.
 public enum CompanionStorePolicy {
     public enum AccessFailure: Equatable, Sendable {
-        case ignore, expirePairing, restrict(URL?), report
+        case ignore, expirePairing, restrict, report
     }
 
     /// A late reply belongs to the visit that made the request. A Mac can refuse a
@@ -365,36 +359,18 @@ public enum CompanionStorePolicy {
         switch error {
         case VaporClientError.unauthorized: return .expirePairing
         case VaporClientError.httpError(statusCode: 403, _) where relayConnection: return .expirePairing
-        case VaporClientError.subscriptionRequired(let url, _): return .restrict(url)
+        case VaporClientError.subscriptionRequired: return .restrict
         default: return .report
         }
     }
 
-    /// Shown when the signed-in account has no Cloud Relay.
-    public static let noAccessMessage = "This vapor.town account doesn't include Cloud Relay."
-    /// Shown under the sign-in button. It names no plan, price, or place to buy.
+    public static let noAccessMessage = "Cloud Relay access is unavailable. Check access or sign in again."
     public static let signInFooter = "Use the same vapor.town account on both devices."
 
     /// Cloud Relay can show work from a Mac or Linux computer.
     public static let noMacsTitle = "No computers connected yet"
     public static let noMacsMessage = "Install Vapor on your Mac or Linux computer from vapor.town. Use the same Vapor login on both devices to see your sessions."
 
-    /// True in the App Store build. Every shared view there shows `noAccessMessage` for a 402,
-    /// because the relay's own text names a price.
-    #if os(iOS)
-    public static let isCompanionBuild = true
-    #else
-    public static let isCompanionBuild = false
-    #endif
-
-    /// The text of `VaporClientError.subscriptionRequired`. The companion never shows the
-    /// server's message; the Mac shows it when present.
-    public static func subscriptionRequiredDescription(serverMessage: String?, companion: Bool = isCompanionBuild) -> String {
-        guard !companion, let serverMessage, !serverMessage.isEmpty else { return noAccessMessage }
-        return serverMessage
-    }
-
-    /// The device sign-in page with `client=ios`, so vapor.town leaves pricing off it.
     public static func deviceSignInURL(_ url: URL) -> URL {
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
         var items = (parts.queryItems ?? []).filter { $0.name != "client" }
@@ -407,25 +383,17 @@ public enum CompanionStorePolicy {
 /// The fields of `GET /api/update/check?product=vapor-ios` that Vapor for iOS reads.
 public struct CompanionUpdatePolicy: Decodable, Equatable, Sendable {
     public var minSupported: String?
-    private let iosPurchaseLinkEnabled: Bool
 
     public init(minSupported: String? = nil) {
         self.minSupported = minSupported
-        iosPurchaseLinkEnabled = false
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         minSupported = try? container.decodeIfPresent(String.self, forKey: .minSupported)
-        iosPurchaseLinkEnabled = (try? container.decode(Bool.self, forKey: .iosPurchaseLinkEnabled)) == true
     }
 
-    enum CodingKeys: String, CodingKey { case minSupported, iosPurchaseLinkEnabled }
-
-    // spec[impl vapor-pro.ios.us-link-switch] spec[impl vapor-pro.ios.other-storefronts]
-    public func portalURL(storefront: String?) -> URL? {
-        iosPurchaseLinkEnabled && storefront == "USA" ? CloudBillingStatus.portalURL : nil
-    }
+    enum CodingKeys: String, CodingKey { case minSupported }
 
     public func requiresUpdate(current: String) -> Bool {
         guard let minSupported else { return false }
@@ -433,9 +401,7 @@ public struct CompanionUpdatePolicy: Decodable, Equatable, Sendable {
     }
 }
 
-/// Only the minimum version survives a failed read or an app restart. Use a clock
-/// that advances through sleep so a suspended app cannot extend link approval.
-// spec[impl vapor-pro.ios.us-link-switch]
+/// A failed or delayed check keeps the last known minimum version.
 public struct CompanionPolicyState: Sendable {
     private static let lifetime: Duration = .seconds(300)
     private var policy: CompanionUpdatePolicy
@@ -452,26 +418,18 @@ public struct CompanionPolicyState: Sendable {
         policy.requiresUpdate(current: current)
     }
 
-    public func portalURL(storefront: String?, at now: ContinuousClock.Instant = ContinuousClock.now) -> URL? {
-        guard readingSince == nil, let nextCheck, now < nextCheck else { return nil }
-        return policy.portalURL(storefront: storefront)
-    }
-
-    /// A tap can bypass the deadline. It cannot borrow or replace an in-flight check.
-    public mutating func beginCheck(at now: ContinuousClock.Instant, force: Bool = false) -> Bool {
+    public mutating func beginCheck(at now: ContinuousClock.Instant) -> Bool {
         guard readingSince == nil else { return false }
-        if !force, let nextCheck, now < nextCheck { return false }
+        if let nextCheck, now < nextCheck { return false }
         readingSince = now
         return true
     }
 
-    /// Return this read's deadline so a tap can verify it again after StoreKit responds.
     public mutating func finishCheck(_ result: CompanionUpdatePolicy?, at now: ContinuousClock.Instant) -> ContinuousClock.Instant? {
         guard let start = readingSince else { return nil }
         readingSince = nil
         let deadline = start + Self.lifetime
         guard let result, now < deadline else {
-            policy = CompanionUpdatePolicy(minSupported: policy.minSupported)
             nextCheck = now + Self.lifetime
             return nil
         }

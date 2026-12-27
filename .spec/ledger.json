@@ -1,7 +1,7 @@
 {
   "names": {
     "account": 16,
-    "task": 8
+    "task": 6
   },
   "verified": [
     "app.native.local",
@@ -22,6 +22,8 @@
     "forum.view.documents",
     "health.development.local",
     "health.sample.evidence",
+    "identity.free.no-sales",
+    "identity.hosted.free",
     "identity.local.not-needed",
     "markdown.budget.degrade",
     "markdown.link.vapor-reference",
@@ -68,9 +70,6 @@
     "ui.grid.assistive",
     "ui.model.choices",
     "ui.navigation.compact-detail",
-    "vapor-pro.enforce.server",
-    "vapor-pro.ios.other-storefronts",
-    "vapor-pro.ios.us-link-switch",
     "writing.body.exact",
     "writing.send.draft-only",
     "writing.send.reconcile"
