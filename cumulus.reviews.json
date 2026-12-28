@@ -7,9 +7,9 @@
   },
   "apps.local": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "Traced the Mac and iPhone library entries, including opening Apps on iPhone before sign-in. Checked the empty library, the book list grouped by tag, title and layout editor, and the share screen. In the 320- and 560-point session panels I cancelled a suggestion, retried a failed pin, added The lighthouse log and checked that the list showed the saved item. Native app, panel, receipt and nearby design tests covered deletion, stale approval, duplicate installs and design-only transfer using the 0.7.70 core.",
-    "fingerprint": "b14234c73534ad255b1af22b8735e260187f16bd42c954e97727fba2c9595aa2"
+    "date": "2026-12-28",
+    "evidence": "Compared VaporIOSApp.swift 9e10becc with 4a0f4f7. Only the session alert preview adds a control. Traced Settings on Mac and iPhone and Open Apps before sign-in. In run 52238126903, the empty library offered New app and Open app. AppsJourney reopened both books grouped by tag. The wide Mac and iPhone previews showed Next and Read, and both editors showed Book and By tag.",
+    "fingerprint": "01e6a671730c00b5078fa69309150c00bf049aa22de5960056fb6db4016bd6ab"
   },
   "apps.spaces": {
     "assessment": "supported",
@@ -73,9 +73,9 @@
   },
   "journeys.replay": {
     "assessment": "supported",
-    "date": "2026-12-27",
-    "evidence": "Compared the six scene renderers, SessionReaderSlotsTests, and CheckFrame with 17a39441. Only the license headers differ. The runners write to VLINT_WALK_DIR. The pinned vlint 0.9.3 map and summary list 97 journeys and 715 distinct images. All 114 map and document probes passed.",
-    "fingerprint": "9964cec2bc7f62312ceceabdbfff72fb9be1cd4d65fbe2b7ef03b23dd198be19"
+    "date": "2026-12-28",
+    "evidence": "Reviewed scripts/replay-ios.sh eabf3574 and scripts/replay-ios-share.py 192c1747 against 7a3689d. Traced Mac and iOS outputs to VLINT_WALK_DIR. The pinned vlint 0.9.3 map lists 97 journeys and 715 distinct images. Version 2 and a missing action failed. Adding a step added an image. A note left the count intact. All 108 CI tests passed, including delayed captures, changed receipts and exhausted deadlines. Preview allows eight captures including one timeout. Its retry uses a fresh path without repeating the action. Each held XCTest screen gets one command. Blank attachments fail. Run 52228410949 saved six visible previews and confirmed simulator removal. The timing tests simulate delayed screenshots. The simulator jobs exercise the actual capture paths.",
+    "fingerprint": "7e6e90aff7963f16ff510a45660c53cf8f0278017b94de12b31130f6042825b0"
   },
   "mac.minimum": {
     "assessment": "supported",

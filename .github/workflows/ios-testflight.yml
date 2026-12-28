@@ -28,13 +28,14 @@ jobs:
   upload:
     name: Archive and upload
     if: github.ref == 'refs/heads/main'
-    runs-on: macos-26 # cost-lint: native-surface
+    runs-on: xcode-27 # cost-lint: native-surface
     timeout-minutes: 60
     environment: ios-testflight
     outputs:
       marketing: ${{ steps.version.outputs.marketing }}
       build: ${{ steps.version.outputs.build }}
     env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
       TAG: ${{ inputs.tag }}
     steps:
@@ -48,9 +49,14 @@ jobs:
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Name a release tag such as v0.14.3."; exit 1; }
           git rev-parse --verify --quiet "refs/tags/$TAG" >/dev/null || { echo "::error::No tag $TAG."; exit 1; }
           git merge-base --is-ancestor "refs/tags/$TAG" "$GITHUB_SHA" || { echo "::error::$TAG is not on main."; exit 1; }
+          # Apply the upload requirement from main even when building an older tag.
+          cp scripts/check-ios-sdk.py "$RUNNER_TEMP/check-ios-sdk.py"
           git checkout --quiet --detach "refs/tags/$TAG"
-      - run: xcodebuild -version
-      - run: brew install xcodegen
+      - name: Report the iOS build tools
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - run: command -v xcodegen >/dev/null || brew install xcodegen
       - name: Version
         id: version
         run: |
@@ -91,6 +97,7 @@ jobs:
         run: |
           set -euo pipefail
           app="$RUNNER_TEMP/Vapor.xcarchive/Products/Applications/Vapor.app"
+          python3 -IB "$RUNNER_TEMP/check-ios-sdk.py" "$app" iphoneos
           cmp LICENSE "$app/LICENSE"
           cmp Resources/Builtins/VaporSwift-NOTICES.txt "$app/VaporSwift-NOTICES.txt"
           cmp Resources/Builtins/VaporAppCore-NOTICES.txt "$app/VaporAppCore-NOTICES.txt"
@@ -150,6 +157,7 @@ jobs:
           trap 'rm -rf "$unpacked"' EXIT
           ditto -x -k "$ipa" "$unpacked"
           app="$unpacked/Payload/Vapor.app"
+          python3 -IB "$RUNNER_TEMP/check-ios-sdk.py" "$app" iphoneos
           if [[ -f ios/Share.entitlements ]]; then
             pins=(--expected-serial "$EXPECTED_SERIAL")
             if [[ -n "$ALLOWED_SERIALS" ]]; then pins+=(--allowed-serials "$ALLOWED_SERIALS"); fi

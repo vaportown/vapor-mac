@@ -301,7 +301,10 @@ final class SessionRowActionTests: XCTestCase {
         let last = app.buttons["vapor.sessions.row.studio:studio-closed"]
         XCTAssertFalse(last.exists)
         back.tap()
-        XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        guard last.wait(for: \.isHittable, toEqual: true, timeout: 6) else {
+            checkpoint("ios-list-push-missing", in: app)
+            return XCTFail("Back did not reveal the session opened by the notification.")
+        }
         XCTAssertFalse(app.buttons["vapor.sessions.row.studio:studio-build"].isHittable)
         let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         image.name = "ios-list-push"
@@ -323,7 +326,8 @@ final class SessionRowActionTests: XCTestCase {
             let buttons = app.buttons.matching(identifier: "ios." + id)
             let matches = named.map { buttons.matching(NSPredicate(format: "label CONTAINS %@", $0)) } ?? buttons
             let button = matches.firstMatch
-            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), id)
+            // A page change can expose the next row before it has a hit point.
+            XCTAssertTrue(waitForToolbarButton(button, in: app, timeout: 8), id)
             XCTAssertEqual(matches.count, 1, id)
             return button
         }
@@ -579,14 +583,28 @@ final class SessionRowActionTests: XCTestCase {
         let playback = app.buttons["ios.music.play"]
         let playing = app.staticTexts["ios.music.playing"]
         func tapPlayback(_ title: String) {
-            guard waitForToolbarButton(playback, in: app, timeout: 10),
-                  let frame = assertSheetTarget(playback, title),
-                  app.state == .runningForeground, app.frame.contains(frame),
-                  playback.isEnabled, playback.isHittable, playback.label == title else {
+            // The sample can end during an accessibility query. Bind the tap
+            // to its action so a late Stop cannot start a second playback.
+            let action = app.buttons.matching(identifier: "ios.music.play")
+                .matching(NSPredicate(format: "label == %@", title)).element
+            guard waitForToolbarButton(action, in: app, timeout: 10) else {
                 capture("play-control-unavailable")
                 return XCTFail("Expected the Music control to offer " + title)
             }
-            playback.tap()
+            let target = measureSheetTarget(
+                now: { ProcessInfo.processInfo.systemUptime },
+                pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) },
+                read: {
+                    guard let sample = try? action.snapshot(), sample.isEnabled, sample.label == title else { return nil }
+                    return sample.frame
+                }
+            )
+            guard target.stable, let frame = target.frame, min(frame.width, frame.height) + 1e-9 >= 44,
+                  app.state == .runningForeground, app.frame.contains(frame), action.isHittable else {
+                capture("play-control-unavailable")
+                return XCTFail("The Music control did not settle on " + title)
+            }
+            action.tap()
         }
         guard !playing.exists else {
             capture("play-before-request")
@@ -716,7 +734,11 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["vapor.panel.music.web"].waitForExistence(timeout: 5))
         tap("tab.forum")
         XCTAssertTrue(forum.wait(for: \.isSelected, toEqual: true, timeout: 5))
-        tap("new")
+        // Forum can be selected before New tab has a valid hit point.
+        // The same button becomes Return to tab once the picker opens.
+        let newTab = app.buttons.matching(identifier: "vapor.panel.new")
+            .matching(NSPredicate(format: "label == %@", "New tab")).element
+        guard pressConfirmedButton(newTab, in: app, "New tab", current: { forum.isSelected }) else { return }
         tap("app.music")
         XCTAssertTrue(music.wait(for: \.isSelected, toEqual: true, timeout: 5))
         XCTAssertEqual(app.buttons.matching(identifier: "vapor.panel.tab.music").count, 1)
@@ -1190,10 +1212,23 @@ final class SessionRowActionTests: XCTestCase {
         let revised = "Check the signed archive."
         let summary = "Two stages."
         let replacement = "Three stages."
-        func checkClosed() {
-            let hidden = [first, second, revised, summary, replacement, "Search links"] as NSArray
-            let matches = NSPredicate(format: "label IN %@ OR identifier == %@", hidden, "vapor.links.back")
-            XCTAssertFalse(app.descendants(matching: .any).matching(matches).firstMatch.exists)
+        func checkClosed(line: UInt = #line) {
+            // The negative query over all descendants can time out on iOS 27.
+            // Check every window in one snapshot of the open session.
+            guard app.state == .runningForeground, let snapshot = try? app.snapshot() else {
+                return XCTFail("Could not inspect the session with the reader closed.", line: line)
+            }
+            let hidden: Set<String> = [first, second, revised, summary, replacement, "Search links"]
+            var pending = snapshot.children
+            var foundActivity = false
+            while let element = pending.popLast() {
+                if hidden.contains(element.label) || element.identifier == "vapor.links.back" {
+                    return XCTFail("The closed reader exposed PDF content or library controls.", line: line)
+                }
+                if element.identifier == "ios.activity.heading" { foundActivity = true }
+                pending.append(contentsOf: element.children)
+            }
+            XCTAssertTrue(foundActivity, "Expected the session activity in the snapshot.", line: line)
         }
         XCTAssertTrue(tab.waitForExistence(timeout: 6))
         XCTAssertEqual(tab.label, "Test flight, example.org")
@@ -1208,16 +1243,27 @@ final class SessionRowActionTests: XCTestCase {
         tap("summary")
         XCTAssertTrue(app.staticTexts[summary].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["ios.links.edit"].exists)
-        let help = app.buttons["ios.links.editHelp"]
+        let editHelp = app.buttons.matching(identifier: "ios.links.editHelp")
+        let help = editHelp.element
         let steps = app.staticTexts["ios.links.editSteps"]
+        // The button changes width and label in place. Check the new frame
+        // before asking XCTest for a hit point. A second tap reverses the action.
+        func tapEditHelp(_ title: String) {
+            let button = editHelp.matching(NSPredicate(format: "label == %@", title)).element
+            guard waitForToolbarButton(button, in: app, timeout: 6) else {
+                checkpoint("ios-links-help-unavailable", in: app)
+                return XCTFail("Expected a visible, enabled " + title + " button.")
+            }
+            tapSheetTarget(button, in: app, title)
+        }
         XCTAssertTrue(help.wait(for: \.label, toEqual: "How to edit", timeout: 5))
-        tap("editHelp")
+        tapEditHelp("How to edit")
         XCTAssertTrue(steps.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertTrue(steps.label.contains("Continue on iPhone"))
         XCTAssertTrue(steps.label.contains("show the session code"))
         XCTAssertLessThanOrEqual(steps.frame.maxY, app.buttons["ios.links.next"].frame.minY)
         XCTAssertFalse(app.buttons["ios.links.edit"].exists || app.buttons["ios.links.prepare"].exists)
-        tap("editHelp")
+        tapEditHelp("Hide steps")
         XCTAssertTrue(steps.waitForNonExistence(timeout: 5))
         tap("next")
         XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 2 of 2", timeout: 5))
@@ -1613,6 +1659,33 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(image.exists)
     }
 
+    // A second live hit query can fail inside XCTest even after the button
+    // was reachable. Stop on the first hit and scroll only for a measured item.
+    private func revealHistoryItem(_ element: XCUIElement, in viewport: XCUIElement, app: XCUIApplication,
+                                   above bottom: CGFloat = .infinity, timeout: TimeInterval) -> Bool {
+        let screen = app.frame
+        let now = { ProcessInfo.processInfo.systemUptime }
+        var poll: SheetTransitionPoll?
+        var swipes = 0
+        while app.state == .runningForeground {
+            if let poll, now() >= poll.deadline { break }
+            if let frame = try? element.snapshot().frame, !frame.isEmpty, !frame.isInfinite {
+                if screen.intersects(frame), frame.maxY <= bottom, element.isHittable { return true }
+                if swipes < 3 {
+                    if frame.midY < viewport.frame.midY { viewport.swipeDown() }
+                    else { viewport.swipeUp() }
+                    swipes += 1
+                    continue
+                }
+            }
+            // One settling window for missing frames or the end of scrolling.
+            if poll == nil { poll = SheetTransitionPoll(deadline: now() + timeout) }
+            guard let delay = poll?.nextDelay(at: now()) else { break }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: delay))
+        }
+        return false
+    }
+
     // spec[verify session.summary.generated+2] spec[verify session.timeline.live-history]
     // spec[verify session.timeline.chapter-reader] spec[verify session.live.revocation]
     // spec[verify summary.pending.original]
@@ -1626,11 +1699,7 @@ final class SessionRowActionTests: XCTestCase {
         let conversation = app.scrollViews.containing(.staticText, identifier: "ios.activity.heading").firstMatch
         func reveal(_ element: XCUIElement, above bottom: CGFloat = .infinity) {
             XCTAssertTrue(element.waitForExistence(timeout: 8))
-            for _ in 0..<3 where !element.isHittable || element.frame.maxY > bottom {
-                if element.frame.midY < conversation.frame.midY { conversation.swipeDown() }
-                else { conversation.swipeUp() }
-            }
-            XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 6))
+            XCTAssertTrue(revealHistoryItem(element, in: conversation, app: app, above: bottom, timeout: 6))
         }
         func tap(_ id: String, group: String = "history") {
             let control = app.buttons["ios." + group + "." + id]
@@ -1778,11 +1847,7 @@ final class SessionRowActionTests: XCTestCase {
         let conversation = app.scrollViews.containing(.staticText, identifier: "ios.activity.heading").firstMatch
         func reveal(_ element: XCUIElement, in viewport: XCUIElement) {
             XCTAssertTrue(element.waitForExistence(timeout: 6))
-            for _ in 0..<3 where !element.isHittable {
-                if element.frame.midY < viewport.frame.midY { viewport.swipeDown() }
-                else { viewport.swipeUp() }
-            }
-            guard element.wait(for: \.isHittable, toEqual: true, timeout: 4) else {
+            guard revealHistoryItem(element, in: viewport, app: app, timeout: 4) else {
                 let failure = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
                 failure.name = "ios-history-unreachable"
                 failure.lifetime = .keepAlways
@@ -2041,7 +2106,8 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertEqual(rexInstructions.count, 0)
         XCTAssertTrue(app.buttons["Copy session info"].isHittable)
 
-        app.terminate()
+        // The next launch replaces the running app. A separate terminate()
+        // timed out after the last activity checkpoint on iOS 27.
         checkQuestionWhileReadingALongPrompt(in: app)
     }
 

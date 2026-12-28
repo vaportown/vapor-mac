@@ -116,22 +116,38 @@ def inventory(kind):
 runtimes = [r for r in inventory('runtimes') if r.get('isAvailable') and '.iOS-' in r['identifier']]
 if not runtimes:
     sys.exit('No available iOS simulator runtime; provision one on the dedicated runner.')
-version = lambda r: tuple(int(n) for n in re.findall(r'\d+', r['version']))
-runtime = max(runtimes, key=version)
 types = inventory('devicetypes')
 parse = lambda v: tuple((list(map(int, re.findall(r'\d+', v))) + [0, 0, 0])[:3])
-runtime_version = parse(runtime['version'])
-compatible = [t for t in types if t['name'].startswith('iPhone')
-              and parse(t.get('minRuntimeVersionString', '0')) <= runtime_version
-              and runtime_version <= parse(t.get('maxRuntimeVersionString', '65535.255.255'))]
-device_type = next((t for name in ['iPhone 16', 'iPhone 17', 'iPhone 16 Pro', 'iPhone 15'] for t in compatible if t['name'] == name), None)
-if device_type is None and compatible:
-    device_type = compatible[-1]
-if device_type is None:
+# Match the build SDK even when the runner adds a newer runtime.
+sdk = os.environ.get('VAPOR_IOS_SIMULATOR_SDK')
+if sdk is not None:
+    if not re.fullmatch(r'\d+\.\d+(?:\.\d+)?', sdk):
+        sys.exit('Expected an iOS simulator SDK version.')
+    target = parse(sdk)[:2]
+    runtimes = [r for r in runtimes if parse(r['version'])[:2] == target]
+    if not runtimes:
+        sys.exit(f'No supported iPhone runtime for iOS {target[0]}.{target[1]} (simulator SDK {sdk}).')
+preferred = {'iPhone 16': 4, 'iPhone 17': 3, 'iPhone 16 Pro': 2, 'iPhone 15': 1}
+# Xcode 27 can list a model-specific image alongside the general image
+# for the same iOS version. Rank pairs only after checking each image.
+pairs = []
+for runtime in runtimes:
+    version = parse(runtime['version'])
+    supported = {d['identifier'] for d in runtime.get('supportedDeviceTypes', types)}
+    for phone in types:
+        if not phone['name'].startswith('iPhone') or phone['identifier'] not in supported:
+            continue
+        if (parse(phone.get('minRuntimeVersionString', '0')) <= version
+                <= parse(phone.get('maxRuntimeVersionString', '65535.255.255'))):
+            pairs.append((runtime, phone))
+if not pairs:
     sys.exit('No supported iPhone simulator device type; provision one on the dedicated runner.')
+runtime, device_type = max(pairs, key=lambda pair: (
+    parse(pair[0]['version']), preferred.get(pair[1]['name'], 0)))
 record = {'runtime': runtime['identifier'], 'runtimeVersion': runtime['version'],
           'deviceType': device_type['identifier'], 'deviceName': device_type['name'], 'previewBuild': 'Debug',
           'liveAPNsQualified': False}
+print(f"Selected {record['deviceName']} on {record['runtime']}.", file=sys.stderr)
 name = f'Vapor visual {int(time.time())}-{os.getpid()}'
 device = capture('create', name, record['deviceType'], record['runtime']).decode().strip()
 if not re.fullmatch(r'[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}', device):
@@ -617,7 +633,10 @@ with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
     stalled = False
     retried_validation = False
     capture_timeout = 20
-    retry_timeout = 90
+    # Run 52228410949 exhausted both 20s and 90s on apps-empty.
+    # Only the fresh capture after a timeout gets the longer deadline.
+    capture_retry_timeout = 120
+    validation_retry_timeout = 90
     blank_delay = 0.4
     for frame in range(8):
         candidate = Path(scratch, f"screen-{frame}.png")
@@ -627,17 +646,17 @@ with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
         except subprocess.TimeoutExpired:
             if stalled or frame == 7:
                 sys.exit(f"Simulator screenshot timed out for {scenario} on capture {frame + 1} after {capture_timeout}s")
-            print(f"::warning::Simulator screenshot timed out for {scenario}. Retrying only the capture for up to {retry_timeout}s.", flush=True)
+            print(f"::warning::Simulator screenshot timed out for {scenario}. Retrying only the capture for up to {capture_retry_timeout}s.", flush=True)
             stalled = True
-            capture_timeout = retry_timeout
+            capture_timeout = capture_retry_timeout
             continue
         capture_timeout = 20
         # A busy runner can stall the local decoder after capture succeeded.
         # Reopen that exact file at byte zero. Never relaunch or recapture on
         # a validator timeout, and never retry an invalid image.
         # On the first frame, starting ImageIO has outlasted both 10s and
-        # 30s. Give one retry the same budget as a stalled simctl capture.
-        for deadline in (10, retry_timeout):
+        # 30s. Bound the decoder retry separately from the simulator.
+        for deadline in (10, validation_retry_timeout):
             try:
                 with candidate.open("rb") as png:
                     code = subprocess.run([os.environ["VAPOR_IOS_FRAME_CHECK"]], stdin=png, timeout=deadline).returncode
@@ -650,6 +669,8 @@ with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
                 retried_validation = True
                 print(f"::warning::Frame validation stalled for {scenario}. Checking the same capture again.", flush=True)
         if code == 0:
+            if stalled and (source.is_symlink() or source.read_bytes() != data or dest.read_bytes() != data):
+                sys.exit(f"Preview checkpoint changed while retrying the screenshot for {scenario}.")
             candidate.replace(image)
             if frame:
                 print(f"First visible frame for {scenario} on capture {frame + 1}")

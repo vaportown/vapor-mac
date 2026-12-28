@@ -254,9 +254,9 @@ class MainTests(unittest.TestCase):
     def test_provisional_limit_only_applies_to_the_measured_runner(self):
         measured = "AMD EPYC 7763 64-Core Processor (4 logical CPUs)"
         for cpu, limit, readings in [
-            (measured, 1200, [1160, 1174, 1176, 1200, 1201, 1176 + 300]),
-            (measured.replace("4 logical", "8 logical"), 1150, [1151]),
-            ("AMD EPYC 9V74 80-Core Processor (4 logical CPUs)", 1150, [913, 1156]),
+            (measured, 1250, [1160, 1165, 1174, 1176, 1181, 1200, 1201, 1222, 1250, 1251, 1176 + 300]),
+            (measured.replace("4 logical", "8 logical"), 1150, [1151, 1222]),
+            ("AMD EPYC 9V74 80-Core Processor (4 logical CPUs)", 1150, [883, 913, 1156, 1222]),
             ("unknown", 1150, [1150, 1151]),
         ]:
             self.runner.return_value = cpu

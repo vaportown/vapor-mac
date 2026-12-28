@@ -262,9 +262,11 @@ def prelaunch_cases(log, cmd, *, recovery=False, confirmed_layout=False):
     return sorted(finished) if recovery else missing
 
 
-# A later simctl capture can stall even after a fast frame. Each
-# acknowledged request gets one command within the same replay deadline.
-FRAME_SECONDS = 90
+# In run 52228410949 a 5.7s capture preceded a 90s timeout.
+# Keep one command per held screen under the shared replay deadline.
+FRAME_SECONDS = 120
+SWITCH_SECONDS = 90
+ALERT_LAUNCH = "ios-alert-launch"
 
 # The access shard selects the whole class. Only its access recovery method
 # holds these ten screens for simctl. Other tests can run before or after it.
@@ -277,7 +279,7 @@ ACCESS_RECOVERY_FRAMES = (
 
 def capture_checkpoints(frames, device, groups, stop, deadline, saved):
     # A cold XCUIScreen query can fail an otherwise healthy test in XCTest.
-    # Take one actual screen per request while the runner holds that step.
+    # Hold each step until the host returns its screenshot or launch receipt.
     request = frames / "request"
     # XCTest chooses the method order. Once a method starts,
     # require every checkpoint of that method in order and exactly once.
@@ -330,12 +332,37 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
             if any(path.exists() or path.is_symlink() for path in (accepted, image, temp, activated, unconfirmed)):
                 raise ValueError("Stale checkpoint request or image")
             start = time.monotonic()
-            limit = min(FRAME_SECONDS, deadline - start)
+            limit = min(SWITCH_SECONDS if switch else FRAME_SECONDS, deadline - start)
             if limit <= 0 or stop.is_set():
                 raise TimeoutError("No time remains for a checkpoint image")
             # Acknowledge the exact request once. Waiting for the host to
             # receive it must not consume the runner's whole capture window.
             request.rename(accepted)
+            if name == ALERT_LAUNCH:
+                # The iOS 27 fixture reached the session under XCTest but
+                # stalled on authorization. Start it as a standalone app.
+                owner = json.loads((output / "runner.json").read_bytes())
+                if (journey != "host-access" or owner.get("ownedSimulator") != device
+                        or owner.get("previewBuild") != "Debug" or set(item) != {"device", "name", "nonce"}
+                        or accepted.is_symlink() or accepted.read_bytes() != data or stop.is_set()):
+                    raise ValueError("The notification preview needs its owned Debug simulator.")
+                end = min(deadline, start + 60)
+                remaining = end - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError("No time remains to launch the notification preview")
+                result = subprocess.run(
+                    ["xcrun", "simctl", "launch", "--terminate-running-process", device, "town.vapor.ios"],
+                    env=dict(os.environ, SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO="session-alert",
+                             SIMCTL_CHILD_VAPOR_IOS_ALERT_LAUNCH=nonce),
+                    capture_output=True, text=True, check=True, timeout=remaining)
+                if (not re.fullmatch(r"town\.vapor\.ios: [1-9][0-9]*", result.stdout.strip())
+                        or time.monotonic() > end or stop.is_set() or request.exists() or request.is_symlink()
+                        or accepted.is_symlink() or accepted.read_bytes() != data):
+                    raise ValueError("Could not confirm the notification preview launch")
+                os.link(accepted, activated)
+                saved.append(name)
+                print(f"Launched the notification preview in {time.monotonic() - start:.1f}s.", flush=True)
+                continue
             if switch:
                 permit = frames / "schedule-switch"
 
@@ -395,6 +422,9 @@ def run_xctest(arguments, device, deadline, **options):
     resumed = recovery + "/testAccessRetryThenSwitchMacAndChooseADifferentDestinationForTheDraft"
     if "CompanionRecoveryTests" in planned and (recovery in arguments or resumed in arguments):
         groups.append(ACCESS_RECOVERY_FRAMES)
+    alert = recovery + "/testOpeningNotificationReturnsToAskingSession"
+    if journey == "host-access" and (recovery in arguments or alert in arguments):
+        groups.append((ALERT_LAUNCH,))
     draft = "-only-testing:VaporIOSUITests/PromptDraftRecoveryTests"
     meeting = draft + "/testInterruptedMeetingSaveOpensTheReviewedTranscriptAndPreservesPrompt"
     if "PromptDraftRecoveryTests" in planned and (draft in arguments or meeting in arguments):
@@ -427,6 +457,8 @@ def run_xctest(arguments, device, deadline, **options):
         worker.start()
         try:
             env = dict(os.environ, TEST_RUNNER_VAPOR_QUESTION_FRAMES=str(frames))
+            if (ALERT_LAUNCH,) in groups:
+                (frames / "alert-launch").touch(exist_ok=False)
             if journey == "draft-recovery" and any(g[0] == "ios-interval-draft" for g in groups):
                 (frames / "schedule-switch").touch(exist_ok=False)
             result = subprocess.run(arguments, **options, env=env)

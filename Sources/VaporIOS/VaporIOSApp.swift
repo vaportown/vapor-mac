@@ -86,7 +86,7 @@ private struct IOSOwnerWindow: View {
         #if DEBUG && targetEnvironment(simulator)
         if store.isPreview, let scenario = IOSPreviewScenario.current {
             if let mission = scenario.missionScene { return mission.acceptsInput }
-            return [.sessionRowActions, .compactPrompt, .sessionArchive, .forumInlinePanel, .forumDocuments, .forumWorkflow,
+            return [.sessionRowActions, .sessionAlert, .compactPrompt, .sessionArchive, .forumInlinePanel, .forumDocuments, .forumWorkflow,
                     .transcriptDocument, .accessRetry, .savedMacs].contains(scenario)
         }
         #endif
@@ -205,6 +205,11 @@ private struct IOSOwnerWindow: View {
                     pane(store.selectedTab)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            #if DEBUG && targetEnvironment(simulator)
+            if store.isPreview, IOSPreviewScenario.current == .sessionAlert {
+                IOSPreview.SessionAlertControl()
+            }
+            #endif
             let counts = store.sessionActivity.counts
             IOSTabBar(selected: selected, sessions: counts.sessions, needsYou: counts.needsYou) { tab in
                 let destination: CompanionTab = switch tab {

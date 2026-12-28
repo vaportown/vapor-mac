@@ -1,0 +1,3 @@
+# GitHub hosts both images. actionlint 1.7.12 predates these runner labels.
+self-hosted-runner:
+  labels: [xcode-27, xcode-27-xlarge]

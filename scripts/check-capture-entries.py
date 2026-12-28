@@ -440,6 +440,8 @@ ENVIRONMENT_NAMES = {
     "VAPOR_IOS_SAMPLE_SHARE",
     # Only the Debug simulator can advance the synthetic session-row-actions fixture.
     "VAPOR_IOS_ACTIVITY_UPDATES",
+    # The Debug simulator shows the launch UUID to XCTest only on the session alert fixture.
+    "VAPOR_IOS_ALERT_LAUNCH",
     # After the synthetic answer in that simulator, reopen its receipt by UUID without scanning.
     "VAPOR_IOS_QUESTION_TEST_ID",
     # Debug simulator only, in the session-row-actions fixture with a draft test ID.

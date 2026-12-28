@@ -233,6 +233,7 @@ PY
 
 python3 scripts/model-vendor-icons.py --check
 python3 scripts/check-app-core-sdk.py
+python3 -IB scripts/test-app-core-sdk.py
 python3 scripts/test-codeql-coverage.py
 python3 scripts/test-codeql-semantics.py
 python3 scripts/test-codeql-database-publisher.py
@@ -256,6 +257,7 @@ python3 scripts/test-check-speech-service-bundle.py
 python3 scripts/test-bundle-speech-service.py
 python3 scripts/test-verify-provisioning.py
 python3 scripts/test-ios-share-profile.py
+python3 -IB scripts/test-ios-sdk.py
 python3 -IB scripts/test-ios-beta-review.py
 python3 scripts/verify-provisioning.py repo
 python3 scripts/stage-browser-release.py --pin Resources/Builtins/browser-release.json --check-pin
