@@ -326,7 +326,8 @@ final class SessionRowActionTests: XCTestCase {
             let buttons = app.buttons.matching(identifier: "ios." + id)
             let matches = named.map { buttons.matching(NSPredicate(format: "label CONTAINS %@", $0)) } ?? buttons
             let button = matches.firstMatch
-            XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 8), id)
+            // A page change can expose the next row before it has a hit point.
+            XCTAssertTrue(waitForToolbarButton(button, in: app, timeout: 8), id)
             XCTAssertEqual(matches.count, 1, id)
             return button
         }

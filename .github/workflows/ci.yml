@@ -360,9 +360,7 @@ jobs:
     name: iOS companion (${{ matrix.journey }})
     needs: [detect-mac-changes, ios-compile]
     if: needs.detect-mac-changes.outputs.run_ios == 'true'
-    # Host access exceeded 30 minutes twice on the standard runner
-    # (jobs 161719339175 and 161755292734). Limit paid capacity to this job.
-    runs-on: ${{ matrix.journey == 'host-access' && 'xcode-27-xlarge' || 'xcode-27' }} # cost-lint: native-surface
+    runs-on: ${{ matrix.runner || 'xcode-27' }} # cost-lint: native-surface
     env: *ios-toolchain
     # Allow ten minutes for cold migration, installation and screenshots.
     # The prebuilt XCTest command has its own shared 20-minute deadline.
@@ -374,6 +372,15 @@ jobs:
       max-parallel: 5
       matrix:
         journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-layout, session-actions, share, share-text]
+        # In run 52310328595 the larger runner completed host access.
+        # Draft capture and media cleanup timed out on standard runners.
+        include:
+          - journey: host-access
+            runner: xcode-27-xlarge
+          - journey: draft-recovery
+            runner: xcode-27-xlarge
+          - journey: session-media
+            runner: xcode-27-xlarge
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:

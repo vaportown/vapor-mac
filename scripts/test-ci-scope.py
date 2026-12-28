@@ -2343,16 +2343,34 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("simulator_sdk: ${{ steps.xcode.outputs.simulator_sdk }}", build)
         self.assertIn("VAPOR_IOS_SIMULATOR_SDK: ${{ needs.ios-compile.outputs.simulator_sdk }}", replay)
 
-    def test_only_host_access_uses_the_larger_xcode_runner(self):
+    def test_larger_xcode_runners_are_limited_to_jobs_with_simulator_stalls(self):
         replay = self.jobs["ios-journey"]
-        runner = "${{ matrix.journey == 'host-access' && 'xcode-27-xlarge' || 'xcode-27' }}"
+        runner = "${{ matrix.runner || 'xcode-27' }}"
         self.assertEqual(re.findall(r"^    runs-on: ([^#\n]+?) *(?:#.*)?$", replay, re.M), [runner])
-        self.assertEqual(self.workflow_text.count("xcode-27-xlarge"), 1)
+        overrides = re.findall(r"^          - journey: (\S+)\n            runner: (\S+)$", replay, re.M)
+        paid = {"host-access", "draft-recovery", "session-media"}
+        self.assertEqual(dict(overrides), {job: "xcode-27-xlarge" for job in paid})
+        names = re.search(r"^        journey: \[(.+)\]$", replay, re.M).group(1).split(", ")
+        self.assertTrue(paid.issubset(names))
+        self.assertEqual(self.workflow_text.count("xcode-27-xlarge"), len(paid))
         self.assertIn("runs-on: xcode-27 ", self.jobs["ios-compile"])
         self.assertIn("timeout-minutes: 30", replay)
         self.assertIn("max-parallel: 5", replay)
         setup = (ROOT / "scripts/replay-ios.sh").read_text().split("TASK_DEVICE=\"$(python3", 1)[1].split("\nPY\n", 1)[0]
         self.assertNotIn("host-access", setup)
+
+    def test_nearby_folder_waits_for_the_named_row_before_testing_its_hit_point(self):
+        text = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        case = text.split("func testNearbyFolderReturnsToTheSameListAndClosesOnDisconnect()", 1)[1].split("\n    }", 1)[0]
+        control = case.split("func control(", 1)[1].split("\n        }", 1)[0]
+        self.assertNotIn(".isHittable", control)
+        checks = ('matching(identifier: "ios." + id)', 'NSPredicate(format: "label CONTAINS %@", $0)',
+                  "let button = matches.firstMatch", "waitForToolbarButton(button, in: app, timeout: 8)",
+                  "XCTAssertEqual(matches.count, 1, id)", "return button")
+        positions = [control.index(step) for step in checks]
+        self.assertEqual(positions, sorted(positions))
+        self.assertIn('tap("folder.next")\n        tap("folder.child", named: "Archives")', case)
+        self.assertIn('app.staticTexts["ios.folder.empty"].waitForExistence', case)
 
     def test_simulator_create_pairs_each_runtime_with_a_supported_phone(self):
         import io
