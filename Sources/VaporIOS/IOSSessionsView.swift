@@ -932,10 +932,15 @@ struct IOSSessionsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .environment(\.vaporProjectLabels, groups.projectLabels)
                             .coordinateSpace(name: "iosSessionsDocument")
+                            // Re-arm the preference when Back requests a row whose
+                            // frame was already measured before the list appeared.
+                            .transformPreference(SelectedSessionFrameKey.self) { [requested = revealKeyboardSelection] frame in
+                                if !requested { frame = .zero }
+                            }
                             .onPreferenceChange(SelectedSessionFrameKey.self) { frame in
                                 guard !frame.isEmpty, revealKeyboardSelection else { return }
                                 revealKeyboardSelection = false
-                                scrollController.reveal(top: frame.minY - 6, bottom: frame.maxY + 6)
+                                scrollController.revealAfterLayout(frame.insetBy(dx: 0, dy: -6))
                             }
                     }
                     // The wide sidebar stays mounted when switching hosts.
@@ -981,11 +986,15 @@ struct IOSSessionsView: View {
         keyboardSelection = nil
         preferredColumn = nil
         revealKeyboardSelection = false
+        scrollController.revealAfterLayout(nil)
     }
 
     private func select(_ id: Cursor?, column: Int? = nil) {
         preferredColumn = column
-        if keyboardSelection != id { revealKeyboardSelection = id != nil }
+        if keyboardSelection != id {
+            scrollController.revealAfterLayout(nil)
+            revealKeyboardSelection = id != nil
+        }
         keyboardSelection = id
     }
 

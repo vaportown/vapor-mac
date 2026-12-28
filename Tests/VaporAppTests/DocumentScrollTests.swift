@@ -412,6 +412,28 @@ final class DocumentScrollTests: XCTestCase {
         XCTAssertEqual(view.contentView.bounds.minY, 0, accuracy: 1)
     }
 
+    // spec[verify session.grid.layout]
+    func testPhoneRevealWaitsForTheSelectedPageAndPreservesAnAlreadyVisibleRow() {
+        var reveal = VaporRowReveal()
+        let row = CGRect(x: 0, y: 1_200, width: 360, height: 44)
+        let first = CGRect(x: 0, y: 0, width: 360, height: 220)
+        reveal.frame = row
+        XCTAssertNil(reveal.take(in: .zero, documentHeight: 1_244))
+        XCTAssertNil(reveal.take(in: first, documentHeight: 1_000))
+        XCTAssertEqual(reveal.take(in: first, documentHeight: 1_244), 1_024)
+        XCTAssertNil(reveal.take(in: first, documentHeight: 1_244))
+
+        reveal.frame = row
+        XCTAssertNil(reveal.take(in: first.offsetBy(dx: 0, dy: 1_100), documentHeight: 1_500))
+        XCTAssertNil(reveal.take(in: first, documentHeight: 1_500))
+        reveal.frame = row
+        reveal.frame = .zero
+        XCTAssertNil(reveal.take(in: first, documentHeight: 1_500))
+        reveal.frame = row
+        reveal.frame = CGRect(x: 0, y: 48, width: 360, height: 44)
+        XCTAssertEqual(reveal.take(in: first.offsetBy(dx: 0, dy: 300), documentHeight: 1_500), 48)
+    }
+
     func testPhoneIndicatorStaysInsideTheViewportEvenDuringBounce() throws {
         for y in [-82.0, 0, 64, 2400, 2600] {
             let bounds = CGRect(x: 0, y: y, width: 320, height: 400)

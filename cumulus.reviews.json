@@ -73,9 +73,9 @@
   },
   "journeys.replay": {
     "assessment": "supported",
-    "date": "2026-12-27",
-    "evidence": "Compared the six scene renderers, SessionReaderSlotsTests, and CheckFrame with 17a39441. Only the license headers differ. The runners write to VLINT_WALK_DIR. The pinned vlint 0.9.3 map and summary list 97 journeys and 715 distinct images. All 114 map and document probes passed.",
-    "fingerprint": "9964cec2bc7f62312ceceabdbfff72fb9be1cd4d65fbe2b7ef03b23dd198be19"
+    "date": "2026-12-28",
+    "evidence": "Reviewed scripts/replay-ios.sh eabf3574 and scripts/replay-ios-share.py 192c1747 against 7a3689d. Traced Mac and iOS outputs to VLINT_WALK_DIR. The pinned vlint 0.9.3 map lists 97 journeys and 715 distinct images. Version 2 and a missing action failed. Adding a step added an image. A note left the count intact. All 108 CI tests passed, including delayed captures, changed receipts and exhausted deadlines. Preview allows eight captures including one timeout. Its retry uses a fresh path without repeating the action. Each held XCTest screen gets one command. Blank attachments fail. Run 52228410949 saved six visible previews and confirmed simulator removal. The timing tests simulate delayed screenshots. The simulator jobs exercise the actual capture paths.",
+    "fingerprint": "7e6e90aff7963f16ff510a45660c53cf8f0278017b94de12b31130f6042825b0"
   },
   "mac.minimum": {
     "assessment": "supported",

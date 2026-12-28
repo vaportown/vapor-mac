@@ -1211,16 +1211,27 @@ final class SessionRowActionTests: XCTestCase {
         tap("summary")
         XCTAssertTrue(app.staticTexts[summary].waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["ios.links.edit"].exists)
-        let help = app.buttons["ios.links.editHelp"]
+        let editHelp = app.buttons.matching(identifier: "ios.links.editHelp")
+        let help = editHelp.element
         let steps = app.staticTexts["ios.links.editSteps"]
+        // The button changes width and label in place. Check the new frame
+        // before asking XCTest for a hit point. A second tap reverses the action.
+        func tapEditHelp(_ title: String) {
+            let button = editHelp.matching(NSPredicate(format: "label == %@", title)).element
+            guard waitForToolbarButton(button, in: app, timeout: 6) else {
+                checkpoint("ios-links-help-unavailable", in: app)
+                return XCTFail("Expected a visible, enabled " + title + " button.")
+            }
+            tapSheetTarget(button, in: app, title)
+        }
         XCTAssertTrue(help.wait(for: \.label, toEqual: "How to edit", timeout: 5))
-        tap("editHelp")
+        tapEditHelp("How to edit")
         XCTAssertTrue(steps.wait(for: \.isHittable, toEqual: true, timeout: 5))
         XCTAssertTrue(steps.label.contains("Continue on iPhone"))
         XCTAssertTrue(steps.label.contains("show the session code"))
         XCTAssertLessThanOrEqual(steps.frame.maxY, app.buttons["ios.links.next"].frame.minY)
         XCTAssertFalse(app.buttons["ios.links.edit"].exists || app.buttons["ios.links.prepare"].exists)
-        tap("editHelp")
+        tapEditHelp("Hide steps")
         XCTAssertTrue(steps.waitForNonExistence(timeout: 5))
         tap("next")
         XCTAssertTrue(page.wait(for: \.label, toEqual: "Page 2 of 2", timeout: 5))
@@ -2044,7 +2055,8 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertEqual(rexInstructions.count, 0)
         XCTAssertTrue(app.buttons["Copy session info"].isHittable)
 
-        app.terminate()
+        // The next launch replaces the running app. A separate terminate()
+        // timed out after the last activity checkpoint on iOS 27.
         checkQuestionWhileReadingALongPrompt(in: app)
     }
 

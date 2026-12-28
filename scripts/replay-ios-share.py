@@ -262,9 +262,10 @@ def prelaunch_cases(log, cmd, *, recovery=False, confirmed_layout=False):
     return sorted(finished) if recovery else missing
 
 
-# A later simctl capture can stall even after a fast frame. Each
-# acknowledged request gets one command within the same replay deadline.
-FRAME_SECONDS = 90
+# In run 52228410949 a 5.7s capture preceded a 90s timeout.
+# Keep one command per held screen under the shared replay deadline.
+FRAME_SECONDS = 120
+SWITCH_SECONDS = 90
 
 # The access shard selects the whole class. Only its access recovery method
 # holds these ten screens for simctl. Other tests can run before or after it.
@@ -330,7 +331,7 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
             if any(path.exists() or path.is_symlink() for path in (accepted, image, temp, activated, unconfirmed)):
                 raise ValueError("Stale checkpoint request or image")
             start = time.monotonic()
-            limit = min(FRAME_SECONDS, deadline - start)
+            limit = min(SWITCH_SECONDS if switch else FRAME_SECONDS, deadline - start)
             if limit <= 0 or stop.is_set():
                 raise TimeoutError("No time remains for a checkpoint image")
             # Acknowledge the exact request once. Waiting for the host to

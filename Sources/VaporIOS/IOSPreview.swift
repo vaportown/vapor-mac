@@ -355,6 +355,16 @@ enum IOSPreview {
 
     // The disposable simulator delivers this locally without a prompt or APNs registration.
     private static func postSessionNotification() async throws {
+        // The preview starts during app initialization. On iOS 27 the request
+        // can reach SpringBoard before the app has even entered the foreground.
+        // Wait once so the delegate can present this delivery in the list.
+        if UIApplication.shared.applicationState != .active {
+            let active = NotificationCenter.default.notifications(named: UIApplication.didBecomeActiveNotification)
+            for await _ in active.map({ _ in () }) {
+                if UIApplication.shared.applicationState == .active { break }
+            }
+            try Task.checkCancellation()
+        }
         let center = UNUserNotificationCenter.current()
         let id = UUID().uuidString
         guard try await center.requestAuthorization(options: [.provisional]) else {

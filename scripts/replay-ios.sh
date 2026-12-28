@@ -623,7 +623,10 @@ with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
     stalled = False
     retried_validation = False
     capture_timeout = 20
-    retry_timeout = 90
+    # Run 52228410949 exhausted both 20s and 90s on apps-empty.
+    # Only the fresh capture after a timeout gets the longer deadline.
+    capture_retry_timeout = 120
+    validation_retry_timeout = 90
     blank_delay = 0.4
     for frame in range(8):
         candidate = Path(scratch, f"screen-{frame}.png")
@@ -633,17 +636,17 @@ with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
         except subprocess.TimeoutExpired:
             if stalled or frame == 7:
                 sys.exit(f"Simulator screenshot timed out for {scenario} on capture {frame + 1} after {capture_timeout}s")
-            print(f"::warning::Simulator screenshot timed out for {scenario}. Retrying only the capture for up to {retry_timeout}s.", flush=True)
+            print(f"::warning::Simulator screenshot timed out for {scenario}. Retrying only the capture for up to {capture_retry_timeout}s.", flush=True)
             stalled = True
-            capture_timeout = retry_timeout
+            capture_timeout = capture_retry_timeout
             continue
         capture_timeout = 20
         # A busy runner can stall the local decoder after capture succeeded.
         # Reopen that exact file at byte zero. Never relaunch or recapture on
         # a validator timeout, and never retry an invalid image.
         # On the first frame, starting ImageIO has outlasted both 10s and
-        # 30s. Give one retry the same budget as a stalled simctl capture.
-        for deadline in (10, retry_timeout):
+        # 30s. Bound the decoder retry separately from the simulator.
+        for deadline in (10, validation_retry_timeout):
             try:
                 with candidate.open("rb") as png:
                     code = subprocess.run([os.environ["VAPOR_IOS_FRAME_CHECK"]], stdin=png, timeout=deadline).returncode
@@ -656,6 +659,8 @@ with tempfile.TemporaryDirectory(dir=dest.parent) as scratch:
                 retried_validation = True
                 print(f"::warning::Frame validation stalled for {scenario}. Checking the same capture again.", flush=True)
         if code == 0:
+            if stalled and (source.is_symlink() or source.read_bytes() != data or dest.read_bytes() != data):
+                sys.exit(f"Preview checkpoint changed while retrying the screenshot for {scenario}.")
             candidate.replace(image)
             if frame:
                 print(f"First visible frame for {scenario} on capture {frame + 1}")

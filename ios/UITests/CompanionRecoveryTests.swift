@@ -648,8 +648,10 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertEqual(try run(.ready, at: [16, 51, 59]), png)
         XCTAssertEqual(try run(.ready, at: [20, 96, 104], name: "ios-access-retry"), png)
         XCTAssertEqual(try run(.ready, at: [1, 52, 87], name: "ios-connected-macs"), png)
+        XCTAssertEqual(try run(.ready, at: [1, 97, 102], name: "ios-notes-auto"), png)
         // Reading the same receipt again cannot restart either timer.
-        XCTAssertThrowsError(try run(.pending, at: [16, 110, 111]))
+        XCTAssertThrowsError(try run(.pending, at: [16, 110, 111], name: "ios-interval-background"))
+        XCTAssertThrowsError(try run(.pending, at: [1, 97, 124, 125], name: "ios-notes-auto"))
         XCTAssertThrowsError(try run(.pending, at: [39, 124, 125]))
         XCTAssertThrowsError(try run(.pending, at: [50]))
         XCTAssertThrowsError(try run(.pending, at: [95], name: "ios-access-retry"))

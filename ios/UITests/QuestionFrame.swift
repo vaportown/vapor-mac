@@ -77,9 +77,8 @@ enum QuestionFrame {
             || name == "Shared tab on Studio" || name == "ios-layout-review"
             || name == "ios-notes-recovered" || name == "ios-interval-draft"
         let start = now()
-        let capture = Duration.seconds(95)
-        var deadline = start + (first ? capture : .seconds(50))
-        let latest = start + capture + .seconds(30)
+        var deadline = start + .seconds(first ? 95 : 50)
+        let latest = start + .seconds(125)
         var acknowledged = false
         while true {
             // XCTest can be descheduled until after a timely host capture.
@@ -111,10 +110,11 @@ enum QuestionFrame {
                     }
                     return bytes
                 }
-                // Allow one 90-second capture and five seconds for delivery.
-                // Rechecking this receipt cannot restart the timer.
+                // One held screenshot can take 120 seconds. Keep five seconds
+                // for delivery and the original 125-second cap from the request.
+                // Switching apps keeps its shorter command deadline.
                 acknowledged = true
-                deadline = min(latest, observed + capture)
+                deadline = switching ? min(latest, observed + .seconds(95)) : latest
             }
             guard observed < deadline else {
                 throw Failure("Timed out waiting for \(name). Host acknowledged: \(acknowledged).")

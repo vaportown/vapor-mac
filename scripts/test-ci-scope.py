@@ -754,11 +754,11 @@ class CIScopeTests(unittest.TestCase):
                     frame = remaining.pop(0)
                     if frame == "slow":
                         # A busy device needs 30 seconds for either invocation.
-                        self.assertEqual(timeout, 20 if remaining else 90)
+                        self.assertEqual(timeout, 20 if remaining else 120)
                         frame = "visible" if timeout >= 30 else "timeout"
                     if frame in {"loaded", "midload"}:
                         # Both 16.3s and 27.4s checkpoints preceded stalled 40s retries.
-                        self.assertEqual(timeout, 20 if remaining else 90)
+                        self.assertEqual(timeout, 20 if remaining else 120)
                         frame = "visible" if timeout >= 60 else "timeout"
                     command[-1].write_bytes(frame.encode())
                     if frame == "timeout":
@@ -785,6 +785,47 @@ class CIScopeTests(unittest.TestCase):
                 if frames[:7] == ["blank"] * 7:
                     delays = [call.args[0] for call in pause.call_args_list]
                     self.assertEqual(delays, [0.4, 0.8, 1.6, 3.2, 4, 4, 4])
+
+    def test_stalled_apps_capture_requires_a_fresh_frame_and_the_same_checkpoint(self):
+        from unittest.mock import patch
+        replay = self.checkpoint_script()
+        for case in ("delayed", "changed", "expired"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
+                source, dest = Path(folder, "source.json"), Path(folder, "capture.json")
+                source.write_text('{"scenario":"apps-empty","passed":true,"networkAttempts":0,'
+                                  '"keychainLoaded":false,"pushRegistrationRequested":false,"processIdentifier":17}')
+                args = ["-", str(source), str(dest), "apps-empty", "device", "bundle"]
+                captures = []
+
+                def run(command, *, timeout, **options):
+                    if command == ["check-frame"]:
+                        self.assertEqual(options["stdin"].read(), b"complete")
+                        return subprocess.CompletedProcess(command, 0)
+                    self.assertEqual(command[:-1], ["xcrun", "simctl", "io", "device", "screenshot"])
+                    candidate = command[-1]
+                    self.assertFalse(candidate.exists())
+                    captures.append(timeout)
+                    # The hosted retry was cut off after 90s. Model a delayed
+                    # reply and one that also exceeds the new limit.
+                    if len(captures) == 1 or timeout < (121 if case == "expired" else 95):
+                        candidate.write_bytes(b"partial")
+                        raise subprocess.TimeoutExpired(command, timeout)
+                    if case == "changed":
+                        source.write_bytes(source.read_bytes().replace(b'17}', b'18}'))
+                    candidate.write_bytes(b"complete")
+                    return subprocess.CompletedProcess(command, 0)
+
+                with patch("sys.argv", args), patch.dict(os.environ, VAPOR_IOS_FRAME_CHECK="check-frame"), \
+                        patch("builtins.print"), patch("subprocess.run", run):
+                    if case == "delayed":
+                        exec(replay, {})
+                        self.assertEqual(dest.with_suffix(".png").read_bytes(), b"complete")
+                    else:
+                        message = "checkpoint changed" if case == "changed" else "timed out"
+                        with self.assertRaisesRegex(SystemExit, message):
+                            exec(replay, {})
+                        self.assertFalse(dest.with_suffix(".png").exists())
+                self.assertEqual(captures, [20, 120])
 
     def test_stalled_validator_rereads_the_same_png_once_without_repeating_the_action(self):
         from unittest.mock import patch
@@ -1779,6 +1820,14 @@ class CIScopeTests(unittest.TestCase):
     def test_link_edit_waits_for_the_new_invitation_before_checking_hittability(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         case = source.split("func testReadOneSharedPDFAndClearItOnDisconnect()", 1)[1].split("\n    }", 1)[0]
+        # The same identifier switches labels and changes frame as the guide opens.
+        help_step = case.split('let editHelp =', 1)[1].split('tap("next")', 1)[0]
+        self.assertIn('matching(identifier: "ios.links.editHelp")', help_step)
+        self.assertIn('NSPredicate(format: "label == %@", title)', help_step)
+        self.assertLess(help_step.index("waitForToolbarButton("), help_step.index("tapSheetTarget("))
+        self.assertEqual(help_step.count("tapSheetTarget("), 1)
+        self.assertEqual(re.findall(r'tapEditHelp\("([^"]+)"\)', help_step), ["How to edit", "Hide steps"])
+        self.assertNotIn('tap("editHelp")', case)
         scan = case.split("tapSheetTarget(scan,", 1)[1]
         self.assertNotIn('tap("insert")', scan)
         self.assertEqual(scan.count("tapSheetTarget(insert,"), 1)
@@ -2771,6 +2820,31 @@ class CIScopeTests(unittest.TestCase):
         for screen in ("confirm", "image", "problem"):
             self.assertIn("guard " + screen + ".wait(", body)
 
+    def test_activity_relaunch_uses_xctest_once_to_switch_to_the_long_prompt(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        activity = source.split("func testOpenSessionTracksActivityAndRetiresOldRequests()", 1)[1].split("\n    }", 1)[0]
+        prompt = source.split("func checkQuestionWhileReadingALongPrompt(in app: XCUIApplication)", 1)[1].split("\n    }", 1)[0]
+        self.assertNotIn("app.terminate()", activity + prompt)
+        self.assertEqual(activity.count("checkQuestionWhileReadingALongPrompt(in: app)"), 1)
+        self.assertLess(activity.index('capture("ios-activity-ready")'), activity.index("checkQuestionWhileReadingALongPrompt("))
+        self.assertEqual(prompt.count("app.launch()"), 1)
+        self.assertLess(prompt.index('["VAPOR_IOS_ACTIVITY_UPDATES"] = "scrolled"'), prompt.index("app.launch()"))
+        self.assertLess(prompt.index("app.launch()"), prompt.index("conversation.swipeUp()"))
+        self.assertIn('XCTAssertEqual(text.label, "Run the tests again?")', prompt)
+
+    def test_session_alert_starts_in_the_foreground_and_waits_for_its_delivery(self):
+        preview = (ROOT / "Sources/VaporIOS/IOSPreview.swift").read_text()
+        setup = preview.split("if scenario == .sessionAlert {", 1)[1].split("if scenario == .sessionRowActions", 1)[0]
+        self.assertLess(setup.index("store.state.tasks = []"), setup.index("try await postSessionNotification()"))
+        self.assertLess(setup.index("try await postSessionNotification()"), setup.index("store.state.tasks = tasks"))
+        post = preview.split("func postSessionNotification() async throws {", 1)[1].split("\n    }", 1)[0]
+        self.assertLess(post.index("UIApplication.didBecomeActiveNotification"), post.index("requestAuthorization("))
+        self.assertIn("UIApplication.shared.applicationState", post)
+        self.assertIn(".provisional", post)
+        self.assertEqual(post.count("center.add(request)"), 1)
+        self.assertIn("UNNotificationRequest(identifier: id,", post)
+        self.assertIn("center.deliveredNotifications().contains(where: { $0.request.identifier == id })", post)
+
     def test_notification_card_requires_a_visible_snapshot_before_a_live_hit_query(self):
         source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
         find = source.split("private func sessionNotification(", 1)[1].split("    // spec[", 1)[0]
@@ -2912,7 +2986,7 @@ class CIScopeTests(unittest.TestCase):
                     actions.append(args[0])
                     if args[0] == "xcrun":
                         self.assertEqual(args[:-1], ["xcrun", "simctl", "io", phone, "screenshot"])
-                        self.assertTrue(0 < timeout <= 90)
+                        self.assertTrue(0 < timeout <= 120)
                         if failure == "timeout":
                             raise subprocess.TimeoutExpired(args, timeout)
                         Path(args[-1]).write_bytes(b"" if failure == "empty" else b"\x89PNG\r\n\x1a\nframe")
@@ -2993,9 +3067,11 @@ class CIScopeTests(unittest.TestCase):
         phone = "12345678-90AB-4CDE-8123-0123456789AB"
         png = b"\x89PNG\r\n\x1a\n"
         # A slow fourth frame followed the two quick captures on host-access.
-        cases = [((54, 29.7), 150, 2, ""), ((91, 0), 150, 0, ""), ((54, 0), 46, 0, ""),
-                 ((54, 46), 150, 2, ""), ((54, 91), 150, 1, ""), ((54, 30), 80, 1, ""),
-                 ((47.8, 9.4, 0.8, 64), 150, 4, ""), ((47.8, 9.4, 0.8, 91), 150, 3, "")]
+        cases = [((54, 29.7), 150, 2, ""), ((121, 0), 150, 0, ""), ((54, 0), 46, 0, ""),
+                 ((54, 46), 150, 2, ""), ((54, 91), 150, 2, ""), ((54, 30), 80, 1, ""),
+                 ((5.7, 101), 150, 2, ""), ((5.7, 121), 150, 1, ""), ((5.7, 101), 100, 1, ""),
+                 ((47.8, 9.4, 0.8, 64), 150, 4, ""), ((47.8, 9.4, 0.8, 91), 150, 4, ""),
+                 ((47.8, 9.4, 0.8, 93), 150, 3, "")]
         for fault in ("new", "replaced", "missing", "stale-image", "stop"):
             cases.append(((47.8, 9.4, 0.8, 64), 150, 3, fault))
         cases.extend([((3,), 6, 1, "logging"), ((1,), 2, 0, "logging"), ((1,), 6, 0, "cancel")])
@@ -3035,7 +3111,7 @@ class CIScopeTests(unittest.TestCase):
                     nonlocal now
                     self.assertEqual(args[:-1], ["xcrun", "simctl", "io", phone, "screenshot"])
                     self.assertTrue(check)
-                    self.assertEqual(timeout, min(remaining - now, 90))
+                    self.assertEqual(timeout, min(remaining - now, 120))
                     index = len(limits)
                     nonce = phone[:-1] + str(index)
                     receipt = frames / (nonce + ".accepted")
