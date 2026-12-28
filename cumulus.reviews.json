@@ -133,9 +133,9 @@
   },
   "session.archive": {
     "assessment": "supported",
-    "date": "2026-12-27",
-    "evidence": "Compared SessionArchive and OlderSessionTests with 17a39441. Only the license headers differ. The Stop offer and the host confirmation before recording the archive match the README. Unarchive, paging by 24, sparse search, and retry keep the behavior reviewed at 17a39441.",
-    "fingerprint": "02792823ad35fda720892317a3dec6154f4ec6dca3cb2acae686f417a7768663"
+    "date": "2026-12-28",
+    "evidence": "Compared dfc7afe9 with the update to SessionHistory.swift. The ID set belongs to the loaded pages. Reload and a source change discard it, and a retry keeps the same cursor. ContinuousHistoryTests and SessionHistoryTests passed 13 cases on macOS. Checked the Stop offer, confirmed closure, and Unarchive in SessionArchive and SessionMarksStore against the pinned host at 1471ef7e. SessionGrid uses groups of 24. OlderSessions keeps the host filter, Show older after an empty result, and Retry on an interrupted read.",
+    "fingerprint": "ae21b0cb09a43e395bfe7c586c8df74805c58135755ab66dcac7961f843d4a43"
   },
   "session.prompts": {
     "assessment": "supported",

@@ -1,0 +1,2 @@
+- Load older sessions faster in long lists. Vapor remembers which sessions you’ve seen until you reload or change the search.
+- Filter Forum threads with less repeated work. Each preview reuses the posts sorted for that search.

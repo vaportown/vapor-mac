@@ -44,6 +44,42 @@ final class ContinuousHistoryTests: XCTestCase {
         XCTAssertNil(browser.error)
     }
 
+    // spec[verify session.archive.list]
+    func testRememberedRowsSurviveRetriesAndExpireWithTheLoadedPages() {
+        var browser = SessionHistoryBrowser(hostID: "desk")
+        let second = SessionHistoryPage(tasks: [row("a:b"), row("a:b")],
+            nextCursor: SessionHistoryCursor(updatedAtSecs: "20", id: "a:b"), previewIds: ["a:b"])
+        let third = SessionHistoryPage(tasks: [row("café"), row("a:b"), row("a%3Ab")],
+            previewIds: ["café", "a:b", "a%3Ab"])
+        browser.complete(.success(first), revision: browser.revision)
+        browser.requestOlder()
+        browser.complete(.success(second), revision: browser.revision)
+        browser.requestOlder()
+        let interrupted = browser.revision
+        browser.complete(.failure(URLError(.timedOut)), revision: interrupted)
+        browser.requestOlder()
+        browser.complete(.success(third), revision: interrupted)
+        XCTAssertTrue(browser.loading)
+        browser.complete(.success(third), revision: browser.revision)
+        XCTAssertEqual(browser.page?.tasks.map(\.id), ["café", "work", "a:b", "a%3Ab"])
+        XCTAssertEqual(browser.page?.previewIds, ["work", "a:b", "a%3Ab"])
+
+        browser.reload()
+        browser.complete(.success(first), revision: browser.revision)
+        browser.requestOlder()
+        browser.complete(.success(second), revision: browser.revision)
+        XCTAssertEqual(browser.page?.tasks.last?.id, "a:b")
+        browser.requestOlder()
+        browser.complete(.success(third.markedDeviceCopy()), revision: browser.revision)
+        XCTAssertNil(browser.page)
+        browser.requestOlder()
+        browser.complete(.success(first.markedDeviceCopy()), revision: browser.revision)
+        browser.requestOlder()
+        browser.complete(.success(second.markedDeviceCopy()), revision: browser.revision)
+        XCTAssertEqual(browser.page?.tasks.map(\.id), ["café", "work", "a:b"])
+        XCTAssertEqual(browser.page?.fromDevice, true)
+    }
+
     func testTransientInterruptionPreservesRowsAndRetriesSameCursorUntilScopeChanges() {
         var browser = SessionHistoryBrowser(hostID: "desk")
         browser.complete(.success(first), revision: browser.revision)

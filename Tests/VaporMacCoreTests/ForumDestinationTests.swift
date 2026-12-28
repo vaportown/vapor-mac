@@ -63,6 +63,25 @@ final class ForumDestinationTests: XCTestCase {
         else { return XCTFail("A post from another project should not match.") }
     }
 
+    // spec[verify forum.page.search]
+    func testFilteredPreviewUsesOnlyTheCurrentSnapshotAndKeepsTheWholeConversation() throws {
+        let thread = ForumThread(id: "t", project: "app", title: "Build", status: "open",
+                                 authorLabel: "Agent", createdAt: 1, updatedAt: 1)
+        func post(_ id: String, _ body: String) -> ForumPost {
+            ForumPost(id: id, threadId: "t", project: "app", authorLabel: "Agent", bodyMd: body, createdAt: 1)
+        }
+        let first = post("a", "Build started")
+        for body in ["Tests pending", "Tests complete"] {
+            let last = post("b", body)
+            let snapshot = ForumSnapshot(threads: [thread], posts: [last, first])
+            let page = VaporAppCoreBridge.shared.projectForumPage(snapshot: snapshot, filter: "started tests")
+            guard case .sectionList(let sections) = page,
+                  case .threadView(_, let visible, _, _) = try XCTUnwrap(sections.flatMap(\.rows).first)
+            else { return XCTFail("Expected the thread that matched both words") }
+            XCTAssertEqual(visible, [first, last])
+        }
+    }
+
     func testHostIdentityUsesTheBytesSentToTheDaemon() {
         let first = ForumConnection(mode: .local(.defaultLocal), hostId: "café")
         let other = ForumConnection(mode: .local(.defaultLocal), hostId: "cafe\u{301}")

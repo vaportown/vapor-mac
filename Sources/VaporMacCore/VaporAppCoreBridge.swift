@@ -695,25 +695,35 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
         func posts(_ thread: ForumThread) -> [ForumPost] {
             snapshot.posts(in: thread, from: indexed[Data(thread.id.utf8)] ?? [])
         }
-        let matchingThreads = snapshot.threads.filter { thread in
-            guard !words.isEmpty else { return true }
+        // Keep the sorted posts only for this search and this snapshot.
+        // With no filter, defer sorting until the page asks for a preview.
+        struct Match {
+            let thread: ForumThread
+            let sortedPosts: [ForumPost]?
+        }
+        func preview(_ match: Match) -> VaporViewNode {
+            .threadView(thread: match.thread, posts: match.sortedPosts ?? posts(match.thread))
+        }
+        let matchingThreads = snapshot.threads.compactMap { thread -> Match? in
+            guard !words.isEmpty else { return Match(thread: thread, sortedPosts: nil) }
             let threadPosts = posts(thread)
             let haystack = ([thread.title, thread.project, thread.authorLabel, thread.status]
                 + threadPosts.map(\.bodyMd))
                 .joined(separator: "\n")
                 .lowercased()
-            return words.allSatisfy { haystack.contains($0) }
+            guard words.allSatisfy({ haystack.contains($0) }) else { return nil }
+            return Match(thread: thread, sortedPosts: threadPosts)
         }
         .sorted { lhs, rhs in
-            if lhs.updatedAt != rhs.updatedAt { return lhs.updatedAt > rhs.updatedAt }
-            return lhs.id < rhs.id
+            if lhs.thread.updatedAt != rhs.thread.updatedAt { return lhs.thread.updatedAt > rhs.thread.updatedAt }
+            return lhs.thread.id < rhs.thread.id
         }
 
         let state = (try? JSONEncoder().encode(snapshot)).flatMap { String(data: $0, encoding: .utf8) }
         let projectedPage = state.flatMap { Self.bundledForum.workspacePageWire("forum", state: $0) }
         if let wire = projectedPage, let node = Self.nativeSlot(wire, task: nil) {
             guard wire["kind"]?.stringValue == "section_list", let projected = wire["sections"]?.arrayValue else { return node }
-            let matches = Dictionary(grouping: matchingThreads) { Data($0.id.utf8) }
+            let matches = Dictionary(grouping: matchingThreads) { Data($0.thread.id.utf8) }
             var sections: [VaporViewSection] = []
             for section in projected {
                 guard let key = section["id"]?.stringValue, let title = section["title"]?.stringValue else { continue }
@@ -724,8 +734,8 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
                     let haystack = (name + " " + subtitle).lowercased()
                     if key == "threads" {
                         guard let candidates = matches[Data(id.utf8)], candidates.count == 1,
-                              let thread = candidates.first else { continue }
-                        rows.append(.threadView(thread: thread, posts: posts(thread)))
+                              let match = candidates.first else { continue }
+                        rows.append(preview(match))
                     } else if words.allSatisfy({ haystack.contains($0) }) {
                         if key == "open_questions", snapshot.questions.contains(where: { $0.id == id && $0.isUnansweredOwnerQuestion }) {
                             rows.append(.statusBanner(tone: .warn, title: name, message: subtitle, actionLabel: questionAction, actionId: "forum.question." + id))
@@ -782,9 +792,7 @@ public final class VaporAppCoreBridge: @unchecked Sendable {
         }
 
         if !matchingThreads.isEmpty {
-            let threadNodes: [VaporViewNode] = matchingThreads.map { thread in
-                .threadView(thread: thread, posts: posts(thread))
-            }
+            let threadNodes = matchingThreads.map(preview)
             sections.append(
                 VaporViewSection(
                     id: "forum.threads",
