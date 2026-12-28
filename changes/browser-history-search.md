@@ -1,0 +1,1 @@
+- The bundled Vapor Browser 0.15.6 searches large browsing histories faster when matching pages by meaning.

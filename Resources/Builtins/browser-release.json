@@ -1,8 +1,8 @@
 {
-  "assetId": 952444334,
-  "build": "98",
-  "sha256": "82a7e76accbff078640da0125698a5297d196f21120245c5a183e1d5f07edf57",
-  "sourceCommit": "bdc69cebcd45f9d00c9cda15cfd10a34f338e32a",
+  "assetId": 956511387,
+  "build": "100",
+  "sha256": "77221a476dd5be7f96e0384a1409a463aa11e2773789d691f77058a66cc267ca",
+  "sourceCommit": "2cb35d4d612bf3ed3fde371ec6a416ef19a21c33",
   "teamId": "8AAP53VTW3",
-  "version": "0.15.4"
+  "version": "0.15.6"
 }
