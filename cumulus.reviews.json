@@ -19,9 +19,9 @@
   },
   "browser.bundle": {
     "assessment": "supported",
-    "date": "2026-12-27",
-    "evidence": "Confirmed Browser 0.15.4 build 98 at bdc69ceb with immutable GitHub asset 952444334. The release stager checked the tag, digest, published checksums, bundle metadata, Developer ID, notarization, and Gatekeeper. Verified an isolated copy against the admitted helper with verify-embedded-browser.py. All 19 staging and helper tests passed. LocalBrowserDiscovery and the release wrapper agree on the version. The previous signed parent 0.14.116 matched its admitted Browser 0.13.9.",
-    "fingerprint": "28116b57cdb658476c85a1c3b5335652b915569959fb324fe9794e10c99659a4"
+    "date": "2026-12-28",
+    "evidence": "Staged Vapor Browser 0.15.6 build 100 from commit 2cb35d4d and immutable asset 956511387. The stager verified the tag, checksums, Developer ID, notarization, and Gatekeeper. LocalBrowserDiscovery uses the same version. The release wrapper preserves the signature. An isolated copy matched the staged files, modes, and links. All 19 helper and staging tests passed.",
+    "fingerprint": "6642f4f9381b8bc6fbfb99d849a6b7ebc93b10ff75843a0ecabd8c7fd7a0ee17"
   },
   "browser.shortcut": {
     "assessment": "supported",

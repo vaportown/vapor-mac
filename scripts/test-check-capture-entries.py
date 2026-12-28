@@ -222,7 +222,7 @@ class CaptureEntryTests(unittest.TestCase):
 
     def test_only_the_admitted_browser_binary_can_read_camera_status(self):
         path = "Contents/Helpers/VaporBrowser.app/Contents/MacOS/vapor-browser"
-        digest = "13d9d97442bf45f8d78869607cd499b36567ebee4e978aa7f24e5fb23b0341b4"
+        digest = "5749cef63775c53fcff3679c2a0b0726ffde82cb0f6092cff2c777ad59dde7bc"
         symbols = ["_CMIOObjectGetPropertyData", "_CMIOObjectGetPropertyDataSize", "_dlsym"]
         listing = "\n".join(symbols)
         bundle = {entries.MAIN_EXECUTABLE: SERVICE + "_OBJC_CLASS_$_AVCaptureDevice\n",
