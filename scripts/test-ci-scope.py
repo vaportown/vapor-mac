@@ -2827,6 +2827,30 @@ class CIScopeTests(unittest.TestCase):
                        "page = next", "if input?.match != next.input", "reading.discardEdit()", "input = nil"):
             self.assertLess(read, response.index(update))
 
+    def test_history_stops_at_the_first_visible_hit_and_keeps_the_tab_bar_boundary(self):
+        text = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        live = text.split("func testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect()", 1)[1].split("\n    }", 1)[0]
+        paused = text.split("func testSummaryHistoryClosesWhenUpdatesPause()", 1)[1].split("\n    }", 1)[0]
+        for case in (live, paused):
+            reveal = case.split("func reveal(", 1)[1].split("\n        }", 1)[0]
+            self.assertNotIn(".isHittable", reveal)
+            self.assertEqual(reveal.count("revealHistoryItem("), 1)
+            self.assertIn("reveal(control", case)
+            self.assertIn("assertTapTarget(control)", case)
+            self.assertEqual(case.count("control.tap()"), 1)
+        self.assertIn("above: bottom, timeout: 6", live)
+        self.assertIn("reveal(signature, above: tabs.frame.minY)", live)
+        self.assertIn('tap("turns.3")', live)
+        self.assertIn("XCTAssertTrue(first.waitForExistence(timeout: 5))", live)
+        helper = text.split("private func revealHistoryItem(", 1)[1].split("\n    }", 1)[0]
+        self.assertEqual(helper.count(".isHittable"), 1)
+        steps = ("app.state == .runningForeground", "element.snapshot()", "!frame.isEmpty", "!frame.isInfinite",
+                 "screen.intersects(frame)", "frame.maxY <= bottom", "element.isHittable { return true }",
+                 "if swipes < 3", "viewport.swipeDown()", "viewport.swipeUp()", "swipes += 1",
+                 "if poll == nil", "SheetTransitionPoll(", "poll?.nextDelay(")
+        positions = [helper.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+
     def test_reconnected_history_advances_once_before_checking_idle(self):
         text = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         body = text.split("func testLiveChangesKeepTheSelectedChapterReadableAndRetireItOnDisconnect()", 1)[1].split("\n    }", 1)[0]

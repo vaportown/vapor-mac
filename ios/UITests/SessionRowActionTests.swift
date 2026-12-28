@@ -1644,6 +1644,33 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertFalse(image.exists)
     }
 
+    // A second live hit query can fail inside XCTest even after the button
+    // was reachable. Stop on the first hit and scroll only for a measured item.
+    private func revealHistoryItem(_ element: XCUIElement, in viewport: XCUIElement, app: XCUIApplication,
+                                   above bottom: CGFloat = .infinity, timeout: TimeInterval) -> Bool {
+        let screen = app.frame
+        let now = { ProcessInfo.processInfo.systemUptime }
+        var poll: SheetTransitionPoll?
+        var swipes = 0
+        while app.state == .runningForeground {
+            if let poll, now() >= poll.deadline { break }
+            if let frame = try? element.snapshot().frame, !frame.isEmpty, !frame.isInfinite {
+                if screen.intersects(frame), frame.maxY <= bottom, element.isHittable { return true }
+                if swipes < 3 {
+                    if frame.midY < viewport.frame.midY { viewport.swipeDown() }
+                    else { viewport.swipeUp() }
+                    swipes += 1
+                    continue
+                }
+            }
+            // One settling window for missing frames or the end of scrolling.
+            if poll == nil { poll = SheetTransitionPoll(deadline: now() + timeout) }
+            guard let delay = poll?.nextDelay(at: now()) else { break }
+            RunLoop.current.run(until: Date(timeIntervalSinceNow: delay))
+        }
+        return false
+    }
+
     // spec[verify session.summary.generated+2] spec[verify session.timeline.live-history]
     // spec[verify session.timeline.chapter-reader] spec[verify session.live.revocation]
     // spec[verify summary.pending.original]
@@ -1657,11 +1684,7 @@ final class SessionRowActionTests: XCTestCase {
         let conversation = app.scrollViews.containing(.staticText, identifier: "ios.activity.heading").firstMatch
         func reveal(_ element: XCUIElement, above bottom: CGFloat = .infinity) {
             XCTAssertTrue(element.waitForExistence(timeout: 8))
-            for _ in 0..<3 where !element.isHittable || element.frame.maxY > bottom {
-                if element.frame.midY < conversation.frame.midY { conversation.swipeDown() }
-                else { conversation.swipeUp() }
-            }
-            XCTAssertTrue(element.wait(for: \.isHittable, toEqual: true, timeout: 6))
+            XCTAssertTrue(revealHistoryItem(element, in: conversation, app: app, above: bottom, timeout: 6))
         }
         func tap(_ id: String, group: String = "history") {
             let control = app.buttons["ios." + group + "." + id]
@@ -1809,11 +1832,7 @@ final class SessionRowActionTests: XCTestCase {
         let conversation = app.scrollViews.containing(.staticText, identifier: "ios.activity.heading").firstMatch
         func reveal(_ element: XCUIElement, in viewport: XCUIElement) {
             XCTAssertTrue(element.waitForExistence(timeout: 6))
-            for _ in 0..<3 where !element.isHittable {
-                if element.frame.midY < viewport.frame.midY { viewport.swipeDown() }
-                else { viewport.swipeUp() }
-            }
-            guard element.wait(for: \.isHittable, toEqual: true, timeout: 4) else {
+            guard revealHistoryItem(element, in: viewport, app: app, timeout: 4) else {
                 let failure = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
                 failure.name = "ios-history-unreachable"
                 failure.lifetime = .keepAlways
