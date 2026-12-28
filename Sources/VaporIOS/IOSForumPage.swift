@@ -419,17 +419,14 @@ struct IOSForumPage: View {
         let visit = store.accountVisit
         do {
             let receipt: ForumReplyReceipt?
-            let savedLocally: Bool
             if let replica = try? PairedOfflineWorkspace.open(for: target.mode),
                case let (true, localReply) = try await replica.saveIfPresent(write) {
                 receipt = localReply
-                savedLocally = true
                 if current(target), writeID == id {
                     failure = nil
                     _ = await readReplica(target)
                 }
             } else {
-                savedLocally = false
                 guard current(target), currentDrafts === drafts, writeID == id, visit == store.accountVisit,
                       let host = store.forumSelection.remoteHost, store.state.uniqueHost(host)?.online == true,
                       cachedAt == nil, let hostSnapshot, write.matches(hostSnapshot), write.matches(snapshot) else {
@@ -439,8 +436,9 @@ struct IOSForumPage: View {
                 guard current(target), writeID == id, visit == store.accountVisit else { return false }
                 await refresh(target)
             }
-            // A new visit retires the receipt, even if the phone saved the submission.
-            guard current(target), writeID == id else { return savedLocally && store.forumDrafts.retains(drafts) }
+            // The phone saved the write or the Mac acknowledged it before the refresh.
+            // Settle the original editor without showing its receipt on a new visit.
+            guard current(target), writeID == id else { return store.forumDrafts.retains(drafts) }
             lastReply = receipt.map { (ObjectIdentifier(drafts), $0) }
             return true
         } catch {

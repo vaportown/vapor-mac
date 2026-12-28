@@ -116,6 +116,30 @@ import XCTest
     }
 
     // spec[verify compose.send.observed-revision]
+    func testAConfirmedMacReplyStaysConfirmedIfAnotherMacJoinsDuringRefresh() throws {
+        for edited in [false, true] {
+            let drafts = CompanionForumDrafts()
+            observe(drafts, [a])
+            let origin = try XCTUnwrap(drafts.host)
+            origin[reply].text = "Sent once"
+            let sent = try XCTUnwrap(origin.begin(reply))
+            if edited { origin[reply].text = "Next reply" }
+
+            // The host acknowledged the submission before this read started.
+            observe(drafts, [a, b])
+            XCTAssertNil(drafts.host)
+            origin.finish(sent, confirmed: drafts.retains(origin))
+            observe(drafts, [a])
+            drafts.confirm(host: a)
+            XCTAssertTrue(drafts.host === origin)
+            XCTAssertFalse(origin.unconfirmed.contains(reply))
+            XCTAssertEqual(origin[reply].text, edited ? "Next reply" : "")
+            XCTAssertEqual(origin.canSubmit(reply), edited)
+            XCTAssertNil(drafts.replica.confirmedReply)
+        }
+    }
+
+    // spec[verify compose.send.observed-revision]
     func testADeviceSaveAcknowledgesItsOwnRevisionAcrossAChangeOfVisit() throws {
         let drafts = CompanionForumDrafts()
         observe(drafts, [a])

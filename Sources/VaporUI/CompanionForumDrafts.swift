@@ -52,8 +52,8 @@ import VaporMacCore
         self.suspended = nil
     }
 
-    /// A device save can complete while the Mac list changes. Acknowledge
-    /// the submitted revision only while its editor belongs to this pairing.
+    /// A refresh can change the Mac list after a save. Acknowledge the
+    /// submitted revision only while its editor belongs to this pairing.
     public func retains(_ editor: ForumDrafts) -> Bool {
         editor === replica || editor === host || editor === suspended?.drafts
     }
