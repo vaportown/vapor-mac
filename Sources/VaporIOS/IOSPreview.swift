@@ -354,10 +354,12 @@ enum IOSPreview {
             case failed = "Notification request failed"
         }
 
+        private let launchID = ProcessInfo.processInfo.environment["VAPOR_IOS_ALERT_LAUNCH"].flatMap(UUID.init(uuidString:))
         @State private var phase = Phase.starting
+        @State private var pendingStep = Phase.authorizing.rawValue
 
         var body: some View {
-            Button(phase.rawValue) {
+            Button(phase == .authorizing ? pendingStep : phase.rawValue) {
                 guard phase == .ready else { return }
                 phase = .scheduling
                 Task {
@@ -368,6 +370,7 @@ enum IOSPreview {
             .buttonStyle(.ios(.secondary))
             .disabled(phase != .ready)
             .accessibilityIdentifier("ios.preview.sessionAlert")
+            .accessibilityValue(Text(verbatim: launchID?.uuidString ?? ""))
             .task { await prepareAccess() }
             .task(id: phase) { await checkPendingAccess() }
         }
@@ -386,12 +389,15 @@ enum IOSPreview {
         private func checkPendingAccess() async {
             guard phase == .authorizing else { return }
             do { try await Task.sleep(for: .seconds(8)) } catch { return }
+            pendingStep = "Reading notification settings"
             let access = await IOSNotificationAccess.read()
             guard !Task.isCancelled, phase == .authorizing else { return }
             switch access {
             case .provisional, .authorized: phase = .ready
             case .denied: phase = .denied
-            case .notDetermined, .ephemeral, .unknown: break
+            case .notDetermined: pendingStep = "Waiting for a decision"
+            case .ephemeral: pendingStep = "Temporary notification access"
+            case .unknown: pendingStep = "Unknown notification setting"
             }
         }
 

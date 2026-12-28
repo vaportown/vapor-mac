@@ -2897,6 +2897,10 @@ class CIScopeTests(unittest.TestCase):
         source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
         case = source.split("func testOpeningNotificationReturnsToAskingSession()", 1)[1].split("\n    }", 1)[0]
         before_home = case.split("guard pressHomeToBackground(app)", 1)[0]
+        self.assertIn('QuestionFrame.request("ios-alert-launch")', before_home)
+        self.assertIn('launch("session-alert")', before_home)
+        self.assertIn('VAPOR_IOS_ALERT_LAUNCH', control)
+        self.assertLess(before_home.index("send.value as? String"), before_home.index("send.tap()"))
         self.assertEqual(before_home.count("send.tap()"), 1)
         access = before_home.index(r"send.wait(for: \.isEnabled, toEqual: true, timeout: 20)")
         self.assertLess(before_home.index("row.waitForExistence"), access)
@@ -2969,6 +2973,8 @@ class CIScopeTests(unittest.TestCase):
         recovery = "CompanionRecoveryTests"
         resumed = recovery + "/testAccessRetryThenSwitchMacAndChooseADifferentDestinationForTheDraft"
         checks += [((recovery,), failure) for failure in errors]
+        alert_errors = ("wrong-bundle", "launch-timeout", "replaced", "lost-owner")
+        checks += [((recovery,), failure) for failure in ("alert-first", *alert_errors)]
         checks += [((resumed,), ""), ((resumed,), "missing")]
         checks += [((case, forum), ""), ((forum, case), ""), ((case, forum), "interleave")]
         # The method failed after reopening. XCTest still runs the independent
@@ -3034,6 +3040,9 @@ class CIScopeTests(unittest.TestCase):
                     names.extend(frames)
                 if failure == "interleave":
                     names[1] = expected[cases[1]][0]
+                alert = "ios-alert-launch"
+                if journey == "host-access" and recovery in cases:
+                    names.insert(0 if failure == "alert-first" else len(names), alert)
                 ended = failure in ("ended", "ended-error")
                 if ended:
                     if case in cases:
@@ -3043,8 +3052,24 @@ class CIScopeTests(unittest.TestCase):
                 actions = []
 
                 def run(args, *, timeout, **options):
+                    nonlocal launch_folder
                     actions.append(args[0])
                     if args[0] == "xcrun":
+                        if args[2] == "launch":
+                            self.assertEqual(args, ["xcrun", "simctl", "launch", "--terminate-running-process",
+                                                    phone, "town.vapor.ios"])
+                            self.assertTrue(0 < timeout <= 60)
+                            env = options["env"]
+                            self.assertEqual(env["SIMCTL_CHILD_VAPOR_IOS_PREVIEW_SCENARIO"], "session-alert")
+                            nonce = env["SIMCTL_CHILD_VAPOR_IOS_ALERT_LAUNCH"]
+                            receipt = Path(launch_folder, nonce + ".accepted")
+                            self.assertEqual(json.loads(receipt.read_bytes()), {"device": phone, "name": alert, "nonce": nonce})
+                            if failure == "launch-timeout":
+                                raise subprocess.TimeoutExpired(args, timeout)
+                            if failure == "replaced":
+                                receipt.write_text("other")
+                            reply = "other.app: 45" if failure == "wrong-bundle" else "town.vapor.ios: 45"
+                            return subprocess.CompletedProcess(args, 0, reply + "\n")
                         self.assertEqual(args[:-1], ["xcrun", "simctl", "io", phone, "screenshot"])
                         self.assertTrue(0 < timeout <= 120)
                         if failure == "timeout":
@@ -3054,13 +3079,17 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(args, command)
                     self.assertTrue(0 < timeout <= 1200)
                     frames = Path(options["env"]["TEST_RUNNER_VAPOR_QUESTION_FRAMES"])
+                    launch_folder = frames
+                    self.assertEqual((frames / "alert-launch").is_file(), alert in names)
                     expected = journey == "draft-recovery" and (schedule in cases or review in cases)
                     self.assertEqual((frames / "schedule-switch").is_file(), expected)
                     self.assertEqual(frames.name, phone)
                     for i, name in enumerate(names):
                         if failure == "missing": break
                         nonce = f'12345678-90AB-4CDE-8123-{i:012X}'
-                        response = frames / (nonce + ".png")
+                        response = frames / (nonce + (".activated" if name == alert else ".png"))
+                        if name == alert and failure == "lost-owner":
+                            path.write_text(json.dumps({"ownedSimulator": "other", "previewBuild": "Debug"}))
                         receipt = frames / (nonce + ".accepted")
                         if failure == "stale": response.write_bytes(b"\x89PNG\r\n\x1a\nold")
                         if failure == "stale-receipt": receipt.write_bytes(b"old")
@@ -3069,7 +3098,7 @@ class CIScopeTests(unittest.TestCase):
                         if ended and (name == "ios-forum-image-copy" or (case not in cases and i == 2)):
                             (frames / "finished").write_text(names[0])
                         data = {"device": phone if failure != "device" else "booted",
-                                "name": name if failure != "unexpected" else names[-1], "nonce": nonce}
+                                "name": name if failure != "unexpected" else names[1], "nonce": nonce}
                         request = frames / "writing"
                         request.write_text(json.dumps(data))
                         request.rename(frames / "request")
@@ -3079,24 +3108,32 @@ class CIScopeTests(unittest.TestCase):
                         while not (frames / "failed").exists() and not (response.exists() and failure != "stale"):
                             self.assertLess(time.monotonic(), limit, f"No worker response for {name}")
                             time.sleep(0.01)
+                        if name == alert and failure in alert_errors:
+                            self.assertTrue((frames / "failed").exists())
+                            self.assertFalse(response.exists())
+                            break
                         if failure == "stale-receipt":
                             self.assertEqual(receipt.read_bytes(), b"old")
                         elif failure in ("unexpected", "device", "stale") or (failure == "interleave" and i == 1):
                             self.assertFalse(receipt.exists())
                         else:
                             self.assertEqual(receipt.read_text(), json.dumps(data))
-                        if failure and not ended and failure != "assertion" and (failure != "interleave" or i == 1): break
-                        self.assertEqual(response.read_bytes(), b"\x89PNG\r\n\x1a\nframe")
+                        if failure in ("stale", "stale-receipt", "timeout", "empty", "device", "unexpected") or (
+                                failure == "interleave" and i == 1):
+                            break
+                        expected_reply = receipt.read_bytes() if name == alert else b"\x89PNG\r\n\x1a\nframe"
+                        self.assertEqual(response.read_bytes(), expected_reply)
                     return subprocess.CompletedProcess(args, 65 if failure in ("assertion", "ended-error") else 0, "", "")
 
+                launch_folder = None
                 with patch("subprocess.run", run):
                     result = scope["run_prebuilt"](command, Path(folder, "result"), phone)
                 if failure in ("assertion", "ended-error"):
                     self.assertEqual(result.returncode, 65)
                 else:
-                    self.assertEqual(result.returncode == 0, not failure)
+                    self.assertEqual(result.returncode == 0, not failure or failure == "alert-first")
                 calls = 0 if failure in ("owner", "device", "unexpected", "stale", "stale-receipt", "missing") else (
-                    1 if failure in ("timeout", "empty", "interleave") else len(names))
+                    1 if failure in ("timeout", "empty", "interleave") else len(names) - (failure == "lost-owner"))
                 self.assertEqual(actions, ([] if failure == "owner" else ["xcodebuild"]) + ["xcrun"] * calls)
 
     def test_methods_without_meeting_or_schedule_screens_do_not_request_frames(self):

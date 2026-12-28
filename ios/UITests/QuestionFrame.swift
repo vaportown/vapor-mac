@@ -4,8 +4,8 @@
 import CoreImage
 import Foundation
 
-/// Each prebuilt replay waits for its own screenshot or the one schedule
-/// switch receipt. The host never treats a switch as a captured frame.
+/// Each prebuilt replay waits for its own screenshot, schedule switch,
+/// or notification launch. An app action never counts as an image.
 enum QuestionFrame {
     struct UnconfirmedSwitch: Error {}
 
@@ -51,6 +51,10 @@ enum QuestionFrame {
            !FileManager.default.fileExists(atPath: root.appendingPathComponent("schedule-switch").path) {
             return nil
         }
+        if name == "ios-alert-launch",
+           !FileManager.default.fileExists(atPath: root.appendingPathComponent("alert-launch").path) {
+            return nil
+        }
         return try capture(name, device: root.lastPathComponent, in: root, now: { ContinuousClock.now }) {
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
         }
@@ -61,7 +65,7 @@ enum QuestionFrame {
         let nonce = UUID().uuidString
         let request = root.appendingPathComponent("request")
         let accepted = root.appendingPathComponent(nonce + ".accepted")
-        let switching = name == "ios-interval-background"
+        let switching = name == "ios-interval-background" || name == "ios-alert-launch"
         let response = root.appendingPathComponent(nonce + (switching ? ".activated" : ".png"))
         let unconfirmed = root.appendingPathComponent(nonce + ".unconfirmed")
         let failed = root.appendingPathComponent("failed")
