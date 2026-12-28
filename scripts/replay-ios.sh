@@ -118,6 +118,14 @@ if not runtimes:
     sys.exit('No available iOS simulator runtime; provision one on the dedicated runner.')
 types = inventory('devicetypes')
 parse = lambda v: tuple((list(map(int, re.findall(r'\d+', v))) + [0, 0, 0])[:3])
+# Hosted replays use the SDK from the build job even if the runner adds a newer runtime.
+sdk = os.environ.get('VAPOR_IOS_SIMULATOR_SDK')
+if sdk is not None:
+    if not re.fullmatch(r'\d+\.\d+(?:\.\d+)?', sdk):
+        sys.exit('Expected an iOS simulator SDK version.')
+    runtimes = [r for r in runtimes if parse(r['version'])[:2] == parse(sdk)[:2]]
+    if not runtimes:
+        sys.exit(f'No supported iPhone runtime for simulator SDK {sdk}.')
 preferred = {'iPhone 16': 4, 'iPhone 17': 3, 'iPhone 16 Pro': 2, 'iPhone 15': 1}
 # Xcode 27 can list a model-specific image alongside the general image
 # for the same iOS version. Rank pairs only after checking each image.
@@ -138,6 +146,7 @@ runtime, device_type = max(pairs, key=lambda pair: (
 record = {'runtime': runtime['identifier'], 'runtimeVersion': runtime['version'],
           'deviceType': device_type['identifier'], 'deviceName': device_type['name'], 'previewBuild': 'Debug',
           'liveAPNsQualified': False}
+print(f"Selected {record['deviceName']} on {record['runtime']}.", file=sys.stderr)
 name = f'Vapor visual {int(time.time())}-{os.getpid()}'
 device = capture('create', name, record['deviceType'], record['runtime']).decode().strip()
 if not re.fullmatch(r'[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{4}){3}-[A-Fa-f0-9]{12}', device):

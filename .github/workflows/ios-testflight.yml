@@ -35,6 +35,7 @@ jobs:
       marketing: ${{ steps.version.outputs.marketing }}
       build: ${{ steps.version.outputs.build }}
     env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
       APPLE_TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
       TAG: ${{ inputs.tag }}
     steps:

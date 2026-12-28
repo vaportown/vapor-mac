@@ -2317,11 +2317,28 @@ class CIScopeTests(unittest.TestCase):
                 self.assertEqual(result.stdout, "cleanup\n")
                 self.assertEqual(result.returncode, expected)
 
+    def test_iphone_build_replay_and_upload_select_the_same_xcode(self):
+        upload = job_blocks(WORKFLOW.with_name("ios-testflight.yml").read_text())["upload"]
+        build, replay = self.jobs["ios-compile"], self.jobs["ios-journey"]
+        self.assertIn("env: &ios-toolchain", build)
+        self.assertIn("env: *ios-toolchain", replay)
+        self.assertNotIn("DEVELOPER_DIR:", replay)
+        tools = re.findall(r"^      DEVELOPER_DIR: (.+)$", build, re.M)
+        self.assertEqual(len(tools), 1)
+        self.assertRegex(tools[0], r"^/Applications/Xcode_[0-9]+\.[0-9]+\.app/Contents/Developer$")
+        self.assertEqual(re.findall(r"^      DEVELOPER_DIR: (.+)$", upload, re.M), tools)
+        self.assertNotIn("ios-toolchain", self.jobs["macos-compile"])
+        self.assertIn('sdk="$(xcrun --sdk iphonesimulator --show-sdk-version)"', build)
+        self.assertIn('echo "simulator_sdk=$sdk" >> "$GITHUB_OUTPUT"', build)
+        self.assertIn("simulator_sdk: ${{ steps.xcode.outputs.simulator_sdk }}", build)
+        self.assertIn("VAPOR_IOS_SIMULATOR_SDK: ${{ needs.ios-compile.outputs.simulator_sdk }}", replay)
+
     def test_simulator_create_pairs_each_runtime_with_a_supported_phone(self):
         import io
         import json
         from unittest.mock import patch
         replay = (ROOT / "scripts/replay-ios.sh").read_text()
+        subprocess.run(["bash", "-n"], input=replay, text=True, check=True)
         setup = replay.split('python3 - "$OUT_DIR/runner.json" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
         create = compile(setup, "setup", "exec")
         phone = {"identifier": "phone", "name": "iPhone 16"}
@@ -2332,14 +2349,21 @@ class CIScopeTests(unittest.TestCase):
                        supportedDeviceTypes=[phone, tablet])
         limited = dict(general, identifier="runtime.iOS-27-2-iPhone19-4", supportedDeviceTypes=[special])
         older = dict(general, identifier="runtime.iOS-27-1", version="27.1")
-        for runtimes, expected in (
-            ([limited, general], (phone, general)),
-            ([general, limited], (phone, general)),
-            ([older, limited], (special, limited)),
-            ([dict(general, supportedDeviceTypes=[tablet]), older], (phone, older)),
-            ([dict(general, supportedDeviceTypes=[]), dict(limited, isAvailable=False)], None),
+        newer = dict(general, identifier="runtime.iOS-27-3", version="27.3")
+        for runtimes, sdk, expected in (
+            ([limited, general], None, (phone, general)),
+            ([general, limited], None, (phone, general)),
+            ([older, limited], None, (special, limited)),
+            ([dict(general, supportedDeviceTypes=[tablet]), older], None, (phone, older)),
+            ([dict(general, supportedDeviceTypes=[]), dict(limited, isAvailable=False)], None, None),
+            ([newer, limited, general], "27.2", (phone, general)),
+            ([general, newer], "27.2.1", (phone, general)),
+            ([general, newer], None, (phone, newer)),
+            ([older, newer], "27.2", None),
+            ([general], "", None),
+            ([general], "27.bad", None),
         ):
-            with self.subTest(runtimes=runtimes), tempfile.TemporaryDirectory() as folder:
+            with self.subTest(runtimes=runtimes, sdk=sdk), tempfile.TemporaryDirectory() as folder:
                 path = Path(folder, "runner.json")
                 inventory = {"runtimes": runtimes, "devicetypes": [special, phone, tablet]}
 
@@ -2352,10 +2376,12 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(args[-2:], [item["identifier"] for item in expected])
                     return b"12345678-90AB-4CDE-8123-0123456789AB"
 
-                with patch("sys.argv", ["-", str(path)]), patch("sys.stdout", new=io.StringIO()), \
+                with patch.dict(os.environ, {} if sdk is None else {"VAPOR_IOS_SIMULATOR_SDK": sdk}, clear=True), \
+                        patch("sys.argv", ["-", str(path)]), patch("sys.stdout", new=io.StringIO()), \
                         patch("subprocess.check_output", capture):
                     if expected is None:
-                        with self.assertRaisesRegex(SystemExit, "No supported iPhone"):
+                        reason = "Expected an iOS simulator SDK" if sdk in ("", "27.bad") else "No supported iPhone"
+                        with self.assertRaisesRegex(SystemExit, reason):
                             exec(create, {})
                         self.assertFalse(path.exists())
                     else:

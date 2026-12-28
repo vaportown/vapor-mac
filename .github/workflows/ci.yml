@@ -286,6 +286,11 @@ jobs:
     needs: detect-mac-changes
     if: needs.detect-mac-changes.outputs.run_ios == 'true'
     runs-on: xcode-27 # cost-lint: native-surface
+    # The image defaults to Xcode 27.1. Its general iPhone runtime is 27.2.
+    env: &ios-toolchain
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
+    outputs:
+      simulator_sdk: ${{ steps.xcode.outputs.simulator_sdk }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
@@ -301,6 +306,8 @@ jobs:
           build="$(xcodebuild -version | awk '/Build version/ { print $3 }')"
           test -n "$build"
           echo "build=$build" >> "$GITHUB_OUTPUT"
+          sdk="$(xcrun --sdk iphonesimulator --show-sdk-version)"
+          echo "simulator_sdk=$sdk" >> "$GITHUB_OUTPUT"
 
       - name: Restore compiled iOS dependencies
         id: cache-restore
@@ -354,6 +361,7 @@ jobs:
     needs: [detect-mac-changes, ios-compile]
     if: needs.detect-mac-changes.outputs.run_ios == 'true'
     runs-on: xcode-27 # cost-lint: native-surface
+    env: *ios-toolchain
     # Allow ten minutes for cold migration, installation and screenshots.
     # The prebuilt XCTest command has its own shared 20-minute deadline.
     timeout-minutes: 30
@@ -383,6 +391,7 @@ jobs:
       - name: Replay iPhone ${{ matrix.journey }} journey on a disposable simulator
         env:
           VAPOR_IOS_PREBUILT: "1"
+          VAPOR_IOS_SIMULATOR_SDK: ${{ needs.ios-compile.outputs.simulator_sdk }}
           VLINT_WALK_DIR: ${{ runner.temp }}/${{ matrix.journey == 'preview' && 'ios-preview' || format('ios-preview-{0}', matrix.journey) }}
         run: bash scripts/replay-ios.sh "${{ matrix.journey }}"
 
