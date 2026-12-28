@@ -73,6 +73,18 @@ import Observation
         return Submission(destination: destination, body: self[destination], sequence: sequence)
     }
 
+    /// A host may acknowledge the write after a change to the Mac list.
+    /// Match the submitted bytes here. The host can redact its reply.
+    // spec[impl compose.send.observed-revision] spec[impl ui.action.check-before-repeat]
+    public func pendingReply(project: String, thread: String, text: String) -> (@MainActor () -> Bool)? {
+        let destination = Destination(.reply, project: project, id: thread)
+        guard sending == destination, !editedWhileSending,
+              self[destination].text.utf8.elementsEqual(text.utf8) else { return nil }
+        return { [sequence] in
+            self.sequence == sequence && self.sending == destination && !self.editedWhileSending
+        }
+    }
+
     func finish(_ submission: Submission, confirmed: Bool) {
         let destination = submission.destination
         guard sending == destination, submission.sequence == sequence else { return }

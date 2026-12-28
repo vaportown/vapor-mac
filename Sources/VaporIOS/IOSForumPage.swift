@@ -417,6 +417,10 @@ struct IOSForumPage: View {
         defer { if writeID == id { writeID = nil } }
         let client = store.client
         let visit = store.accountVisit
+        let pending: (@MainActor () -> Bool)?
+        if case let .reply(thread, text) = write {
+            pending = drafts.pendingReply(project: thread.project, thread: thread.id, text: text)
+        } else { pending = nil }
         do {
             let receipt: ForumReplyReceipt?
             if let replica = try? PairedOfflineWorkspace.open(for: target.mode),
@@ -433,7 +437,9 @@ struct IOSForumPage: View {
                     throw CocoaError(.fileReadNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "Reconnect to this host to load this discussion before posting."])
                 }
                 receipt = try await write.send(using: client, host: host)
-                guard current(target), writeID == id, visit == store.accountVisit else { return false }
+                guard current(target), writeID == id, visit == store.accountVisit else {
+                    return store.forumDrafts.retains(drafts) && pending?() == true
+                }
                 await refresh(target)
             }
             // The phone saved the write or the Mac acknowledged it before the refresh.

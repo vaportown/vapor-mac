@@ -666,6 +666,49 @@ final class ForumHostTests: XCTestCase {
         }
     }
 
+    // spec[verify compose.send.observed-revision] spec[verify ui.action.check-before-repeat]
+    @MainActor func testAReplyAcknowledgedDuringAnInterruptionSettlesOnlyItsOriginalDraft() async throws {
+        enum Change: CaseIterable { case join, reconnect, removed, wrongBody, failed }
+        for change in Change.allCases {
+            let (store, session) = fixture()
+            defer { session.invalidateAndCancel() }
+            await store.openForum()
+            let thread = try XCTUnwrap(store.forumSnapshot.threads.first)
+            let reply = ForumDrafts.Destination(.reply, project: thread.project, id: thread.id)
+            let drafts = store.forumDrafts
+            drafts[reply].text = "  Cafe\u{301}\n"
+            let pending = try XCTUnwrap(drafts.begin(reply))
+            let a = host("A"), b = host("B")
+            ForumHostProtocol.beforeReply = {
+                switch change {
+                case .reconnect:
+                    store.state.awaitingHosts = true
+                    store.state.awaitingHosts = false
+                case .removed:
+                    store.state.hosts = [b]
+                    store.state.hosts = [a]
+                default:
+                    PoolReducer.setHosts(state: &store.state, hosts: [a, b])
+                }
+            }
+            if change == .failed { ForumHostProtocol.denyNext = 500 }
+            let body = change == .wrongBody ? "  Caf\u{e9}\n" : pending.body.text
+            let sent = await store.postForumReply(thread: thread, bodyMd: body)
+            drafts.finish(pending, confirmed: sent)
+            let settled = change == .join || change == .reconnect
+            XCTAssertEqual(sent, settled)
+            XCTAssertNil(store.lastForumReply)
+            XCTAssertEqual(ForumHostProtocol.requests.map(\.httpMethod), ["GET", "POST"])
+            XCTAssertEqual(drafts.unconfirmed.contains(reply), !settled)
+            XCTAssertEqual(drafts[reply].text, settled ? "" : pending.body.text)
+            if change != .reconnect { store.selectHost("A") }
+            await store.openForum()
+            XCTAssertEqual(store.forumDrafts === drafts, change != .removed)
+            XCTAssertNil(store.lastForumReply)
+            XCTAssertEqual(ForumHostProtocol.requests.map(\.httpMethod), ["GET", "POST", "GET"])
+        }
+    }
+
     // spec[verify compose.send.observed-revision]
     @MainActor func testASecondMacDuringASendKeepsTheLaterEditUnconfirmed() async throws {
         let (store, session) = fixture()

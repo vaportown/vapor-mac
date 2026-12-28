@@ -4817,7 +4817,11 @@ final class PoolStore {
 
     func postForumReply(thread: ForumThread, bodyMd: String) async -> Bool {
         guard forumSnapshot.containsThread(thread) else { return false }
-        return await writeForum("Could not confirm your reply.") { target, host in
+        let drafts = forumDrafts
+        let pending = drafts.pendingReply(project: thread.project, thread: thread.id, text: bodyMd)
+        return await writeForum("Could not confirm your reply.", interruptedReply: {
+            (self.forumDrafts === drafts || self.suspendedForum?.drafts === drafts) && pending?() == true
+        }) { target, host in
             let receipt = try await target.createForumPost(ForumPostRequest(threadId: thread.id, bodyMd: bodyMd),
                                                           hostId: host, project: thread.project)
             guard SessionIdentity.same(receipt.project, thread.project), SessionIdentity.same(receipt.threadId, thread.id),
@@ -4829,7 +4833,8 @@ final class PoolStore {
     // A receipt may contain redacted text. Match the destination, never the draft bytes.
     private enum ForumReceipt { case answer, reply(ForumReplyReceipt) }
 
-    private func writeForum(_ failure: String, send: (VaporClient, String) async throws -> ForumReceipt) async -> Bool {
+    private func writeForum(_ failure: String, interruptedReply: (@MainActor () -> Bool)? = nil,
+                            send: (VaporClient, String) async throws -> ForumReceipt) async -> Bool {
         guard allowConnections, canRefreshForum, !forumUpdateFailed, !Task.isCancelled, forumWrite == nil,
               let origin = forumConnection, origin == currentForumConnection, let host = origin.hostId else { return false }
         let visit = forumActionVisit
@@ -4837,7 +4842,9 @@ final class PoolStore {
         defer { if forumWrite == origin { forumWrite = nil } }
         do {
             let receipt = try await send(client, host)
-            guard origin == currentForumConnection, visit == forumActionVisit else { return false }
+            guard origin == currentForumConnection, visit == forumActionVisit else {
+                return interruptedReply?() == true
+            }
             await openForum()
             // The original editor received confirmation before the refresh.
             // Only its own visit may show the receipt.

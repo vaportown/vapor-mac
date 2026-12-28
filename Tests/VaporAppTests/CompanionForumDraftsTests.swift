@@ -161,6 +161,43 @@ import XCTest
         XCTAssertFalse(drafts.retains(local))
     }
 
+    // spec[verify compose.send.observed-revision] spec[verify ui.action.check-before-repeat]
+    func testALateReplyAcknowledgementBelongsToOneUneditedSend() throws {
+        let drafts = CompanionForumDrafts()
+        observe(drafts, [a])
+        let editor = try XCTUnwrap(drafts.host)
+        let text = "  Cafe\u{301}\n"
+        editor[reply].text = text
+        func pending() -> (@MainActor () -> Bool)? {
+            editor.pendingReply(project: "docs", thread: "one", text: text)
+        }
+        XCTAssertNil(pending())
+        let first = try XCTUnwrap(editor.begin(reply))
+        let original = try XCTUnwrap(pending())
+        XCTAssertNil(editor.pendingReply(project: "elsewhere", thread: "one", text: text))
+        XCTAssertNil(editor.pendingReply(project: "docs", thread: "two", text: text))
+        XCTAssertNil(editor.pendingReply(project: "docs", thread: "one", text: "  Caf\u{e9}\n"))
+        editor.finish(first, confirmed: false)
+        let second = try XCTUnwrap(editor.begin(reply))
+        XCTAssertFalse(original())
+        let changed = try XCTUnwrap(pending())
+        editor[reply].text = "Revised"
+        editor[reply].text = text
+        XCTAssertFalse(changed())
+        XCTAssertNil(pending())
+        editor.finish(second, confirmed: false)
+        let third = try XCTUnwrap(editor.begin(reply))
+        let submitted = try XCTUnwrap(pending())
+        observe(drafts, [a, b])
+        editor.finish(third, confirmed: drafts.retains(editor) && submitted())
+        XCTAssertFalse(submitted())
+        observe(drafts, [a])
+        drafts.confirm(host: a)
+        XCTAssertTrue(drafts.host === editor)
+        XCTAssertEqual(editor[reply].text, "")
+        XCTAssertFalse(editor.unconfirmed.contains(reply))
+    }
+
     func testInvalidationRestrictionRefusalAndExplicitSwitchRetireBothSources() throws {
         for reset in 0..<4 {
             let drafts = CompanionForumDrafts()
