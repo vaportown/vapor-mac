@@ -2343,13 +2343,24 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("simulator_sdk: ${{ steps.xcode.outputs.simulator_sdk }}", build)
         self.assertIn("VAPOR_IOS_SIMULATOR_SDK: ${{ needs.ios-compile.outputs.simulator_sdk }}", replay)
 
+    def test_only_host_access_uses_the_larger_xcode_runner(self):
+        replay = self.jobs["ios-journey"]
+        runner = "${{ matrix.journey == 'host-access' && 'xcode-27-xlarge' || 'xcode-27' }}"
+        self.assertEqual(re.findall(r"^    runs-on: ([^#\n]+?) *(?:#.*)?$", replay, re.M), [runner])
+        self.assertEqual(self.workflow_text.count("xcode-27-xlarge"), 1)
+        self.assertIn("runs-on: xcode-27 ", self.jobs["ios-compile"])
+        self.assertIn("timeout-minutes: 30", replay)
+        self.assertIn("max-parallel: 5", replay)
+        setup = (ROOT / "scripts/replay-ios.sh").read_text().split("TASK_DEVICE=\"$(python3", 1)[1].split("\nPY\n", 1)[0]
+        self.assertNotIn("host-access", setup)
+
     def test_simulator_create_pairs_each_runtime_with_a_supported_phone(self):
         import io
         import json
         from unittest.mock import patch
         replay = (ROOT / "scripts/replay-ios.sh").read_text()
         subprocess.run(["bash", "-n"], input=replay, text=True, check=True)
-        setup = replay.split('python3 - "$OUT_DIR/runner.json" "${1:-}" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
+        setup = replay.split('python3 - "$OUT_DIR/runner.json" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
         create = compile(setup, "setup", "exec")
         phone = {"identifier": "phone", "name": "iPhone 16"}
         special = {"identifier": "special", "name": "iPhone 18 Pro"}
@@ -2361,28 +2372,24 @@ class CIScopeTests(unittest.TestCase):
         older = dict(general, identifier="runtime.iOS-27-1", version="27.1")
         newer = dict(general, identifier="runtime.iOS-27-3", version="27.3")
         original = dict(general, identifier="runtime.iOS-27-0", version="27.0")
-        for runtimes, sdk, expected, journey in (
-            ([original, general, newer], "27.2", (phone, original), "host-access"),
-            ([original, general], "27.2.1", (phone, original), "host-access"),
-            ([original, general], "27.2", (phone, general), "draft-recovery"),
-            ([original, newer], "27.3", (phone, newer), "host-access"),
-            ([original, general], None, (phone, general), "host-access"),
-            ([dict(original, isAvailable=False), general], "27.2", None, "host-access"),
-            ([dict(original, supportedDeviceTypes=[tablet]), general], "27.2", None, "host-access"),
-            ([general], "27.2", None, "host-access"),
-            ([limited, general], None, (phone, general), "preview"),
-            ([general, limited], None, (phone, general), "preview"),
-            ([older, limited], None, (special, limited), "preview"),
-            ([dict(general, supportedDeviceTypes=[tablet]), older], None, (phone, older), "preview"),
-            ([dict(general, supportedDeviceTypes=[]), dict(limited, isAvailable=False)], None, None, "preview"),
-            ([newer, limited, general], "27.2", (phone, general), "preview"),
-            ([general, newer], "27.2.1", (phone, general), "preview"),
-            ([general, newer], None, (phone, newer), "preview"),
-            ([older, newer], "27.2", None, "preview"),
-            ([general], "", None, "preview"),
-            ([general], "27.bad", None, "preview"),
+        for runtimes, sdk, expected in (
+            ([original, general, newer], "27.2", (phone, general)),
+            ([original, dict(general, isAvailable=False)], "27.2", None),
+            ([original, dict(general, supportedDeviceTypes=[tablet])], "27.2", None),
+            ([original], "27.2", None),
+            ([limited, general], None, (phone, general)),
+            ([general, limited], None, (phone, general)),
+            ([older, limited], None, (special, limited)),
+            ([dict(general, supportedDeviceTypes=[tablet]), older], None, (phone, older)),
+            ([dict(general, supportedDeviceTypes=[]), dict(limited, isAvailable=False)], None, None),
+            ([newer, limited, general], "27.2", (phone, general)),
+            ([general, newer], "27.2.1", (phone, general)),
+            ([general, newer], None, (phone, newer)),
+            ([older, newer], "27.2", None),
+            ([general], "", None),
+            ([general], "27.bad", None),
         ):
-            with self.subTest(runtimes=runtimes, sdk=sdk, journey=journey), tempfile.TemporaryDirectory() as folder:
+            with self.subTest(runtimes=runtimes, sdk=sdk), tempfile.TemporaryDirectory() as folder:
                 path = Path(folder, "runner.json")
                 inventory = {"runtimes": runtimes, "devicetypes": [special, phone, tablet]}
 
@@ -2396,7 +2403,7 @@ class CIScopeTests(unittest.TestCase):
                     return b"12345678-90AB-4CDE-8123-0123456789AB"
 
                 with patch.dict(os.environ, {} if sdk is None else {"VAPOR_IOS_SIMULATOR_SDK": sdk}, clear=True), \
-                        patch("sys.argv", ["-", str(path), journey]), patch("sys.stdout", new=io.StringIO()), \
+                        patch("sys.argv", ["-", str(path)]), patch("sys.stdout", new=io.StringIO()), \
                         patch("subprocess.check_output", capture):
                     if expected is None:
                         reason = "Expected an iOS simulator SDK" if sdk in ("", "27.bad") else "No supported iPhone"
@@ -2414,7 +2421,7 @@ class CIScopeTests(unittest.TestCase):
         import json
         from unittest.mock import patch
         replay = (ROOT / "scripts/replay-ios.sh").read_text()
-        setup = replay.split('python3 - "$OUT_DIR/runner.json" "${1:-}" <<', 1)[1].split('run_ios_tests "$1"', 1)[0]
+        setup = replay.split('python3 - "$OUT_DIR/runner.json" <<', 1)[1].split('run_ios_tests "$1"', 1)[0]
         create, boot = [compile(block.split("\nPY\n", 1)[0], "setup", "exec")
                         for block in setup.split("'PY'\n")[1:]]
         device = "12345678-90AB-4CDE-8123-0123456789AB"
@@ -2483,7 +2490,7 @@ class CIScopeTests(unittest.TestCase):
                         if case == "keyboard-timeout":
                             raise subprocess.TimeoutExpired(args, timeout)
 
-                with patch("sys.argv", ["-", str(path), case]), patch("sys.stdout", new=io.StringIO()) as received, \
+                with patch("sys.argv", ["-", str(path)]), patch("sys.stdout", new=io.StringIO()) as received, \
                         patch("subprocess.check_output", control), patch("subprocess.run", control), \
                         patch("time.monotonic", lambda: clock[0]):
                     if case == "missing":
@@ -2599,7 +2606,7 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('ios-simulator-products.tar" Products check-frame', build)
         replay = (ROOT / "scripts/replay-ios.sh").read_text(encoding="utf-8")
         start = replay.index('if [[ "${VAPOR_IOS_PREBUILT:-0}" == "1" ]]')
-        setup = replay[start:replay.index('TASK_DEVICE="$(python3 - "$OUT_DIR/runner.json" "${1:-}" <<', start)]
+        setup = replay[start:replay.index('TASK_DEVICE="$(python3 - "$OUT_DIR/runner.json" <<', start)]
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             checker = root / "dist/ios-Debug/Build/check-frame"

@@ -99,7 +99,7 @@ run_ios_tests() {
 
 # Inventory, creation and boot share one six-minute deadline. The app's
 # first launch and the overall CI job have their own fixed limits.
-TASK_DEVICE="$(python3 - "$OUT_DIR/runner.json" "${1:-}" <<'PY'
+TASK_DEVICE="$(python3 - "$OUT_DIR/runner.json" <<'PY'
 import json, os, pathlib, re, subprocess, sys, time
 deadline = time.monotonic() + 360
 
@@ -124,11 +124,6 @@ if sdk is not None:
     if not re.fullmatch(r'\d+\.\d+(?:\.\d+)?', sdk):
         sys.exit('Expected an iOS simulator SDK version.')
     target = parse(sdk)[:2]
-    # On the hosted 27.2 runtime both notification authorization and the
-    # settings read stalled (job 161687898616). Exercise the same build on
-    # the general 27.0 image for this journey only.
-    if sys.argv[2] == 'host-access' and target == (27, 2):
-        target = (27, 0)
     runtimes = [r for r in runtimes if parse(r['version'])[:2] == target]
     if not runtimes:
         sys.exit(f'No supported iPhone runtime for iOS {target[0]}.{target[1]} (simulator SDK {sdk}).')

@@ -360,7 +360,9 @@ jobs:
     name: iOS companion (${{ matrix.journey }})
     needs: [detect-mac-changes, ios-compile]
     if: needs.detect-mac-changes.outputs.run_ios == 'true'
-    runs-on: xcode-27 # cost-lint: native-surface
+    # Host access exceeded 30 minutes twice on the standard runner
+    # (jobs 161719339175 and 161755292734). Limit paid capacity to this job.
+    runs-on: ${{ matrix.journey == 'host-access' && 'xcode-27-xlarge' || 'xcode-27' }} # cost-lint: native-surface
     env: *ios-toolchain
     # Allow ten minutes for cold migration, installation and screenshots.
     # The prebuilt XCTest command has its own shared 20-minute deadline.
