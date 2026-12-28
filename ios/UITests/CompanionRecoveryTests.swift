@@ -442,7 +442,11 @@ final class CompanionRecoveryTests: XCTestCase {
     // spec[verify notification.reach.interfaces-and-triggers]
     func testOpeningNotificationReturnsToAskingSession() {
         launch("session-alert")
-        button("vapor.sessions.row.studio:studio-review")
+        let row = app.buttons["vapor.sessions.row.studio:studio-review"]
+        guard row.exists || row.waitForExistence(timeout: 8) else {
+            notificationCheckpoint("initial")
+            return XCTFail("The asking session did not appear after notification delivery.")
+        }
         XCTAssertEqual(app.state, .runningForeground)
         guard pressHomeToBackground(app) else {
             notificationCheckpoint("home")

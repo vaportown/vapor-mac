@@ -790,9 +790,9 @@ struct IOSSessionsView: View {
     }
 
     // spec[impl session.grid.layout]
-    @ViewBuilder private func sessionSections(_ sections: [CompanionSessionActivity.Section], columns: Int) -> some View {
+    @ViewBuilder private func sessionSections(_ sections: [CompanionSessionActivity.Section], columns: Int, limit: Int) -> some View {
         ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
-            let remaining = visibleSessions - sections.prefix(index).reduce(0) { $0 + $1.rows.count }
+            let remaining = limit - sections.prefix(index).reduce(0) { $0 + $1.rows.count }
             if remaining > 0 {
                 VaporSectionHeader(section.title)
                 sessionCells(columns: columns) {
@@ -800,7 +800,7 @@ struct IOSSessionsView: View {
                 }
             }
         }
-        if sections.reduce(0, { $0 + $1.rows.count }) > visibleSessions {
+        if sections.reduce(0, { $0 + $1.rows.count }) > limit {
             VaporPageFooter("More sessions", limit: $visibleSessions, step: SessionGrid.recentPage)
         }
     }
@@ -918,7 +918,9 @@ struct IOSSessionsView: View {
                                           initialOffsetY: scrollController.verticalOffset) {
                         VStack(alignment: .leading, spacing: 8) {
                             missionSection(list.rows)
-                            sessionSections(sections, columns: columns)
+                            // Measure the selected page on the first layout after Back.
+                            // Waiting for onChange can clamp the reveal to the previous page.
+                            sessionSections(sections, columns: columns, limit: required)
                             if sections.isEmpty && !showsMissions {
                                 Text("No matches. Try a project name or a few words from a prompt.")
                                     .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)

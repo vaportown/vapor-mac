@@ -301,7 +301,10 @@ final class SessionRowActionTests: XCTestCase {
         let last = app.buttons["vapor.sessions.row.studio:studio-closed"]
         XCTAssertFalse(last.exists)
         back.tap()
-        XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        guard last.wait(for: \.isHittable, toEqual: true, timeout: 6) else {
+            checkpoint("ios-list-push-missing", in: app)
+            return XCTFail("Back did not reveal the session opened by the notification.")
+        }
         XCTAssertFalse(app.buttons["vapor.sessions.row.studio:studio-build"].isHittable)
         let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         image.name = "ios-list-push"

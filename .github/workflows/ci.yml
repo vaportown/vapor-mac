@@ -359,6 +359,9 @@ jobs:
     timeout-minutes: 30
     strategy:
       fail-fast: false
+      # Stagger cold simulator boots. In run 52164072818 two concurrent
+      # screenshot requests stalled for 90s. Keep each journey's deadline.
+      max-parallel: 5
       matrix:
         journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-layout, session-actions, share, share-text]
     steps:
