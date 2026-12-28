@@ -2,6 +2,11 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.119
+
+- Use, modify, and distribute the Mac and iPhone app source code under the MIT license, including in commercial products. Bundled components keep their own licenses.
+- Spot fresh activity behind the selected session title on Mac and the open session's activity label on iPhone. Turn on Reduce Motion to keep both still.
+
 ## 0.14.118
 
 - Vapor for Mac includes Vapor Browser 0.15.4. With usage sharing on, Browser counts handoff requests, returns, and cancellations. It skips private tabs and workflow reviews.

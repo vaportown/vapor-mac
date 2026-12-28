@@ -1,1 +1,0 @@
-- Spot fresh activity behind the selected session title on Mac and the open session's activity label on iPhone. Turn on Reduce Motion to keep both still.
