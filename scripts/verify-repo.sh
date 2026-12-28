@@ -233,6 +233,7 @@ PY
 
 python3 scripts/model-vendor-icons.py --check
 python3 scripts/check-app-core-sdk.py
+python3 -IB scripts/test-app-core-sdk.py
 python3 scripts/test-codeql-coverage.py
 python3 scripts/test-codeql-semantics.py
 python3 scripts/test-codeql-database-publisher.py
