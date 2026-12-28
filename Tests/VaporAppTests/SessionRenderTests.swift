@@ -515,6 +515,8 @@ final class SessionRenderTests: XCTestCase {
             model.showsArchive = archived
             model.chooseDensity(.list)
             let measurement = SessionGridMeasurement()
+            var appearances: [String] = []
+            measurement.observeAvatarMount = { appearances.append($0) }
             let previous = SessionGridMeasurement.active
             SessionGridMeasurement.active = measurement
             defer { SessionGridMeasurement.active = previous }
@@ -538,7 +540,10 @@ final class SessionRenderTests: XCTestCase {
             XCTAssertEqual(measurement.summaryFrames.count, page)
             XCTAssertGreaterThan(measurement.placements, 0, "Start in the same grid that will hold the next page")
             let mounts = measurement.avatarMounts
-            XCTAssertGreaterThan(mounts, 0)
+            let initial = Set(measurement.summaryFrames.keys)
+            XCTAssertTrue(appearances.contains(first))
+            XCTAssertEqual(appearances.count, mounts)
+            if measurement.mountsAllRows { XCTAssertEqual(Set(appearances), initial) }
             if archived {
                 model.archiveShown += page
             } else {
@@ -547,7 +552,11 @@ final class SessionRenderTests: XCTestCase {
             await settle()
             XCTAssertEqual(measurement.summaryFrames.count, tasks.count)
             XCTAssertEqual(measurement.summaryFrames[first], original)
-            XCTAssertEqual(measurement.avatarMounts, mounts, "Appending below the clip must preserve the mounted cells")
+            // Full traversal mounts each new tab target. Neither path should
+            // remount any card from the first page or repeat a new mount.
+            let added = measurement.mountsAllRows ? Set(measurement.summaryFrames.keys).subtracting(initial) : []
+            XCTAssertEqual(Set(appearances.dropFirst(mounts)), added)
+            XCTAssertEqual(measurement.avatarMounts, mounts + added.count)
             XCTAssertFalse(window.isVisible)
         }
     }

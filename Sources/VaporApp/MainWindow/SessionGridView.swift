@@ -1164,7 +1164,10 @@ struct SessionCell: View {
             VaporSlotRenderer.sessionAvatar(id: id, size: side, status: status, topic: topic?.id,
                                             projectSlot: store.marks.slot(for: task.project))
             #if DEBUG
-                .onAppear { SessionGridMeasurement.active?.avatarMounts += 1 }
+                .onAppear {
+                    SessionGridMeasurement.active?.avatarMounts += 1
+                    SessionGridMeasurement.active?.observeAvatarMount?(identity)
+                }
             #endif
         } else {
             VaporSessionSlot(.sessionRowLeadingVisual, task: task, providerSlot: ProviderPaletteSlot.slot(for: task.provider).rawValue) {
@@ -1729,6 +1732,9 @@ private struct MountedSessionRows: View {
         ZStack(alignment: .topLeading) {
             // Keep assistive and keyboard traversal in document order.
             if all || band.keyboard {
+#if DEBUG
+                let _ = SessionGridMeasurement.active?.mountsAllRows = true
+#endif
                 ForEach(grid.ids, id: \.self) { key in
                     row(key)
                 }

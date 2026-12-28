@@ -111,7 +111,7 @@ struct IOSPairedInput: View {
                                 .clipShape(RoundedRectangle(cornerRadius: IOSMetric.groupRadius))
                                 .accessibilityLabel("Scan the session code on your Mac")
                         } else if let session, let name = session.name, let editor = session.editor, scene == .active {
-                            if match == nil {
+                            if match == nil && !editor.paused {
                                 Text(verbatim: name).font(IOSType.title).accessibilityAddTraits(.isHeader)
                                 if let project = session.project { Text(verbatim: project).foregroundStyle(VaporTheme.inkMuted) }
                             }
@@ -207,6 +207,10 @@ struct IOSPairedInput: View {
                     let until = Date(timeIntervalSince1970: TimeInterval(expiration))
                     Text("Access ends at \(until.formatted(date: .omitted, time: .standard))")
                         .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
+                }
+                if editor.paused {
+                    Text("Checking session access. Closing this sheet discards your draft.")
+                } else if editor.expiresAt != nil {
                     if editor.busy && editor.sending == nil {
                         ProgressView("Checking session").controlSize(.small)
                     }
@@ -251,6 +255,10 @@ struct IOSPairedInput: View {
                     }
                     if editor.changed {
                         Text("The turn changed. Review the available actions again.")
+                            .font(IOSType.caption).foregroundStyle(VaporTheme.warn)
+                    }
+                    if editor.saveFailed {
+                        Text("This iPhone couldn’t update the send status. Your message wasn’t sent. Try again.")
                             .font(IOSType.caption).foregroundStyle(VaporTheme.warn)
                     }
                     if !editor.timings.isEmpty || !editor.draft.isEmpty {

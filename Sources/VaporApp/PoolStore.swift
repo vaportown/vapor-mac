@@ -1558,10 +1558,13 @@ final class PoolStore {
         if keepingWorkspace {
             connectionGeneration &+= 1
             wakeHosts = missionHosts
-            let editor = currentForumConnection
-            if editor.hostId != nil { retireForum(keeping: editor) }
         } else {
             invalidateConnection()
+        }
+        if previousPoolMode == connectionMode, !state.subscriptionRequired {
+            forumReconnectGeneration = connectionGeneration
+            let editor = currentForumConnection
+            if editor.hostId != nil { retireForum(keeping: editor) }
         }
         if !preservingNotice {
             dismissNotice()
@@ -4622,14 +4625,22 @@ final class PoolStore {
     var forumSessionConfirmation: ForumSessionConfirmation?
     var startingForumSession = false
 
-    // Keep SwiftUI's editor identity through wake. Only a fresh host list
-    // can admit a read, and only that read can authorize an answer or reply.
+    // Wake and saving the same address clear the cached hosts. Keep the editor
+    // only through this reset. A fresh list and read must authorize each write.
+    @ObservationIgnored private var forumReconnectGeneration: UInt64?
     private var interruptedForum: ForumConnection?
+
+    // An unfiltered list can gain a second Mac without the person switching.
+    // Keep only the drafts until a fresh read from their original Mac.
+    // spec[impl writing.body.exact] spec[impl compose.send.observed-revision]
+    @ObservationIgnored private var usedSoleForumHost = false
+    @ObservationIgnored private var suspendedForum: (origin: ForumConnection, drafts: ForumDrafts)?
 
     private var forumHost: String? {
         // Keep the editor on the requested Mac. Only a current host can authorize a read.
         if !state.hasCurrentHosts, let host = workspacePageHandoff?.link.hostID { return host }
-        if wakeHosts != nil, !state.hasCurrentHosts, let interruptedForum { return interruptedForum.hostId }
+        if forumReconnectGeneration == connectionGeneration, !state.hasCurrentHosts,
+           let interruptedForum { return interruptedForum.hostId }
         let sole = state.hosts.count == 1 ? state.hosts[0].hostId : nil
         guard let host = state.selectedHostId ?? sole, !host.isEmpty,
               state.hosts.contains(where: { SessionIdentity.same($0.hostId, host) }) else { return nil }
@@ -4660,16 +4671,38 @@ final class PoolStore {
 
     // Retire a read even if the person switches back before the next SwiftUI frame.
     private func invalidateForumIfNeeded(checkMode: Bool = false) {
+        if forumReconnectGeneration != nil, state.hasCurrentHosts { forumReconnectGeneration = nil }
         if let page = workspacePageHandoff, state.subscriptionRequired ||
             (state.hasCurrentHosts && page.link.hostID.map { state.uniqueHost($0) == nil } == true) {
             workspacePageHandoff = nil
         }
+        if let suspendedForum, state.subscriptionRequired
+            || (checkMode && suspendedForum.origin.mode != connectionMode)
+            || (state.hosts.isEmpty && forumReconnectGeneration != connectionGeneration)
+            || (state.hasCurrentHosts && state.uniqueHost(suspendedForum.origin.hostId) == nil)
+            || (state.selectedHostId != nil && !SessionIdentity.same(state.selectedHostId, suspendedForum.origin.hostId)) {
+            self.suspendedForum = nil
+        }
         guard let previous = forumConnection ?? forumRead?.origin ?? forumReadFailure?.origin ?? interruptedForum else { return }
+        // A duplicate blocks every action. A read-only visit can keep its
+        // thread, but an interrupted read or private draft needs a unique Mac.
         if state.subscriptionRequired || !SessionIdentity.same(previous.hostId, forumHost)
+            || (state.hasCurrentHosts && state.uniqueHost(previous.hostId) == nil
+                && (forumConnection == nil || forumDrafts.hasEdits))
             || (checkMode && previous.mode != connectionMode) {
+            // Another Mac may join before the restoring read succeeds.
+            // Retire that read without replacing the original drafts with
+            // the empty editor waiting for it.
+            var kept = suspendedForum
+            if usedSoleForumHost, !state.subscriptionRequired, state.selectedHostId == nil, state.hosts.count > 1,
+               state.uniqueHost(previous.hostId) != nil, previous.mode == connectionMode {
+                kept = (previous, forumDrafts)
+            }
             retireForum()
+            suspendedForum = kept
             return
         }
+        if forumConnection != nil { usedSoleForumHost = state.selectedHostId == nil }
         // Keep the reader and drafts across a reconnect, but retire a live gesture.
         if state.uniqueHost(previous.hostId)?.online != true {
             if forumRead != nil || forumReadFailure != nil || forumWrite != nil || startingForumSession {
@@ -4686,6 +4719,8 @@ final class PoolStore {
         forumActionVisit &+= 1
         if editor == nil {
             forumVisit &+= 1
+            usedSoleForumHost = false
+            suspendedForum = nil
             forumDrafts = ForumDrafts()
             forumStarts.removeAll()
             selectedForumThreadId = nil
@@ -4746,6 +4781,12 @@ final class PoolStore {
         do {
             let snapshot = try await client.fetchForumSnapshot(hostId: host)
             guard !Task.isCancelled, forumRead?.id == id, currentForumConnection == origin else { return }
+            if let suspendedForum, suspendedForum.origin.mode == origin.mode,
+               SessionIdentity.same(suspendedForum.origin.hostId, host) {
+                forumDrafts = suspendedForum.drafts
+            }
+            suspendedForum = nil
+            usedSoleForumHost = state.selectedHostId == nil
             interruptedForum = nil
             forumReadFailure = nil
             forumUpdateFailed = false
@@ -4798,9 +4839,11 @@ final class PoolStore {
             let receipt = try await send(client, host)
             guard origin == currentForumConnection, visit == forumActionVisit else { return false }
             await openForum()
-            // A reconnect during the follow-up read cannot undo a confirmed write.
-            guard origin == currentForumConnection else { return false }
-            if case let .reply(reply) = receipt { lastForumReply = reply }
+            // The original editor received confirmation before the refresh.
+            // Only its own visit may show the receipt.
+            if origin == currentForumConnection, case let .reply(reply) = receipt {
+                lastForumReply = reply
+            }
             return true
         } catch {
             guard origin == currentForumConnection, visit == forumActionVisit else { return false }

@@ -116,6 +116,15 @@ public final class PairedInputEditor {
     // Only a receipt ID and timing may leave this visit. A fresh edit
     // discards the prior submission even if the person clears the field.
     private var lastSubmission: (id: String, text: String, current: (@MainActor () -> Bool)?)?
+    // spec[impl session.live.outcome] spec[impl session.live.revocation]
+    // A lost offer and a disconnected reader both hide this visit's text.
+    // Only the reader can establish that its selected row has returned.
+    private enum Pause { case offer, row }
+    private var pause: Pause?
+    public var paused: Bool { pause != nil }
+    var waitingForRow: Bool { pause == .row }
+    private var restoreKeys = false
+    public private(set) var saveFailed = false
     public private(set) var unavailable = false
     public private(set) var busy = false
     public private(set) var sending: String?
@@ -131,21 +140,29 @@ public final class PairedInputEditor {
         return latestSendID
     }
 
-    public var draft = "" {
+    public var draft: String {
+        get { paused ? "" : text }
+        set {
+            guard !paused, !unavailable else { return }
+            text = newValue
+        }
+    }
+    private var text = "" {
         didSet {
-            if !draft.utf8.elementsEqual(oldValue.utf8) {
+            if !text.utf8.elementsEqual(oldValue.utf8) {
                 edit = UUID()
+                saveFailed = false
                 lastSubmission = nil
                 // Keep the original grant through edits, including undo. Only
                 // clearing the field starts an independent message.
-                if draft.isEmpty { draftCurrent = nil }
+                if text.isEmpty { draftCurrent = nil }
             }
         }
     }
     public var expiresAt: UInt64? { offer?.expires_at }
     public var idle: Bool { offer?.idle == true }
     public var timings: [Timing] {
-        guard let offer, !unavailable, !needsReview else { return [] }
+        guard let offer, !unavailable, !paused, !needsReview else { return [] }
         return offer.actions.filter { timing in
             offer.available(timing) && !items.contains { $0.unsettled && ($0.timing == .steer) == (timing == .steer) }
         }
@@ -158,11 +175,14 @@ public final class PairedInputEditor {
 
     public func stop() {
         unavailable = true
+        pause = nil
+        restoreKeys = false
+        saveFailed = false
         latestSendID = nil
         sending = nil
         reading = nil
         offer = nil
-        draft = ""
+        text = ""
         lastSubmission = nil
         items = []
         review = UUID()
@@ -172,7 +192,7 @@ public final class PairedInputEditor {
     public func revalidate() -> Bool {
         guard !unavailable, !Task.isCancelled, channel.current(),
               offer.map({ channel.now() < $0.expires_at }) ?? true else { stop(); return false }
-        if draftCurrent?() == false { draft = "" }
+        if draftCurrent?() == false { text = "" }
         if lastSubmission?.current?() == false { lastSubmission = nil }
         return true
     }
@@ -187,8 +207,9 @@ public final class PairedInputEditor {
         return true
     }
 
-    private func read() async throws -> Offer {
-        let raw = try await channel.read()
+    // No answer can be temporary. A malformed or mismatched answer ends access.
+    private func read() async throws -> Offer? {
+        guard let raw = try? await channel.read() else { return nil }
         let required: Set<String> = ["locator", "idle", "actions", "expires_at", "prompt_revision"]
         guard revalidate(), raw.count <= 4096, PortableViewJSON.accepts(raw, unsignedIntegersOnly: true),
               let fields = try JSONSerialization.jsonObject(with: raw) as? [String: Any],
@@ -211,13 +232,31 @@ public final class PairedInputEditor {
     private func replace(_ fresh: Offer) {
         if let offer, fresh != offer { changed = true; review = UUID() }
         offer = fresh
+        pause = nil
+    }
+
+    func disconnect() {
+        guard !waitingForRow else { return }
+        pause = .row
+        review = UUID()
+        needsReview = false
+    }
+
+    private func missingOffer() {
+        guard revalidate(), !waitingForRow else { return }
+        // Without an initial offer we have no expiry to enforce.
+        guard offer != nil else { stop(); return }
+        pause = .offer
+        review = UUID()
+        needsReview = false
     }
 
     // A new view revision invalidates even an identical offer. Keep the draft
     // and receipt IDs, but only a fresh grant read can restore the controls.
-    func requireReview() {
+    func requireReview(turnChanged: Bool) {
+        if waitingForRow { pause = .offer }
         review = UUID()
-        changed = true
+        if turnChanged { changed = true }
         needsReview = true
         refreshIfNeeded()
     }
@@ -233,7 +272,7 @@ public final class PairedInputEditor {
     public func refresh() async {
         // A passive refresh never disables the person's controls. An explicit
         // action supersedes it and checks its own prompt or receipt.
-        guard !busy, reading == nil, revalidate() else { return }
+        guard !busy, reading == nil, revalidate(), !waitingForRow else { return }
         let token = UUID()
         let version = review
         reading = token
@@ -244,6 +283,7 @@ public final class PairedInputEditor {
         do {
             let fresh = try await read()
             guard reading == token, version == review else { return }
+            guard let fresh else { missingOffer(); return }
             needsReview = false
             if offer == nil {
                 let keys = try channel.load()
@@ -252,8 +292,9 @@ public final class PairedInputEditor {
                 items = keys.map { Item(id: $0.id, timing: $0.timing, phase: .unknown) }
             }
             replace(fresh)
+            if restoreKeys { try? remember() }
             for item in items where item.unsettled {
-                guard reading == token, revalidate() else { return }
+                guard reading == token, revalidate(), !paused else { return }
                 await receive(item, refresh: token) { try await channel.check(item.id, false) }
             }
         } catch { if reading == token { stop() } }
@@ -261,7 +302,7 @@ public final class PairedInputEditor {
 
     // spec[impl session.live.outcome] spec[impl session.live.steer]
     public func canEdit(_ item: Item) -> Bool {
-        !unavailable && !needsReview && !busy && draft.isEmpty
+        !unavailable && !paused && !needsReview && !busy && draft.isEmpty
             && lastSubmission?.id == item.id && lastSubmission?.current?() != false && items.contains(item)
             && (item.phase == .refused || (item.phase == .expired && item.timing != .steer))
     }
@@ -287,6 +328,7 @@ public final class PairedInputEditor {
         do {
             let fresh = try await read()
             guard intent.review == review else { return }
+            guard let fresh else { missingOffer(); return }
             replace(fresh)
             guard fresh == offered, intent.edit == edit, revalidate(), intent.review == review else { return }
             let id = channel.nextID()
@@ -300,7 +342,15 @@ public final class PairedInputEditor {
             sending = id
             defer { sending = nil }
             items = items.filter(\.unsettled) + [item]
-            try remember()
+            do { try remember() }
+            catch {
+                guard revalidate() else { return }
+                items = previous
+                review = UUID()
+                saveFailed = true
+                return
+            }
+            saveFailed = false
             // Both the receipt write and the device credential read can
             // outlast a turn. Commit only at the transport boundary.
             var started = false
@@ -324,13 +374,21 @@ public final class PairedInputEditor {
             }
             if !started, revalidate() {
                 items = previous
-                try remember()
+                review = UUID()
+                // A disconnect can interrupt both the send and the rollback.
+                // Retry only the previous IDs after access returns.
+                do { try remember() }
+                catch {
+                    guard revalidate() else { return }
+                    restoreKeys = true
+                    saveFailed = true
+                }
             }
         } catch { stop() }
     }
 
     public func check(_ item: Item, cancel: Bool = false) async {
-        guard !busy, revalidate(), items.contains(item), item.unsettled,
+        guard !busy, revalidate(), !paused, items.contains(item), item.unsettled,
               !cancel || item.phase == .queued else { return }
         reading = nil
         busy = true
@@ -340,11 +398,12 @@ public final class PairedInputEditor {
 
     private func remember() throws {
         try channel.save(items.filter(\.unsettled).map { Key(id: $0.id, timing: $0.timing) })
+        restoreKeys = false
     }
 
     private func receive(_ item: Item, refresh: UUID? = nil, operation: () async throws -> Data) async {
         let raw = try? await operation()
-        guard reading == refresh, revalidate(), let index = items.firstIndex(of: item) else { return }
+        guard reading == refresh, revalidate(), !paused, let index = items.firstIndex(of: item) else { return }
         guard let raw, raw.count <= 512, PortableViewJSON.accepts(raw),
               let fields = try? JSONSerialization.jsonObject(with: raw) as? [String: Any],
               Set(fields.keys) == ["request_id", "phase"],

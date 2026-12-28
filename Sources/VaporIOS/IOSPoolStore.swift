@@ -19,12 +19,8 @@ final class IOSPoolStore {
         let hosts: [HostSummary]
         let confirmedAt: UInt64
     }
-    var forumDrafts = ForumDrafts()
-    private(set) var forumSelection = CompanionForumSelection() {
-        didSet {
-            if oldValue.visit != forumSelection.visit { forumDrafts = ForumDrafts() }
-        }
-    }
+    let forumDrafts = CompanionForumDrafts()
+    var forumSelection: CompanionForumSelection { forumDrafts.selection }
     @ObservationIgnored weak var chapterAccess: SharedChapterAccess?
     let music = PhoneMusic()
     private(set) var phonePanels = PhonePanels()
@@ -49,9 +45,7 @@ final class IOSPoolStore {
             }
             if state.tasks.isEmpty || state.subscriptionRequired { VaporAppCoreBridge.shared.discardSessionProjections() }
             if navigation.shouldEndMission(from: oldValue, to: state) { navigation.endMission() }
-            var selection = forumSelection
-            selection.observe(state)
-            if selection.visit != forumSelection.visit { forumSelection = selection }
+            forumDrafts.observe(state, previousSelection: oldValue.selectedHostId)
         }
     }
     var cachedSessionsAt: UInt64?
@@ -181,7 +175,7 @@ final class IOSPoolStore {
             notifications = PhoneNotifications()
             apnsTokenHex = nil
             registeredDevice = nil
-            forumSelection.invalidate()
+            forumDrafts.invalidate()
             navigation.endMission()
             openPageTask?.cancel()
             workspacePageHandoff = nil
@@ -380,6 +374,7 @@ final class IOSPoolStore {
     func handleReplicaSuspension(_ notification: Notification) {
         guard !isPreview, isSignedIn, let source = notification.object as? PairedOfflineWorkspace,
               let current = try? PairedOfflineWorkspace.open(for: client.mode), source === current else { return }
+        forumDrafts.clear()
         if notification.userInfo?["accessInvalidated"] as? Bool == true {
             handleSignInExpired()
             return

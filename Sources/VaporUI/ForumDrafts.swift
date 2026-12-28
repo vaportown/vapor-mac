@@ -40,6 +40,7 @@ import Observation
     }
 
     private var entries: [Destination: Body] = [:]
+    package var hasEdits: Bool { !entries.isEmpty || sending != nil }
     private var sequence: UInt64 = 0
     private(set) var sending: Destination?
     private(set) var confirmedReply: Destination?

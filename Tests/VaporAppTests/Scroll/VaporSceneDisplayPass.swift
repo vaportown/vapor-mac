@@ -106,7 +106,9 @@ final class VaporSceneDisplayPass: NSObject {
         if let frame = engine.draw(card: { id in
             guard let row = tasks[id] else { return nil }
             return bindings.decoratedCard(row, slots: slots, map: nil, activity: nil)
-        }, typeset: view.typeset, measure: view.measure) {
+        }, typeset: { [view] passage, style, width in
+            view.typeset(passage, style: style, width: width)
+        }, measure: view.measure) {
             view.apply(frame)
             bindings.trim(to: Set(engine.visible.keys))
         }
