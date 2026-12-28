@@ -2,6 +2,12 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.120
+
+- The bundled Vapor Browser 0.15.6 searches large browsing histories faster when matching pages by meaning.
+- Load older sessions faster in long lists. Vapor remembers which sessions you’ve seen until you reload or change the search.
+- Filter Forum threads with less repeated work. Each preview reuses the posts sorted for that search.
+
 ## 0.14.119
 
 - Use, modify, and distribute the Mac and iPhone app source code under the MIT license, including in commercial products. Bundled components keep their own licenses.
