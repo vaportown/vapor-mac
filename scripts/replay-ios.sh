@@ -99,7 +99,7 @@ run_ios_tests() {
 
 # Inventory, creation and boot share one six-minute deadline. The app's
 # first launch and the overall CI job have their own fixed limits.
-TASK_DEVICE="$(python3 - "$OUT_DIR/runner.json" <<'PY'
+TASK_DEVICE="$(python3 - "$OUT_DIR/runner.json" "${1:-}" <<'PY'
 import json, os, pathlib, re, subprocess, sys, time
 deadline = time.monotonic() + 360
 
@@ -118,14 +118,20 @@ if not runtimes:
     sys.exit('No available iOS simulator runtime; provision one on the dedicated runner.')
 types = inventory('devicetypes')
 parse = lambda v: tuple((list(map(int, re.findall(r'\d+', v))) + [0, 0, 0])[:3])
-# Hosted replays use the SDK from the build job even if the runner adds a newer runtime.
+# Match the build SDK even when the runner adds a newer runtime.
 sdk = os.environ.get('VAPOR_IOS_SIMULATOR_SDK')
 if sdk is not None:
     if not re.fullmatch(r'\d+\.\d+(?:\.\d+)?', sdk):
         sys.exit('Expected an iOS simulator SDK version.')
-    runtimes = [r for r in runtimes if parse(r['version'])[:2] == parse(sdk)[:2]]
+    target = parse(sdk)[:2]
+    # On the hosted 27.2 runtime both notification authorization and the
+    # settings read stalled (job 161687898616). Exercise the same build on
+    # the general 27.0 image for this journey only.
+    if sys.argv[2] == 'host-access' and target == (27, 2):
+        target = (27, 0)
+    runtimes = [r for r in runtimes if parse(r['version'])[:2] == target]
     if not runtimes:
-        sys.exit(f'No supported iPhone runtime for simulator SDK {sdk}.')
+        sys.exit(f'No supported iPhone runtime for iOS {target[0]}.{target[1]} (simulator SDK {sdk}).')
 preferred = {'iPhone 16': 4, 'iPhone 17': 3, 'iPhone 16 Pro': 2, 'iPhone 15': 1}
 # Xcode 27 can list a model-specific image alongside the general image
 # for the same iOS version. Rank pairs only after checking each image.

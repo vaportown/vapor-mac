@@ -719,7 +719,11 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["vapor.panel.music.web"].waitForExistence(timeout: 5))
         tap("tab.forum")
         XCTAssertTrue(forum.wait(for: \.isSelected, toEqual: true, timeout: 5))
-        tap("new")
+        // Forum can be selected before New tab has a valid hit point.
+        // The same button becomes Return to tab once the picker opens.
+        let newTab = app.buttons.matching(identifier: "vapor.panel.new")
+            .matching(NSPredicate(format: "label == %@", "New tab")).element
+        guard pressConfirmedButton(newTab, in: app, "New tab", current: { forum.isSelected }) else { return }
         tap("app.music")
         XCTAssertTrue(music.wait(for: \.isSelected, toEqual: true, timeout: 5))
         XCTAssertEqual(app.buttons.matching(identifier: "vapor.panel.tab.music").count, 1)

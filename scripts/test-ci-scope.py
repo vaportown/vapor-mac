@@ -1051,6 +1051,19 @@ class CIScopeTests(unittest.TestCase):
             self.assertIn(shard, matrix)
             self.assertIn('== "' + shard + '"', (ROOT / "scripts/replay-ios.sh").read_text())
 
+    def test_new_tab_after_forum_selection_requires_the_settled_new_tab_button(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        case = source.split("func testNewTabFindsAppsAndTheExactSharedItemAfterClosingEveryTab", 1)[1]
+        selected = case.split(r"XCTAssertTrue(forum.wait(for: \.isSelected", 1)[1]
+        press, result = selected.split('tap("app.music")', 1)
+        self.assertEqual(press.count("pressConfirmedButton("), 1)
+        self.assertIn('app.buttons.matching(identifier: "vapor.panel.new")', press)
+        self.assertIn('NSPredicate(format: "label == %@", "New tab")', press)
+        self.assertIn('guard pressConfirmedButton(newTab, in: app, "New tab", current: { forum.isSelected })', press)
+        self.assertNotRegex(press, r"\.isHittable|tap\(|\.press\(")
+        self.assertIn(r"music.wait(for: \.isSelected, toEqual: true", result)
+        self.assertIn('XCTAssertEqual(app.buttons.matching(identifier: "vapor.panel.tab.music").count, 1)', result)
+
     def test_links_reads_the_settled_sheet_offer_once_then_checks_the_first_page(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         case = source.split("func testNewTabFindsAppsAndTheExactSharedItemAfterClosingEveryTab", 1)[1].split("\n    }", 1)[0]
@@ -1345,8 +1358,7 @@ class CIScopeTests(unittest.TestCase):
         self.assertNotRegex(start, r"(?m)^\s*(while\s|repeat\s*\{|for\s+\w+\s+in\b)")
         steps = ("prompt.tap()", "keyboardIntroduction.waitForExistence", "if meeting {",
                  "keyboard.waitForExistence(timeout: 5)", "waitForToolbarButton(hide, in: app, timeout: 5)",
-                 "enterPromptKeys(writing", "if key == key.lowercased()", "tapLetter(key, on: keyboard)",
-                 "} else {", "typeLetter(key, in: prompt)",
+                 "enterPromptKeys(writing, type: { tapLetter($0, on: keyboard) }) { prefix in",
                  "waitForPromptValue(prefix, in: prompt)", "app.state == .runningForeground",
                  "prefix == writing || (keyboard.exists && hide.exists && hide.isHittable)", "guard complete else",
                  'capture("ios-meeting-key", in: app)', "XCTFail(", "return app",
@@ -1354,7 +1366,9 @@ class CIScopeTests(unittest.TestCase):
         cursor = 0
         for step in steps:
             cursor = start.index(step, cursor) + len(step)
-        self.assertEqual(start.count("typeLetter("), 1)
+        # Shift-S opened the accent picker in job 161687898587. Use the
+        # settled on-screen key for the initial capital and each later letter.
+        self.assertNotIn("typeLetter(", start)
         self.assertEqual(start.count("tapLetter("), 1)
         self.assertNotIn(".typeKey(", start)
         self.assertEqual(start.count(".typeText("), 1)
@@ -1362,11 +1376,7 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('let draft = "Sample"', draft)
         self.assertIn("let app = newSession(meeting: true, writing: draft)", draft)
         helper = (ROOT / "ios/UITests/TapTarget.swift").read_text()
-        letter = helper.split("func typeLetter(", 1)[1].split("\n}", 1)[0]
-        self.assertIn("let key = letter.lowercased()", letter)
-        self.assertIn("field.typeKey(XCUIKeyboardKey(rawValue: key), modifierFlags: key == letter ? [] : .shift)", letter)
-        self.assertEqual(letter.count(".typeKey("), 1)
-        self.assertNotRegex(letter, r"\.(tap|typeText|insertText|paste|press)\(")
+        self.assertNotIn("func typeLetter(", helper)
         value = helper.split("func waitForPromptValue(", 1)[1].split("\n}", 1)[0]
         self.assertIn("waitForSheetValue(expected, timeout: 5", value)
         self.assertIn("prompt.value as? String", value)
@@ -2339,7 +2349,7 @@ class CIScopeTests(unittest.TestCase):
         from unittest.mock import patch
         replay = (ROOT / "scripts/replay-ios.sh").read_text()
         subprocess.run(["bash", "-n"], input=replay, text=True, check=True)
-        setup = replay.split('python3 - "$OUT_DIR/runner.json" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
+        setup = replay.split('python3 - "$OUT_DIR/runner.json" "${1:-}" <<\'PY\'\n', 1)[1].split("\nPY\n", 1)[0]
         create = compile(setup, "setup", "exec")
         phone = {"identifier": "phone", "name": "iPhone 16"}
         special = {"identifier": "special", "name": "iPhone 18 Pro"}
@@ -2350,20 +2360,29 @@ class CIScopeTests(unittest.TestCase):
         limited = dict(general, identifier="runtime.iOS-27-2-iPhone19-4", supportedDeviceTypes=[special])
         older = dict(general, identifier="runtime.iOS-27-1", version="27.1")
         newer = dict(general, identifier="runtime.iOS-27-3", version="27.3")
-        for runtimes, sdk, expected in (
-            ([limited, general], None, (phone, general)),
-            ([general, limited], None, (phone, general)),
-            ([older, limited], None, (special, limited)),
-            ([dict(general, supportedDeviceTypes=[tablet]), older], None, (phone, older)),
-            ([dict(general, supportedDeviceTypes=[]), dict(limited, isAvailable=False)], None, None),
-            ([newer, limited, general], "27.2", (phone, general)),
-            ([general, newer], "27.2.1", (phone, general)),
-            ([general, newer], None, (phone, newer)),
-            ([older, newer], "27.2", None),
-            ([general], "", None),
-            ([general], "27.bad", None),
+        original = dict(general, identifier="runtime.iOS-27-0", version="27.0")
+        for runtimes, sdk, expected, journey in (
+            ([original, general, newer], "27.2", (phone, original), "host-access"),
+            ([original, general], "27.2.1", (phone, original), "host-access"),
+            ([original, general], "27.2", (phone, general), "draft-recovery"),
+            ([original, newer], "27.3", (phone, newer), "host-access"),
+            ([original, general], None, (phone, general), "host-access"),
+            ([dict(original, isAvailable=False), general], "27.2", None, "host-access"),
+            ([dict(original, supportedDeviceTypes=[tablet]), general], "27.2", None, "host-access"),
+            ([general], "27.2", None, "host-access"),
+            ([limited, general], None, (phone, general), "preview"),
+            ([general, limited], None, (phone, general), "preview"),
+            ([older, limited], None, (special, limited), "preview"),
+            ([dict(general, supportedDeviceTypes=[tablet]), older], None, (phone, older), "preview"),
+            ([dict(general, supportedDeviceTypes=[]), dict(limited, isAvailable=False)], None, None, "preview"),
+            ([newer, limited, general], "27.2", (phone, general), "preview"),
+            ([general, newer], "27.2.1", (phone, general), "preview"),
+            ([general, newer], None, (phone, newer), "preview"),
+            ([older, newer], "27.2", None, "preview"),
+            ([general], "", None, "preview"),
+            ([general], "27.bad", None, "preview"),
         ):
-            with self.subTest(runtimes=runtimes, sdk=sdk), tempfile.TemporaryDirectory() as folder:
+            with self.subTest(runtimes=runtimes, sdk=sdk, journey=journey), tempfile.TemporaryDirectory() as folder:
                 path = Path(folder, "runner.json")
                 inventory = {"runtimes": runtimes, "devicetypes": [special, phone, tablet]}
 
@@ -2377,7 +2396,7 @@ class CIScopeTests(unittest.TestCase):
                     return b"12345678-90AB-4CDE-8123-0123456789AB"
 
                 with patch.dict(os.environ, {} if sdk is None else {"VAPOR_IOS_SIMULATOR_SDK": sdk}, clear=True), \
-                        patch("sys.argv", ["-", str(path)]), patch("sys.stdout", new=io.StringIO()), \
+                        patch("sys.argv", ["-", str(path), journey]), patch("sys.stdout", new=io.StringIO()), \
                         patch("subprocess.check_output", capture):
                     if expected is None:
                         reason = "Expected an iOS simulator SDK" if sdk in ("", "27.bad") else "No supported iPhone"
@@ -2395,7 +2414,7 @@ class CIScopeTests(unittest.TestCase):
         import json
         from unittest.mock import patch
         replay = (ROOT / "scripts/replay-ios.sh").read_text()
-        setup = replay.split('python3 - "$OUT_DIR/runner.json" <<', 1)[1].split('run_ios_tests "$1"', 1)[0]
+        setup = replay.split('python3 - "$OUT_DIR/runner.json" "${1:-}" <<', 1)[1].split('run_ios_tests "$1"', 1)[0]
         create, boot = [compile(block.split("\nPY\n", 1)[0], "setup", "exec")
                         for block in setup.split("'PY'\n")[1:]]
         device = "12345678-90AB-4CDE-8123-0123456789AB"
@@ -2464,7 +2483,7 @@ class CIScopeTests(unittest.TestCase):
                         if case == "keyboard-timeout":
                             raise subprocess.TimeoutExpired(args, timeout)
 
-                with patch("sys.argv", ["-", str(path)]), patch("sys.stdout", new=io.StringIO()) as received, \
+                with patch("sys.argv", ["-", str(path), case]), patch("sys.stdout", new=io.StringIO()) as received, \
                         patch("subprocess.check_output", control), patch("subprocess.run", control), \
                         patch("time.monotonic", lambda: clock[0]):
                     if case == "missing":
@@ -2580,7 +2599,7 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('ios-simulator-products.tar" Products check-frame', build)
         replay = (ROOT / "scripts/replay-ios.sh").read_text(encoding="utf-8")
         start = replay.index('if [[ "${VAPOR_IOS_PREBUILT:-0}" == "1" ]]')
-        setup = replay[start:replay.index('TASK_DEVICE="$(python3 - "$OUT_DIR/runner.json" <<', start)]
+        setup = replay[start:replay.index('TASK_DEVICE="$(python3 - "$OUT_DIR/runner.json" "${1:-}" <<', start)]
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             checker = root / "dist/ios-Debug/Build/check-frame"
