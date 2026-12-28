@@ -48,11 +48,17 @@ public struct SelectedSessionFrameKey: PreferenceKey {
 struct VaporRowReveal {
     var frame: CGRect = .zero
 
-    mutating func take(in visible: CGRect, documentHeight: CGFloat) -> CGFloat? {
-        guard !frame.isEmpty, !visible.isEmpty, documentHeight >= frame.maxY else { return nil }
+    mutating func measure(_ row: CGRect, requested: Bool) {
+        guard !row.isEmpty, requested || !frame.isEmpty else { return }
+        frame = row
+    }
+
+    mutating func take(in visible: CGRect, documentHeight: CGFloat, attached: Bool = true) -> CGFloat? {
+        guard attached, !frame.isEmpty, !visible.isEmpty, documentHeight >= frame.maxY else { return nil }
         defer { frame = .zero }
-        if frame.minY < visible.minY { return max(0, frame.minY) }
-        if frame.maxY > visible.maxY { return frame.maxY - visible.height }
+        // Clamp the six-point margin at the document edges once the whole row fits.
+        if frame.minY < visible.minY { return max(0, frame.minY - 6) }
+        if frame.maxY > visible.maxY { return min(documentHeight, frame.maxY + 6) - visible.height }
         return nil
     }
 }
@@ -668,7 +674,7 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
         // Restore a saved position first. Only move further if the selected
         // row is outside that viewport once the document has been fitted.
         if let motion, motion.scrollView === self, measuredWidth != nil,
-           let target = motion.rowReveal.take(in: bounds, documentHeight: contentSize.height) {
+           let target = motion.rowReveal.take(in: bounds, documentHeight: contentSize.height, attached: window != nil) {
             motion.revealing = true
             defer { motion.revealing = false }
             setContentOffset(CGPoint(x: 0, y: target), animated: false)
@@ -746,7 +752,10 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        guard window == nil else { return }
+        if window != nil {
+            if let motion, motion.scrollView === self, !motion.rowReveal.frame.isEmpty { setNeedsLayout() }
+            return
+        }
         motion?.cancelRowReveal(in: self)
         fadeTask?.cancel()
         fadeTask = nil
@@ -833,10 +842,14 @@ public final class VaporScrollController {
 
     fileprivate var rowReveal = VaporRowReveal()
 
-    /// Reveal one selection after UIKit measures its page. Pass nil when the selection changes.
-    public func revealAfterLayout(_ frame: CGRect?) {
-        rowReveal.frame = frame ?? .zero
-        if frame != nil { scrollView?.setNeedsLayout() }
+    /// Keep the latest measurement until the attached viewport can reveal the selection.
+    public func measureSelectedRow(_ frame: CGRect, requested: Bool) {
+        rowReveal.measure(frame, requested: requested)
+        if !rowReveal.frame.isEmpty { scrollView?.setNeedsLayout() }
+    }
+
+    public func cancelRowReveal() {
+        rowReveal.frame = .zero
     }
 
     fileprivate func cancelRowReveal(in view: UIScrollView) {

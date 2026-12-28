@@ -77,6 +77,10 @@ struct IOSSessionsView: View {
     @State private var listRevision = 0
     @FocusState private var searching: Bool
     private typealias Cursor = CompanionMissionGrid.Cursor
+    private struct RowMeasurement: Equatable {
+        let frame: CGRect
+        let requested: Bool
+    }
     @State private var keyboardSelection: Cursor?
     @State private var preferredColumn: Int?
     @State private var requestPromptFocus = false
@@ -344,7 +348,7 @@ struct IOSSessionsView: View {
                             detailPane(task, wide: wide)
                                 .vaporBackSwipe(width: width) {
                                     if !wide, store.sessionSelection.detail?.matches(task) == true {
-                                        closeDetail()
+                                        closeDetail(returnToList: true)
                                     }
                                 }
                         }
@@ -577,6 +581,7 @@ struct IOSSessionsView: View {
 
     // spec[impl session.panel.open]
     private func detailPane(_ task: TaskRecord, wide: Bool) -> some View {
+        let close = { closeDetail(returnToList: !wide) }
         let mode = store.client.mode
         let canRead = !store.isPreview && store.isSignedIn && store.macChoices.permitsMissionSession(task.hostId)
         let reader = canRead ? store.client : nil
@@ -633,7 +638,7 @@ struct IOSSessionsView: View {
             }
         }
         .recordHeader {
-            IOSSheetHeader(title: "Session", cancelTitle: wide ? "Close" : "Back", onCancel: closeDetail) {
+            IOSSheetHeader(title: "Session", cancelTitle: wide ? "Close" : "Back", onCancel: close) {
                 #if DEBUG && targetEnvironment(simulator)
                 IOSPreview.activityControl(in: store, for: task)
                 #endif
@@ -643,10 +648,10 @@ struct IOSSessionsView: View {
             .onAppear { if !wide { detailHeaderFocused = true } }
             .onKeyPress(.escape, phases: .down) { key in
                 guard detailHeaderFocused, key.modifiers.isEmpty else { return .ignored }
-                closeDetail()
+                close()
                 return .handled
             }
-            .accessibilityAction(.escape, closeDetail)
+            .accessibilityAction(.escape, close)
         }
         .environment(\.phoneSessionPanel, canRead || store.isPreview ? store.phonePanels.visit(task) : nil)
         #if DEBUG && targetEnvironment(simulator)
@@ -655,7 +660,13 @@ struct IOSSessionsView: View {
         .id(IOSPairedQuestion.Identity(task, visit: store.accountVisit))
     }
 
-    private func closeDetail() {
+    private func closeDetail(returnToList: Bool = false) {
+        // Compact detail removed the list. Select its page before dismissing
+        // the route, even if a push opened it before the list first appeared.
+        if returnToList, let task = inspectedTask {
+            select(.session(task.hostIdentity))
+            revealKeyboardSelection = true
+        }
         openedMeeting = nil
         store.inspectedTaskIdentity = nil
         listFocused = true
@@ -932,15 +943,15 @@ struct IOSSessionsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .environment(\.vaporProjectLabels, groups.projectLabels)
                             .coordinateSpace(name: "iosSessionsDocument")
-                            // Re-arm the preference when Back requests a row whose
-                            // frame was already measured before the list appeared.
-                            .transformPreference(SelectedSessionFrameKey.self) { [requested = revealKeyboardSelection] frame in
-                                if !requested { frame = .zero }
-                            }
-                            .onPreferenceChange(SelectedSessionFrameKey.self) { frame in
-                                guard !frame.isEmpty, revealKeyboardSelection else { return }
-                                revealKeyboardSelection = false
-                                scrollController.revealAfterLayout(frame.insetBy(dx: 0, dy: -6))
+                            .backgroundPreferenceValue(SelectedSessionFrameKey.self) { frame in
+                                // A new request can reuse the same frame. The first
+                                // frame can also change while UIKit fits the list.
+                                let row = RowMeasurement(frame: frame, requested: revealKeyboardSelection)
+                                Color.clear.allowsHitTesting(false).onChange(of: row, initial: true) { _, value in
+                                    guard !value.frame.isEmpty else { return }
+                                    scrollController.measureSelectedRow(value.frame, requested: value.requested)
+                                    if value.requested { revealKeyboardSelection = false }
+                                }
                             }
                     }
                     // The wide sidebar stays mounted when switching hosts.
@@ -986,13 +997,13 @@ struct IOSSessionsView: View {
         keyboardSelection = nil
         preferredColumn = nil
         revealKeyboardSelection = false
-        scrollController.revealAfterLayout(nil)
+        scrollController.cancelRowReveal()
     }
 
     private func select(_ id: Cursor?, column: Int? = nil) {
         preferredColumn = column
         if keyboardSelection != id {
-            scrollController.revealAfterLayout(nil)
+            scrollController.cancelRowReveal()
             revealKeyboardSelection = id != nil
         }
         keyboardSelection = id

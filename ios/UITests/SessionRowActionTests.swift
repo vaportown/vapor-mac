@@ -583,14 +583,28 @@ final class SessionRowActionTests: XCTestCase {
         let playback = app.buttons["ios.music.play"]
         let playing = app.staticTexts["ios.music.playing"]
         func tapPlayback(_ title: String) {
-            guard waitForToolbarButton(playback, in: app, timeout: 10),
-                  let frame = assertSheetTarget(playback, title),
-                  app.state == .runningForeground, app.frame.contains(frame),
-                  playback.isEnabled, playback.isHittable, playback.label == title else {
+            // The sample can end during an accessibility query. Bind the tap
+            // to its action so a late Stop cannot start a second playback.
+            let action = app.buttons.matching(identifier: "ios.music.play")
+                .matching(NSPredicate(format: "label == %@", title)).element
+            guard waitForToolbarButton(action, in: app, timeout: 10) else {
                 capture("play-control-unavailable")
                 return XCTFail("Expected the Music control to offer " + title)
             }
-            playback.tap()
+            let target = measureSheetTarget(
+                now: { ProcessInfo.processInfo.systemUptime },
+                pause: { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.1)) },
+                read: {
+                    guard let sample = try? action.snapshot(), sample.isEnabled, sample.label == title else { return nil }
+                    return sample.frame
+                }
+            )
+            guard target.stable, let frame = target.frame, min(frame.width, frame.height) + 1e-9 >= 44,
+                  app.state == .runningForeground, app.frame.contains(frame), action.isHittable else {
+                capture("play-control-unavailable")
+                return XCTFail("The Music control did not settle on " + title)
+            }
+            action.tap()
         }
         guard !playing.exists else {
             capture("play-before-request")

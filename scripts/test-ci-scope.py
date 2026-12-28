@@ -1955,11 +1955,15 @@ class CIScopeTests(unittest.TestCase):
         self.assertNotIn('tap("ios.music.play")', steps)
         self.assertEqual(steps.count(".tap()"), 1)
         self.assertNotRegex(steps, r"\b(?:while|repeat)\b")
-        before, after = steps.split("playback.tap()", 1)
-        for check in ("waitForToolbarButton(playback,", "assertSheetTarget(playback,", "app.frame.contains(frame)",
-                      "app.state == .runningForeground", "playback.isHittable", "playback.isEnabled",
-                      "playback.label == title"):
+        self.assertIn("action.tap()", steps)
+        before, after = steps.split("action.tap()", 1)
+        for check in ('let action = app.buttons.matching(identifier: "ios.music.play")',
+                      '.matching(NSPredicate(format: "label == %@", title)).element',
+                      "waitForToolbarButton(action,", "measureSheetTarget(", "action.snapshot()",
+                      "sample.isEnabled", "sample.label == title", "target.stable", "min(frame.width, frame.height)",
+                      "app.frame.contains(frame)", "app.state == .runningForeground", "action.isHittable"):
             self.assertIn(check, before)
+        self.assertNotIn("playback.tap()", steps)
         self.assertEqual(after.count("tapPlayback("), 2)
         actions = ["!playing.exists", 'tapPlayback("Play WAV")', 'playback.wait(for: \\.label, toEqual: "Stop"',
                    'capture("play-not-requested")', 'playing.wait(for: \\.label, toEqual: "Playing audio", timeout: 10)',

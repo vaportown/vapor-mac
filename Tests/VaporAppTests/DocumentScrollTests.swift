@@ -413,6 +413,40 @@ final class DocumentScrollTests: XCTestCase {
     }
 
     // spec[verify session.grid.layout]
+    func testReturningSelectionWaitsForAttachmentAndFitsTheLastRowWithoutExtraSpace() {
+        var reveal = VaporRowReveal()
+        let first = CGRect(x: 0, y: 0, width: 360, height: 220)
+        let row = CGRect(x: 0, y: 1_200, width: 360, height: 44)
+        reveal.frame = row
+        XCTAssertNil(reveal.take(in: first, documentHeight: 1_244, attached: false))
+        XCTAssertEqual(reveal.frame, row)
+        XCTAssertNil(reveal.take(in: first, documentHeight: 1_243))
+        XCTAssertEqual(reveal.take(in: first, documentHeight: 1_244), 1_024)
+        XCTAssertNil(reveal.take(in: first, documentHeight: 1_244))
+        reveal.frame = row
+        XCTAssertEqual(reveal.take(in: first, documentHeight: 1_246), 1_026)
+        reveal.frame = row
+        XCTAssertEqual(reveal.take(in: first, documentHeight: 1_300), 1_030)
+    }
+
+    // spec[verify session.grid.layout]
+    func testPhoneRevealFollowsLayoutChangesOnlyWhileTheRequestIsPending() {
+        var reveal = VaporRowReveal()
+        let first = CGRect(x: 0, y: 0, width: 360, height: 220)
+        let row = CGRect(x: 0, y: 1_200, width: 360, height: 44)
+        reveal.measure(row.offsetBy(dx: 0, dy: 100), requested: true)
+        XCTAssertNil(reveal.take(in: first, documentHeight: 1_244))
+        reveal.measure(row, requested: false)
+        XCTAssertEqual(reveal.take(in: first, documentHeight: 1_244), 1_024)
+        reveal.measure(row, requested: false)
+        XCTAssertNil(reveal.take(in: first, documentHeight: 1_244))
+        reveal.measure(row, requested: true)
+        reveal.frame = .zero
+        reveal.measure(row, requested: false)
+        XCTAssertNil(reveal.take(in: first, documentHeight: 1_244))
+    }
+
+    // spec[verify session.grid.layout]
     func testPhoneRevealWaitsForTheSelectedPageAndPreservesAnAlreadyVisibleRow() {
         var reveal = VaporRowReveal()
         let row = CGRect(x: 0, y: 1_200, width: 360, height: 44)
@@ -431,7 +465,7 @@ final class DocumentScrollTests: XCTestCase {
         XCTAssertNil(reveal.take(in: first, documentHeight: 1_500))
         reveal.frame = row
         reveal.frame = CGRect(x: 0, y: 48, width: 360, height: 44)
-        XCTAssertEqual(reveal.take(in: first.offsetBy(dx: 0, dy: 300), documentHeight: 1_500), 48)
+        XCTAssertEqual(reveal.take(in: first.offsetBy(dx: 0, dy: 300), documentHeight: 1_500), 42)
     }
 
     func testPhoneIndicatorStaysInsideTheViewportEvenDuringBounce() throws {
