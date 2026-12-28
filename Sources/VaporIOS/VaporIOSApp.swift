@@ -205,6 +205,11 @@ private struct IOSOwnerWindow: View {
                     pane(store.selectedTab)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            #if DEBUG && targetEnvironment(simulator)
+            if store.isPreview, IOSPreviewScenario.current == .sessionAlert {
+                IOSPreview.SessionAlertControl()
+            }
+            #endif
             let counts = store.sessionActivity.counts
             IOSTabBar(selected: selected, sessions: counts.sessions, needsYou: counts.needsYou) { tab in
                 let destination: CompanionTab = switch tab {

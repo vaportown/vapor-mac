@@ -7,9 +7,9 @@
   },
   "apps.local": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "Traced the Mac and iPhone library entries, including opening Apps on iPhone before sign-in. Checked the empty library, the book list grouped by tag, title and layout editor, and the share screen. In the 320- and 560-point session panels I cancelled a suggestion, retried a failed pin, added The lighthouse log and checked that the list showed the saved item. Native app, panel, receipt and nearby design tests covered deletion, stale approval, duplicate installs and design-only transfer using the 0.7.70 core.",
-    "fingerprint": "b14234c73534ad255b1af22b8735e260187f16bd42c954e97727fba2c9595aa2"
+    "date": "2026-12-28",
+    "evidence": "Compared VaporIOSApp.swift 9e10becc with 4a0f4f7. Only the session alert preview adds a control. Traced Settings on Mac and iPhone and Open Apps before sign-in. In run 52238126903, the empty library offered New app and Open app. AppsJourney reopened both books grouped by tag. The wide Mac and iPhone previews showed Next and Read, and both editors showed Book and By tag.",
+    "fingerprint": "01e6a671730c00b5078fa69309150c00bf049aa22de5960056fb6db4016bd6ab"
   },
   "apps.spaces": {
     "assessment": "supported",

@@ -1193,10 +1193,23 @@ final class SessionRowActionTests: XCTestCase {
         let revised = "Check the signed archive."
         let summary = "Two stages."
         let replacement = "Three stages."
-        func checkClosed() {
-            let hidden = [first, second, revised, summary, replacement, "Search links"] as NSArray
-            let matches = NSPredicate(format: "label IN %@ OR identifier == %@", hidden, "vapor.links.back")
-            XCTAssertFalse(app.descendants(matching: .any).matching(matches).firstMatch.exists)
+        func checkClosed(line: UInt = #line) {
+            // The negative query over all descendants can time out on iOS 27.
+            // Check every window in one snapshot of the open session.
+            guard app.state == .runningForeground, let snapshot = try? app.snapshot() else {
+                return XCTFail("Could not inspect the session with the reader closed.", line: line)
+            }
+            let hidden: Set<String> = [first, second, revised, summary, replacement, "Search links"]
+            var pending = snapshot.children
+            var foundActivity = false
+            while let element = pending.popLast() {
+                if hidden.contains(element.label) || element.identifier == "vapor.links.back" {
+                    return XCTFail("The closed reader exposed PDF content or library controls.", line: line)
+                }
+                if element.identifier == "ios.activity.heading" { foundActivity = true }
+                pending.append(contentsOf: element.children)
+            }
+            XCTAssertTrue(foundActivity, "Expected the session activity in the snapshot.", line: line)
         }
         XCTAssertTrue(tab.waitForExistence(timeout: 6))
         XCTAssertEqual(tab.label, "Test flight, example.org")

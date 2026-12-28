@@ -1817,6 +1817,18 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("self == .passFuel || self == .phoneUnconfirmed", journey)
         self.assertIn(".allowsHitTesting(scene.acceptsInput)", journey)
 
+    def test_closed_pdf_checks_every_window_in_one_session_snapshot(self):
+        source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
+        case = source.split("func testReadOneSharedPDFAndClearItOnDisconnect()", 1)[1].split("\n    }", 1)[0]
+        closed = case.split("func checkClosed(", 1)[1].split("\n        }", 1)[0]
+        self.assertEqual(case.count("checkClosed()"), 5)
+        self.assertNotIn("app.descendants", closed)
+        self.assertEqual(closed.count("app.snapshot()"), 1)
+        for check in ("snapshot.children", "element.children", "ios.activity.heading", "XCTAssertTrue(foundActivity",
+                      'first, second, revised, summary, replacement, "Search links"', "hidden.contains(element.label)",
+                      'element.identifier == "vapor.links.back"'):
+            self.assertIn(check, closed)
+
     def test_link_edit_waits_for_the_new_invitation_before_checking_hittability(self):
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         case = source.split("func testReadOneSharedPDFAndClearItOnDisconnect()", 1)[1].split("\n    }", 1)[0]
@@ -2834,16 +2846,26 @@ class CIScopeTests(unittest.TestCase):
 
     def test_session_alert_starts_in_the_foreground_and_waits_for_its_delivery(self):
         preview = (ROOT / "Sources/VaporIOS/IOSPreview.swift").read_text()
-        setup = preview.split("if scenario == .sessionAlert {", 1)[1].split("if scenario == .sessionRowActions", 1)[0]
-        self.assertLess(setup.index("store.state.tasks = []"), setup.index("try await postSessionNotification()"))
-        self.assertLess(setup.index("try await postSessionNotification()"), setup.index("store.state.tasks = tasks"))
-        post = preview.split("func postSessionNotification() async throws {", 1)[1].split("\n    }", 1)[0]
-        self.assertLess(post.index("UIApplication.didBecomeActiveNotification"), post.index("requestAuthorization("))
-        self.assertIn("UIApplication.shared.applicationState", post)
-        self.assertIn(".provisional", post)
+        setup = preview.split("static func configure(", 1)[1].split("static func workspace(", 1)[0]
+        self.assertNotIn(".sessionAlert", setup)
+        control = preview.split("struct SessionAlertControl: View {", 1)[1].split("\n    }", 1)[0]
+        self.assertLess(control.index("guard phase == .ready"), control.index("phase = .authorizing"))
+        self.assertLess(control.index("phase = .authorizing"), control.index("Task {"))
+        post = control.split("func postSessionNotification() async throws {", 1)[1]
+        self.assertIn("[.alert, .provisional]", post)
         self.assertEqual(post.count("center.add(request)"), 1)
         self.assertIn("UNNotificationRequest(identifier: id,", post)
-        self.assertIn("center.deliveredNotifications().contains(where: { $0.request.identifier == id })", post)
+        self.assertEqual(control.count("phase = .delivered"), 1)
+        receipt = "center.deliveredNotifications().contains(where: { $0.request.identifier == id })"
+        self.assertLess(post.index("center.add(request)"), post.index(receipt))
+        self.assertLess(post.index(receipt), post.index("phase = .delivered"))
+        source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()
+        case = source.split("func testOpeningNotificationReturnsToAskingSession()", 1)[1].split("\n    }", 1)[0]
+        before_home = case.split("guard pressHomeToBackground(app)", 1)[0]
+        self.assertEqual(before_home.count("send.tap()"), 1)
+        self.assertLess(before_home.index("row.waitForExistence"), before_home.index("send.tap()"))
+        self.assertLess(before_home.index("send.tap()"), before_home.index('toEqual: "Session notification delivered"'))
+        self.assertIn("guard let alert = sessionNotification(in: home)", case)
 
     def test_notification_card_requires_a_visible_snapshot_before_a_live_hit_query(self):
         source = (ROOT / "ios/UITests/CompanionRecoveryTests.swift").read_text()

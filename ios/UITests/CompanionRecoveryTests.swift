@@ -445,8 +445,18 @@ final class CompanionRecoveryTests: XCTestCase {
         let row = app.buttons["vapor.sessions.row.studio:studio-review"]
         guard row.exists || row.waitForExistence(timeout: 8) else {
             notificationCheckpoint("initial")
-            return XCTFail("The asking session did not appear after notification delivery.")
+            return XCTFail("The asking session did not appear before sending the notification.")
         }
+        XCTAssertEqual(app.state, .runningForeground)
+        let send = button("ios.preview.sessionAlert")
+        XCTAssertTrue(send.isEnabled)
+        send.tap()
+        guard send.wait(for: \.label, toEqual: "Session notification delivered", timeout: 8) else {
+            notificationCheckpoint("delivery")
+            let step = (try? send.snapshot().label) ?? "Missing notification control"
+            return XCTFail("Notification Center did not confirm the session notification. Last step \(step).")
+        }
+        XCTAssertTrue(row.exists)
         XCTAssertEqual(app.state, .runningForeground)
         guard pressHomeToBackground(app) else {
             notificationCheckpoint("home")
