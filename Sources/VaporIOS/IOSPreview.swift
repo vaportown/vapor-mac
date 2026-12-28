@@ -343,9 +343,10 @@ enum IOSPreview {
     // Keep the current step visible if a system call stalls.
     struct SessionAlertControl: View {
         private enum Phase: String {
-            case ready = "Send test notification"
+            case starting = "Preparing notification"
             case authorizing = "Requesting provisional access"
             case denied = "Notification access denied"
+            case ready = "Send test notification"
             case scheduling = "Scheduling session notification"
             case checking = "Waiting for Notification Center"
             case delivered = "Session notification delivered"
@@ -353,12 +354,12 @@ enum IOSPreview {
             case failed = "Notification request failed"
         }
 
-        @State private var phase = Phase.ready
+        @State private var phase = Phase.starting
 
         var body: some View {
             Button(phase.rawValue) {
                 guard phase == .ready else { return }
-                phase = .authorizing
+                phase = .scheduling
                 Task {
                     do { try await postSessionNotification() }
                     catch { phase = .failed }
@@ -367,16 +368,36 @@ enum IOSPreview {
             .buttonStyle(.ios(.secondary))
             .disabled(phase != .ready)
             .accessibilityIdentifier("ios.preview.sessionAlert")
+            .task { await prepareAccess() }
+            .task(id: phase) { await checkPendingAccess() }
+        }
+
+        private func prepareAccess() async {
+            guard phase == .starting else { return }
+            phase = .authorizing
+            let granted = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .provisional])
+            guard !Task.isCancelled, phase == .authorizing else { return }
+            guard let granted else { phase = .failed; return }
+            phase = granted ? .ready : .denied
+        }
+
+        // If the first reply is slow, read the system setting once. Neither
+        // reply can re-enable Send after the test has used it.
+        private func checkPendingAccess() async {
+            guard phase == .authorizing else { return }
+            do { try await Task.sleep(for: .seconds(8)) } catch { return }
+            let access = await IOSNotificationAccess.read()
+            guard !Task.isCancelled, phase == .authorizing else { return }
+            switch access {
+            case .provisional, .authorized: phase = .ready
+            case .denied: phase = .denied
+            case .notDetermined, .ephemeral, .unknown: break
+            }
         }
 
         private func postSessionNotification() async throws {
             let center = UNUserNotificationCenter.current()
             let id = UUID().uuidString
-            guard try await center.requestAuthorization(options: [.alert, .provisional]) else {
-                phase = .denied
-                return
-            }
-            phase = .scheduling
             let content = UNMutableNotificationContent()
             content.interruptionLevel = .passive
             content.title = "Session needs you"

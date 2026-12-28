@@ -2849,10 +2849,19 @@ class CIScopeTests(unittest.TestCase):
         setup = preview.split("static func configure(", 1)[1].split("static func workspace(", 1)[0]
         self.assertNotIn(".sessionAlert", setup)
         control = preview.split("struct SessionAlertControl: View {", 1)[1].split("\n    }", 1)[0]
-        self.assertLess(control.index("guard phase == .ready"), control.index("phase = .authorizing"))
-        self.assertLess(control.index("phase = .authorizing"), control.index("Task {"))
+        self.assertLess(control.index("guard phase == .ready"), control.index("phase = .scheduling"))
+        self.assertLess(control.index("phase = .scheduling"), control.index("Task {"))
+        self.assertIn(".disabled(phase != .ready)", control)
+        self.assertEqual(control.count("requestAuthorization("), 1)
+        self.assertIn("[.alert, .provisional]", control)
+        self.assertLess(control.index("guard phase == .starting"), control.index("phase = .authorizing"))
+        self.assertLess(control.index("phase = .authorizing"), control.index("requestAuthorization("))
+        for reply in ["requestAuthorization(", "IOSNotificationAccess.read()"]:
+            after = control.split(reply, 1)[1]
+            self.assertLess(after.index("phase == .authorizing"), after.index(".ready"))
+        self.assertIn("case .provisional, .authorized: phase = .ready", control)
         post = control.split("func postSessionNotification() async throws {", 1)[1]
-        self.assertIn("[.alert, .provisional]", post)
+        self.assertNotIn("requestAuthorization(", post)
         self.assertEqual(post.count("center.add(request)"), 1)
         self.assertIn("UNNotificationRequest(identifier: id,", post)
         self.assertEqual(control.count("phase = .delivered"), 1)
@@ -2863,7 +2872,10 @@ class CIScopeTests(unittest.TestCase):
         case = source.split("func testOpeningNotificationReturnsToAskingSession()", 1)[1].split("\n    }", 1)[0]
         before_home = case.split("guard pressHomeToBackground(app)", 1)[0]
         self.assertEqual(before_home.count("send.tap()"), 1)
-        self.assertLess(before_home.index("row.waitForExistence"), before_home.index("send.tap()"))
+        access = before_home.index(r"send.wait(for: \.isEnabled, toEqual: true, timeout: 20)")
+        self.assertLess(before_home.index("row.waitForExistence"), access)
+        self.assertLess(access, before_home.index("send.tap()"))
+        self.assertIn('toEqual: "Session notification delivered", timeout: 8', before_home)
         self.assertLess(before_home.index("send.tap()"), before_home.index('toEqual: "Session notification delivered"'))
         self.assertIn("guard let alert = sessionNotification(in: home)", case)
 

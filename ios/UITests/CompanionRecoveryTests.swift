@@ -449,7 +449,15 @@ final class CompanionRecoveryTests: XCTestCase {
         }
         XCTAssertEqual(app.state, .runningForeground)
         let send = button("ios.preview.sessionAlert")
-        XCTAssertTrue(send.isEnabled)
+        // On a fresh iOS 27 simulator the permission request alone can
+        // outlast the entire delivery check. Start that check after Send.
+        let accessStart = ProcessInfo.processInfo.systemUptime
+        guard send.isEnabled || send.wait(for: \.isEnabled, toEqual: true, timeout: 20) else {
+            notificationCheckpoint("access")
+            let step = (try? send.snapshot().label) ?? "Missing notification control"
+            return XCTFail("Vapor could not confirm notification access. Last step \(step).")
+        }
+        print("Waited \(ProcessInfo.processInfo.systemUptime - accessStart)s for notification access.")
         send.tap()
         guard send.wait(for: \.label, toEqual: "Session notification delivered", timeout: 8) else {
             notificationCheckpoint("delivery")
