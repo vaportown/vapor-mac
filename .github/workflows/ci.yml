@@ -157,6 +157,7 @@ jobs:
             scripts/check-apple-sqlite.py
             scripts/replay-ios.sh
             scripts/replay-ios-share.py
+            scripts/quiet-ios-simulator.py
             scripts/cut-release.py
             .github/workflows/ci.yml
             .github/workflows/ios-testflight.yml
@@ -360,27 +361,15 @@ jobs:
     name: iOS companion (${{ matrix.journey }})
     needs: [detect-mac-changes, ios-compile]
     if: needs.detect-mac-changes.outputs.run_ios == 'true'
-    runs-on: ${{ matrix.runner || 'xcode-27' }} # cost-lint: native-surface
+    runs-on: xcode-27 # cost-lint: native-surface
     env: *ios-toolchain
     # Allow ten minutes for cold migration, installation and screenshots.
     # The prebuilt XCTest command has its own shared 20-minute deadline.
     timeout-minutes: 30
     strategy:
       fail-fast: false
-      # Stagger cold simulator boots. In run 52164072818 two concurrent
-      # screenshot requests stalled for 90s. Keep each journey's deadline.
-      max-parallel: 5
       matrix:
         journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-layout, session-actions, share, share-text]
-        # In run 52310328595 the larger runner completed host access.
-        # Draft capture and media cleanup timed out on standard runners.
-        include:
-          - journey: host-access
-            runner: xcode-27-xlarge
-          - journey: draft-recovery
-            runner: xcode-27-xlarge
-          - journey: session-media
-            runner: xcode-27-xlarge
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:

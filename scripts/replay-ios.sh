@@ -158,6 +158,7 @@ print(device)
 PY
 )"
 # Publish the UUID to the EXIT trap before booting.
+python3 "$ROOT_DIR/scripts/quiet-ios-simulator.py" "$TASK_DEVICE"
 python3 - "$OUT_DIR/runner.json" "$TASK_DEVICE" <<'PY'
 import json, pathlib, subprocess, sys, time
 path = pathlib.Path(sys.argv[1])
@@ -208,6 +209,7 @@ control('status_bar', 'override', '--time', '9:41', '--batteryState', 'charged',
 # Mark the slide-to-type introduction seen before the first editor appears.
 control('spawn', 'defaults', 'write', 'com.apple.keyboard.preferences', 'DidShowContinuousPathIntroduction', '-bool', 'true')
 PY
+python3 "$ROOT_DIR/scripts/quiet-ios-simulator.py" "$TASK_DEVICE" --check
 if [[ "${1:-}" == "writing" || "${1:-}" == "composer-history" || "${1:-}" == "draft-recovery" || "${1:-}" == "share" || "${1:-}" == "share-text" || "${1:-}" == "access" || "${1:-}" == "host-access" || "${1:-}" == "session-media" || "${1:-}" == "session-details" || "${1:-}" == "session-layout" || "${1:-}" == "session-actions" ]]; then
     run_ios_tests "$1"
     exit 0
@@ -334,7 +336,7 @@ if lookup:
 PY
 }
 preview_control 120 install "$TASK_DEVICE" "$APP_PATH"
-APP_DATA="$(preview_control 60 get_app_container "$TASK_DEVICE" "$BUNDLE_ID" data)"
+APP_DATA="$(preview_control 120 get_app_container "$TASK_DEVICE" "$BUNDLE_ID" data)"
 CHECKPOINT="$APP_DATA/Documents/preview-checkpoint.json"
 FORUM_FIXTURE="$APP_DATA/Documents/journey-forum.sqlite"
 
