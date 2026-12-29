@@ -36,6 +36,8 @@ def confirm_first_launch(device, output, app, journey):
     # A cold install or data lookup can take longer than a minute even
     # after bootstatus succeeds. Share the original 60 + 60 + 120 seconds
     # across setup and readiness. Keep a separate cleanup allowance.
+    # The lookup alone can take almost two minutes on a new simulator, so
+    # like the launch it may use all that's left.
     deadline = time.monotonic() + 240
 
     def budget(action, cap):
@@ -46,7 +48,7 @@ def confirm_first_launch(device, output, app, journey):
 
     def control(action, *args, **options):
         before = time.monotonic()
-        remaining = budget(action, 240 if action == "launch" else 120)
+        remaining = budget(action, 240 if action in ("launch", "get_app_container") else 120)
         print(f"First launch: {action} (up to {remaining:.1f}s)", flush=True)
         result = subprocess.run(["xcrun", "simctl", action, device, *args],
                                 check=True, timeout=remaining, **options)

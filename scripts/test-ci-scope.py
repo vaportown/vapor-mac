@@ -179,7 +179,7 @@ class CIScopeTests(unittest.TestCase):
         start = fixture.index(marker, fixture.index("preview_control()")) + len(marker)
         script = compile(fixture[start:fixture.index("\nPY\n", start)], "preview-control", "exec")
         commands = re.findall(r'preview_control (\d+) ([a-z_]+) "\$TASK_DEVICE"', fixture)
-        self.assertEqual(commands, [("120", "install"), ("60", "get_app_container"),
+        self.assertEqual(commands, [("120", "install"), ("120", "get_app_container"),
                                     ("30", "terminate"), ("120", "launch")])
         device = "12345678-90AB-4CDE-8123-0123456789AB"
         bundle = "town.vapor.ios"
@@ -2347,21 +2347,102 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn("simulator_sdk: ${{ steps.xcode.outputs.simulator_sdk }}", build)
         self.assertIn("VAPOR_IOS_SIMULATOR_SDK: ${{ needs.ios-compile.outputs.simulator_sdk }}", replay)
 
-    def test_larger_xcode_runners_are_limited_to_jobs_with_simulator_stalls(self):
+    def test_every_iphone_journey_runs_on_a_standard_runner(self):
+        # GitHub bills larger runners in public repositories too. Every job names a standard runner directly.
+        standard = {"ubuntu-latest", "ubuntu-24.04", "macos-26", "macos-26-intel", "xcode-27"}
+        for workflow in sorted((ROOT / ".github/workflows").glob("*.y*ml")):
+            text = workflow.read_text()
+            runners = re.findall(r"^    runs-on: ([^#\n]+?) *(?:#.*)?$", text, re.M)
+            self.assertEqual(len(runners), text.count("runs-on"), workflow.name)
+            self.assertLessEqual(set(runners), standard, workflow.name)
         replay = self.jobs["ios-journey"]
-        runner = "${{ matrix.runner || 'xcode-27' }}"
-        self.assertEqual(re.findall(r"^    runs-on: ([^#\n]+?) *(?:#.*)?$", replay, re.M), [runner])
-        overrides = re.findall(r"^          - journey: (\S+)\n            runner: (\S+)$", replay, re.M)
-        paid = {"host-access", "draft-recovery", "session-media"}
-        self.assertEqual(dict(overrides), {job: "xcode-27-xlarge" for job in paid})
-        names = re.search(r"^        journey: \[(.+)\]$", replay, re.M).group(1).split(", ")
-        self.assertTrue(paid.issubset(names))
-        self.assertEqual(self.workflow_text.count("xcode-27-xlarge"), len(paid))
+        self.assertEqual(re.findall(r"^    runs-on: ([^#\n]+?) *(?:#.*)?$", replay, re.M), ["xcode-27"])
         self.assertIn("runs-on: xcode-27 ", self.jobs["ios-compile"])
         self.assertIn("timeout-minutes: 30", replay)
-        self.assertIn("max-parallel: 5", replay)
         setup = (ROOT / "scripts/replay-ios.sh").read_text().split("TASK_DEVICE=\"$(python3", 1)[1].split("\nPY\n", 1)[0]
         self.assertNotIn("host-access", setup)
+
+    def test_new_simulators_boot_without_the_services_no_journey_uses(self):
+        import importlib.util
+        import io
+        import plistlib
+        import runpy
+        import stat
+        import sys
+        from unittest.mock import mock_open, patch
+        path = ROOT / "scripts/quiet-ios-simulator.py"
+        replay = (ROOT / "scripts/replay-ios.sh").read_text()
+        call = 'python3 "$ROOT_DIR/scripts/quiet-ios-simulator.py" "$TASK_DEVICE"'
+        self.assertEqual(replay.count(call), 2)
+        order = [replay.index(step) for step in (
+            "device = capture('create'", "\n" + call + "\n", "\ncontrol('boot')\n", "\ncontrol('spawn', 'defaults'",
+            "\n" + call + " --check\n", '\nif [[ "${1:-}" == "writing"')]
+        self.assertEqual(order, sorted(order))
+
+        spec = importlib.util.spec_from_file_location("quiet", path)
+        quiet = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(quiet)
+        device = "12345678-90AB-4CDE-8123-0123456789AB"
+        with tempfile.TemporaryDirectory() as folder:
+            for _ in range(2):
+                quiet.write(device, Path(folder))
+            own = Path(folder, "com.apple.CoreSimulator.SimDevice." + device)
+            self.assertEqual([entry.name for entry in Path(folder).iterdir()], [own.name])
+            self.assertEqual(stat.S_IMODE(own.stat().st_mode), 0o700)
+            listed = plistlib.loads((own / "disabled.plist").read_bytes())
+        self.assertEqual(set(listed.values()), {True})
+        self.assertEqual(set(listed), {"com.apple." + label for label in quiet.OFF})
+        self.assertEqual(quiet.ROOT, Path("/private/var/tmp"))
+        for arguments, writes in (([], True), (["--check"], False)):
+            with patch.object(sys, "argv", [str(path), device, *arguments]), patch.object(Path, "mkdir"), \
+                    patch("builtins.open", mock_open()) as opened, patch("sys.stdout", new=io.StringIO()), \
+                    patch("subprocess.run", return_value=subprocess.CompletedProcess([], 0, stdout="")) as ps:
+                runpy.run_path(str(path), run_name="__main__")
+            self.assertEqual((opened.called, ps.called), (writes, not writes))
+        kept = {"SpringBoard", "backboardd", "runningboardd", "notifyd", "usernotificationsd", "tccd", "contactsd",
+                "calaccessd", "assetsd", "locationd", "mediaremoted", "sharingd", "lsd", "mobile.installd",
+                "pasteboard.pasted", "TextInput.kbd", "pluginkit.pkd", "sharinguiservice"}
+        self.assertFalse(kept & set(quiet.OFF))
+        # Sources/VaporApp is the Mac app.
+        widgets = [str(source.relative_to(ROOT)) for folder in ("ios", "Sources") for source in (ROOT / folder).rglob("*.swift")
+                   if "VaporApp" not in source.parts
+                   and re.search(r"(?m)^[^/\n]*\bimport\b[^/\n]*\b(?:WidgetKit|ActivityKit)\b", source.read_text())]
+        self.assertEqual("chronod" in quiet.OFF, not widgets, f"Widgets, Live Activities, and controls need chronod. "
+                         f"Keep it on the list only while no iPhone code uses them: {widgets}")
+
+        # The check reads the Mac's process list and never asks the simulator itself.
+        root = "/private/var/run/mnt/iOS 27.2.simruntime/Contents/Resources/RuntimeRoot"
+        booted = [f"  700     1 launchd_sim /Users/runner/Library/Developer/CoreSimulator/Devices/{device}/data/bootstrap.plist",
+                  "  701     1 launchd_sim /Devices/00000000-0000-4000-8000-000000000000/data/bootstrap.plist",
+                  f"  710   700 {root}/System/Library/CoreServices/SpringBoard.app/SpringBoard",
+                  f"  711   700 {root}/usr/libexec/lsd runAsRoot"]
+        one, two = sorted(label for label in quiet.OFF if "." not in label)[:2]
+        listed_here = f"  712   700 {root}/usr/libexec/{two}"
+        inside = f"  713   700 {root}/System/Library/PrivateFrameworks/Example.framework/{one} -v"
+        elsewhere = [f"  714   701 {root}/usr/libexec/{two}", f"  715     1 /usr/libexec/{one}"]
+        for listing, message in ((booted, f"The simulator runs none of the {len(listed)} services on the list."),
+                                 (booted + elsewhere, f"The simulator runs none of the {len(listed)} services on the list."),
+                                 (booted + [listed_here, inside], "::warning::The simulator runs 2 services that the list switches off: " + f"{one} {two}"),
+                                 (elsewhere, "::warning::Couldn't find the simulator's services in the process list."),
+                                 ([], "::warning::Couldn't find the simulator's services in the process list."),
+                                 (subprocess.TimeoutExpired("ps", 30), "::warning::Couldn't read which services the simulator runs: "),
+                                 (subprocess.CalledProcessError(1, "ps"), "::warning::Couldn't read which services the simulator runs: ")):
+            with self.subTest(listing=listing), patch("subprocess.run") as run, \
+                    patch("sys.stdout", new=io.StringIO()) as output:
+                failed = isinstance(listing, Exception)
+                run.side_effect = listing if failed else None
+                run.return_value = subprocess.CompletedProcess([], 0, stdout="" if failed else "\n".join(listing) + "\n")
+                quiet.check(device)
+                self.assertTrue(output.getvalue().startswith(message), output.getvalue())
+                self.assertEqual(output.getvalue().count("\n"), 1)
+                self.assertEqual([call.args[0] for call in run.call_args_list], [["ps", "-axwwo", "pid=,ppid=,command="]])
+                self.assertTrue(run.call_args.kwargs["check"])
+                self.assertEqual(run.call_args.kwargs["errors"], "replace")
+                self.assertLessEqual(run.call_args.kwargs["timeout"], 30)
+        for arguments in (["booted"], ["../" + device], [""], [], [device, "--chekc"], [device, "--check", device]):
+            result = subprocess.run(["python3", str(path), *arguments], capture_output=True, text=True, timeout=10)
+            self.assertEqual((result.returncode, result.stderr),
+                             (1, "Expected the UUID of a simulator, and --check or nothing after it.\n"))
 
     def test_nearby_folder_waits_for_the_named_row_before_testing_its_hit_point(self):
         text = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
@@ -3547,7 +3628,7 @@ class CIScopeTests(unittest.TestCase):
         script = ROOT / "scripts/replay-ios-share.py"
         text = script.read_text()
         plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
-        for case in ("ready", "cold", "slow-setup", "cold-launch", "launch-timeout", "exhausted",
+        for case in ("ready", "cold", "slow-setup", "slow-lookup", "lookup-hang", "cold-launch", "launch-timeout", "exhausted",
                      "combined", "wrong-device", "stale", "late", "crash", "wrong-screen", "signed-in",
                      "network", "keychain", "push", "failed", "removal-error", "removal-timeout",
                      "explicit-error", "timeout-ready", "timeout-early", "timeout-late", "timeout-network",
@@ -3571,7 +3652,7 @@ class CIScopeTests(unittest.TestCase):
                 timed_out = case.startswith("timeout-")
                 now = 1_800_000_000_000_000_000
                 # Simulate a cold install or container lookup without spending wall time.
-                durations = {"cold": (32, 78, 2), "slow-setup": (108, 108, 23),
+                durations = {"cold": (32, 78, 2), "slow-setup": (108, 108, 23), "slow-lookup": (30, 150, 59),
                              "exhausted": (119, 119, 3), "cold-launch": (25, 12, 155),
                              "launch-timeout": (25, 12, 204)}
                 install, lookup, launch_time = (25, 12, 203) if timed_out else durations.get(case, (0, 0, 2))
@@ -3622,10 +3703,14 @@ class CIScopeTests(unittest.TestCase):
                             return subprocess.CompletedProcess(args, 0)
                     self.assertEqual(args[:2], ["xcrun", "simctl"])
                     self.assertEqual(args[3], "phone")
-                    if args[2] != "launch":
+                    if args[2] not in ("launch", "get_app_container"):
                         self.assertLessEqual(options["timeout"], 120)
                     if args[2] != "uninstall":
                         self.assertLessEqual(options["timeout"], 240 - elapsed)
+                    if case == "lookup-hang" and args[2] == "get_app_container":
+                        actions.append(args[2])
+                        elapsed += options["timeout"]
+                        raise subprocess.TimeoutExpired(args, options["timeout"])
                     if args[2] in ("install", "get_app_container"):
                         duration = install if args[2] == "install" else lookup
                         self.assertGreaterEqual(options["timeout"], duration)
@@ -3673,7 +3758,7 @@ class CIScopeTests(unittest.TestCase):
                         launch("phone", output, "Vapor.app", "ci")
                         self.assertEqual(actions, [])
                         self.assertTrue(checkpoint.exists())
-                    elif case in ("ready", "cold", "slow-setup", "cold-launch"):
+                    elif case in ("ready", "cold", "slow-setup", "slow-lookup", "cold-launch"):
                         launch("phone", output, "Vapor.app", "host-access")
                         self.assertEqual(actions, ["install", "get_app_container", "launch", "uninstall"])
                         self.assertEqual(json.loads(runner.read_text())["firstLaunchSeconds"], launch_time)
@@ -3697,7 +3782,7 @@ class CIScopeTests(unittest.TestCase):
                     else:
                         failure = {name: subprocess.CalledProcessError for name in
                                    ("crash", "explicit-error", "timeout-exited", "timeout-terminate")}
-                        failure["launch-timeout"] = subprocess.TimeoutExpired
+                        failure["launch-timeout"] = failure["lookup-hang"] = subprocess.TimeoutExpired
                         with self.assertRaises(failure.get(case, SystemExit)):
                             launch("phone", output, "Vapor.app", "host-access")
                         if case == "late":
@@ -3705,9 +3790,11 @@ class CIScopeTests(unittest.TestCase):
                         self.assertNotIn("uninstall", actions)
                         if case not in ("timeout-terminate", "timeout-budget"):
                             self.assertNotIn("terminate", actions)
-                        self.assertEqual(actions.count("launch"), int(case not in ("wrong-device", "stale")))
+                        self.assertEqual(actions.count("launch"), int(case not in ("wrong-device", "stale", "lookup-hang")))
                         if case == "wrong-device":
                             self.assertEqual(actions, [])
+                        if case == "lookup-hang":
+                            self.assertEqual((actions, elapsed), (["install", "get_app_container"], 240))
                         self.assertNotIn("firstLaunchSeconds", json.loads(runner.read_text()))
 
     def test_xctest_timing_uses_the_existing_clock_and_never_retries_an_action(self):
