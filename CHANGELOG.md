@@ -2,6 +2,13 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.121
+
+- On iPhone, open a session from a notification and tap Back to see its row, even when the session is on a later page.
+- Nearby on iPhone shows the session conversation without generated panels.
+- Session tabs open saved apps and built-in tools. Agent suggestions can’t create an app from a tab.
+- Choose Show Fuel in the session reader to open a chart. The reader uses fixed columns and ignores layout instructions in chat.
+
 ## 0.14.120
 
 - The bundled Vapor Browser 0.15.6 searches large browsing histories faster when matching pages by meaning.
