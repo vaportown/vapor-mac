@@ -324,7 +324,7 @@ final class ScopedFuelTests: XCTestCase {
         }
     }
 
-    func testPublishedUnitsWideIntegerBoundsAndEditGrammar() throws {
+    func testPublishedUnitsAndWideIntegerBounds() throws {
         let bytes = try FuelFixture.series()
         let series = try ScopedFuelSeries(canonical: bytes)
         XCTAssertEqual(series.quantity, "0.455 Fuel measured · 2 measured passes · 1 unpriced")
@@ -341,21 +341,6 @@ final class ScopedFuelTests: XCTestCase {
         marks.swapAt(0, 1); wire["marks"] = marks
         XCTAssertThrowsError(try ScopedFuelSeries(canonical: JSONSerialization.data(withJSONObject: wire)))
         XCTAssertThrowsError(try ScopedFuelSeries(canonical: Data(repeating: 32, count: 16_385)))
-        let layout = try ScopedSessionsLayout.validated(nil)
-        let edit = ScopedFuelPresentation.document(revision: layout.revision)
-        let instance = UUID(), generation = UUID()
-        func accepts(_ source: String) -> Bool {
-            ScopedFuelPresentation(source: source, layout: layout, instance: instance, generation: generation) != nil
-        }
-        XCTAssertTrue(accepts(edit))
-        for bad in [edit.replacingOccurrences(of: "sessions", with: "\u{feff}sessions"),
-                    edit.replacingOccurrences(of: "showFuelWindow", with: "\u{feff}showFuelWindow"),
-                    edit.replacingOccurrences(of: "\"sessions\"", with: "\"missions\""),
-                    edit.replacingOccurrences(of: ":\"showFuelWindow\"", with: ":\"showFuelWindow\",\"host\":\"other\""),
-                    edit.replacingOccurrences(of: "\"baseRevision\":1", with: "\"baseRevision\":1.0"),
-                    edit.replacingOccurrences(of: "\"viewId\":", with: "\"viewId\":\"sessions\",\"viewId\":")] {
-            XCTAssertFalse(accepts(bad))
-        }
     }
 
     func testNewMountOfflineAndChangedRevisionWithdrawSelectionAndOldResponses() async throws {
@@ -495,8 +480,7 @@ final class ScopedFuelTests: XCTestCase {
     }
 
     func testAViewWithoutAFuelSourceOpenerKeepsOnlyItsTableActions() async throws {
-        let picker = ScopedSessionsLayoutPicker(choose: {}, restore: {})
-        let root = ScopedSessionsView(scopeID: UUID(), layoutPicker: picker) { _ in
+        let root = ScopedSessionsView(scopeID: UUID()) { _ in
             throw ScopedSessionsReaderError.unavailable
         }
         .environment(\.accessibilityEnabled, true)
@@ -507,16 +491,15 @@ final class ScopedFuelTests: XCTestCase {
         window.contentView = host
         host.frame = rect
         defer { window.contentView = nil }
-        _ = try await waitFor("scoped-sessions-open-layout", in: host)
         _ = try await waitFor("scoped-sessions-retry", in: host)
-        XCTAssertNil(match("scoped-fuel-edit", host))
+        XCTAssertNil(match("scoped-sessions-fuel", host))
         XCTAssertNil(match("scoped-fuel-open", host))
         XCTAssertFalse(window.isVisible)
     }
 
-    func testFuelReviewStaysInTheSessionsPaneUntilApplied() async throws {
+    func testSwitchingToFuelAndBackDoesNotOpenAFile() async throws {
         let root = ScopedSessionsView(scopeID: UUID(), openFuel: { _ in
-            XCTFail("Reviewing the edit must not import a Fuel source.")
+            XCTFail("Only choosing a Fuel file can read a source.")
             throw ScopedSessionsReaderError.unavailable
         }) { _ in
             throw ScopedSessionsReaderError.unavailable
@@ -534,19 +517,9 @@ final class ScopedFuelTests: XCTestCase {
             let item = try await waitFor(id, in: host)
             XCTAssertEqual((item as AnyObject).accessibilityPerformPress?(), true, id)
         }
-        try await press("scoped-fuel-edit")
-        try await press("scoped-fuel-review")
-        _ = try await waitFor("scoped-fuel-apply", in: host)
-        XCTAssertNil(window.attachedSheet)
-        XCTAssertNil(match("scoped-sessions-retry", host))
-        try await press("scoped-fuel-cancel")
         _ = try await waitFor("scoped-sessions-retry", in: host)
-        XCTAssertNil(match("scoped-fuel-open", host))
-
-        try await press("scoped-fuel-edit")
-        try await press("scoped-fuel-review")
-        XCTAssertNil(match("scoped-fuel-open", host))
-        try await press("scoped-fuel-apply")
+        try await press("scoped-sessions-fuel")
+        XCTAssertNil(window.attachedSheet)
         _ = try await waitFor("scoped-fuel-open", in: host)
         XCTAssertNil(match("scoped-sessions-retry", host))
         XCTAssertNil(match("scoped-fuel-retry", host))

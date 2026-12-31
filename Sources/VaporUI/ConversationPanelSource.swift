@@ -187,8 +187,8 @@ struct PanelAppChoices: View {
                 #if os(iOS)
                 if let installed { PhoneInstalledApps(choose: installed).environment(\.phoneApps, phoneApps) }
                 #endif
-                if let docs = URL(string: "https://github.com/vaportown/vapor-spec/blob/main/FIELD.md#ask-an-agent-for-a-reusable-app") {
-                    Link("Ask an agent to create a custom app. Read the guide.", destination: docs)
+                if let docs = URL(string: "https://github.com/vaportown/vapor-spec/blob/main/FIELD.md#apps-in-the-shared-panel") {
+                    Link("Read the guide to app tabs.", destination: docs)
                         .foregroundStyle(VaporTheme.accent)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(minHeight: PanelChoice.rowHeight(22))
@@ -208,7 +208,7 @@ struct PanelAppChoices: View {
 
 /// The host owns the opaque pin. Filtering and reading the installed app's
 /// items happens on this device, with no app data in the panel response.
-// spec[impl app.panel.custom]
+// spec[impl app.native.local+3]
 struct PinnedNativeApp: View {
     let target: String
     var client: any NativeAppsServing = NativeAppsClient()

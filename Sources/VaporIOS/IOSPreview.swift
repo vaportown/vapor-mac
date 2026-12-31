@@ -315,19 +315,50 @@ enum IOSPreview {
             ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "music"
     }
 
-    static let designLibrary: NativeAppsClient? = {
+    static let sessionLibrary: NativeAppsClient? = {
         guard IOSPreviewScenario.current == .sessionRowActions, let id = IOSPreviewScenario.draftTestID,
-              ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "app-design" else { return nil }
+              ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "session-apps" else { return nil }
         return NativeAppsClient(directory: FileManager.default.temporaryDirectory
-            .appendingPathComponent("design-" + id.uuidString, isDirectory: true))
+            .appendingPathComponent("session-apps-" + id.uuidString, isDirectory: true))
     }()
+
+    /// Mount the session only after the temporary library is ready. Returning
+    /// to the session must reuse the same app and its saved items.
+    struct SessionApps: ViewModifier {
+        let library: NativeAppsClient?
+        private enum Phase { case loading, ready, failed }
+        @State private var phase = Phase.loading
+
+        func body(content: Content) -> some View {
+            if let library {
+                switch phase {
+                case .loading:
+                    Color.clear.task {
+                        do {
+                            var state = try await library.perform(.list, revision: nil)
+                            try Task.checkCancellation()
+                            if state.apps.isEmpty {
+                                state = try await library.perform(.create(name: "Listening log"), revision: state.revision)
+                            }
+                            guard !Task.isCancelled else { return }
+                            phase = state.apps.map(\.view.name) == ["Listening log"] ? .ready : .failed
+                        } catch {
+                            if !Task.isCancelled { phase = .failed }
+                        }
+                    }
+                case .ready:
+                    content.environment(\.phoneApps, library)
+                case .failed:
+                    Text("Couldn’t prepare the Listening log fixture.")
+                }
+            } else {
+                content
+            }
+        }
+    }
 
     static let suggestedTabs = Data(#"{"focus":1,"tabs":[{"app":"files","pinned":true,"title":"Release files"},{"app":"files","pinned":true,"title":"Examples"},{"app":"notes","pinned":false,"title":"Minutes"}],"version":1}"#.utf8)
     static let changedTabs = Data(#"{"focus":0,"tabs":[{"app":"music","pinned":true,"title":"Intro"}],"version":1}"#.utf8)
-
-    static let appSuggestion = Data("""
-    {"app":"custom","id":"a5e551264f542684924f4b61a35860af26a67f1ab935652aa0acaea43ad7dfb1","target":"draft-v1.00112233445566778899aabbccddeeff.tag.note-url-tag","title":"Listening log"}
-    """.utf8)
 
     nonisolated static var sessionMission: Bool {
         IOSPreviewScenario.current == .sessionRowActions &&
@@ -1091,7 +1122,7 @@ enum IOSPreview {
     private static func task(id: String, host: String, title: String, state: TaskState, headline: String,
                              prompt: String? = nil, question: Bool = false, terminal: Bool = false) -> TaskRecord {
         let sessionBound = id == "studio-build" &&
-            ["handoff", "turn-image", "turn-reply", "app-design", "kept-session"]
+            ["handoff", "turn-image", "turn-reply", "session-apps", "kept-session"]
                 .contains(ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? "")
         #if targetEnvironment(simulator)
         let sessionPID: UInt32? = sessionBound && sessionMission ? 517 : nil

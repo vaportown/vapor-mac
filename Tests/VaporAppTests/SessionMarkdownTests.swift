@@ -47,7 +47,7 @@ final class SessionMarkdownTests: XCTestCase {
         return view.subviews.flatMap { linkedRows($0) }
     }
 
-    // spec[verify app.panel.custom] spec[verify app.native.local+3]
+    // spec[verify app.native.local+3]
     // spec[verify markdown.rich.shared] spec[verify markdown.link.target-shown]
     func testLocalItemAndPinnedTabUseTheSameExactDestinations() async throws {
         _ = NSApplication.shared

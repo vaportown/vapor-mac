@@ -621,12 +621,8 @@ struct MainWindowView: View {
                 .environment(\.vaporFieldRecord, store.sessionsCurrent ? .session(task) : nil)
                 .environment(\.macForumImages, forumImages(for: task))
                 .environment(\.panelLayoutSharing, { subject, layout, panel, source, current in
-                    AnyView(ShareAppDesign(store: store, model: model, task: task, item: .layout(subject, layout),
-                                           panel: panel, source: source, current: current))
-                })
-                .environment(\.appDesignSharing, { proposal, panel, source, current in
-                    AnyView(ShareAppDesign(store: store, model: model, task: task, item: .design(proposal),
-                                           panel: panel, source: source, current: current))
+                    AnyView(ShareSessionTabs(store: store, model: model, task: task, subject: subject, tabs: layout,
+                                             panel: panel, source: source, current: current))
                 })
             } else {
                 VStack(alignment: .leading, spacing: 6) {

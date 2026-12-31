@@ -160,7 +160,7 @@ final class NativeAppsScrollTests: XCTestCase {
         _ = try button("item.book-2", in: host)
     }
 
-    // spec[verify app.panel.custom]
+    // spec[verify app.native.local+3]
     func testSearchingAPinnedAppStartsAtItsFirstMatch() async throws {
         let window = hidden(PinnedNativeApp(target: "reading", client: AppsShelfJourney()))
         defer { window.close() }

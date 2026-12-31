@@ -9,11 +9,11 @@ import XCTest
 final class PhoneSessionTests: XCTestCase {
     typealias Session = PhoneSessions
 
-    private func fixture(idle: Bool, steer: Bool = false) throws -> Session.Board {
+    private func fixture(idle: Bool, steer: Bool = false, answer: String = "Hello") throws -> Session.Board {
         let value = """
         {"host":"mac","sessions":[{"id":"a","title":"Write notes","client":"Codex","status":"working",
           "summary":"Writing notes","started":7,"updated":12,"review":false}],"chapters":[],
-          "moments":[{"at":13,"kind":"said","text":"\(String(repeating: "文", count: 180000))"}],
+          "moments":[{"at":13,"kind":"said","text":"\(answer)"}],
           "offer":{"prompt_revision":12,"idle":\(idle),"steer_turn":\(steer ? "\"turn\"" : "null"),
             "target":{"subject":{"host_id":"mac","task_id":"a","session_id":"live","created_at_secs":7},
               "instance":"wrapper","generation":"original"}}}
@@ -23,7 +23,7 @@ final class PhoneSessionTests: XCTestCase {
 
     // spec[verify session.live.phone]
     func testDetailKeepsLongAnswerAndSessionIdentity() throws {
-        let board = try fixture(idle: true)
+        let board = try fixture(idle: true, answer: String(repeating: "文", count: 180000))
         XCTAssertTrue(board.matches(host: "mac", row: board.sessions.first))
         XCTAssertFalse(board.matches(host: "another", row: board.sessions.first))
         XCTAssertFalse(board.matches(host: "mac", row: nil))
@@ -33,6 +33,25 @@ final class PhoneSessionTests: XCTestCase {
         XCTAssertEqual(loaded.moments[0].text.utf8.count, 540000)
         XCTAssertThrowsError(try Session.Request.snapshot(session: "b").response(data, host: "mac"))
         XCTAssertThrowsError(try Session.Request.snapshot(session: nil).response(data, host: "mac"))
+    }
+
+    // spec[verify session.live.phone]
+    func testOlderHostAttachmentsStayOutOfTheConversationAndReply() throws {
+        let expected = try fixture(idle: true)
+        let encoded = try JSONEncoder().encode(expected)
+        var snapshot = try XCTUnwrap(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        let previous = #"{"version":1,"session":"a","started":7,"panels":[{"scope":"session","title":"Notes","result":"Draft","finding":"Empty","revision":1,"at":1,"filtered":false,"bars":false,"pinned":false,"kept":[],"rows":[]}]}"#
+        let request = Session.Request.snapshot(session: "a")
+        for attachment in [previous, #"{"panels":"invalid"}"#] {
+            snapshot["views"] = try JSONSerialization.jsonObject(with: Data(attachment.utf8))
+            let data = try JSONSerialization.data(withJSONObject: snapshot)
+            guard case let .board(board) = try request.response(data, host: "mac") else { return XCTFail() }
+            XCTAssertEqual(board, expected)
+            let forwarded = try JSONEncoder().encode(board)
+            XCTAssertNil(try XCTUnwrap(JSONSerialization.jsonObject(with: forwarded) as? [String: Any])["views"])
+            XCTAssertThrowsError(try Session.Request.snapshot(session: nil).response(data, host: "mac"))
+            XCTAssertThrowsError(try request.response(data, host: "other"))
+        }
     }
 
     // spec[verify session.timeline.composer]

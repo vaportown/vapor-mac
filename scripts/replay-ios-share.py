@@ -746,8 +746,8 @@ if journey in ("ci", "access", "session-actions"):
         "ios-tabs-sized", "ios-tabs-edit", "ios-tabs-pins", "ios-tabs-empty", "ios-tabs-refilled", "ios-tabs-unpinned",
     )))
     selected.append((
-        "SessionRowActionTests/testReviewAnAppDesignRecoverAfterWithdrawalAndReopenThePrivateItem",
-        ("ios-design-preview", "ios-design-review", "ios-design-withdrawn", "ios-design-reopened"),
+        "SessionRowActionTests/testOpenAnInstalledAppAndReopenThePrivateItem",
+        ("ios-installed-library", "ios-installed-empty", "ios-installed-saved", "ios-installed-reopened"),
     ))
     selected.append((
         "SessionRowActionTests/testReturningFromALaterSessionKeepsTheListPosition",

@@ -588,7 +588,7 @@ struct IOSSessionsView: View {
         let browserPin = store.browserPin(for: task)
         var panel = reader
         #if DEBUG && targetEnvironment(simulator)
-        if store.isPreview, IOSPreview.meetingStorage != nil || IOSPreview.forumImage || IOSPreview.designLibrary != nil {
+        if store.isPreview, IOSPreview.meetingStorage != nil || IOSPreview.forumImage || IOSPreview.sessionLibrary != nil {
             panel = store.client
         }
         #endif
@@ -623,10 +623,10 @@ struct IOSSessionsView: View {
             }
         }
         .phoneMusic { IOSMusicPanel(store: store, task: task, visit: store.accountVisit) }
-        .phoneAppDesign { [visit = store.accountVisit] current, install, destination in
+        .phoneSessionTabs { [visit = store.accountVisit] current, destination in
             if let scope = SharedChapterScope(task) {
-                IOSAppDesign(store: store, task: task, scope: scope, subject: subject, visit: visit,
-                             current: current, pin: install, destination: destination)
+                IOSSessionTabs(store: store, task: task, scope: scope, subject: subject, visit: visit,
+                               current: current, destination: destination)
                     .id(IOSPairedQuestion.Identity(task, visit: visit))
             }
         }
@@ -655,7 +655,7 @@ struct IOSSessionsView: View {
         }
         .environment(\.phoneSessionPanel, canRead || store.isPreview ? store.phonePanels.visit(task) : nil)
         #if DEBUG && targetEnvironment(simulator)
-        .environment(\.phoneApps, store.isPreview ? IOSPreview.designLibrary : nil)
+        .modifier(IOSPreview.SessionApps(library: store.isPreview ? IOSPreview.sessionLibrary : nil))
         #endif
         .id(IOSPairedQuestion.Identity(task, visit: store.accountVisit))
     }

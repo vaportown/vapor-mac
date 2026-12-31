@@ -1029,13 +1029,13 @@ class CIScopeTests(unittest.TestCase):
                 # The scan action needs a session wrapper even with synthetic transport.
                 preview = (ROOT / "Sources/VaporIOS/IOSPreview.swift").read_text()
                 binding = preview.partition("let sessionBound =")[2].partition("return TaskRecord(")[0]
-                self.assertIn('"app-design"', binding)
+                self.assertIn('"session-apps"', binding)
                 layout = dict(layout_group)["SessionRowActionTests/testReviewSessionTabsAfterAChangeAndKeepPersonalEdits"]
                 self.assertEqual([name + ".png" for name in layout],
                                  [step["image"] for step in journeys["ios-session-tabs"]["steps"]])
-                design = dict(actions)["SessionRowActionTests/testReviewAnAppDesignRecoverAfterWithdrawalAndReopenThePrivateItem"]
-                self.assertEqual([name + ".png" for name in design],
-                                 [step["image"] for step in journeys["ios-app-design"]["steps"]])
+                installed = dict(actions)["SessionRowActionTests/testOpenAnInstalledAppAndReopenThePrivateItem"]
+                self.assertEqual([name + ".png" for name in installed],
+                                 [step["image"] for step in journeys["ios-installed-app"]["steps"]])
                 images = dict(details)["SessionRowActionTests/testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal"]
                 self.assertEqual([name + ".png" for name in images],
                                  [step["image"] for step in journeys["ios-forum-image"]["steps"]])
@@ -1909,12 +1909,12 @@ class CIScopeTests(unittest.TestCase):
         self.assertIn('app.buttons["ios.preview.next"]', helper)
 
     def test_tab_change_uses_the_reviewed_button_once_and_waits_for_actual_revocation(self):
-        preview = (ROOT / "Sources/VaporIOS/IOSAppDesign.swift").read_text()
+        preview = (ROOT / "Sources/VaporIOS/IOSSessionTabs.swift").read_text()
         self.assertIn('Button("Change tabs on Mac") { withdrawn = true }', preview)
         self.assertIn('accessibilityValue(Text(withdrawn ? "Changed on Mac" : "Under review"))', preview)
         source = (ROOT / "ios/UITests/SessionRowActionTests.swift").read_text()
         test = source.split("func testReviewSessionTabsAfterAChangeAndKeepPersonalEdits()", 1)[1].split("\n    }", 1)[0]
-        steps = test.split("        review()\n", 1)[1].split('tap("ios.design.retry")', 1)[0]
+        steps = test.split("        review()\n", 1)[1].split('tap("ios.layout.retry")', 1)[0]
         self.assertEqual(steps.count(".tap()"), 1)
         self.assertNotRegex(steps, r"\b(?:while|repeat|tapSheetTarget)\b|(?<!\.)\btap\(")
         before, after = steps.split("change.tap()", 1)
@@ -2113,7 +2113,7 @@ class CIScopeTests(unittest.TestCase):
             if "openBuildSession(in: app)" not in case:
                 continue
             mode = case.split('launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "', 1)[1].split('"', 1)[0]
-            if mode in ("app-design", "kept-session"):
+            if mode in ("session-apps", "kept-session"):
                 binding = preview.partition("let sessionBound =")[2].partition("return TaskRecord(")[0]
                 self.assertIn(f'"{mode}"', binding, case.splitlines()[0])
                 self.assertIn('tap("open")' if mode == "kept-session" else 'openAppsFromFoldedHeader(in: app)', case)
@@ -2121,7 +2121,7 @@ class CIScopeTests(unittest.TestCase):
                 self.assertIn(f'"{mode}"', modes, case.splitlines()[0])
         helper = source.split("private func openBuildSession(", 1)[1].split("\n    }", 1)[0]
         self.assertIn('let mode = app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"]', helper)
-        self.assertIn('let destination = ["app-design", "kept-session"].contains(mode)', helper)
+        self.assertIn('let destination = ["session-apps", "kept-session"].contains(mode)', helper)
         self.assertIn('? app.buttons["vapor.panel.new"] : app.buttons["ios.preview.next"]', helper)
         self.assertIn("waitForToolbarButton(destination, in: app,", helper)
         self.assertNotIn(".isHittable", helper.split("let destination =", 1)[1])
@@ -2143,7 +2143,7 @@ class CIScopeTests(unittest.TestCase):
                       'checkpoint("ios-picker-did-not-open"', 'XCTFail('):
             self.assertIn(check, after)
         for name in ("testReviewSessionTabsAfterAChangeAndKeepPersonalEdits",
-                     "testReviewAnAppDesignRecoverAfterWithdrawalAndReopenThePrivateItem"):
+                     "testOpenAnInstalledAppAndReopenThePrivateItem"):
             case = source.split("func " + name + "()", 1)[1].split("\n    }", 1)[0]
             self.assertEqual(case.count("openAppsFromFoldedHeader(in: app)"), 1)
             first, later = case.split("openAppsFromFoldedHeader(in: app)")
