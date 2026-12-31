@@ -1068,6 +1068,7 @@ final class SessionRowActionTests: XCTestCase {
         func openLibrary() {
             tap("vapor.panel.installed")
             XCTAssertTrue(installed.waitForExistence(timeout: 10))
+            XCTAssertEqual(app.buttons.matching(identifier: "vapor.panel.installed.item").count, 1)
             XCTAssertEqual(installed.label, name)
         }
         openLibrary()

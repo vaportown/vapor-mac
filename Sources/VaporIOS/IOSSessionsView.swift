@@ -655,7 +655,7 @@ struct IOSSessionsView: View {
         }
         .environment(\.phoneSessionPanel, canRead || store.isPreview ? store.phonePanels.visit(task) : nil)
         #if DEBUG && targetEnvironment(simulator)
-        .environment(\.phoneApps, store.isPreview ? IOSPreview.sessionLibrary : nil)
+        .modifier(IOSPreview.SessionApps(library: store.isPreview ? IOSPreview.sessionLibrary : nil))
         #endif
         .id(IOSPairedQuestion.Identity(task, visit: store.accountVisit))
     }

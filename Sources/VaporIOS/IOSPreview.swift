@@ -206,13 +206,6 @@ enum IOSPreview {
         }
         #if targetEnvironment(simulator)
         if forumImage { IOSPreviewNetworkBlocker.prepareForumImage(imageSnapshot) }
-        if let library = sessionLibrary {
-            Task {
-                let state = try await library.perform(.list, revision: nil)
-                guard state.apps.isEmpty else { return }
-                _ = try await library.perform(.create(name: "Listening log"), revision: state.revision)
-            }
-        }
         if notificationRecovery {
             store.registeredDevice = RegisteredDevice(id: "preview", platform: "ios", environment: "sandbox")
             if let check = store.notifications.begin(.inspect) {
@@ -328,6 +321,41 @@ enum IOSPreview {
         return NativeAppsClient(directory: FileManager.default.temporaryDirectory
             .appendingPathComponent("session-apps-" + id.uuidString, isDirectory: true))
     }()
+
+    /// Mount the session only after the temporary library is ready. Returning
+    /// to the session must reuse the same app and its saved items.
+    struct SessionApps: ViewModifier {
+        let library: NativeAppsClient?
+        private enum Phase { case loading, ready, failed }
+        @State private var phase = Phase.loading
+
+        func body(content: Content) -> some View {
+            if let library {
+                switch phase {
+                case .loading:
+                    Color.clear.task {
+                        do {
+                            var state = try await library.perform(.list, revision: nil)
+                            try Task.checkCancellation()
+                            if state.apps.isEmpty {
+                                state = try await library.perform(.create(name: "Listening log"), revision: state.revision)
+                            }
+                            guard !Task.isCancelled else { return }
+                            phase = state.apps.map(\.view.name) == ["Listening log"] ? .ready : .failed
+                        } catch {
+                            if !Task.isCancelled { phase = .failed }
+                        }
+                    }
+                case .ready:
+                    content.environment(\.phoneApps, library)
+                case .failed:
+                    Text("Couldn’t prepare the Listening log fixture.")
+                }
+            } else {
+                content
+            }
+        }
+    }
 
     static let suggestedTabs = Data(#"{"focus":1,"tabs":[{"app":"files","pinned":true,"title":"Release files"},{"app":"files","pinned":true,"title":"Examples"},{"app":"notes","pinned":false,"title":"Minutes"}],"version":1}"#.utf8)
     static let changedTabs = Data(#"{"focus":0,"tabs":[{"app":"music","pinned":true,"title":"Intro"}],"version":1}"#.utf8)
