@@ -718,8 +718,8 @@ final class SessionRowActionTests: XCTestCase {
         tap("expand", inSheet: false)
         let docs = app.descendants(matching: .any)["vapor.panel.docs"]
         XCTAssertTrue(docs.wait(for: \.isHittable, toEqual: true, timeout: 8))
-        XCTAssertTrue(docs.label.contains("agent"))
-        XCTAssertTrue(docs.label.contains("guide"))
+        XCTAssertTrue(docs.label.contains("guide to app tabs"))
+        XCTAssertFalse(docs.label.contains("agent"))
         for name in ["forum", "browser", "music", "links", "notes", "files"] {
             let row = app.buttons["vapor.panel.app." + name]
             XCTAssertTrue(row.isHittable, name)
@@ -888,7 +888,7 @@ final class SessionRowActionTests: XCTestCase {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
-        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "app-design"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "session-apps"
         app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = UUID().uuidString
         app.launch()
         openBuildSession(in: app)
@@ -907,11 +907,11 @@ final class SessionRowActionTests: XCTestCase {
             tap("ios.layout.scan")
         }
         let use = app.buttons["ios.layout.use"]
-        let issue = app.staticTexts["ios.design.problem"]
+        let issue = app.staticTexts["ios.layout.problem"]
         let scope = app.staticTexts["ios.layout.scope"]
         let preview = (0..<3).map { app.descendants(matching: .any)["vapor.layout.item.\($0)"] }
         func review() {
-            tap("ios.design.sample")
+            tap("ios.layout.sample")
             XCTAssertTrue(use.wait(for: \.isHittable, toEqual: true, timeout: 10))
             XCTAssertTrue(scope.exists)
             XCTAssertFalse(issue.exists || app.buttons["ios.design.create"].exists)
@@ -942,7 +942,7 @@ final class SessionRowActionTests: XCTestCase {
         expandAndScan()
         review()
         let change = app.buttons["ios.layout.change"]
-        let retry = app.buttons["ios.design.retry"]
+        let retry = app.buttons["ios.layout.retry"]
         func reviewing() -> Bool {
             scope.exists && preview[1].exists && use.exists && use.isEnabled && !issue.exists &&
                 change.exists && change.isEnabled && change.value as? String == "Under review"
@@ -982,7 +982,7 @@ final class SessionRowActionTests: XCTestCase {
                 : "The phone did not show the changed tabs or acknowledge the Mac action.")
         }
         checkpoint("ios-layout-changed", in: app) { revoked() && retry.label == "Scan a new code" }
-        tap("ios.design.retry")
+        tap("ios.layout.retry")
         review()
         apply()
         checkpoint("ios-layout-pins", in: app) { forum.exists && examples.isSelected && !pocket.exists }
@@ -1034,12 +1034,12 @@ final class SessionRowActionTests: XCTestCase {
         checkpoint("ios-layout-kept", in: app) { pocket.exists && forum.exists && examples.isSelected }
     }
 
-    // spec[verify app.panel.custom] spec[verify app.native.local+3] spec[verify session.live.revocation]
-    func testReviewAnAppDesignRecoverAfterWithdrawalAndReopenThePrivateItem() {
+    // spec[verify app.native.local+3]
+    func testOpenAnInstalledAppAndReopenThePrivateItem() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
-        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "app-design"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "session-apps"
         app.launchEnvironment["VAPOR_IOS_DRAFT_TEST_ID"] = UUID().uuidString
         app.launch()
         openBuildSession(in: app)
@@ -1054,7 +1054,7 @@ final class SessionRowActionTests: XCTestCase {
             let control = app.buttons[id]
             guard control.wait(for: \.isHittable, toEqual: true, timeout: 10),
                   control.wait(for: \.isEnabled, toEqual: true, timeout: 5) else {
-                capture("ios-design-missing-" + id)
+                capture("ios-installed-missing-" + id)
                 XCTFail("Missing action \(id)", file: file, line: line)
                 return
             }
@@ -1062,33 +1062,23 @@ final class SessionRowActionTests: XCTestCase {
         }
         openAppsFromFoldedHeader(in: app)
         tap("vapor.panel.expand")
-        tap("ios.design.scan")
-        tap("ios.design.sample")
+        XCTAssertFalse(app.buttons["ios.design.scan"].exists)
         let name = "Listening log"
-        let create = app.buttons["ios.design.create"]
-        let review = app.buttons["ios.design.review"]
-        XCTAssertTrue(review.wait(for: \.isHittable, toEqual: true, timeout: 8))
-        XCTAssertTrue(app.staticTexts[name].exists)
-        XCTAssertTrue(app.staticTexts["By tag · Title, Note, Link, Tag"].exists)
-        XCTAssertFalse(create.exists)
-        capture("ios-design-preview")
-        tap("ios.design.review")
-        XCTAssertTrue(create.wait(for: \.isHittable, toEqual: true, timeout: 8))
-        capture("ios-design-review")
-        tap("ios.design.withdraw")
-        XCTAssertTrue(app.staticTexts["ios.design.problem"].waitForExistence(timeout: 10))
-        XCTAssertFalse(create.exists)
-        XCTAssertFalse(app.staticTexts[name].exists)
-        capture("ios-design-withdrawn")
-        tap("ios.design.retry")
-        tap("ios.design.sample")
-        tap("ios.design.review")
-        tap("ios.design.create")
+        let installed = app.buttons["vapor.panel.installed.item"]
+        func openLibrary() {
+            tap("vapor.panel.installed")
+            XCTAssertTrue(installed.waitForExistence(timeout: 10))
+            XCTAssertEqual(installed.label, name)
+        }
+        openLibrary()
+        capture("ios-installed-library")
+        tap("vapor.panel.installed.item")
         let addItem = app.buttons["vapor.panel.app.add"]
         XCTAssertTrue(addItem.wait(for: \.isHittable, toEqual: true, timeout: 10))
         XCTAssertTrue(app.staticTexts["No items yet."].waitForExistence(timeout: 6))
         let tab = app.buttons.matching(NSPredicate(format: "label == %@", name)).firstMatch
         XCTAssertTrue(tab.isSelected)
+        capture("ios-installed-empty")
         tap("vapor.panel.app.add")
         let title = app.textFields["vapor.apps.item.title"]
         XCTAssertTrue(title.wait(for: \.isHittable, toEqual: true, timeout: 8))
@@ -1106,19 +1096,17 @@ final class SessionRowActionTests: XCTestCase {
         let row = app.staticTexts[saved]
         XCTAssertTrue(row.waitForExistence(timeout: 8))
         XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8))
+        capture("ios-installed-saved")
         tap("vapor.panel.close")
         XCTAssertTrue(tab.waitForNonExistence(timeout: 6))
         tap("vapor.panel.new")
-        tap("vapor.panel.installed")
-        let installed = app.buttons["vapor.panel.installed.item"]
-        XCTAssertTrue(installed.waitForExistence(timeout: 10))
-        XCTAssertEqual(installed.label, name)
+        openLibrary()
         tap("vapor.panel.installed.item")
         XCTAssertTrue(installed.waitForNonExistence(timeout: 8))
         XCTAssertTrue(row.wait(for: \.isHittable, toEqual: true, timeout: 8))
         XCTAssertTrue(tab.isSelected)
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", name)).count, 1)
-        capture("ios-design-reopened")
+        capture("ios-installed-reopened")
     }
 
     // spec[verify files.preview.from-paired-host] spec[verify forum.page.rich]
@@ -2256,7 +2244,7 @@ final class SessionRowActionTests: XCTestCase {
         // Both review flows open the real session panel. Only scripted
         // activity previews have a Next button to advance the clock.
         let mode = app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? ""
-        let destination = ["app-design", "kept-session"].contains(mode)
+        let destination = ["session-apps", "kept-session"].contains(mode)
             ? app.buttons["vapor.panel.new"] : app.buttons["ios.preview.next"]
         // The heading can arrive before the control has a frame. Asking
         // XCTest for a hit point then can end the run inside the query.

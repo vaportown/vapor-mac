@@ -74,9 +74,9 @@ final class ReviewedSessionsTests: XCTestCase {
         XCTAssertFalse(preview.exists)
     }
 
-    func testOwnedFilesPickLayoutThenRestoreAfterReentry() throws {
+    func testOwnedLocatorStaysRestrictedAfterReentry() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["VAPOR_REVIEWED_FILES"] == "1",
-                          "Run scripts/test-ios-reviewed-files.py to stage the public locator and layout.")
+                          "Run scripts/test-ios-reviewed-files.py to stage the public locator.")
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchArguments = ["-vapor.sessions.reviewed-mode", "YES"]
@@ -86,19 +86,20 @@ final class ReviewedSessionsTests: XCTestCase {
         XCTAssertTrue(chooseView.waitForExistence(timeout: 8))
         chooseView.tap()
         choose("Vapor-Sessions-Fixture", in: app)
-        let layout = app.buttons["scoped-sessions-open-layout"]
-        XCTAssertTrue(layout.waitForExistence(timeout: 8), app.debugDescription)
-        let restore = app.buttons["scoped-sessions-restore-layout"]
-        XCTAssertFalse(restore.exists)
-        layout.tap()
-        choose("Vapor-Conversation-Layout", in: app)
-        XCTAssertTrue(restore.waitForExistence(timeout: 10), app.debugDescription)
+        func checkReader() {
+            let retry = app.buttons["scoped-sessions-retry"]
+            XCTAssertTrue(retry.waitForExistence(timeout: 10), app.debugDescription)
+            XCTAssertEqual(app.staticTexts["scoped-sessions-state"].label, "Sessions view unavailable")
+            XCTAssertFalse(app.buttons["scoped-sessions-open-layout"].exists)
+            XCTAssertFalse(app.buttons["scoped-sessions-restore-layout"].exists)
+            XCTAssertFalse(app.buttons["scoped-sessions-fuel"].exists)
+            XCTAssertFalse(app.buttons["New session"].exists)
+        }
+        checkReader()
         XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5))
         app.activate()
-        XCTAssertTrue(restore.waitForExistence(timeout: 10), app.debugDescription)
-        restore.tap()
-        XCTAssertTrue(restore.waitForNonExistence(timeout: 6))
-        XCTAssertTrue(layout.exists)
+        checkReader()
     }
 
     func testCancellingFilesReturnsToTheSameRestrictedSurface() {

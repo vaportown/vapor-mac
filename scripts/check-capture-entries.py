@@ -158,7 +158,7 @@ FAMILIES = {
     # recording: they hold window, onboarding, shortcut, permission, and model settings.
     "defaults": (
         ["UserDefaults", "NSUserDefaults", "AppStorage", "CFPreferences"],
-        {DELEGATE, "Sources/VaporApp/ScopedSessionsWindow.swift", "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/MainWindow/WindowDragArea.swift",
+        {DELEGATE, "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/MainWindow/WindowDragArea.swift",
          "Sources/VaporApp/NotificationLaunch.swift", "Sources/VaporApp/OnboardingWindow.swift",
          "Sources/VaporApp/IntelligenceSettings.swift",
          # The hidden scene fixture uses a fresh UUID suite for identity and alerts only.
@@ -380,7 +380,6 @@ DEFAULTS_KEY = re.compile(rb'(?:forKey(?:Path)?\s*:|forKeys\s*:|AppStorage\(|CFP
 DEFAULTS_KEYS = {
     "Sources/VaporApp/AppDelegate.swift": {"OnboardingPolicy.completedKey", "dictionaryRepresentation"},
     "Sources/VaporApp/MainWindow/MainWindowModel.swift": {"Self.densityKey", "Self.gridWidthKey"},
-    "Sources/VaporApp/ScopedSessionsWindow.swift": {'"vapor.sessions.table.columns"'},
     "Sources/VaporApp/MainWindow/WindowDragArea.swift": {'"AppleActionOnDoubleClick"'},
     "Sources/VaporApp/NotificationLaunch.swift": {"key"},
     "Sources/VaporApp/OnboardingWindow.swift": {"OnboardingPolicy.completedKey"},

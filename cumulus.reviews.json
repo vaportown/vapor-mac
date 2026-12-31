@@ -73,9 +73,9 @@
   },
   "journeys.replay": {
     "assessment": "supported",
-    "date": "2026-12-28",
-    "evidence": "Reviewed scripts/replay-ios.sh eabf3574 and scripts/replay-ios-share.py 192c1747 against 7a3689d. Traced Mac and iOS outputs to VLINT_WALK_DIR. The pinned vlint 0.9.3 map lists 97 journeys and 715 distinct images. Version 2 and a missing action failed. Adding a step added an image. A note left the count intact. All 108 CI tests passed, including delayed captures, changed receipts and exhausted deadlines. Preview allows eight captures including one timeout. Its retry uses a fresh path without repeating the action. Each held XCTest screen gets one command. Blank attachments fail. Run 52228410949 saved six visible previews and confirmed simulator removal. The timing tests simulate delayed screenshots. The simulator jobs exercise the actual capture paths.",
-    "fingerprint": "7e6e90aff7963f16ff510a45660c53cf8f0278017b94de12b31130f6042825b0"
+    "date": "2026-12-31",
+    "evidence": "On d3663faf with the session tab changes, vlint 0.9.3 map and map --summary list three saved app states at each Mac width, an iPhone guide link, and four installed app captures. The runners use VLINT_WALK_DIR. Cumulus rejected a missing action and an extra step, and ignored an unrelated note.",
+    "fingerprint": "2733601a81d8742c27a0f6eeb071a8996239fe174e25ebc3c6f4f2ba63d3575d"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -115,9 +115,9 @@
   },
   "review.scope": {
     "assessment": "supported",
-    "date": "2026-12-27",
-    "evidence": "Compared scripts/check-cumulus.py with 17a39441. Its only edit is the license header. Cumulus passed all 634 cases, 84 iPhone probes, and 30 document probes. Coverage reported no gaps in three documents. The required review and coverage commands in CI match the guide.",
-    "fingerprint": "685f49f108eafcd56e06bcef8709a9de27abaff9dc55032e2d4586b7851a63e3"
+    "date": "2026-12-31",
+    "evidence": "On d3663faf with the session tab changes, the CI pin (Cumulus 0.16.0) passed 635 edit cases, 84 iPhone probes, and 30 document probes. The updated iPhone fixture checks the installed app images. The coverage check found no gaps.",
+    "fingerprint": "d076ac2198b50fecf48d33f00cfc3ea7f918ecb50326ea1813504e385bc3f2ef"
   },
   "rex.requirements": {
     "assessment": "supported",

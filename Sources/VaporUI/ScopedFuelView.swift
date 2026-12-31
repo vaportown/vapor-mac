@@ -85,7 +85,7 @@ private struct ScopedFuelContent: View {
                     Text("Fuel").font(VaporFont.bold(22)).accessibilityAddTraits(.isHeader)
                     Spacer()
                     if let restore {
-                        Button("Return to personal table", action: restore).accessibilityIdentifier("scoped-fuel-restore")
+                        Button("Back to Sessions", action: restore).accessibilityIdentifier("scoped-fuel-restore")
                     }
                 }
                 HStack {
@@ -124,9 +124,9 @@ private struct ScopedFuelContent: View {
         .font(VaporFont.regular(14))
         .background(VaporTheme.panelBg).foregroundStyle(VaporTheme.ink)
         .buttonStyle(VaporActionButtonStyle(compact: true))
-        .modifier(ScopedDocumentImporter(enabled: open != nil, choosing: $choosing, contentTypes: [.json, .data]) { url in
-            files.choose(url)
-        })
+        .fileImporter(isPresented: $choosing, allowedContentTypes: [.json, .data]) { result in
+            if open != nil, case let .success(url) = result { files.choose(url) }
+        }
         .task(id: files.fileID) { await files.openFile(using: open) }
         .task(id: files.refresh) {
             guard !Task.isCancelled, let reader, scene != .background else { return }

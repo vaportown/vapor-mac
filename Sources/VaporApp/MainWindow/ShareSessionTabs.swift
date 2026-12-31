@@ -7,31 +7,14 @@ import VaporMacCore
 import VaporTabLink
 import VaporUI
 
-/// A person can offer one exact app design or one reviewed tab layout.
-/// Each code has its own purpose and shares no library, summary or original.
-// spec[impl app.panel.custom] spec[impl session.content.relay-opt-in]
-struct ShareAppDesign: View {
+/// Offer the reviewed built-in tabs without sharing a library, summary, or original.
+// spec[impl field.agent.tabs+2] spec[impl session.content.relay-opt-in]
+struct ShareSessionTabs: View {
     let store: PoolStore
     let model: MainWindowModel
     let task: TaskRecord
-    enum Item {
-        case design(PanelAppProposal)
-        case layout(FieldSubject, NearbyPanelLayout)
-
-        var subject: FieldSubject {
-            switch self {
-            case .design(let app): app.subject
-            case .layout(let subject, _): subject
-            }
-        }
-
-        var tabs: NearbyPanelLayout? {
-            if case .layout(_, let tabs) = self { return tabs }
-            return nil
-        }
-    }
-
-    let item: Item
+    let subject: FieldSubject
+    let tabs: NearbyPanelLayout
     let panel: ConversationPanel
     let source: ConversationPanelSource
     let current: @MainActor () -> Bool
@@ -48,10 +31,8 @@ struct ShareAppDesign: View {
     private var selection: Selection? {
         guard selected != nil else { return nil }
         return Selection(generation: source.generation, session: PairedQuestionSession(task),
-                         subject: item.subject, panel: panel)
+                         subject: subject, panel: panel)
     }
-    private var layout: Bool { item.tabs != nil }
-    private var id: String { layout ? "vapor.panel.layout" : "vapor.panel.design" }
     @State private var failed = false
     @State private var visit: UUID?
     @State private var access: SharedChapterAccess?
@@ -67,7 +48,7 @@ struct ShareAppDesign: View {
               SessionIdentity.same(source.host, task.hostId),
               let scope = SharedChapterScope(task), let row = scope.resolve(in: store.state),
               PairedQuestionSession(task) == PairedQuestionSession(row),
-              FieldSubject(row, mode: store.client.mode, hosts: store.accountPresentation.hosts) == item.subject
+              FieldSubject(row, mode: store.client.mode, hosts: store.accountPresentation.hosts) == subject
         else { return nil }
         return scope
     }
@@ -75,34 +56,24 @@ struct ShareAppDesign: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let image {
-                Text(layout
-                    ? "In this session on iPhone, tap New tab, then Scan tabs. Tap this code within two minutes."
-                    : "In this session on your iPhone, tap New tab, then Scan app design. Tap this code within two minutes.")
+                Text("In this session on iPhone, tap New tab, then Scan tabs. Tap this code within two minutes.")
                 Image(decorative: image, scale: 1)
                     .interpolation(.none).resizable().scaledToFit().frame(maxWidth: 180)
-                    .padding(16).background(.white).accessibilityLabel(layout ? "One-time tab layout code" : "One-time app design code")
+                    .padding(16).background(.white).accessibilityLabel("One-time tab layout code")
             } else if host != nil {
-                Text(layout
-                    ? "Sharing this layout with one iPhone. Stop sharing to withdraw it before the phone saves a copy."
-                    : "Sharing the design with one iPhone. Stop to withdraw it before the phone saves a copy.")
+                Text("Sharing this layout with one iPhone. Stop sharing to withdraw it before the phone saves a copy.")
             } else if visit != nil {
-                Text(layout ? "Checking the tabs…" : "Checking the suggested app…")
+                Text("Checking the tabs…")
             } else if reviewing {
-                if let tabs = item.tabs {
-                    PanelLayoutApproval(tabs: tabs, allow: allow, cancel: { stop() })
-                } else {
-                    Text("Share the name, layout and fields for two minutes with one iPhone using the same Vapor login and Wi-Fi. This stops other nearby session sharing. The phone can save the design. Your items stay here.")
-                    Button("Show design code", action: allow)
-                        .accessibilityIdentifier(id + ".allow")
-                }
+                PanelLayoutApproval(tabs: tabs, allow: allow, cancel: { stop() })
             } else if selected != nil {
                 if failed { Text("Sharing ended. Check the session and try a new code.") }
-                Button(layout ? "Share tabs with iPhone…" : "Share design with iPhone…") { reviewed = selection }
-                    .accessibilityIdentifier(id + ".share")
+                Button("Share tabs with iPhone…") { reviewed = selection }
+                    .accessibilityIdentifier("vapor.panel.layout.share")
             }
-            if reviewing && (!layout || visit != nil) {
-                Button(visit == nil ? "Cancel" : "Stop sharing") { stop() }
-                    .accessibilityIdentifier(id + ".stop")
+            if reviewing && visit != nil {
+                Button("Stop sharing") { stop() }
+                    .accessibilityIdentifier("vapor.panel.layout.stop")
             }
         }
         .font(VaporFont.reading(12))
@@ -148,32 +119,25 @@ struct ShareAppDesign: View {
         do {
             guard let scope = selected, let token = store.cloudToken else { throw CancellationError() }
             let owner = try await store.client.fetchCurrentDeviceUserId(token: token)
-            let binding = try layout
-                ? NearbyPanelReview.binding(scope, subject: item.subject, owner: owner)
-                : NearbyAppDesign.binding(scope, subject: item.subject, owner: owner)
+            let binding = try NearbyPanelReview.binding(scope, subject: subject, owner: owner)
             @MainActor func allowed() -> Bool {
                 visit == id && reviewed != nil && reviewed == selection && selected == scope && store.chapterAccess === grant &&
                     model.chapterAccess === grant && SessionIdentity.same(store.cloudToken, token)
             }
             @MainActor func fresh() async throws -> ConversationPanel {
                 try CloudHostLinker.requirePerson()
-                return try await source.read(item.subject)
+                return try await source.read(subject)
             }
             let read: NearbyHistoryHost.Read = { index in
                 guard index == nil else { throw CancellationError() }
-                switch item {
-                case .design(let proposal):
-                    return try await NearbyAppDesign.page(proposal, panel: panel, current: allowed, fresh: fresh)
-                case .layout(let subject, _):
-                    return try await NearbyPanelReview.page(panel, subject: subject, current: allowed, fresh: fresh)
-                }
+                return try await NearbyPanelReview.page(panel, subject: subject, current: allowed, fresh: fresh)
             }
             _ = try await read(nil)
-            let sharing = try NearbyHistoryHost(appDesignBinding: binding, onClose: {
+            let sharing = try NearbyHistoryHost(tabLayoutBinding: binding, onClose: {
                 if visit == id { stop(failed: true) }
             }, read: read)
-            let prefix = layout ? NearbyPanelReview.prefix : ""
-            guard allowed(), let code = sharing.code, let picture = ShareChapterHistory.render(prefix + code) else {
+            guard allowed(), let code = sharing.code,
+                  let picture = ShareChapterHistory.render(NearbyPanelReview.prefix + code) else {
                 sharing.close()
                 throw CancellationError()
             }
