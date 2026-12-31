@@ -1,3 +1,0 @@
-- Nearby on iPhone shows the session conversation without generated panels.
-- Session tabs open saved apps and built-in tools. Agent suggestions can’t create an app from a tab.
-- Choose Show Fuel in the session reader to open a chart. The reader uses fixed columns and ignores layout instructions in chat.

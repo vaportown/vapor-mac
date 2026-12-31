@@ -1,1 +1,0 @@
-- On iPhone, open a session from a notification and tap Back to see its row, even when the session is on a later page.
