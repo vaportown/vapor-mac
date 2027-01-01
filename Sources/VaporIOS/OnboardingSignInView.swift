@@ -16,13 +16,12 @@ struct OnboardingSignInView: View {
             VaporTheme.panelBg.ignoresSafeArea()
 
             GeometryReader { area in
-                ScrollView {
+                VaporSmoothScrollView {
                     choices
                         .padding(.vertical, 20)
                         .frame(maxWidth: 580)
                         .frame(maxWidth: .infinity, minHeight: area.size.height)
                 }
-                .scrollBounceBehavior(.basedOnSize)
             }
         }
         .sheet(isPresented: Binding(
@@ -131,6 +130,7 @@ struct OnboardingSignInView: View {
                         .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(IOSButtonStyle(variant: .primary, fill: true))
+                    .accessibilityIdentifier("ios.onboarding.signIn")
                     .disabled(store.isSigningIn)
                     .padding(.horizontal, 24)
                     Text(CompanionStorePolicy.signInFooter)
@@ -187,7 +187,7 @@ struct IOSDesktopHelp: View {
         .accessibilityIdentifier("ios.desktop.help")
         .sheet(isPresented: $presented) {
             NavigationStack {
-                ScrollView {
+                VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         Text("Continue a Vapor session")
                             .font(.title2.bold()).accessibilityAddTraits(.isHeader)

@@ -87,6 +87,9 @@ private struct IOSOwnerWindow: View {
         #if DEBUG && targetEnvironment(simulator)
         if store.isPreview, let scenario = IOSPreviewScenario.current {
             if let mission = scenario.missionScene { return mission.acceptsInput }
+            if scenario == .onboarding {
+                return ProcessInfo.processInfo.environment["VAPOR_IOS_TEST_DESKTOP_HELP"] == "1"
+            }
             return [.sessionRowActions, .sessionAlert, .compactPrompt, .sessionArchive, .forumInlinePanel, .forumDocuments, .forumWorkflow,
                     .transcriptDocument, .accessRetry, .savedMacs].contains(scenario)
         }
