@@ -226,7 +226,6 @@ final class ForumInlinePanelTests: XCTestCase {
         XCTAssertFalse(app.buttons["vapor.forum.clear"].exists)
     }
 
-    // spec[verify forum.view.documents]
     func testReadAnAgentCardAndItsOriginalSourceInTheThread() {
         continueAfterFailure = false
         let app = XCUIApplication()

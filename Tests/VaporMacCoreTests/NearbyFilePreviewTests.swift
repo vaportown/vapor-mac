@@ -87,7 +87,7 @@ final class NearbyFilePreviewTests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(try JSONDecoder().decode(NearbyFilePreview.Offer.self, from: alteredTurn).turnRequest)
     }
 
-    // spec[verify files.preview.from-paired-host] spec[verify forum.page.rich]
+    // spec[verify files.preview.from-paired-host] spec[verify forum.page.rich+2]
     @MainActor func testForumMatchesOneApprovedPNGWithoutSendingItsIdentifierOrReadingOnDisplay() async throws {
         @MainActor final class Visit { var current = true; var reads = 0 }
         let access = Visit()

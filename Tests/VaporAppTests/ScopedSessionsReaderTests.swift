@@ -446,6 +446,7 @@ extension ScopedSessionsReaderTests {
         }
     }
 
+    // spec[verify ui.layout.built-in]
     func testNarrowWindowUsesTheSameColumnsAndDeclinesLayoutArguments() async throws {
         try await withFixture("live") { directory, profile in
             XCTAssertEqual(ScopedSessionsLaunch(arguments: [

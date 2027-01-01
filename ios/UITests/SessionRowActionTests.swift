@@ -685,7 +685,7 @@ final class SessionRowActionTests: XCTestCase {
         capture("restored")
     }
 
-    // spec[verify app.panel.discovery] spec[verify app.panel.vocabulary]
+    // spec[verify app.panel.discovery+2] spec[verify app.panel.vocabulary]
     // spec[verify app.panel.built-ins+2] spec[verify field.tab.several]
     func testNewTabFindsAppsAndTheExactSharedItemAfterClosingEveryTab() {
         continueAfterFailure = false
@@ -1110,7 +1110,7 @@ final class SessionRowActionTests: XCTestCase {
         capture("ios-installed-reopened")
     }
 
-    // spec[verify files.preview.from-paired-host] spec[verify forum.page.rich]
+    // spec[verify files.preview.from-paired-host] spec[verify forum.page.rich+2]
     // spec[verify markdown.remote.no-fetch] spec[verify session.live.revocation]
     // spec[verify field.tab.forum-pinned+2]
     func testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal() {

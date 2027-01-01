@@ -123,7 +123,7 @@ final class MacForumImageJourneyTests: XCTestCase {
         XCTAssertEqual(service.blocks, blocks)
     }
 
-    // spec[verify forum.page.rich] spec[verify markdown.remote.no-fetch]
+    // spec[verify forum.page.rich+2] spec[verify markdown.remote.no-fetch]
     func testCheckExactSelectionEveryBlockAndAfterDecode() async throws {
         let image = try XCTUnwrap(ForumImage.read(CoveHost.line(CoveHost.png)))
         let other = try XCTUnwrap(ForumImage.read(CoveHost.line(CoveHost.png, id: "f_g2qcmbzc248wrna0vt0x58xjnp")))
@@ -209,7 +209,7 @@ final class MacForumImageJourneyTests: XCTestCase {
         XCTAssertEqual(samples > 25, visible, "\(url.lastPathComponent) has \(samples) cyan samples")
     }
 
-    // spec[verify forum.page.rich]
+    // spec[verify forum.page.rich+2]
     func testReviewImageRecoverAndLeaveThePost() throws {
         _ = NSApplication.shared.setActivationPolicy(.prohibited)
         XCTAssertEqual(NSApplication.shared.activationPolicy(), .prohibited)

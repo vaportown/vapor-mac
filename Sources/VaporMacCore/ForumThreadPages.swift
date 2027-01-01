@@ -82,7 +82,6 @@ extension ForumSnapshot {
 }
 
 /// An extension can rewrite a view. Its text can span pages and must never serve as a source record.
-// spec[impl forum.view.documents]
 public struct ForumThreadPreview: Sendable {
     public struct Cursor: Decodable, Hashable, Sendable {
         let post: String

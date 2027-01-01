@@ -29,6 +29,7 @@ package struct ConversationPanel: Codable, Equatable, Sendable {
 
         // Earlier hosts could send an app suggestion in place of an installation.
         // Preserve the tab without opening the private library for a suggestion.
+        // spec[impl ui.layout.built-in]
         package var installedAppTarget: String? {
             guard localApp == .custom, let target, !target.hasPrefix("draft-v1.") else { return nil }
             return target

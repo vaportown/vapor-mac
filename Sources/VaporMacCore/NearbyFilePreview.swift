@@ -112,7 +112,7 @@ public enum NearbyFilePreview {
             self.sha256 = sha256
         }
 
-        // spec[impl files.preview.from-paired-host] spec[impl forum.page.rich]
+        // spec[impl files.preview.from-paired-host] spec[impl forum.page.rich+2]
         fileprivate func offer(_ first: Int, for subject: FieldSubject? = nil) -> Offer {
             var result = Offer(format: format, bytes: bytes, sha256: sha256, first: first)
             // A session without a named project has only the ordinary Files preview.

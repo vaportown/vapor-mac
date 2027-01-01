@@ -60,7 +60,7 @@ final class MissionNotesJourneyTests: XCTestCase {
     }
 
     // spec[verify app.notes.open] spec[verify field.agent.visibility+2]
-    // spec[verify app.panel.discovery] spec[verify field.panel.above-title]
+    // spec[verify field.panel.above-title]
     func testOpenSessionNotesFromAMissionAndWithdrawTheSession() throws {
         _ = NSApplication.shared.setActivationPolicy(.prohibited)
         XCTAssertEqual(NSApplication.shared.activationPolicy(), .prohibited)

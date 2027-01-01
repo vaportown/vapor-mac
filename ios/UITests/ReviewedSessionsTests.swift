@@ -74,6 +74,7 @@ final class ReviewedSessionsTests: XCTestCase {
         XCTAssertFalse(preview.exists)
     }
 
+    // spec[verify ui.layout.built-in]
     func testOwnedLocatorStaysRestrictedAfterReentry() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["VAPOR_REVIEWED_FILES"] == "1",
                           "Run scripts/test-ios-reviewed-files.py to stage the public locator.")

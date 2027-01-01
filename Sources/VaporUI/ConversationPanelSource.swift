@@ -120,7 +120,7 @@ package struct ConversationTabs: View {
     }
 }
 
-// spec[impl app.panel.discovery]
+// spec[impl app.panel.discovery+2]
 struct PanelAppChoices: View {
     let browser: Bool
     var notes = false

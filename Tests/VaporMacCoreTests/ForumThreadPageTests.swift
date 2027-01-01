@@ -9,7 +9,6 @@ final class ForumThreadPageTests: XCTestCase {
     private let thread = ForumThread(id: "t", project: "c++&rust", title: "Test", status: "open",
                                      authorLabel: "A", createdAt: 1, updatedAt: 2)
 
-    // spec[verify forum.view.documents]
     func testLocalPagesKeepWholePostsAndSkipOtherThreadsAndProjects() throws {
         let large = String(repeating: "🌱", count: 45_000)
         func post(_ id: String, _ body: String, _ time: UInt64, project: String? = nil, threadId: String = "t") -> ForumPost {
@@ -114,7 +113,7 @@ final class ForumThreadPageTests: XCTestCase {
         XCTAssertThrowsError(try ForumThreadPreview.decode(Data(loop.utf8), thread: thread, start: nil))
     }
 
-    // spec[verify forum.view.documents] spec[verify markdown.rich.shared]
+    // spec[verify markdown.rich.shared]
     func testHostPreviewFormatsOnlyWholeProseBetweenByteCursors() throws {
         let bodies = ["**end**", "[guide](https://example.org)", " \"literal\"", "  {\"title\":\"**raw**\"}",
                       "\n[\"**raw**\"]", "Note\n```vapor-view-v1\n{}\n```", "```vapor-view-v1\n" + String(repeating: "x", count: 8192),
@@ -164,7 +163,6 @@ final class ForumThreadPageTests: XCTestCase {
         XCTAssertThrowsError(try decode(tail.replacingOccurrences(of: #""id":"q""#, with: #""id":"p""#), from: cursor))
     }
 
-    // spec[verify forum.view.documents]
     func testOnlyAnUnchangedFirstPageQualifiesAsALegacyReplay() throws {
         let text = #"{"kind":"thread_view","thread_id":"t","posts":[{"id":"a","author":"Agent","body":"Café"}],"next":{"post":"b","offset":0}}"#
         let first = try ForumThreadPreview.decode(Data(text.utf8), thread: thread, start: nil)
