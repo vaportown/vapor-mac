@@ -50,6 +50,25 @@ class DesktopSigningTests(unittest.TestCase):
         self.assertIn('"DO_NOT_TRACK": "1"]', workflow)
         self.assertIn("test-vapor-desktop-upgrade.py --qualify", workflow)
 
+    def test_native_checks_run_before_signing_and_dock_launch_runs_on_the_fresh_copy(self):
+        workflow = (Path(__file__).resolve().parents[1] / ".github/workflows/sign-vapor-desktop.yml").read_text()
+        build, rest = workflow.split("\n  sign:\n")
+        sign, qualify = rest.split("\n  qualify:\n")
+        for stage in (build, qualify):
+            self.assertNotIn("secrets.", stage)
+        self.assertIn("needs: build", sign)
+        self.assertIn("needs: sign", qualify)
+        setup = build.index("bash scripts/setup-blood.sh")
+        plain = build.index("scripts/desktop-fixture.py --quick-build")
+        fixtures = build.index("scripts/desktop-fixture.py --desktop --quick-build")
+        pipes = build.index('scripts/test-desktop-pipes.py "$native"')
+        journey = build.index('VAPOR_MAC_TEST_NATIVE_TERMINAL="$native"')
+        package = build.index('VAPOR_OFFICIAL_BUILD="1" bash scripts/build-mac-app.sh')
+        self.assertTrue(setup < plain < fixtures < pipes < journey < package)
+        self.assertNotIn("setup-blood.sh", sign)
+        self.assertIn("app.processIdentifier", qualify)
+        self.assertIn("activationPolicy == .regular", qualify)
+
     def test_refuses_redirected_updates_legacy_app_and_extra_programs(self):
         self.inspect()
         for key, replacement in (("SUFeedURL", "https://example.org/"), ("SUPublicEDKey", "other"),

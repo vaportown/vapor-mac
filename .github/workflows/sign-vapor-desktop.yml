@@ -13,9 +13,9 @@ concurrency:
 # A release requires a reviewed pin change here. Never accept a ref, archive,
 # command, or bundle identifier as dispatch input.
 env:
-  DESKTOP_SOURCE: "a7370fc8eb17f50f5de5c6e28450f652b316c387"
-  DESKTOP_VERSION: "0.8.10"
-  VAPOR_MAC_BUILD: "1"
+  DESKTOP_SOURCE: "ee41947802b3c807c9046e9c21ba7502503afeef"
+  DESKTOP_VERSION: "0.8.28"
+  VAPOR_MAC_BUILD: "2"
 
 jobs:
   build:
@@ -38,13 +38,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           targets: aarch64-apple-darwin
+      - name: Set up the pinned Blood compiler and packages
+        run: bash scripts/setup-blood.sh
       - name: Build and test on a runner without signing credentials
         env:
           VAPOR_BUILD_COMMIT: ${{ env.DESKTOP_SOURCE }}
           VAPOR_VERIFY_REX_DOWNLOAD: "1"
         run: |
           set -euo pipefail
-          swift test --disable-keychain --package-path macos/VaporApp
+          terminal=$(python3 -IB scripts/desktop-fixture.py --quick-build)
+          native=$(python3 -IB scripts/desktop-fixture.py --desktop --quick-build)
+          python3 -IB scripts/test-desktop-pipes.py "$native"
+          VAPOR_MAC_TEST_TERMINAL="$terminal" VAPOR_MAC_TEST_NATIVE_TERMINAL="$native" \
+            swift test --disable-keychain --package-path macos/VaporApp
           VAPOR_OFFICIAL_BUILD="1" bash scripts/build-mac-app.sh
           test "$(plutil -extract CFBundleShortVersionString raw target/Vapor.app/Contents/Info.plist)" = "$DESKTOP_VERSION"
           python3 -I scripts/test-mac-app-install.py target/Vapor.app --bundled --distribution
@@ -201,13 +207,16 @@ jobs:
                             let box = window[kCGWindowBounds as String] as? [String: Any],
                             let width = box["Width"] as? Double, let height = box["Height"] as? Double
                       else { continue }
-                      if width >= 440 && height >= 180 { return true }
+                      if width >= 440, height >= 180,
+                         NSRunningApplication(processIdentifier: app.processIdentifier)?.activationPolicy == .regular {
+                          return true
+                      }
                   }
-                  Thread.sleep(forTimeInterval: 0.25)
+                  RunLoop.main.run(until: Date().addingTimeInterval(0.25))
               }
               return false
           }
-          guard try checkWelcome() else { fatalError("Vapor did not present setup on the first launch") }
+          guard try checkWelcome() else { fatalError("First launch needs a setup window and a regular app in the Dock") }
           SWIFT
           test ! -e /Applications/Rex.app
           test ! -e "$HOME/Library/LaunchAgents/town.vapor.vapord.plist"
