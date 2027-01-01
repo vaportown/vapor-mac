@@ -277,6 +277,7 @@ private struct VaporScrollDocument<Content: View>: View {
             .environment(environment[VaporOverlayCoordinator.self])
             .environment(environment[WorkflowNavigation.self])
             .environment(\.vaporProjectLabels, environment.vaporProjectLabels)
+            .environment(\.vaporReadingStyle, environment.vaporReadingStyle)
             .environment(\.vaporBlobSource, environment.vaporBlobSource)
             .environment(\.vaporSessionSlotProjection, environment.vaporSessionSlotProjection)
             #endif

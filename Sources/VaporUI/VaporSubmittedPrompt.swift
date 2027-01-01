@@ -115,6 +115,7 @@ private struct PromptBody: View {
     let isTitle: Bool
     let inConversation: Bool
     let copy: (String) -> Void
+    @Environment(\.vaporReadingStyle) private var typography
     @State private var original = false
     @State private var expanded = false
     @State private var copied = false
@@ -123,7 +124,7 @@ private struct PromptBody: View {
     private let labelSize: CGFloat = 11
     private let touch: CGFloat = 0
     #else
-    private let size: CGFloat = 14
+    private var size: CGFloat { typography?.body ?? 14 }
     private let labelSize: CGFloat = 12.5
     private let touch: CGFloat = 44
     #endif
@@ -173,8 +174,14 @@ private struct PromptBody: View {
     }
 
     @ViewBuilder private var passage: some View {
+        // A prompt used as the session title is still authored text.
+        // Its header trait is independent of the face used for the content.
+        let pointSize = isTitle ? (typography?.title ?? 15) : size
+        let interfaceTitle = isTitle && typography == nil
+        let weight: Font.Weight? = isTitle && typography != nil ? .semibold : nil
         if document.collapsible, !expanded {
-            VaporMarkdownPreview(document.source.text, size: isTitle ? 15 : size, role: isTitle ? .heading : .prose, selectable: true)
+            VaporMarkdownPreview(document.source.text, size: pointSize, role: interfaceTitle ? .heading : .prose, selectable: true)
+                .fontWeight(weight)
                 .lineSpacing(3).lineLimit(10).textSelection(.enabled)
         } else if original {
             Text(verbatim: document.original)
@@ -182,8 +189,9 @@ private struct PromptBody: View {
                 .lineSpacing(3).lineLimit(nil).textSelection(.enabled)
         } else {
             // spec[impl markdown.rich.shared]
-            VaporMarkdown(document.source.text, size: isTitle ? 15 : size, isTitle: isTitle)
+            VaporMarkdown(document.source.text, size: pointSize, isTitle: interfaceTitle)
                 .fittingRequest(inConversation && !isTitle)
+                .fontWeight(weight)
         }
     }
 

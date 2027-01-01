@@ -14,14 +14,14 @@ public struct VaporMissionCell: View {
     let needsYou: Bool
     let managerStatus: String?
     let manager: (task: TaskRecord, display: SessionDisplay)?
-    let reading: VaporRowReadingStyle?
+    @Environment(\.vaporReadingStyle) private var reading
     let openSession: (() -> Void)?
     let open: () -> Void
 
     public init(_ mission: VaporMission, host: String?, density: GridDensity,
                 selected: Bool, pinned: Bool = false, managerModel: String? = nil, needsYou: Bool,
                 managerStatus: String? = nil, manager: (task: TaskRecord, display: SessionDisplay)? = nil,
-                reading: VaporRowReadingStyle? = nil, openSession: (() -> Void)? = nil, open: @escaping () -> Void) {
+                openSession: (() -> Void)? = nil, open: @escaping () -> Void) {
         self.mission = mission
         self.host = host
         self.density = density
@@ -31,7 +31,6 @@ public struct VaporMissionCell: View {
         self.needsYou = needsYou
         self.managerStatus = managerStatus
         self.manager = manager
-        self.reading = reading
         self.openSession = openSession
         self.open = open
     }

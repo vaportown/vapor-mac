@@ -87,10 +87,6 @@ struct IOSSessionsView: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.dynamicTypeSize) private var listTypeSize
 
-    private var rowReading: VaporRowReadingStyle {
-        .init(title: IOSHomeStyle.reading, body: IOSHomeStyle.label,
-              detail: IOSHomeStyle.detail, largeText: listTypeSize.isAccessibilitySize)
-    }
     @State private var scrollController = VaporScrollController()
     @State private var revealKeyboardSelection = false
     @FocusState private var listFocused: Bool
@@ -152,7 +148,6 @@ struct IOSSessionsView: View {
                                             VaporTaskRowContent(task: row, clock: { [store] in store.nowSecs },
                                                                 hostName: store.state.hostName(for: entry.host),
                                                                 activityIsCurrent: store.sessionActivity.isCurrent(row),
-                                                                reading: rowReading,
                                                                 showProject: true, projectSlot: projectSlot(row.project))
                                         } else {
                                             VStack(alignment: .leading, spacing: 2) {
@@ -842,8 +837,7 @@ struct IOSSessionsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     let hasResult = row.mission.lastResult?.isEmpty == false || row.mission.lastSummary?.isEmpty == false
                     VaporMissionCell(row.mission, host: store.state.hostName(for: row.id.host), density: hasResult ? .standard : .compact,
-                                     selected: cursor || gridMission == row.id, needsYou: row.manager?.needsYou == true,
-                                     reading: rowReading) {
+                                     selected: cursor || gridMission == row.id, needsYou: row.manager?.needsYou == true) {
                         choose(.mission(row.id))
                     }
                     .background {
@@ -1272,7 +1266,6 @@ struct IOSSessionsView: View {
                 clock: { [store] in store.nowSecs },
                 hostName: store.state.showsSessionHost ? store.state.hostName(for: task.hostId) : nil,
                 activityIsCurrent: store.sessionActivity.isCurrent(task),
-                reading: rowReading,
                 showProject: true, projectSlot: projectSlot(task.project),
                 onAction: { perform($0, target: target) }
             )

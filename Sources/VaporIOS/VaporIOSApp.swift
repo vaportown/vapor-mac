@@ -81,6 +81,7 @@ private struct IOSOwnerWindow: View {
     @State private var localApps = NativeAppsModel()
     @State private var showLocalApps = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var acceptsInput: Bool {
         #if DEBUG && targetEnvironment(simulator)
@@ -101,6 +102,11 @@ private struct IOSOwnerWindow: View {
                 unsignedPage
             } else {
                 mainTabView
+                    .environment(\.vaporReadingStyle, VaporReadingStyle(
+                        headingSize: IOSHomeStyle.title, title: IOSHomeStyle.reading,
+                        body: IOSHomeStyle.label, detail: IOSHomeStyle.detail,
+                        largeText: typeSize.isAccessibilitySize
+                    ))
             }
         }
         .modifier(IOSWindowTooltips())
