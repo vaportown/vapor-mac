@@ -313,17 +313,11 @@ struct IOSSessionsView: View {
         return .none
     }
 
-    /// As on the Mac: a session opens beside the grid in equal halves, other panes keep the
-    /// list to one sidebar column, and with nothing open the grid takes the whole width.
+    /// Leave the grid full width until a reader opens. The iPad supports
+    /// two columns even below the first desktop sidebar breakpoint.
     private func listWidth(_ panel: RegularPanel, in width: CGFloat) -> CGFloat {
-        // iPad supports a two-column layout even below the desktop breakpoint.
-        let sidebar = IOSHomeStyle.sidebar(width: width) ?? CGFloat(VaporSurfaceTokens.sidebarPoints)
-        switch panel {
-        case .none: return width
-        case .session, .mission:
-            return max(sidebar, (width / 2).rounded(.down))
-        case .newSession, .pane: return sidebar
-        }
+        guard panel != .none else { return width }
+        return IOSHomeStyle.sidebar(width: width) ?? CGFloat(VaporSurfaceTokens.sidebarPoints)
     }
 
     // Keep the detail and its presentation at the same structural position
@@ -1699,7 +1693,8 @@ private struct IOSNewTaskSheet: View {
         let liveInset: CGFloat = livePrompt ? (expanded ? 74 : 42) : 0
         // UITextView has eight points of padding above and below its text.
         let lines = ceil(font.lineHeight * (sendFailure == nil ? 3 : 2)) + 16
-        let minimum = max(IOSHomeStyle.promptLine, lines) + liveInset
+        let baseline = typeSize.isAccessibilitySize ? IOSHomeStyle.relaxedPromptLine : IOSHomeStyle.promptLine
+        let minimum = max(baseline, lines) + liveInset
         return VaporFormGroup {
             VStack(alignment: .leading, spacing: 10) {
                 editorToolbar

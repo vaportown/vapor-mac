@@ -14,6 +14,7 @@ enum IOSHomeStyle {
     static let compactGap: CGFloat = 4
     static let relaxedGap: CGFloat = 9
     static let promptLine: CGFloat = 44
+    static let relaxedPromptLine: CGFloat = 58
     static let expandedPrompt: CGFloat = 168
 
     static func sidebar(width: CGFloat) -> CGFloat? {

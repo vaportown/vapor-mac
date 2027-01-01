@@ -363,7 +363,7 @@ jobs:
         uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
           repository: vaportown/vapor
-          ref: b0c62181c571459ce8c0e52a25a8a0c9986fd8e6
+          ref: db1acc13a3b497e4237aebac793d5308c36288ce
           path: desktop-policy
           persist-credentials: false
 

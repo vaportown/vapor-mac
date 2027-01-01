@@ -16,7 +16,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parents[1]
 OUTPUT = HERE / "Sources/VaporIOS/IOSHomeStyle.swift"
-TREE = "dca0d83cc277cbacafeeea762914b3ceac6507ae"
+TREE = "e41a46ca141fee535edb4e4963f52e2119c0169b"
 
 
 def export(policy):
@@ -40,6 +40,10 @@ def export(policy):
         raise ValueError("Review missing text roles or inverted spacing.")
     if roles[:5] != roomy[:5] or roles[9] != roomy[9]:
         raise ValueError("Review the effect of density on reading and expanded prompts.")
+    # Row height (slot 7) follows Dynamic Type and the native touch minimum.
+    # Slot 8 sets only the floor for the text editor in each density.
+    if not 44 <= roles[8] <= roomy[8] <= roles[9]:
+        raise ValueError("Review prompt heights against the minimum touch size.")
     steps = []
     previous = 0
     for width in range(4097):
@@ -64,7 +68,7 @@ def export(policy):
             raise ValueError("Review the list and reader transitions.")
         return ".besideList" if reading & 1 else ".replaceList"
 
-    if not steps or reader(True) == reader(False):
+    if not steps or reader(True) != ".besideList" or reader(False) != ".replaceList":
         raise ValueError("Review the compact and regular layouts.")
     sizes = "\n".join(
         f"    static let {key}: CGFloat = {value}"
@@ -86,6 +90,7 @@ enum IOSHomeStyle {{
     static let compactGap: CGFloat = {roles[5]}
     static let relaxedGap: CGFloat = {roomy[5]}
     static let promptLine: CGFloat = {roles[8]}
+    static let relaxedPromptLine: CGFloat = {roomy[8]}
     static let expandedPrompt: CGFloat = {roles[9]}
 
     static func sidebar(width: CGFloat) -> CGFloat? {{

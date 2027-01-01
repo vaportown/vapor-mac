@@ -1,0 +1,66 @@
+# Copyright 2027 XTE Industries LLC
+# SPDX-License-Identifier: MIT
+"""Exercise the projection boundaries without compiling Blood on every host."""
+from pathlib import Path
+import runpy
+from types import SimpleNamespace
+import unittest
+
+export = runpy.run_path(str(Path(__file__).with_name("export-ios-home.py")))["export"]
+
+
+class HomeExportTests(unittest.TestCase):
+    def project(self, *, change=None, reading=(6, 3), version=1):
+        # Use different breakpoints from the shipped layout to catch
+        # accidental hard-coding. CI also checks the real pinned library.
+        seen = set()
+
+        def style(width, zoom, compact, values, count):
+            self.assertEqual((zoom, count), (100, 10))
+            seen.add((width, bool(compact)))
+            sidebar = 0 if width < 800 else 300 if width < 950 else 351
+            values[:] = (23, 16, 14, 12, 13, 4 if compact else 10, sidebar,
+                         32 if compact else 40, 47 if compact else 56, 160)
+            if change:
+                change(width, compact, values)
+            return 1
+
+        def panes(wide):
+            return (version << 24) | ((0xa0 | reading[wide]) << 8)
+
+        result = export(SimpleNamespace(vapor_style_v1=style, vapor_panes_v1=panes))
+        self.assertEqual(seen, {(w, compact) for w in range(4097) for compact in (True, False)})
+        return result
+
+    def test_projects_both_densities_and_largest_breakpoint_first(self):
+        text = self.project()
+        self.assertLess(text.index("width >= 950 { return 351 }"), text.index("width >= 800 { return 300 }"))
+        self.assertIn("promptLine: CGFloat = 47", text)
+        self.assertIn("relaxedPromptLine: CGFloat = 56", text)
+        self.assertIn("wide ? .besideList : .replaceList", text)
+
+    def test_refuses_style_changes_the_swift_projection_cannot_represent(self):
+        # Invalid type and spacing, an undersized field, width-dependent
+        # spacing, a single-density sidebar change, and an overfull sidebar.
+        for slot, width, compact, value in [
+            (0, None, True, 0), (1, None, False, 17), (5, None, False, 3),
+            (8, None, True, 43), (8, None, False, 200),
+            (5, 4096, True, 9), (6, 900, False, 299), (6, 801, None, 801),
+        ]:
+            def mutate(w, dense, values):
+                if (width is None or w == width) and (compact is None or dense == compact):
+                    values[slot] = value
+
+            with self.subTest(slot=slot, width=width, compact=compact, value=value):
+                with self.assertRaises(ValueError):
+                    self.project(change=mutate)
+
+    def test_refuses_missing_back_navigation_and_reversed_layouts(self):
+        for narrow, wide, version in [(2, 3, 1), (6, 6, 1), (3, 6, 1), (6, 3, 2)]:
+            with self.subTest(narrow=narrow, wide=wide, version=version):
+                with self.assertRaises(ValueError):
+                    self.project(reading=(narrow, wide), version=version)
+
+
+if __name__ == "__main__":
+    unittest.main()
