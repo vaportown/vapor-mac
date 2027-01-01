@@ -154,7 +154,7 @@ final class HostInstallationTests: XCTestCase {
         let fresh = LocalDaemonDiscovery.hostInstallCommand(resourceDirectory: directory, startNewHost: true)
         XCTAssertTrue(fresh.hasSuffix("--host-only --vapor-version v\(ManagedHostVersions.pinned) --start-new-host"))
         let fallback = LocalDaemonDiscovery.hostInstallCommand(resourceDirectory: nil)
-        XCTAssertTrue(fallback.contains("vapor-mac/v\(VaporMacVersion.current)/scripts/install.sh"))
+        XCTAssertTrue(fallback.contains("vapor-mac/ios-v\(VaporMacVersion.current)/scripts/install.sh"))
         XCTAssertTrue(fallback.contains("--host-only --vapor-version v\(ManagedHostVersions.pinned)"))
         let update = LocalDaemonDiscovery.installScript(updating: true)
         XCTAssertTrue(update.contains(LocalDaemonDiscovery.installCommand))

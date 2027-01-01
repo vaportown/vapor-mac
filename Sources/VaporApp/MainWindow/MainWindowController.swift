@@ -532,7 +532,6 @@ enum MainMenuBuilder {
         app.addItem(withTitle: "About Vapor", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
         app.addItem(.separator())
         app.addItem(withTitle: "Settings…", action: #selector(AppDelegate.menuShowSettings(_:)), keyEquivalent: ",")
-        app.addItem(withTitle: "Check for Updates…", action: #selector(AppDelegate.menuCheckForUpdates(_:)), keyEquivalent: "")
         app.addItem(.separator())
         app.addItem(withTitle: "Hide Vapor", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = app.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")

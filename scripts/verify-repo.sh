@@ -240,6 +240,7 @@ python3 scripts/test-codeql-database-publisher.py
 python3 scripts/test-browser-helper.py
 python3 scripts/test-pdf-renderer.py
 python3 scripts/test-cut-release.py
+python3 -IB scripts/test-desktop-channels.py
 python3 -IB scripts/test-sign-vapor-music.py
 python3 -IB scripts/test-sign-vapor-desktop.py
 python3 scripts/test-ci-scope.py

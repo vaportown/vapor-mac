@@ -370,7 +370,7 @@ public enum LocalDaemonDiscovery {
            FileManager.default.isReadableFile(atPath: script.path) {
             return "/bin/sh \(ProfileLoginPlan.shellSingleQuote(script.path)) \(arguments)"
         }
-        let url = "https://raw.githubusercontent.com/vaportown/vapor-mac/v\(VaporMacVersion.current)/scripts/install.sh"
+        let url = "https://raw.githubusercontent.com/vaportown/vapor-mac/ios-v\(VaporMacVersion.current)/scripts/install.sh"
         return #"(set -e; stage=$(mktemp -d); trap 'rm -rf "$stage"' EXIT; curl -fsSL \#(url) -o "$stage/install.sh"; /bin/sh "$stage/install.sh" \#(arguments))"#
     }
 

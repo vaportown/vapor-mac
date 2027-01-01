@@ -4,47 +4,31 @@
 
 set -eu
 
-REPO="vaportown/vapor-mac"
-APP_NAME="Vapor.app"
-APP_DIR="/Applications"
-VERSION=""
-WITH_VAPOR=0
+# Existing host-only callers use this script. The desktop has a separate signed installer.
+DESKTOP_GUIDE="https://vapor.town/docs/mac-app#switch"
 HOST_ONLY=0
 START_NEW_HOST=0
-# The vapor + vapord release this version of Vapor for Mac installs; equal to
-# LocalDaemonDiscovery.pinnedRelease (checked by scripts/verify-repo.sh).
+# Keep the host pin equal to LocalDaemonDiscovery.pinnedRelease.
 VAPOR_PINNED_RELEASE="v0.7.81"
 VAPOR_RELEASE=""
 
 usage() {
-  cat <<'EOF'
-Install Vapor for macOS from GitHub Releases.
+  cat <<EOF
+Download Vapor for Mac and check an existing installation at
+$DESKTOP_GUIDE
 
-Usage:
-  curl -fsSL https://raw.githubusercontent.com/vaportown/vapor-mac/main/scripts/install.sh | sh
-  sh install.sh [options]
+To install or update only the local host on macOS, run
+  sh scripts/install.sh --host-only [--start-new-host] [--vapor-version <version>]
 
-Options:
-  --app-dir <dir>   Install destination (default: /Applications, e.g. ~/Applications)
-  --version <ver>   Install a specific version without leading 'v' (default: latest)
-  --host-only       Install or update just the local Vapor host
-  --start-new-host  Start the service only after installing a new host
-  --with-vapor      Also install the vapor + vapord CLI/daemon via vaportown/vapor
-  --vapor-version <ver|latest>
-                    The vapor release for --with-vapor (default: the release this app pins)
-  -h, --help        Show this help
+Only --start-new-host starts the service after a fresh installation.
 EOF
 }
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --app-dir)
-      APP_DIR="$2"
-      shift 2
-      ;;
-    --version)
-      VERSION="$2"
-      shift 2
+    --app-dir|--version|--with-vapor)
+      usage >&2
+      exit 2
       ;;
     --start-new-host)
       START_NEW_HOST=1
@@ -52,10 +36,6 @@ while [ "$#" -gt 0 ]; do
       ;;
     --host-only)
       HOST_ONLY=1
-      shift
-      ;;
-    --with-vapor)
-      WITH_VAPOR=1
       shift
       ;;
     --vapor-version)
@@ -74,34 +54,18 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+if [ "$HOST_ONLY" -ne 1 ]; then
+  usage >&2
+  exit 2
+fi
+
 if [ "$(uname -s)" != "Darwin" ]; then
   printf 'error: Vapor for macOS requires macOS.\n' >&2
   exit 1
 fi
 
 TMP_DIR="$(mktemp -d)"
-APP_STAGE=""
-PREVIOUS_APP=""
-app_id() { stat -f '%d:%i' "$1"; }
-clear_app_stage() {
-  [ -n "$APP_STAGE" ] || return 0
-  # Even on interruption, remove only the staged copy or the app we inspected.
-  if [ -n "$PREVIOUS_APP" ]; then
-    current=$(app_id "$APP_STAGE/$APP_NAME") || current=""
-    if [ "$current" != "$PREVIOUS_APP" ] && [ "$current" != "$STAGED_APP" ]; then
-      printf 'The destination changed during installation. Check the item kept at %s\n' "$APP_STAGE/$APP_NAME" >&2
-      APP_STAGE=""
-      return 1
-    fi
-  fi
-  rm -rf -- "$APP_STAGE"
-  APP_STAGE=""
-}
-cleanup() {
-  rm -rf "$TMP_DIR"
-  clear_app_stage
-}
-trap cleanup EXIT
+trap 'rm -rf "$TMP_DIR"' EXIT
 trap 'exit 1' HUP INT TERM
 
 require_stopped_host() {
@@ -231,81 +195,4 @@ install_host() {
   fi
 }
 
-if [ "$HOST_ONLY" -eq 1 ]; then
-  install_host
-  exit
-fi
-
-if [ -z "$VERSION" ]; then
-  TAG="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" | sed -nE 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/p' | head -n 1)"
-  if [ -z "$TAG" ]; then
-    printf 'error: could not determine latest release tag for %s\n' "$REPO" >&2
-    exit 1
-  fi
-  VERSION="${TAG#v}"
-else
-  TAG="v${VERSION#v}"
-  VERSION="${VERSION#v}"
-fi
-
-ARCHIVE="Vapor-${VERSION}-macos.zip"
-BASE_URL="https://github.com/${REPO}/releases/download/${TAG}"
-
-printf 'Downloading %s...\n' "$ARCHIVE"
-curl -fsSL "${BASE_URL}/${ARCHIVE}" -o "${TMP_DIR}/${ARCHIVE}"
-curl -fsSL "${BASE_URL}/SHA256SUMS" -o "${TMP_DIR}/SHA256SUMS"
-
-EXPECTED_SHA="$(awk -v f="$ARCHIVE" '$2 == f || $2 == ("*" f) { print $1; exit }' "${TMP_DIR}/SHA256SUMS")"
-if [ -z "$EXPECTED_SHA" ]; then
-  printf 'error: %s not listed in SHA256SUMS\n' "$ARCHIVE" >&2
-  exit 1
-fi
-
-ACTUAL_SHA="$(shasum -a 256 "${TMP_DIR}/${ARCHIVE}" | awk '{ print $1 }')"
-if [ "$EXPECTED_SHA" != "$ACTUAL_SHA" ]; then
-  printf 'error: SHA-256 mismatch for %s\n  expected: %s\n  actual:   %s\n' "$ARCHIVE" "$EXPECTED_SHA" "$ACTUAL_SHA" >&2
-  exit 1
-fi
-
-printf 'Verified SHA-256 (%s)\n' "$ACTUAL_SHA"
-# Extract once, on the destination volume. A short copy cannot damage the installed app.
-mkdir -p "$APP_DIR"
-DEST="${APP_DIR%/}/$APP_NAME"
-APP_STAGE=$(mktemp -d "${APP_DIR%/}/.vapor-install.XXXXXXXX")
-ditto -x -k "${TMP_DIR}/${ARCHIVE}" "$APP_STAGE"
-
-require_app() {
-  if [ -L "$1" ] || [ -L "$1/Contents" ] || [ -L "$1/Contents/MacOS" ] ||
-     [ -L "$1/Contents/MacOS/Vapor" ] || [ ! -f "$1/Contents/MacOS/Vapor" ] ||
-     [ ! -x "$1/Contents/MacOS/Vapor" ] || [ -L "$1/Contents/Info.plist" ] ||
-     [ ! -f "$1/Contents/Info.plist" ] ||
-     [ "$(plutil -extract CFBundleIdentifier raw -o - "$1/Contents/Info.plist")" != town.vapor.mac ]; then
-    printf 'Expected a Vapor app at %s. Check the bundle and try again.\n' "$1" >&2
-    exit 1
-  fi
-}
-require_app "$APP_STAGE/$APP_NAME"
-mode=4 # Darwin RENAME_EXCL
-if [ -e "$DEST" ] || [ -L "$DEST" ]; then
-  STAGED_APP=$(app_id "$APP_STAGE/$APP_NAME")
-  PREVIOUS_APP=$(app_id "$DEST")
-  require_app "$DEST"
-  mode=2 # Darwin RENAME_SWAP
-fi
-
-# The standalone installer can use Darwin's atomic rename without developer tools.
-# A swap leaves the previous bundle in APP_STAGE for cleanup.
-osascript -l JavaScript - "$APP_STAGE/$APP_NAME" "$DEST" "$mode" <<'JS'
-ObjC.bindFunction("renamex_np", ["int", ["char *", "char *", "unsigned int"]])
-function run(args) {
-    if ($.renamex_np(args[0], args[1], Number(args[2])) !== 0)
-        throw Error("Could not install Vapor at " + args[1] + ". Try a writable APFS volume.")
-}
-JS
-clear_app_stage
-printf 'Installed Vapor %s at %s\n' "$VERSION" "$DEST"
-printf 'If Vapor is open, finish dictation and save your work, then quit Vapor and reopen it in Finder.\n'
-
-if [ "$WITH_VAPOR" -eq 1 ]; then
-  install_host
-fi
+install_host

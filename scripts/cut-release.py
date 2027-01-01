@@ -2,7 +2,7 @@
 # Copyright 2026 XTE Industries LLC
 # SPDX-License-Identifier: MIT
 
-"""Set the next app version and move changes/*.md into CHANGELOG.md.
+"""Set the next iOS version and move changes/*.md into CHANGELOG.md.
 
 Run on a branch from current main: scripts/cut-release.py [patch|minor|major|X.Y.Z]
 --version-only BASE exits 0 when BASE...HEAD changes nothing else.
@@ -73,7 +73,7 @@ def main(args):
     if len(args) > 1:
         raise SystemExit(__doc__)
     version, build = cut(ROOT, args[0] if args else "patch")
-    print(f"Vapor {version} ({build}). Commit, merge, then push tag v{version} on the merged commit.")
+    print(f"Vapor for iOS {version} ({build}). After review and merge, tag the merged commit ios-v{version} for TestFlight.")
     return 0
 
 

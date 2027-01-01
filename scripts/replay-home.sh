@@ -12,7 +12,7 @@ if [[ -z "$binary" ]]; then
   source "$ROOT_DIR/scripts/apple-toolchain.sh"
   vapor_swift_test_build -c debug
   PRODUCT_DIR="$(vapor_development_products --package-path "$ROOT_DIR" -c debug)"
-  binary="$PRODUCT_DIR/Vapor"
+  binary="$PRODUCT_DIR/VaporCompanionFixture"
 fi
 VAPOR_DAEMON_URL="http://127.0.0.1:7845" \
 VAPOR_BROWSER_URL="http://127.0.0.1:7846" \

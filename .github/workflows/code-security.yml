@@ -177,7 +177,7 @@ jobs:
           fi
           python3 scripts/check-codeql-mac-driver.py "$log" Sources/VaporApp
           products="$RUNNER_TEMP/macos-build/Build/Products/Debug"
-          bash scripts/check-codeql-apple-product.sh "$products/Vapor" MACOS "$products/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
+          bash scripts/check-codeql-apple-product.sh "$products/VaporCompanionFixture" MACOS "$products/mlx-swift_Cmlx.bundle/Contents/Resources/default.metallib"
           df -h .
       - name: Trace the iPhone device app and its package graph
         if: matrix.platform == 'iphoneos'
@@ -279,8 +279,8 @@ jobs:
       - name: Trace the Intel SwiftPM executable and its dependencies
         run: |
           set -euo pipefail
-          xcrun swift build --build-system native --arch x86_64 --product Vapor --only-use-versions-from-resolved-file --jobs 2 -Xswiftc -j2 --disable-sandbox
-          bin=".build/x86_64-apple-macosx/debug/Vapor"
+          xcrun swift build --build-system native --arch x86_64 --product VaporCompanionFixture --only-use-versions-from-resolved-file --jobs 2 -Xswiftc -j2 --disable-sandbox
+          bin=".build/x86_64-apple-macosx/debug/VaporCompanionFixture"
           file "$bin"
           test "$(xcrun lipo -archs "$bin")" = x86_64
           xcrun vtool -show-build "$bin" | grep -E '^ +platform +MACOS$'

@@ -1,0 +1,2 @@
+- [Get Vapor for Mac](https://vapor.town/docs/mac-app#switch) from the desktop download. Check the switching guide first if you use the menu bar companion or its Vapor Browser command.
+- TestFlight builds now have separate iOS tags.

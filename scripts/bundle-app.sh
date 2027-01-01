@@ -9,10 +9,11 @@ MODELS_FILE="$ROOT_DIR/Sources/VaporMacCore/Models.swift"
 
 usage() {
   cat <<'EOF'
-Usage: scripts/bundle-app.sh [options]
+Assemble a disposable test fixture. For Vapor, see https://vapor.town/docs/mac-app.
+Usage: scripts/bundle-app.sh --out <app-path> [options]
 
 Options:
-  --out <app-path>               Output .app bundle path (default: dist/Vapor.app)
+  --out <app-path>               Required path in a temporary directory
   --version <semver>             CFBundleShortVersionString (default: read from Models.swift)
   --build-number <number>        CFBundleVersion (default: read from Models.swift)
   --binary <path>                Pre-built Vapor with VaporPDFRenderer beside it (default: build both)
@@ -30,7 +31,7 @@ extract_swift_const() {
   sed -nE "s/^[[:space:]]*public static let ${name} = \"([^\"]+)\"/\1/p" "$MODELS_FILE" | head -n 1
 }
 
-OUT_PATH="$ROOT_DIR/dist/Vapor.app"
+OUT_PATH=""
 VERSION=""
 BUILD_NUMBER=""
 BINARY_PATH=""
@@ -98,16 +99,23 @@ fi
 if [[ -z "$BUILD_NUMBER" ]]; then
   BUILD_NUMBER="$(extract_swift_const buildNumber)"
 fi
-SPARKLE_PUBLIC_KEY="$(extract_swift_const sparklePublicKey)"
-
-if [[ -z "$VERSION" || -z "$BUILD_NUMBER" || -z "$SPARKLE_PUBLIC_KEY" ]]; then
-  echo "error: failed to read version/build/Sparkle key from $MODELS_FILE" >&2
+if [[ -z "$VERSION" || -z "$BUILD_NUMBER" ]]; then
+  echo "error: failed to read version and build from $MODELS_FILE" >&2
   exit 1
 fi
 
-if [[ "$OUT_PATH" != *.app ]]; then
-  OUT_PATH="${OUT_PATH%/}/Vapor.app"
+if [[ "$OUT_PATH" != *.app || -n "${APPLE_DEVELOPER_ID:-}" || "${VAPOR_OFFICIAL_BUILD:-0}" != 0 ]]; then
+  echo "Only ad hoc test fixtures with an explicit --out are supported. See https://vapor.town/docs/mac-app." >&2
+  exit 2
 fi
+python3 - "$OUT_PATH" <<'PY'
+from pathlib import Path
+import sys, tempfile
+out = Path(sys.argv[1])
+roots = [Path(tempfile.gettempdir()).resolve(), Path("/private/tmp")]
+if out.is_symlink() or not any(root in out.resolve().parents for root in roots):
+    sys.exit("Choose a temporary directory for the companion fixture.")
+PY
 
 if [[ "$PRESERVE_BROWSER_SIGNATURE" -eq 1 && ( "$SKIP_BUILTINS" -ne 0 || "$BROWSER_APP_EXPLICIT" -ne 1 ) ]]; then
   echo "error: preserving Browser bytes requires an explicit admitted helper" >&2
@@ -146,11 +154,11 @@ fi
 if [[ -z "$BINARY_PATH" ]]; then
   echo "Building Vapor (release)..."
   source "$ROOT_DIR/scripts/apple-toolchain.sh"
-  vapor_swift_build --package-path "$ROOT_DIR" -c release --product Vapor
+  vapor_swift_build --package-path "$ROOT_DIR" -c release --product VaporCompanionFixture
   vapor_swift_build --package-path "$ROOT_DIR" -c release --product VaporSpeech
   vapor_swift_build --package-path "$ROOT_DIR" -c release --product VaporPDFRenderer
   BIN_DIR="$(vapor_swift_build --package-path "$ROOT_DIR" -c release --show-bin-path)"
-  BINARY_PATH="$BIN_DIR/Vapor"
+  BINARY_PATH="$BIN_DIR/VaporCompanionFixture"
 fi
 if [[ -z "$SPEECH_SERVICE_PATH" ]]; then
   SPEECH_SERVICE_PATH="$(dirname "$BINARY_PATH")/VaporSpeech"
@@ -262,13 +270,6 @@ if [[ "$SKIP_BUILTINS" -eq 0 ]]; then
   fi
 fi
 
-# Only the hosted release marks the bundle official; with the Developer ID signature check
-# this is what lets the app send telemetry (debug, local, and fork builds never do).
-OFFICIAL_BUILD_KEY=""
-if [[ "${VAPOR_OFFICIAL_BUILD:-0}" == "1" ]]; then
-  OFFICIAL_BUILD_KEY="<key>VaporOfficialBuild</key><true/>"
-fi
-
 cat > "$OUT_PATH/Contents/Info.plist" <<EOF
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -286,12 +287,6 @@ cat > "$OUT_PATH/Contents/Info.plist" <<EOF
   <string>AppIcon</string>
   <key>CFBundleIdentifier</key>
   <string>town.vapor.mac</string>
-  <key>CFBundleURLTypes</key>
-  <array><dict>
-    <key>CFBundleTypeRole</key><string>Viewer</string>
-    <key>CFBundleURLName</key><string>town.vapor.workspace</string>
-    <key>CFBundleURLSchemes</key><array><string>vapor</string></array>
-  </dict></array>
   <key>VaporTerminalDictationProtocol</key>
   <integer>1</integer>
   <key>VaporTerminalMeetingProtocol</key>
@@ -326,13 +321,6 @@ cat > "$OUT_PATH/Contents/Info.plist" <<EOF
   <true/>
   <key>NSHumanReadableCopyright</key>
   <string>Copyright © 2026 XTE Industries LLC.</string>
-  <key>SUEnableAutomaticChecks</key>
-  <true/>
-  <key>SUFeedURL</key>
-  <string>https://github.com/vaportown/vapor-mac/releases/latest/download/appcast.xml</string>
-  <key>SUPublicEDKey</key>
-  <string>${SPARKLE_PUBLIC_KEY}</string>
-  ${OFFICIAL_BUILD_KEY}
 </dict>
 </plist>
 EOF
@@ -391,14 +379,7 @@ sign_item() {
   local target="$1"
   shift
   local args=(--force)
-  if [[ -n "${APPLE_DEVELOPER_ID:-}" ]]; then
-    args+=(--sign "$APPLE_DEVELOPER_ID" --options runtime --timestamp)
-    if [[ -n "${SIGNING_KEYCHAIN_PATH:-}" ]]; then
-      args+=(--keychain "$SIGNING_KEYCHAIN_PATH")
-    fi
-  else
-    args+=(--sign -)
-  fi
+  args+=(--sign -)
   codesign "${args[@]}" "$@" "$target"
 }
 
@@ -452,14 +433,7 @@ sign_item "$PDF_BIN"
 renderer_hashes="$(python3 "$ROOT_DIR/scripts/verify-app-linkage.py" --pdf-hashes "$PDF_BIN")"
 plutil -replace VaporPDFRendererHashes -string "$renderer_hashes" "$OUT_PATH/Contents/Info.plist"
 sign_item "$EXEC_BIN"
-if [[ -n "${APPLE_DEVELOPER_ID:-}" ]]; then
-  # The profile grants the restricted entitlements (time-sensitive notifications) to this
-  # Developer ID certificate. It is sealed into the signature, so it goes in before the outer sign.
-  cp "$ROOT_DIR/Resources/Vapor.provisionprofile" "$OUT_PATH/Contents/embedded.provisionprofile"
-  sign_item "$OUT_PATH" --entitlements "$ROOT_DIR/Resources/Vapor.entitlements"
-else
-  sign_item "$OUT_PATH"
-fi
+sign_item "$OUT_PATH"
 
 echo "Verifying code signature..."
 codesign --verify --deep --strict --verbose=2 "$OUT_PATH"
@@ -469,22 +443,10 @@ python3 "$ROOT_DIR/scripts/check-speech-service-bundle.py" bundle "$OUT_PATH"
 if [[ "$PRESERVE_BROWSER_SIGNATURE" -eq 1 ]]; then
   python3 "$ROOT_DIR/scripts/verify-embedded-browser.py" "$BROWSER_APP" "$OUT_PATH/Contents/Helpers/VaporBrowser.app"
 fi
-# macOS kills an app at exec when its profile does not grant a restricted entitlement for its
-# certificate. Check the profile, then exec the signed binary, before anything is published.
-if [[ -n "${APPLE_DEVELOPER_ID:-}" ]]; then
-  python3 "$ROOT_DIR/scripts/verify-provisioning.py" app "$OUT_PATH"
-else
-  python3 "$ROOT_DIR/scripts/verify-provisioning.py" unsigned "$OUT_PATH"
-fi
+python3 "$ROOT_DIR/scripts/verify-provisioning.py" unsigned "$OUT_PATH"
 if [[ "${GITHUB_ACTIONS:-}" == true ]]; then
-  # Check the private socket location during PR packaging. Only an official
-  # release probes the signed helper, using that same fresh directory.
   (
     target=--check-home
-    if [[ "${VAPOR_OFFICIAL_BUILD:-0}" == 1 ]]; then
-      test -n "${APPLE_DEVELOPER_ID:-}"
-      target="$OUT_PATH"
-    fi
     unset GH_TOKEN GITHUB_TOKEN APPLE_DEVELOPER_ID SIGNING_KEYCHAIN_PATH
     xcrun swiftc -swift-version 6 -parse-as-library -j 2 -whole-module-optimization \
       -target "$(uname -m)-apple-macos14.0" -module-name VaporAgents \

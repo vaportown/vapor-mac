@@ -1,7 +1,27 @@
 {
   "version": 1,
-  "documents": ["README.md", "AGENTS.md", "vlint.journeys.json"],
+  "documents": ["README.md", "COMPANION.md", "AGENTS.md", "vlint.journeys.json"],
   "claims": {
+    "desktop.channel": {
+      "statement": "TestFlight requires an iOS tag on main. The Mac signing workflow builds the desktop from vaportown/vapor.",
+      "sources": [
+        {"path": ".github/workflows/ios-testflight.yml", "line": "workflow_dispatch:"},
+        {"path": ".github/workflows/ios-testflight.yml", "line": "[[ \"$TAG\" =~ ^ios-v[0-9]+\\.[0-9]+\\.[0-9]+$ ]] || { echo \"::error::Name an iOS tag such as ios-v0.14.122.\"; exit 1; }"},
+        {"path": ".github/workflows/ios-testflight.yml", "line": "git merge-base --is-ancestor \"refs/tags/$TAG\" \"$GITHUB_SHA\" || { echo \"::error::$TAG is not on main.\"; exit 1; }"},
+        {"path": ".github/workflows/ios-testflight.yml", "line": "[[ \"ios-v$marketing\" == \"$TAG\" ]] || { echo \"::error::$TAG holds version $marketing.\"; exit 1; }"},
+        {"path": ".github/workflows/sign-vapor-desktop.yml", "contains": "repository: vaportown/vapor\n          ref: ${{ env.DESKTOP_SOURCE }}\n          fetch-depth: 0"},
+        {"path": "Package.swift", "line": "products.append(.executable(name: \"VaporCompanionFixture\", targets: [\"VaporApp\"]))"},
+        {"path": "scripts/install.sh", "line": "DESKTOP_GUIDE=\"https://vapor.town/docs/mac-app#switch\""}
+      ],
+      "targets": [
+        {"path": "README.md", "quote": "TestFlight takes an", "context": "line"},
+        {"path": "README.md", "quote": "Get Vapor for Mac", "context": "line"},
+        {"path": "AGENTS.md", "quote": "After review, merge and verify the release commit", "context": "line"},
+        {"path": "AGENTS.md", "quote": "Mac releases come from", "context": "line"}
+      ],
+      "maxAgeDays": 365,
+      "review": "Run the distribution tests. Check the iOS tag and version, lack of automatic releases, signed desktop source, and the destination for old install commands."
+    },
     "chat.local": {
       "maxAgeDays": 365,
       "statement": "Offline chat uses an explicitly prepared model on this Mac. The menu and window share a conversation apart from sessions. Folder access starts read-only. A person reviews each edit or new file. The next question can refer to the saved or restored source. Undoing a creation requires separate confirmation.",
@@ -241,7 +261,7 @@
       "review": "Use the minimum Cumulus release and compare it with the CI pin. In a disposable checkout, edit each command and the minimum version separately. Expect only review.scope to reopen. Write the proposed review map to a temporary file and confirm the input stays intact. Qualify the README shortcut sentence without changing its quote. Expect dispatch.diagram in the full report and the check. Compare with --changes-only. Try a nearby heading edit and a change to ShortcutBinding.default separately. Try a split paragraph, an excluded document, an exact move, a missing base, an unmarked term in both directions, and an unrelated heading. Check the Required result after a failed or skipped detection job."
     },
     "mac.minimum": {
-      "statement": "The Mac app requires macOS 14 or later.",
+      "statement": "The former Mac companion requires macOS 14 or later.",
       "sources": [
         {"path": "vlint.journeys.json", "pointer": "/journeys/home-harnesses-and-sessions/start", "equals": "macOS 14+ and Swift 6. Uses real SwiftUI views with synthetic state. The scenario harness separately dispatches a session, verifies its row and the Needs you section on Home, and expands Add login."},
         {"path": "vlint.journeys.json", "pointer": "/journeys/browser-open-and-recovery/start", "equals": "macOS 14+ and full Xcode. Home and Settings use synthetic browser and harness state without Keychain, network, service installation or ordered windows. BrowserOpenTests separately verify the actual typed RPC and recovery behavior."},
@@ -257,9 +277,9 @@
       "maxAgeDays": 365,
       "review": "Compare the Swift package deployment target with LSMinimumSystemVersion in the app bundle script. Check the README, agent guide, and replay prerequisites. Rex has a separate minimum.",
       "targets": [
-        {"path": "README.md", "quote": "and follow your sessions, Missions, and Forum threads", "context": "line"},
-        {"path": "README.md", "quote": "| **Apple silicon Mac,", "context": "line"},
-        {"path": "README.md", "quote": "No. `Vapor.app` is a native AppKit", "context": "line"},
+        {"path": "COMPANION.md", "quote": "and follow your sessions, Missions, and Forum threads", "context": "line"},
+        {"path": "COMPANION.md", "quote": "| **Apple silicon Mac,", "context": "line"},
+        {"path": "COMPANION.md", "quote": "No. `Vapor.app` is a native AppKit", "context": "line"},
         {"path": "AGENTS.md", "quote": "- **`VaporApp`**", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "Uses real SwiftUI views with synthetic state.", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "Home and Settings use synthetic browser and harness state", "context": "line"},
@@ -268,7 +288,7 @@
         {"path": "vlint.journeys.json", "quote": "PendingDispatchTests, PendingDispatchFileTests, TransportFailureTests, and PaneSplitTests", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "The menu bar list and the main window render offscreen", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "Actual shared Mission views render a synthetic host ledger.", "context": "line"},
-        {"path": "README.md", "quote": "**From Terminal on macOS", "context": "line"}
+        {"path": "COMPANION.md", "quote": "**From Terminal on macOS", "context": "line"}
       ]
     },
     "browser.shortcut": {
@@ -278,7 +298,7 @@
         {"path": "Sources/VaporMacCore/MainWindowKeys.swift", "range": {"start": "let key = characters.lowercased()", "end": "if command, shift, !option, !control, key == \"b\" { return .openBrowser }"}},
         {"path": "Sources/VaporApp/AppDelegate.swift", "line": "let modifiers = event.modifierFlags.intersection([.command, .shift, .option, .control])"},
         {"path": "Sources/VaporApp/AppDelegate.swift", "range": {"start": "if modifiers == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == \"b\" {", "end": "Task { await self.store.openVaporBrowser() }"}},
-        {"path": "Sources/VaporApp/AppDelegate.swift", "range": {"start": "@objc func menuOpenBrowser(_ sender: Any?) {", "end": "@objc func menuCheckForUpdates(_ sender: Any?) {"}},
+        {"path": "Sources/VaporApp/AppDelegate.swift", "range": {"start": "@objc func menuOpenBrowser(_ sender: Any?) {", "end": "@objc func menuCloseWindow(_ sender: Any?) {"}},
         {"path": "Sources/VaporApp/MainWindow/MainWindowController.swift", "range": {"start": "let intent = MainWindowKeys.intent(", "end": "control: event.modifierFlags.contains(.control),"}},
         {"path": "Sources/VaporApp/MainWindow/MainWindowController.swift", "line": "perform(intent, in: window)"},
         {"path": "Sources/VaporApp/MainWindow/MainWindowController.swift", "range": {"start": "case .openBrowser:", "end": "Task { await store.openVaporBrowser() }"}},
@@ -298,9 +318,9 @@
       "maxAgeDays": 365,
       "review": "Follow the panel event, the main window modifiers, the View menu, and the call to show the browser window. Run the keyboard tests. Compare empty, stopped, and missing browser behavior with the replay expectations.",
       "targets": [
-        {"path": "README.md", "quote": "- **Bundled agent browser", "context": "line"},
-        {"path": "README.md", "quote": "with Vapor open to open the bundled"},
-        {"path": "README.md", "quote": "<strong>Manage browser tabs.</strong>", "context": "line"},
+        {"path": "COMPANION.md", "quote": "- **Bundled agent browser", "context": "line"},
+        {"path": "COMPANION.md", "quote": "with Vapor open to open the bundled"},
+        {"path": "COMPANION.md", "quote": "<strong>Manage browser tabs.</strong>", "context": "line"},
         {"path": "AGENTS.md", "quote": "The browser journey shows"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"Each tab has a button to show it", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"The section header shows", "context": "line"},
@@ -656,7 +676,7 @@
         {"path": "AGENTS.md", "quote": "Run the pinned `vlint map`"},
         {"path": "AGENTS.md", "quote": "The pinned `vlint walk meeting-notes read-sketch`"},
         {"path": "AGENTS.md", "quote": "The Home replay renders"},
-        {"path": "README.md", "quote": ".tgz vlint map --summary", "context": "line"},
+        {"path": "COMPANION.md", "quote": ".tgz vlint map --summary", "context": "line"},
         {"path": "AGENTS.md", "quote": "vlint_package=https://", "context": "line"},
         {"path": "AGENTS.md", "quote": "\"$vlint_package\" vlint map", "context": "line"},
         {"path": "AGENTS.md", "quote": "vlint walk home-harnesses-and-sessions", "context": "line"},
@@ -747,10 +767,10 @@
       ]
     },
     "browser.bundle": {
-      "statement": "The release bundles the pinned Vapor Browser inside Vapor.app and preserves its signature.",
+      "statement": "The companion fixture bundles the pinned Vapor Browser inside Vapor.app and preserves its signature.",
       "sources": [
         {"path": "Resources/Builtins/browser-release.json"},
-        {"path": ".github/workflows/release.yml", "line": "bundle_script: scripts/release-bundle-app.sh"},
+        {"path": ".github/workflows/ci.yml", "line": "bash scripts/release-bundle-app.sh --binary \"$products/VaporCompanionFixture\" --out \"$RUNNER_TEMP/packaging/Vapor.app\""},
         {"path": "scripts/release-bundle-app.sh", "range": {"start": "if [[ \"$argument\" == \"--browser-app\" || \"$argument\" == \"--skip-builtins\" ]]; then", "end": "--output \"$STAGING/VaporBrowser.app\""}},
         {"path": "scripts/release-bundle-app.sh", "line": "bash \"$ROOT_DIR/scripts/bundle-app.sh\" \"$@\" --browser-app \"$STAGING/VaporBrowser.app\" --preserve-browser-signature"},
         {"path": "scripts/stage-browser-release.py", "range": {"start": "def validate_release(pin, release, tag):", "end": "def validate_checksums(pin, text):"}},
@@ -763,10 +783,10 @@
         {"path": "Sources/VaporMacCore/AccountHelpers.swift", "line": "paths.append(\"\\(normalizedBundle)/Contents/Helpers/VaporBrowser.app/Contents/MacOS/vapor-browser\")"}
       ],
       "targets": [
-        {"path": "README.md", "quote": "- **Bundled agent browser", "context": "line"},
-        {"path": "README.md", "quote": "The command installs `Vapor.app`"},
-        {"path": "README.md", "quote": "with Vapor open to open the bundled"},
-        {"path": "README.md", "quote": "- **[vapor-browser]", "context": "line"},
+        {"path": "COMPANION.md", "quote": "- **Bundled agent browser", "context": "line"},
+        {"path": "COMPANION.md", "quote": "The companion included Vapor Browser"},
+        {"path": "COMPANION.md", "quote": "with Vapor open to open the bundled"},
+        {"path": "COMPANION.md", "quote": "- **[vapor-browser]", "context": "line"},
         {"path": "AGENTS.md", "quote": "- **Bundled browser compatibility**", "context": "line"},
         {"path": "AGENTS.md", "quote": "- **Hosted Browser admission**", "context": "line"},
         {"path": "AGENTS.md", "quote": "- **Preserve admitted helper bytes**", "context": "line"},
@@ -829,12 +849,12 @@
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "line": "id: \"remove.\\(account.id)\", title: \"Remove login\","}
       ],
       "targets": [
-        {"path": "README.md", "quote": "<strong>Claim resets and hold harnesses.</strong>", "context": "line"},
-        {"path": "README.md", "quote": "- **[Reset claiming]", "context": "line"},
+        {"path": "COMPANION.md", "quote": "<strong>Claim resets and hold harnesses.</strong>", "context": "line"},
+        {"path": "COMPANION.md", "quote": "- **[Reset claiming]", "context": "line"},
         {"path": "AGENTS.md", "quote": "Verify **Check for reset**", "context": "line"},
         {"path": "AGENTS.md", "quote": "The Logins Settings checkpoint", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "remaining allowances, reset times, and Add login.", "context": "line"},
-        {"path": "README.md", "quote": "<td><img alt=\"Manage offers", "context": "line"}
+        {"path": "COMPANION.md", "quote": "<td><img alt=\"Manage offers", "context": "line"}
       ],
       "terms": ["Check for reset", "Claim reset", "Reset claimed", "98% weekly usage"],
       "maxAgeDays": 180,
@@ -901,11 +921,11 @@
       ],
       "dependsOn": ["host.release"],
       "targets": [
-        {"path": "README.md", "quote": "Archiving can close a session", "context": "line"},
-        {"path": "README.md", "quote": "If the session is starting or working", "context": "line"},
-        {"path": "README.md", "quote": "If the host asks you to resolve", "context": "line"},
-        {"path": "README.md", "quote": "Choose **Unarchive**", "context": "line"},
-        {"path": "README.md", "quote": "To look beyond the sessions in the grid", "context": "line"},
+        {"path": "COMPANION.md", "quote": "Archiving can close a session", "context": "line"},
+        {"path": "COMPANION.md", "quote": "If the session is starting or working", "context": "line"},
+        {"path": "COMPANION.md", "quote": "If the host asks you to resolve", "context": "line"},
+        {"path": "COMPANION.md", "quote": "Choose **Unarchive**", "context": "line"},
+        {"path": "COMPANION.md", "quote": "To look beyond the sessions in the grid", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"The grid lists archived sessions,", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"Unarchive", "context": "line"}
       ],
@@ -946,13 +966,13 @@
         {"path": "Tests/VaporAppTests/ModelPickerTests.swift", "range": {"start": "XCTAssertTrue(store.currentDraft.canRestoreSubmitted)", "end": "try await checkpoint(\"menu-model-refused\", in: menu)"}}
       ],
       "targets": [
-        {"path": "README.md", "quote": "To find yesterday’s session", "context": "line"},
-        {"path": "README.md", "quote": "Press Escape in the prompt", "context": "line"},
-        {"path": "README.md", "quote": "To ask a new question based on", "context": "line"},
-        {"path": "README.md", "quote": "Under **Unsent draft**", "context": "line"},
-        {"path": "README.md", "quote": "Under **Last sent**", "context": "line"},
-        {"path": "README.md", "quote": "Review the project, attachments", "context": "line"},
-        {"path": "README.md", "quote": "`⌘P` pins a session", "context": "line"},
+        {"path": "COMPANION.md", "quote": "To find yesterday’s session", "context": "line"},
+        {"path": "COMPANION.md", "quote": "Press Escape in the prompt", "context": "line"},
+        {"path": "COMPANION.md", "quote": "To ask a new question based on", "context": "line"},
+        {"path": "COMPANION.md", "quote": "Under **Unsent draft**", "context": "line"},
+        {"path": "COMPANION.md", "quote": "Under **Last sent**", "context": "line"},
+        {"path": "COMPANION.md", "quote": "Review the project, attachments", "context": "line"},
+        {"path": "COMPANION.md", "quote": "`⌘P` pins a session", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"Available prompts show their excerpts,", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"The grid fits its columns", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"Antigravity fits above the controls.", "context": "line"},
@@ -997,7 +1017,7 @@
         {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "if explainMissingRexIfNeeded() { return }", "end": "await send(pending, mayRestoreDraft: saved.mayRestoreDraft)"}},
         {"path": "Sources/VaporApp/PoolStore+Setup.swift", "range": {"start": "func explainMissingRexIfNeeded() -> Bool {", "end": "recorder.record(level: .warn, event: \"dispatch_blocked\", detail: \"rex_missing\")"}},
         {"path": "Sources/VaporMacCore/VaporClient.swift", "range": {"start": "guard request.capture == nil || request.route != nil else { throw VaporClientError.invalidURL }", "end": "reply = try await sendDecoded(method: \"POST\", path: \"/v1/dispatch\", queryItems: query,"}},
-        {"path": "Sources/VaporApp/AppDelegate.swift", "range": {"start": "if NotificationManager.isBundledApp {", "end": "userDriverDelegate: delegate"}},
+        {"path": "Sources/VaporApp/AppDelegate.swift", "range": {"start": "canCheckForUpdates: { false },", "end": "onQuit: { NSApplication.shared.terminate(nil) }"}},
         {"path": "Sources/VaporApp/UpdaterDelegate.swift", "range": {"start": "nonisolated func updater(_ updater: SPUUpdater, shouldPostponeRelaunchForUpdate item: SUAppcastItem,", "end": "return MainActor.assumeIsolated { gate.shouldPostpone(relaunch: relaunch) }"}},
         {"path": "Sources/VaporMacCore/PoolReducer.swift", "line": "public static let defaultLocal = DaemonEndpoint.parse(\"http://127.0.0.1:7845\")!"},
         {"path": "Sources/VaporMacCore/PoolReducer.swift", "range": {"start": "public var wsEventsURL: URL? {", "end": "components.path = \"/v1/events\""}},
@@ -1024,36 +1044,36 @@
       "dependsOn": ["host.release"],
       "targets": [
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"The page explains how to", "context": "line"},
-        {"path": "README.md", "quote": "Session window (`", "context": "line"},
-        {"path": "README.md", "quote": "**Optional global shortcut.**", "context": "line"},
-        {"path": "README.md", "quote": "To connect a Mac", "context": "line"},
-        {"path": "README.md", "quote": "Dispatch sessions.</strong>", "context": "line"},
-        {"path": "README.md", "quote": "**Multiline composer", "context": "line"},
-        {"path": "README.md", "quote": "once the composer is empty", "context": "line"},
-        {"path": "README.md", "quote": "Start Claude Code, Codex, and Antigravity sessions", "context": "line"},
-        {"path": "README.md", "quote": "global shortcut works", "context": "line"},
-        {"path": "README.md", "quote": "Beside a ready Claude login", "context": "line"},
-        {"path": "README.md", "quote": "at the foot of the menu", "context": "line"},
-        {"path": "README.md", "quote": "srcset=\"docs/vapor-mac-", "context": "line"},
-        {"path": "README.md", "quote": "<img src=\"docs/vapor-mac-light.svg\"", "context": "line"},
-        {"path": "README.md", "quote": "- **Menu bar composer", "context": "line"},
-        {"path": "README.md", "quote": "in the menu bar, type a prompt", "context": "line"},
-        {"path": "README.md", "quote": "in the menu footer to filter", "context": "line"},
-        {"path": "README.md", "quote": "No. Quota meters, attention badges", "context": "line"},
-        {"path": "README.md", "quote": "Open `Vapor.app`. If the service", "context": "line"},
-        {"path": "README.md", "quote": "Under **Set up**, choose **Install Rex**", "context": "line"},
-        {"path": "README.md", "quote": "With the service and Rex ready", "context": "line"},
-        {"path": "README.md", "quote": "Find your first harness.</strong>", "context": "line"},
-        {"path": "README.md", "quote": "Add a separate login.</strong>", "context": "line"},
-        {"path": "README.md", "quote": "With the CLI installed by Vapor", "context": "line"},
-        {"path": "README.md", "quote": "export PATH=\"$HOME/.local/bin:$PATH\"", "context": "line"},
-        {"path": "README.md", "quote": "vapor harness import", "context": "line"},
-        {"path": "README.md", "quote": "vapor harness status", "context": "line"},
-        {"path": "README.md", "quote": "Run `vapor claude`, `vapor codex`", "context": "line"}
+        {"path": "COMPANION.md", "quote": "Session window (`", "context": "line"},
+        {"path": "COMPANION.md", "quote": "**Optional global shortcut.**", "context": "line"},
+        {"path": "COMPANION.md", "quote": "To connect a Mac", "context": "line"},
+        {"path": "COMPANION.md", "quote": "Dispatch sessions.</strong>", "context": "line"},
+        {"path": "COMPANION.md", "quote": "**Multiline composer", "context": "line"},
+        {"path": "COMPANION.md", "quote": "once the composer is empty", "context": "line"},
+        {"path": "COMPANION.md", "quote": "Start Claude Code, Codex, and Antigravity sessions", "context": "line"},
+        {"path": "COMPANION.md", "quote": "global shortcut works", "context": "line"},
+        {"path": "COMPANION.md", "quote": "Beside a ready Claude login", "context": "line"},
+        {"path": "COMPANION.md", "quote": "at the foot of the menu", "context": "line"},
+        {"path": "COMPANION.md", "quote": "srcset=\"docs/vapor-mac-", "context": "line"},
+        {"path": "COMPANION.md", "quote": "<img src=\"docs/vapor-mac-light.svg\"", "context": "line"},
+        {"path": "COMPANION.md", "quote": "- **Menu bar composer", "context": "line"},
+        {"path": "COMPANION.md", "quote": "in the menu bar, type a prompt", "context": "line"},
+        {"path": "COMPANION.md", "quote": "in the menu footer to filter", "context": "line"},
+        {"path": "COMPANION.md", "quote": "No. Quota meters, attention badges", "context": "line"},
+        {"path": "COMPANION.md", "quote": "Open `Vapor.app`. If the service", "context": "line"},
+        {"path": "COMPANION.md", "quote": "Under **Set up**, choose **Install Rex**", "context": "line"},
+        {"path": "COMPANION.md", "quote": "With the service and Rex ready", "context": "line"},
+        {"path": "COMPANION.md", "quote": "Find your first harness.</strong>", "context": "line"},
+        {"path": "COMPANION.md", "quote": "Add a separate login.</strong>", "context": "line"},
+        {"path": "COMPANION.md", "quote": "With the CLI installed by Vapor", "context": "line"},
+        {"path": "COMPANION.md", "quote": "export PATH=\"$HOME/.local/bin:$PATH\"", "context": "line"},
+        {"path": "COMPANION.md", "quote": "vapor harness import", "context": "line"},
+        {"path": "COMPANION.md", "quote": "vapor harness status", "context": "line"},
+        {"path": "COMPANION.md", "quote": "Run `vapor claude`, `vapor codex`", "context": "line"}
       ],
       "terms": ["Menu bar composer", "Open App", "send a prompt to Rex"],
       "maxAgeDays": 180,
-      "review": "Compare the labels, shortcuts, and connections in both diagram themes with the Mac handlers and Sparkle configuration. Check the image references and text alternative. At the pinned host release, confirm pane selection, the default tab limit, and direct terminal commands. Keep a local menu launch separate from a terminal session. Compare two ready logins from one provider. Check the draft, attachments, and provider before sending. Check which setup button appears with no service, no Rex, or zero harnesses. Compare the welcome window with the menu checklist. Follow the signature check and the Finder handoff in RexInstaller."
+      "review": "Compare the labels, shortcuts, and connections in both diagram themes with the companion handlers and the last distributed Sparkle configuration. Confirm the fixture has no update action. Check the image references and text alternative. At the pinned host release, confirm pane selection, the default tab limit, and direct terminal commands. Keep a local menu launch separate from a terminal session. Compare two ready logins from one provider. Check the draft, attachments, and provider before sending. Check which setup button appears with no service, no Rex, or zero harnesses. Compare the welcome window with the menu checklist. Follow the signature check and the Finder handoff in RexInstaller."
     },
     "opencode.setup": {
       "statement": "Local Mac setup offers two explicit OpenCode commands. In General a person can also review a folder and ask a compatible CLI for a separate terminal. Ollama runs locally. OpenRouter bills separately. Copy and review leave the current draft alone. A terminal receipt confirms the folder only. After an uncertain launch, General and Welcome ask the person to check Terminal before copying a command or trying again.",
@@ -1107,9 +1127,9 @@
       ]
     },
     "host.release": {
-      "statement": "The Mac app and shell installer select the same host release by default.",
+      "statement": "The companion fixture and the host script select the same host release by default.",
       "sources": [
-        {"path": "scripts/install.sh", "range": {"start": "# The vapor + vapord release this version of Vapor for Mac installs; equal to", "end": "VAPOR_RELEASE=\"\""}},
+        {"path": "scripts/install.sh", "range": {"start": "# Keep the host pin equal to LocalDaemonDiscovery.pinnedRelease.", "end": "VAPOR_RELEASE=\"\""}},
         {"path": "scripts/install.sh", "line": "\"\") VAPOR_TAG=\"$VAPOR_PINNED_RELEASE\" ;;"},
         {"path": "Sources/VaporMacCore/AccountHelpers.swift", "range": {"start": "public enum LocalDaemonDiscovery {", "end": "public static var installCommand: String {"}},
         {"path": "Sources/VaporMacCore/AccountHelpers.swift", "line": "let arguments = \"--host-only --vapor-version \\(pinnedRelease)\" + (startNewHost ? \" --start-new-host\" : \"\")"}
@@ -1119,28 +1139,27 @@
       "review": "Compare the shell and Swift pins in the same revision. Check fresh and update command arguments in the installer and onboarding tests."
     },
     "host.install": {
-      "statement": "The installer adds a host with --with-vapor. Only --start-new-host requests service startup after a fresh installation.",
+      "statement": "The script requires --host-only to manage a host. Desktop requests open no files and print the switching guide. Only --start-new-host requests service startup after a fresh installation.",
       "sources": [
-        {"path": "scripts/install.sh", "line": "WITH_VAPOR=0"},
         {"path": "scripts/install.sh", "line": "HOST_ONLY=0"},
         {"path": "scripts/install.sh", "line": "START_NEW_HOST=0"},
         {"path": "scripts/install.sh", "range": {"start": "--start-new-host)", "end": "START_NEW_HOST=1"}},
-        {"path": "scripts/install.sh", "range": {"start": "--with-vapor)", "end": "WITH_VAPOR=1"}},
+        {"path": "scripts/install.sh", "contains": "--app-dir|--version|--with-vapor)\n      usage >&2\n      exit 2"},
         {"path": "scripts/install.sh", "range": {"start": "require_unowned_host() {", "end": "host_version_pair() {"}},
         {"path": "scripts/install.sh", "range": {"start": "require_empty_installation() {", "end": "install_host() {"}},
         {"path": "scripts/install.sh", "line": "dir=\"${VAPOR_INSTALL_DIR:-$HOME/.local/bin}\""},
         {"path": "scripts/install.sh", "range": {"start": "# Fetch fully before executing: a failed or partial download cannot run.", "end": "\"$dir/vapor\" daemon install"}},
-        {"path": "scripts/install.sh", "contains": "if [ \"$WITH_VAPOR\" -eq 1 ]; then\n  install_host\nfi"}
+        {"path": "scripts/install.sh", "contains": "if [ \"$HOST_ONLY\" -ne 1 ]; then\n  usage >&2\n  exit 2\nfi"}
       ],
       "dependsOn": ["host.release"],
       "targets": [
-        {"path": "README.md", "quote": "https://raw.githubusercontent.com/vaportown/vapor-mac/main/scripts/install.sh", "context": "line"},
-        {"path": "README.md", "quote": "To install the Mac app alone"},
-        {"path": "README.md", "quote": "| **[`vapor`]", "context": "line"}
+        {"path": "COMPANION.md", "quote": "To manage just the host for an existing setup", "context": "line"},
+        {"path": "COMPANION.md", "quote": "Check which copy of Vapor I have"},
+        {"path": "COMPANION.md", "quote": "| **[`vapor`]", "context": "line"}
       ],
-      "terms": ["--with-vapor", "--start-new-host"],
+      "terms": ["--host-only", "--start-new-host"],
       "maxAgeDays": 365,
-      "review": "Use disposable directories and stub downloads to compare app-only, fresh host, and service startup arguments. Verify that a managed host cannot be mistaken for a new one."
+      "review": "Run the installer tests for retired flags, host setup, and explicit service startup. Verify that a managed host cannot be mistaken for a new one."
     },
     "host.update": {
       "statement": "The local update action opens a Terminal script. Replacing host binaries requires a stopped service, and a matching current pair stays in place.",
@@ -1159,7 +1178,7 @@
         {"path": "scripts/install.sh", "range": {"start": "host_version_pair() {", "end": "require_empty_installation() {"}},
         {"path": "scripts/install.sh", "range": {"start": "if [ -e \"$dir/vapor\" ] || [ -L \"$dir/vapor\" ] || [ -e \"$dir/vapord\" ] || [ -L \"$dir/vapord\" ]; then", "end": "echo \"This host predates managed updates. Finish its sessions and jobs, stop it through the service that started it, then update it through its installation method.\" >&2"}},
         {"path": "scripts/install.sh", "contains": "--host-only)\n      HOST_ONLY=1\n      shift\n      ;;"},
-        {"path": "scripts/install.sh", "contains": "if [ \"$HOST_ONLY\" -eq 1 ]; then\n  install_host\n  exit\nfi"},
+        {"path": "scripts/install.sh", "line": "install_host"},
         {"path": "Sources/VaporApp/ProviderLoginsSection.swift", "range": {"start": "if let version = store.daemonVersion, store.daemonCapabilities.needsUpdate {", "end": "Button(\"Update daemon\") { store.installLocalDaemon(updating: version) }"}},
         {"path": "Sources/VaporApp/PoolStore.swift", "line": "var usesManagedHostEndpoint: Bool { connectionMode == .local(.defaultLocal) }"},
         {"path": "Sources/VaporApp/PoolStore.swift", "range": {"start": "func installLocalDaemon(updating expectedVersion: String? = nil,", "end": "\"vapor-daemon-install\""}},
@@ -1187,7 +1206,7 @@
       "statement": "A quota switch checks both sessions and can transfer up to 20 recent public turns in the same pane.",
       "dependsOn": ["host.release"],
       "targets": [
-        {"path": "README.md", "quote": "- **[vapor](https://github.com/vaportown/vapor)", "context": "line"},
+        {"path": "COMPANION.md", "quote": "- **[vapor](https://github.com/vaportown/vapor)", "context": "line"},
         {"path": "AGENTS.md", "quote": "Keep README claims to what ships", "context": "line"}
       ],
       "terms": ["last 20 turns", "Individual quota reached", "transcript path"],
@@ -1219,7 +1238,7 @@
         {"path": "Sources/VaporMacCore/AccountHelpers.swift", "line": "number > minimum || (number == minimum && !isPrerelease)"}
       ],
       "targets": [
-        {"path": "README.md", "quote": "In **Sessions**, choose **New Mission** beside the filter"},
+        {"path": "COMPANION.md", "quote": "In **Sessions**, choose **New Mission** beside the filter"},
         {"path": "AGENTS.md", "quote": "fuel-share upgrade notice", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "run on Mac Studio. Earlier allocation weights", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "run on the Mac. Earlier allocation weights", "context": "line"}
@@ -1243,9 +1262,9 @@
         {"path": "Sources/VaporApp/RexInstaller.swift", "range": {"start": "static func install(session: URLSession = .shared,", "end": "else { throw RexInstallError.noCompatibleRelease }"}}
       ],
       "targets": [
-        {"path": "README.md", "quote": "**From the menu bar on macOS", "context": "line"},
-        {"path": "README.md", "quote": "(for session dispatch) | Programmable terminal", "context": "line"},
-        {"path": "README.md", "quote": "when dispatching new prompts into", "context": "line"}
+        {"path": "COMPANION.md", "quote": "**From the menu bar on macOS", "context": "line"},
+        {"path": "COMPANION.md", "quote": "(for session dispatch) | Programmable terminal", "context": "line"},
+        {"path": "COMPANION.md", "quote": "when dispatching new prompts into", "context": "line"}
       ],
       "terms": ["macOS 15", "Rex needs", "minimumSystemVersion"],
       "maxAgeDays": 30,
@@ -1300,8 +1319,8 @@
       ],
       "targets": [
         {"path": "AGENTS.md", "quote": "its prompt is one box", "context": "line"},
-        {"path": "README.md", "quote": "at the foot of the menu", "context": "line"},
-        {"path": "README.md", "quote": "in the menu footer to filter", "context": "line"},
+        {"path": "COMPANION.md", "quote": "at the foot of the menu", "context": "line"},
+        {"path": "COMPANION.md", "quote": "in the menu footer to filter", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"The prompt sits flush with", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"action\": \"Show eight sessions under Working with a three-line prompt.", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"action\": \"Write a three-line prompt while eight sessions are running.", "context": "line"},
@@ -1353,14 +1372,14 @@
         {"path": "Sources/VaporMacCore/Models.swift", "range": {"start": "public func confirmsLaunch(on host: String?, allowMissingHost: Bool = false) -> Bool {", "end": "return !host.isEmpty && actual.utf8.elementsEqual(host.utf8)"}}
       ],
       "targets": [
-        {"path": "README.md", "quote": "If a launch is unconfirmed,", "context": "line"},
-        {"path": "README.md", "quote": "If you lost the launch reply,", "context": "line"},
+        {"path": "COMPANION.md", "quote": "If a launch is unconfirmed,", "context": "line"},
+        {"path": "COMPANION.md", "quote": "If you lost the launch reply,", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"start\": \"On a Mac, exercise the menu and session window", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"The menu shows why", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"The editor clears.", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"The session window shows", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"Vapor checks the original request", "context": "line"},
-        {"path": "README.md", "quote": "If the host supports launch receipts", "context": "line"},
+        {"path": "COMPANION.md", "quote": "If the host supports launch receipts", "context": "line"},
         {"path": "AGENTS.md", "quote": "Check launch reads the original receipt", "context": "line"},
         {"path": "AGENTS.md", "quote": "Check launch reads the saved receipt", "context": "line"},
         {"path": "vlint.journeys.json", "quote": "\"expect\": \"The selected cell leaves", "context": "line"},
