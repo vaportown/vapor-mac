@@ -157,8 +157,8 @@
   },
   "spec.pin": {
     "assessment": "supported",
-    "date": "2026-12-27",
-    "evidence": "Cumulus 0.16.0 showed the panel rule at 44d1603bd1d5bfca58e8130fcd5c3c6d82e22277. The index matched Git. The native and pinned checks passed locally, and the CI script fetched that commit. Both checks rejected a changed index with a matching local digest in a temporary copy. The rule probe reopened only spec.pin. The date probe reopened none.",
-    "fingerprint": "55690d82810b72e2a8a6ee35f0595e52b1b3660634235f35962dc3f9e343ad4f"
+    "date": "2027-01-01",
+    "evidence": "Cumulus 0.16.0 showed field.panel.above-title at 37ded4e29638dbe9dad9e6fe5f847c524239d49f. Its text and index match Git. The native and pinned CI checks passed. Both rejected a changed index with a matching local digest in a disposable copy. The rule edit reopened only spec.pin. A lock date edit reopened nothing.",
+    "fingerprint": "aec5aaa22dde7e5e78cb4d45ffd56701585aca01456b0a5afcb4c5ba96553a43"
   }
 }

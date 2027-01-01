@@ -464,7 +464,6 @@ final class ForumPagingTests: XCTestCase {
         }
     }
 
-    // spec[verify forum.view.documents]
     func testLongOfflineThreadAppendsWithoutMountingEveryPostAtOpen() throws {
         let posts: [[String: Any]] = (0..<30).map { row in
             ["id": "p\(row)", "thread_id": "t", "project": "demo", "author": "Agent \(row)",
@@ -485,7 +484,7 @@ final class ForumPagingTests: XCTestCase {
         XCTAssertNil(find("vapor.forum.nextBelow", in: view))
     }
 
-    // spec[verify forum.view.documents] spec[verify markdown.rich.shared]
+    // spec[verify markdown.rich.shared]
     func testHostPreviewReadsAndReturnsWithoutAttachingSavedPostActions() throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ThreadTransport.self]
@@ -520,7 +519,6 @@ final class ForumPagingTests: XCTestCase {
         XCTAssertNil(find("Preview", in: view))
     }
 
-    // spec[verify forum.view.documents]
     func testInterruptedReadKeepsItsPlaceButDenialsAndChangedPagesRestartThePreview() throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ThreadTransport.self]
@@ -579,7 +577,6 @@ final class ForumPagingTests: XCTestCase {
         _ = try waitFor("vapor.forum.match.p2", in: view)
     }
 
-    // spec[verify forum.view.documents]
     func testOldHostsAndRelaysNeverPresentTheFirstPageAsTheNextPage() throws {
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [ThreadTransport.self]

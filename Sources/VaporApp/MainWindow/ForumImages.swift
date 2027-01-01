@@ -15,7 +15,7 @@ extension MainWindowModel {
 }
 
 extension MainWindowView {
-    // spec[impl forum.page.rich]
+    // spec[impl forum.page.rich+2]
     func forumImages(for task: TaskRecord) -> MacForumImageAccess? {
         let store = store
         let model = model

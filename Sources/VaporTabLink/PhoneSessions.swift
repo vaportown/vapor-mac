@@ -27,6 +27,7 @@ public enum PhoneSessions {
         public let at: UInt64
     }
 
+    // spec[impl ui.layout.built-in]
     public struct Board: Codable, Equatable, Sendable {
         public let host: String
         public let sessions: [Row]

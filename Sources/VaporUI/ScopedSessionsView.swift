@@ -34,6 +34,7 @@ private struct ScopedSessionsContent: View {
     @State private var request = UUID()
     @State private var activeFuel = false
     private let scope: UUID
+    // spec[impl ui.layout.built-in]
     private enum Column: String, CaseIterable {
         case name = "Session"
         case status = "Status"

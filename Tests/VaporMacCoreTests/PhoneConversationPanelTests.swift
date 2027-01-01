@@ -48,6 +48,7 @@ final class PhoneConversationPanelTests: XCTestCase, @unchecked Sendable {
         XCTAssertNil(reopened.closingOnPhone(try XCTUnwrap(again.tabs.last)))
     }
 
+    // spec[verify ui.layout.built-in]
     func testEarlierHostSuggestionIsInertAlongsideAnInstalledTab() throws {
         let draft = "draft-v1.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.cards.note-url-tag"
         let bytes = Data("""

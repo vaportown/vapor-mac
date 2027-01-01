@@ -35,7 +35,7 @@ final class PhoneSessionTests: XCTestCase {
         XCTAssertThrowsError(try Session.Request.snapshot(session: nil).response(data, host: "mac"))
     }
 
-    // spec[verify session.live.phone]
+    // spec[verify session.live.phone] spec[verify ui.layout.built-in]
     func testOlderHostAttachmentsStayOutOfTheConversationAndReply() throws {
         let expected = try fixture(idle: true)
         let encoded = try JSONEncoder().encode(expected)

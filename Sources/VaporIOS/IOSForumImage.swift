@@ -5,7 +5,7 @@ import SwiftUI
 import VaporMacCore
 import VaporUI
 
-// spec[impl forum.page.rich] spec[impl markdown.remote.no-fetch]
+// spec[impl forum.page.rich+2] spec[impl markdown.remote.no-fetch]
 struct IOSForumImage: View {
     let image: ForumImage
     let open: (@MainActor () -> Void)?
