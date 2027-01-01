@@ -85,6 +85,11 @@ struct IOSSessionsView: View {
     @State private var preferredColumn: Int?
     @State private var requestPromptFocus = false
     @Environment(\.layoutDirection) private var layoutDirection
+    @Environment(\.dynamicTypeSize) private var listTypeSize
+
+    private var rowReading: VaporTaskRowContent.ReadingStyle {
+        .init(title: IOSHomeStyle.reading, body: IOSHomeStyle.label, largeText: listTypeSize.isAccessibilitySize)
+    }
     @State private var scrollController = VaporScrollController()
     @State private var revealKeyboardSelection = false
     @FocusState private var listFocused: Bool
@@ -146,10 +151,13 @@ struct IOSSessionsView: View {
                                             VaporTaskRowContent(task: row, clock: { [store] in store.nowSecs },
                                                                 hostName: store.state.hostName(for: entry.host),
                                                                 activityIsCurrent: store.sessionActivity.isCurrent(row),
+                                                                reading: rowReading,
                                                                 showProject: true, projectSlot: projectSlot(row.project))
                                         } else {
                                             VStack(alignment: .leading, spacing: 2) {
-                                                VaporMarkdownPreview(entry.title.isEmpty ? entry.taskId : entry.title, size: 14, role: .heading)
+                                                VaporMarkdownPreview(entry.title.isEmpty ? entry.taskId : entry.title,
+                                                                     size: IOSHomeStyle.reading, role: .prose)
+                                                    .fontWeight(.semibold)
                                                 Text(store.state.hostName(for: entry.host) ?? entry.host).font(IOSType.meta)
                                             }
                                         }
@@ -312,7 +320,8 @@ struct IOSSessionsView: View {
     /// As on the Mac: a session opens beside the grid in equal halves, other panes keep the
     /// list to one sidebar column, and with nothing open the grid takes the whole width.
     private func listWidth(_ panel: RegularPanel, in width: CGFloat) -> CGFloat {
-        let sidebar = CGFloat(VaporSurfaceTokens.sidebarPoints)
+        // iPad supports a two-column layout even below the desktop breakpoint.
+        let sidebar = IOSHomeStyle.sidebar(width: width) ?? CGFloat(VaporSurfaceTokens.sidebarPoints)
         switch panel {
         case .none: return width
         case .session, .mission:
@@ -326,13 +335,14 @@ struct IOSSessionsView: View {
     // spec[impl ui.navigation.compact-detail] spec[impl summary.media.context]
     private func sessionLayout(width: CGFloat, wide: Bool) -> some View {
         let panel = regularPanel
+        let alongside = IOSHomeStyle.reader(wide: wide) == .besideList
         return HStack(spacing: 0) {
             // Detach the list's accessibility tree while a compact detail is open.
-            if wide || panel == .none {
+            if alongside || panel == .none {
                 let list = listWidth(panel, in: width)
                 sessionList(width: list).frame(width: list)
             }
-            if wide && panel != .none { Rectangle().fill(VaporTheme.rule).frame(width: 1) }
+            if alongside && panel != .none { Rectangle().fill(VaporTheme.rule).frame(width: 1) }
             if panel != .none {
                 Group {
                     switch panel {
@@ -421,6 +431,7 @@ struct IOSSessionsView: View {
                 })
                 .disabled(openingInterview != nil)
         }
+        .accessibilityAction(.escape) { requestDeparture(.back) }
         .onPreferenceChange(VaporMissionHasInput.self) { missionHasInput = $0 }
         .onChange(of: missionsOnline) { _, _ in disarmMissionActions() }
         .onChange(of: store.navigation.requested, initial: true) { _, _ in
@@ -1259,10 +1270,11 @@ struct IOSSessionsView: View {
                 clock: { [store] in store.nowSecs },
                 hostName: store.state.showsSessionHost ? store.state.hostName(for: task.hostId) : nil,
                 activityIsCurrent: store.sessionActivity.isCurrent(task),
+                reading: rowReading,
                 showProject: true, projectSlot: projectSlot(task.project),
                 onAction: { perform($0, target: target) }
             )
-            .padding(.vertical, 4)
+            .padding(.vertical, listTypeSize.isAccessibilitySize ? IOSHomeStyle.relaxedGap : IOSHomeStyle.compactGap)
             .padding(.leading, card ? 10 : 0)
             .padding(.trailing, card ? 4 : 0)
             .frame(maxWidth: .infinity, alignment: .topLeading)
@@ -1369,7 +1381,7 @@ private struct IOSNewTaskSheet: View {
     #endif
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.dynamicTypeSize) private var typeSize
-    @ScaledMetric(relativeTo: .body) private var promptSize: CGFloat = 14
+    @ScaledMetric(relativeTo: .body) private var promptSize: CGFloat = IOSHomeStyle.reading
     let store: IOSPoolStore
     @Binding var requestPromptFocus: Bool
     let returnToList: (() -> Void)?
@@ -1679,7 +1691,7 @@ private struct IOSNewTaskSheet: View {
     }
 
     private func promptHeight(in height: CGFloat) -> CGFloat {
-        if expanded { return max(154, height - (store.currentDraft.transcripts.isEmpty ? 224 : 336)) }
+        if expanded { return max(IOSHomeStyle.expandedPrompt, height - (store.currentDraft.transcripts.isEmpty ? 224 : 336)) }
         guard sendFailure != nil, !livePrompt else { return 100 }
         // Reserve room for the two-line warning, toolbar, Record row and
         // microphone disclosure. Keep a scrollable two-line editor on short screens.
@@ -1687,11 +1699,12 @@ private struct IOSNewTaskSheet: View {
     }
 
     private func editor(height: CGFloat) -> some View {
-        let font = UIFont(name: VaporAppearanceModel.shared.sourceFontName, size: promptSize)
-            ?? .monospacedSystemFont(ofSize: promptSize, weight: .regular)
+        let font = VaporAppearanceModel.shared.readingFontName.flatMap { UIFont(name: $0, size: promptSize) }
+            ?? .systemFont(ofSize: promptSize)
         let liveInset: CGFloat = livePrompt ? (expanded ? 74 : 42) : 0
         // UITextView has eight points of padding above and below its text.
-        let minimum = ceil(font.lineHeight * (sendFailure == nil ? 3 : 2)) + 16 + liveInset
+        let lines = ceil(font.lineHeight * (sendFailure == nil ? 3 : 2)) + 16
+        let minimum = max(IOSHomeStyle.promptLine, lines) + liveInset
         return VaporFormGroup {
             VStack(alignment: .leading, spacing: 10) {
                 editorToolbar
@@ -2660,8 +2673,8 @@ private struct IOSSessionTitle: View {
     @State private var clipped = false
 
     var body: some View {
-        let title = VaporMarkdownPreview(source, size: 15, role: .heading, selectable: true)
-            .font(IOSType.headline)
+        let title = VaporMarkdownPreview(source, size: IOSHomeStyle.reading, role: .prose, selectable: true)
+            .fontWeight(.semibold)
             .foregroundStyle(VaporTheme.ink)
         HStack(alignment: .top, spacing: 4) {
             title

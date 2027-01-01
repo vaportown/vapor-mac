@@ -40,13 +40,14 @@ enum IOSMetric {
 }
 
 enum IOSType {
-    static var title: Font { VaporFont.bold(20) }
-    static var headline: Font { VaporFont.bold(15) }
-    static var body: Font { VaporFont.regular(14) }
-    static var reading: Font { VaporFont.reading(14) }
-    static var caption: Font { VaporFont.reading(12.5) }
-    static var bodyBold: Font { VaporFont.bold(14) }
-    static var meta: Font { VaporFont.regular(12.5) }
+    static var title: Font { VaporFont.bold(IOSHomeStyle.title) }
+    static var headline: Font { VaporFont.bold(IOSHomeStyle.reading) }
+    static var body: Font { VaporFont.regular(IOSHomeStyle.label) }
+    static var reading: Font { VaporFont.reading(IOSHomeStyle.reading) }
+    static var code: Font { VaporFont.code(IOSHomeStyle.code) }
+    static var caption: Font { VaporFont.reading(IOSHomeStyle.detail) }
+    static var bodyBold: Font { VaporFont.bold(IOSHomeStyle.label) }
+    static var meta: Font { VaporFont.regular(IOSHomeStyle.detail) }
     static var micro: Font { VaporFont.regular(11.5) }
 }
 
@@ -135,6 +136,7 @@ struct IOSIconButton: View {
             action()
         } label: {
             VaporGlyphIcon(glyph: glyph, size: IOSMetric.iconSize(glyph))
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .foregroundStyle(tint)
                 .frame(width: IOSMetric.touch, height: IOSMetric.touch)
                 .contentShape(Rectangle())
@@ -160,7 +162,12 @@ struct IOSIconButton: View {
                     held = false
                 }
         } else {
-            button
+            button.accessibilityShowsLargeContentViewer {
+                VStack {
+                    VaporGlyphIcon(glyph: glyph, size: 36)
+                    Text(label)
+                }
+            }
         }
     }
 }
@@ -304,6 +311,7 @@ struct IOSSearchField: View {
                 .autocorrectionDisabled()
                 .submitLabel(.search)
                 .accessibilityLabel(prompt)
+                .accessibilityAddTraits(.isSearchField)
                 .focused(focus)
                 .onSubmit(onFinish)
                 .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidChangeNotification)) { event in
@@ -551,6 +559,12 @@ struct IOSTabBar: View {
     let sessions: Int
     let needsYou: Int
     let select: (VaporSurfaceTab) -> Void
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var landscape: Bool { verticalSizeClass == .compact }
+    private var tabLayout: AnyLayout {
+        landscape ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 2))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -558,10 +572,11 @@ struct IOSTabBar: View {
             HStack(spacing: 0) {
                 ForEach(Self.destinations, id: \.self) { tab in tabButton(tab) }
             }
-            .frame(height: 50)
+            .frame(height: landscape ? IOSMetric.touch : 50)
         }
         .background(VaporTheme.footerBg.ignoresSafeArea(edges: .bottom))
         .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isTabBar)
         .accessibilityIdentifier("vapor.compact.modeBar")
     }
 
@@ -572,7 +587,7 @@ struct IOSTabBar: View {
             select(tab)
             VaporHaptics.selectionChanged(from: selected, to: tab)
         } label: {
-            VStack(spacing: 2) {
+            tabLayout {
                 // Keep the icon and label centered as the count gains digits.
                 VaporGlyphIcon(glyph: tab.glyph, size: VaporFontRegistry.isRegularAvailable ? 26 : 20)
                     .frame(width: 24, height: 24)
@@ -591,6 +606,9 @@ struct IOSTabBar: View {
                     }
                 Text(tab.title).font(VaporFont.regular(11)).lineLimit(1)
             }
+            // Bound only the persistent tab strip. A long press magnifies
+            // its label while the rest of the screen follows Dynamic Type.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
             .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .top) {
@@ -600,6 +618,13 @@ struct IOSTabBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityShowsLargeContentViewer {
+            VStack {
+                VaporGlyphIcon(glyph: tab.glyph, size: 36)
+                Text(tab.title)
+                if badge.text != nil { Text(badge.description) }
+            }
+        }
         .accessibilityLabel(tab.title)
         .accessibilityValue(badge.description)
         .accessibilityIdentifier("vapor.compact.tab.\(tab.rawValue)")

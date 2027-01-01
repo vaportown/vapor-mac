@@ -115,7 +115,7 @@ struct IOSPromptEditor: UIViewRepresentable {
         @objc func redoEdit() { commandManager?.redo() }
 
         private var commandManager: UndoManager? {
-            guard let editor, !isInstalling, editor.markedTextRange == nil,
+            guard let editor = activeEditor,
                   let manager = editor.undoManager, !manager.isUndoing, !manager.isRedoing else { return nil }
             // Install any words that arrived before the next SwiftUI update.
             // UIKit's own manager holds the keyboard's native typing groups.
@@ -191,15 +191,23 @@ struct IOSPromptEditor: UIViewRepresentable {
         }
         @objc func up() { move(.up) }
         @objc func down() { move(.down) }
+        // UIKit can keep the accessory alive during a focus handoff. It
+        // must still own the visible, committed draft when a tap arrives.
+        private var activeEditor: UITextView? {
+            guard let editor, editor.isFirstResponder, editor.isEditable, editor.delegate === self,
+                  !isInstalling, editor.markedTextRange == nil, !parent.draft.hasMarkedText else { return nil }
+            return editor
+        }
         @objc func send() {
-            guard parent.sendAction.isEnabled, editor?.markedTextRange == nil else { return }
+            guard let activeEditor, parent.sendAction.isEnabled,
+                  SessionIdentity.same(activeEditor.text, parent.text) else { return }
             parent.onDispatch()
         }
-        @objc func beginVoice() { if parent.voiceAvailable { parent.onVoice(true) } }
+        @objc func beginVoice() { if activeEditor != nil && parent.voiceAvailable { parent.onVoice(true) } }
         @objc func endVoice() { parent.onVoice(false) }
 
         private func move(_ direction: UITextLayoutDirection) {
-            guard let editor, let selection = editor.selectedTextRange else { return }
+            guard let editor = activeEditor, let selection = editor.selectedTextRange else { return }
             let edge = direction == .up ? selection.start : selection.end
             guard let point = editor.position(from: edge, in: direction, offset: 1) else { return }
             editor.selectedTextRange = editor.textRange(from: point, to: point)
@@ -223,6 +231,8 @@ struct IOSPromptEditor: UIViewRepresentable {
                 (dispatch, parent.sendAction.action.style.label, parent.sendAction.name, #selector(send)),
             ] {
                 let symbol: String? = switch title {
+                case VaporShortcut.escape.symbols: "keyboard.chevron.compact.down"
+                case "Voice": "mic"
                 case "Undo": "arrow.uturn.backward"
                 case "Redo": "arrow.uturn.forward"
                 case "↑": "arrow.up"
@@ -237,7 +247,8 @@ struct IOSPromptEditor: UIViewRepresentable {
                 button.accessibilityLabel = label
                 button.toolTip = label
                 button.tintColor = UIColor(VaporTheme.ink)
-                button.titleLabel?.font = UIFont(name: VaporAppearanceModel.shared.interfaceFontName, size: 14) ?? .monospacedSystemFont(ofSize: 14, weight: .regular)
+                button.titleLabel?.font = UIFont(name: VaporAppearanceModel.shared.interfaceFontName, size: IOSHomeStyle.label)
+                    ?? .systemFont(ofSize: IOSHomeStyle.label, weight: .semibold)
                 button.addTarget(self, action: handler, for: button === voice ? .touchDown : .touchUpInside)
                 row.addArrangedSubview(button)
             }
@@ -254,6 +265,8 @@ struct IOSPromptEditor: UIViewRepresentable {
             guard isEditable, markedTextRange == nil, delegate is Coordinator else { return super.keyCommands }
             let undo = UIKeyCommand(input: "z", modifierFlags: .command, action: #selector(replayEdit(_:)))
             let redo = UIKeyCommand(input: "z", modifierFlags: [.command, .shift], action: #selector(replayEdit(_:)))
+            undo.discoverabilityTitle = "Undo edit"
+            redo.discoverabilityTitle = "Redo edit"
             undo.wantsPriorityOverSystemBehavior = true
             redo.wantsPriorityOverSystemBehavior = true
             let escape = UIKeyCommand(input: UIKeyCommand.inputEscape, modifierFlags: [], action: #selector(leavePrompt(_:)))
@@ -360,6 +373,11 @@ struct IOSPromptEditor: UIViewRepresentable {
         editor.backgroundColor = UIColor(VaporTheme.fieldBg)
         editor.textColor = UIColor(VaporTheme.ink)
         editor.tintColor = UIColor(VaporTheme.accent)
+        // Keep flags, snippets and quoted filenames literal. UIKit still
+        // provides dictation, selection, paste, Undo and the return key.
+        editor.smartDashesType = .no
+        editor.smartQuotesType = .no
+        editor.smartInsertDeleteType = .no
         editor.accessibilityIdentifier = "vapor.compose.prompt"
         editor.accessibilityLabel = "Prompt"
         return editor

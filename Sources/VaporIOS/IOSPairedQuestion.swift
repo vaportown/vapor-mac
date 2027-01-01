@@ -239,7 +239,7 @@ struct IOSPairedQuestion: View {
                     Text(verbatim: body).accessibilityIdentifier("ios.permission.body")
                 }
                 if let detail = form.detail, !detail.isEmpty {
-                    Text(verbatim: detail).font(IOSType.reading.monospaced())
+                    Text(verbatim: detail).font(IOSType.code)
                         .accessibilityIdentifier("ios.permission.detail")
                 }
             }

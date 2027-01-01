@@ -153,6 +153,7 @@ jobs:
             Package.resolved
             scripts/apple-toolchain.sh
             scripts/check-ios.sh
+            scripts/export-ios-home.py
             scripts/check-ios-sdk.py
             scripts/check-apple-sqlite.py
             scripts/replay-ios.sh
@@ -349,6 +350,31 @@ jobs:
           if ! git diff --quiet --no-renames HEAD^1 HEAD -- .github/workflows/ios-testflight.yml scripts/check-ios-sdk.py; then
             bash scripts/check-ios.sh Release device
           fi
+
+      - name: Check for changes to shared Home layout
+        id: home
+        run: |
+          if ! git diff --quiet --no-renames HEAD^1 HEAD -- .github/workflows/ci.yml scripts/export-ios-home.py Sources/VaporIOS/IOSHomeStyle.swift; then
+            echo "verify=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Get the matching Blood policy and compiler pin
+        if: steps.home.outputs.verify == 'true'
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          repository: vaportown/vapor
+          ref: b0c62181c571459ce8c0e52a25a8a0c9986fd8e6
+          path: desktop-policy
+          persist-credentials: false
+
+      - name: Prepare the desktop toolchain in the job's temporary directory
+        if: steps.home.outputs.verify == 'true'
+        working-directory: desktop-policy
+        run: bash scripts/setup-blood.sh
+
+      - name: Verify iOS layout against the desktop rules
+        if: steps.home.outputs.verify == 'true'
+        run: python3 -IB scripts/export-ios-home.py desktop-policy --check
 
       - name: Save compiled iOS dependencies
         if: github.ref == 'refs/heads/main' && steps.cache-restore.outputs.cache-hit != 'true'

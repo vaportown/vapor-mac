@@ -33,8 +33,8 @@ final class MissionGridTests: XCTestCase {
             let settled = try await rotateWindow(app.windows.firstMatch, landscape: wide, seconds: 20) {
                 wide ? (notes.exists && paused.exists && notes.frame.maxX < paused.frame.minX) : !notes.exists
             }
-            if settled { return }
-            XCTFail("Mission detail did not settle in the expected layout.")
+            guard settled else { return XCTFail("Mission detail did not settle in the expected layout.") }
+            assertCompactTabs(in: app)
         }
 
         for row in [notes, publish, build, other] {

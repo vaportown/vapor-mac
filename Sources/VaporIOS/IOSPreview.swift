@@ -161,7 +161,12 @@ enum IOSPreview {
         guard let editor = focusedEditor, editor.isFirstResponder,
               let row = editor.inputAccessoryView as? UIStackView, row.window != nil else { return false }
         let tools = row.arrangedSubviews.compactMap { $0 as? UIButton }
-        guard tools.count == 7 else { return false }
+        guard tools.count == 7, editor.isEditable, editor.isSelectable,
+              editor.smartDashesType == .no, editor.smartQuotesType == .no, editor.smartInsertDeleteType == .no,
+              tools.prefix(6).allSatisfy({ $0.image(for: .normal) != nil }),
+              let font = editor.font else { return false }
+        if let name = VaporAppearanceModel.shared.readingFontName, let expected = UIFont(name: name, size: font.pointSize),
+           font.fontName != expected.fontName { return false }
         let labels = tools.compactMap(\.accessibilityLabel)
         return labels == ["Hide keyboard", "Undo edit", "Redo edit", "Move up one line", "Move down one line", "Hold to dictate", "Send prompt"]
             && tools[5].isEnabled && !tools[6].isEnabled

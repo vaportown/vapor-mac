@@ -163,6 +163,20 @@ private struct SessionRowTimestamp: View {
 }
 
 public struct VaporTaskRowContent: View {
+    /// Type for authored text. Compact controls and literal output keep their own faces.
+    public struct ReadingStyle {
+        let title: CGFloat
+        let body: CGFloat
+        let largeText: Bool
+
+        public init(title: CGFloat, body: CGFloat, largeText: Bool) {
+            self.title = title
+            self.body = body
+            self.largeText = largeText
+        }
+    }
+
+    private let reading: ReadingStyle?
     public let task: TaskRecord
     private let clock: @MainActor () -> UInt64
     public var nowSecs: UInt64 { clock() }
@@ -198,6 +212,7 @@ public struct VaporTaskRowContent: View {
         hostName: String? = nil,
         hideTimestamp: Bool = false,
         activityIsCurrent: Bool = true,
+        reading: ReadingStyle? = nil,
         compact: Bool = false,
         modelDescriptor: TaskModelDescriptor? = nil,
         showProject: Bool = false,
@@ -209,6 +224,7 @@ public struct VaporTaskRowContent: View {
         self.hostName = hostName
         self.hideTimestamp = hideTimestamp
         self.activityIsCurrent = activityIsCurrent
+        self.reading = reading
         self.compact = compact
         self.modelDescriptor = modelDescriptor
         self.showProject = showProject
@@ -216,8 +232,17 @@ public struct VaporTaskRowContent: View {
         self.onAction = onAction
     }
 
+    private var timestamp: some View {
+        SessionRowTimestamp(updatedAt: task.updatedAtSecs, clock: clock)
+            .font(VaporFont.regular(compact ? 11.5 : 12))
+            .monospacedDigit()
+            .foregroundStyle(VaporTheme.inkMuted)
+            .opacity(hideTimestamp ? 0 : 1)
+    }
+
     public var body: some View {
         let display = SessionDisplay(task)
+        let large = reading?.largeText == true
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: compact ? 8 : 10) {
                 if activityIsCurrent {
@@ -231,10 +256,18 @@ public struct VaporTaskRowContent: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     VaporSessionSlot(.sessionRowTitle, task: task) {
-                        VaporMarkdownPreview(display.titleSource, size: compact ? 12 : 13.5, role: compact ? .title : .heading)
-                            .foregroundStyle(VaporTheme.ink)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                        if let reading {
+                            VaporMarkdownPreview(display.titleSource, size: reading.title, role: .prose)
+                                .fontWeight(.semibold)
+                                .foregroundStyle(VaporTheme.ink)
+                                .lineLimit(large ? 3 : 2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        } else {
+                            VaporMarkdownPreview(display.titleSource, size: compact ? 12 : 13.5, role: compact ? .title : .heading)
+                                .foregroundStyle(VaporTheme.ink)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
                     }
                     VaporSessionSlot(.sessionRowMeta, task: task) {
                         HStack(spacing: 6) {
@@ -263,13 +296,10 @@ public struct VaporTaskRowContent: View {
                 if activityIsCurrent {
                     VaporSessionSlot(.sessionRowBadges, task: task)
                     VaporSessionSlot(.sessionRowTrailingActions, task: task, onAction: onAction)
-                    SessionRowTimestamp(updatedAt: task.updatedAtSecs, clock: clock)
-                        .font(VaporFont.regular(compact ? 11.5 : 12))
-                        .monospacedDigit()
-                        .foregroundStyle(VaporTheme.inkMuted)
-                        .opacity(hideTimestamp ? 0 : 1)
+                    if !large { timestamp }
                 }
             }
+            if large && activityIsCurrent && !hideTimestamp { timestamp }
 
             if let callout = callout(for: display) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -287,12 +317,12 @@ public struct VaporTaskRowContent: View {
                             if task.state != .waiting, TaskPresentation.landingStatus(task) == callout.body {
                                 Text(verbatim: callout.body).font(VaporFont.regular(compact ? 11.5 : 12))
                             } else {
-                                display.rowText(callout.body, task: task, size: compact ? 11.5 : 12,
+                                display.rowText(callout.body, task: task, size: reading?.body ?? (compact ? 11.5 : 12),
                                                 ink: VaporTheme.ink.opacity(0.88), labelQuestion: false)
                             }
                         }
                             .foregroundStyle(VaporTheme.ink.opacity(0.88))
-                            .lineLimit(2)
+                            .lineLimit(large ? 4 : 2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }

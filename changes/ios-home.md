@@ -1,0 +1,3 @@
+- Read session titles and prompts in your chosen reading font. At larger text sizes, titles wrap and timestamps move below the title.
+- Keep the four tabs within reach when you turn your phone. Touch and hold a tab at accessibility sizes to magnify its label.
+- Type commands and filenames with straight quotes and double hyphens. The keyboard toolbar waits for you to finish composing a word before sending.
