@@ -78,6 +78,11 @@ struct IOSSharedTurn: View {
         @State private var finished = false
         @State private var expanded = true
 
+        // A compact sheet can shrink a 44-point layout below the on-screen tap minimum.
+        private func actionStyle(_ variant: IOSButtonVariant = .secondary) -> IOSButtonStyle {
+            IOSButtonStyle(variant: variant, fill: true, minimumTouch: IOSMetric.sheetTouch)
+        }
+
         private var scanning: Bool { !finished && attempt == nil && problem == nil }
         private var isReply: Bool { kind == .reply }
         private var ended: String {
@@ -92,7 +97,7 @@ struct IOSSharedTurn: View {
         var body: some View {
             VStack(spacing: 0) {
                 IOSSheetHeader(title: isReply ? "Original reply" : "Turn image", cancelTitle: "Close",
-                               onCancel: { stop(); dismiss() }) { EmptyView() }
+                               onCancel: { stop(); dismiss() }, minimumTouch: IOSMetric.sheetTouch) { EmptyView() }
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         if !current() {
@@ -104,7 +109,7 @@ struct IOSSharedTurn: View {
                                 scanner = UUID()
                                 self.problem = nil
                             }
-                            .buttonStyle(.ios(.secondary, fill: true))
+                            .buttonStyle(actionStyle())
                             .accessibilityIdentifier(kind.control("retry"))
                         } else if scanning {
                             scan
@@ -143,14 +148,14 @@ struct IOSSharedTurn: View {
             #if DEBUG && targetEnvironment(simulator)
             if fixture {
                 Button(isReply ? "Use test reply code" : "Use test image code") { [scanner] in scanned("sample", scanner: scanner) }
-                    .buttonStyle(.ios(.secondary, fill: true))
+                    .buttonStyle(actionStyle())
                     .accessibilityIdentifier(kind.control("sample"))
                 Button(isReply ? "Use damaged reply" : "Use damaged image") { [scanner] in scanned("damaged", scanner: scanner) }
-                    .buttonStyle(.ios(.secondary, fill: true))
+                    .buttonStyle(actionStyle())
                     .accessibilityIdentifier(kind.control("damaged"))
                 if !isReply {
                     Button("Use test PDF preview") { [scanner] in scanned("page", scanner: scanner) }
-                        .buttonStyle(.ios(.secondary, fill: true))
+                        .buttonStyle(actionStyle())
                         .accessibilityIdentifier(kind.control("page"))
                 }
             } else { camera }
@@ -207,7 +212,7 @@ struct IOSSharedTurn: View {
                                   reader.preview == preview else { return }
                             selected = preview
                         }
-                        .buttonStyle(.ios(.primary, fill: true))
+                        .buttonStyle(actionStyle(.primary))
                         .accessibilityIdentifier(kind.control("confirm"))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -216,7 +221,7 @@ struct IOSSharedTurn: View {
             #if DEBUG && targetEnvironment(simulator)
             if fixture {
                 Button("Stop test share") { access?.revoke() }
-                    .buttonStyle(.ios(.secondary, fill: true))
+                    .buttonStyle(actionStyle())
                     .accessibilityIdentifier(kind.control("withdraw"))
             }
             #endif
@@ -226,13 +231,13 @@ struct IOSSharedTurn: View {
         @ViewBuilder private func original(_ response: String) -> some View {
             VStack(alignment: .leading, spacing: 12) {
                 Button(expanded ? "Hide original" : "Show original") { expanded.toggle() }
-                    .buttonStyle(.ios(.secondary, fill: true))
+                    .buttonStyle(actionStyle())
                     .accessibilityValue(expanded ? "Expanded" : "Collapsed")
                     .accessibilityIdentifier("ios.turnReply.toggle")
                 if expanded {
                     VaporMarkdown(response).fixedSize(horizontal: false, vertical: true)
                     Button("Collapse reply") { expanded = false }
-                        .buttonStyle(.ios(.secondary, fill: true))
+                        .buttonStyle(actionStyle())
                         .accessibilityIdentifier("ios.turnReply.collapse")
                 }
             }

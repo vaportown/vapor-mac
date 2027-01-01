@@ -395,7 +395,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-layout, session-actions, share, share-text]
+        journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-layout, session-actions, share, share-text, ipad-home]
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -412,14 +412,14 @@ jobs:
           mkdir -p dist/ios-Debug/Build
           tar -C dist/ios-Debug/Build -xf "$RUNNER_TEMP/ios-simulator-products.tar"
 
-      - name: Replay iPhone ${{ matrix.journey }} journey on a disposable simulator
+      - name: Replay iOS ${{ matrix.journey }} journey on a disposable simulator
         env:
           VAPOR_IOS_PREBUILT: "1"
           VAPOR_IOS_SIMULATOR_SDK: ${{ needs.ios-compile.outputs.simulator_sdk }}
           VLINT_WALK_DIR: ${{ runner.temp }}/${{ matrix.journey == 'preview' && 'ios-preview' || format('ios-preview-{0}', matrix.journey) }}
         run: bash scripts/replay-ios.sh "${{ matrix.journey }}"
 
-      - name: Save iPhone ${{ matrix.journey }} checkpoints
+      - name: Save iOS ${{ matrix.journey }} checkpoints
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:

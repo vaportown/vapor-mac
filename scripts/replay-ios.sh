@@ -97,6 +97,14 @@ run_ios_tests() {
     python3 "$ROOT_DIR/scripts/replay-ios-share.py" "$TASK_DEVICE" "$OUT_DIR" "$1"
 }
 
+# Keep the phone fixtures on phones. The tablet replay must have a real
+# iPad window even when a newer runtime only supports a phone.
+if [[ "${1:-}" == "ipad-home" ]]; then
+    export VAPOR_IOS_REPLAY_FAMILY=iPad
+else
+    export VAPOR_IOS_REPLAY_FAMILY=iPhone
+fi
+
 # Inventory, creation and boot share one six-minute deadline. The app's
 # first launch and the overall CI job have their own fixed limits.
 TASK_DEVICE="$(python3 - "$OUT_DIR/runner.json" <<'PY'
@@ -118,6 +126,9 @@ if not runtimes:
     sys.exit('No available iOS simulator runtime; provision one on the dedicated runner.')
 types = inventory('devicetypes')
 parse = lambda v: tuple((list(map(int, re.findall(r'\d+', v))) + [0, 0, 0])[:3])
+family = os.environ.get('VAPOR_IOS_REPLAY_FAMILY', 'iPhone')
+if family not in ('iPhone', 'iPad'):
+    sys.exit('Unknown simulator family.')
 # Match the build SDK even when the runner adds a newer runtime.
 sdk = os.environ.get('VAPOR_IOS_SIMULATOR_SDK')
 if sdk is not None:
@@ -126,22 +137,26 @@ if sdk is not None:
     target = parse(sdk)[:2]
     runtimes = [r for r in runtimes if parse(r['version'])[:2] == target]
     if not runtimes:
-        sys.exit(f'No supported iPhone runtime for iOS {target[0]}.{target[1]} (simulator SDK {sdk}).')
+        sys.exit(f'No supported {family} runtime for iOS {target[0]}.{target[1]} (simulator SDK {sdk}).')
 preferred = {'iPhone 16': 4, 'iPhone 17': 3, 'iPhone 16 Pro': 2, 'iPhone 15': 1}
+if family == 'iPad':
+    preferred = {'iPad Pro 11-inch (M5)': 4, 'iPad Pro 11-inch (M4)': 3, 'iPad Air 11-inch (M3)': 2}
 # Xcode 27 can list a model-specific image alongside the general image
 # for the same iOS version. Rank pairs only after checking each image.
 pairs = []
 for runtime in runtimes:
     version = parse(runtime['version'])
     supported = {d['identifier'] for d in runtime.get('supportedDeviceTypes', types)}
-    for phone in types:
-        if not phone['name'].startswith('iPhone') or phone['identifier'] not in supported:
+    for model in types:
+        if not model['name'].startswith(family) or model['identifier'] not in supported:
             continue
-        if (parse(phone.get('minRuntimeVersionString', '0')) <= version
-                <= parse(phone.get('maxRuntimeVersionString', '65535.255.255'))):
-            pairs.append((runtime, phone))
+        if family == 'iPad' and 'mini' in model['name'].lower():
+            continue
+        if (parse(model.get('minRuntimeVersionString', '0')) <= version
+                <= parse(model.get('maxRuntimeVersionString', '65535.255.255'))):
+            pairs.append((runtime, model))
 if not pairs:
-    sys.exit('No supported iPhone simulator device type; provision one on the dedicated runner.')
+    sys.exit(f'No supported {family} simulator device type on the dedicated runner.')
 runtime, device_type = max(pairs, key=lambda pair: (
     parse(pair[0]['version']), preferred.get(pair[1]['name'], 0)))
 record = {'runtime': runtime['identifier'], 'runtimeVersion': runtime['version'],
@@ -210,7 +225,7 @@ control('status_bar', 'override', '--time', '9:41', '--batteryState', 'charged',
 control('spawn', 'defaults', 'write', 'com.apple.keyboard.preferences', 'DidShowContinuousPathIntroduction', '-bool', 'true')
 PY
 python3 "$ROOT_DIR/scripts/quiet-ios-simulator.py" "$TASK_DEVICE" --check
-if [[ "${1:-}" == "writing" || "${1:-}" == "composer-history" || "${1:-}" == "draft-recovery" || "${1:-}" == "share" || "${1:-}" == "share-text" || "${1:-}" == "access" || "${1:-}" == "host-access" || "${1:-}" == "session-media" || "${1:-}" == "session-details" || "${1:-}" == "session-layout" || "${1:-}" == "session-actions" ]]; then
+if [[ "${1:-}" == "writing" || "${1:-}" == "ipad-home" || "${1:-}" == "composer-history" || "${1:-}" == "draft-recovery" || "${1:-}" == "share" || "${1:-}" == "share-text" || "${1:-}" == "access" || "${1:-}" == "host-access" || "${1:-}" == "session-media" || "${1:-}" == "session-details" || "${1:-}" == "session-layout" || "${1:-}" == "session-actions" ]]; then
     run_ios_tests "$1"
     exit 0
 fi

@@ -1636,6 +1636,17 @@
       "run": ["scripts/replay-ios.sh", "host-access"],
       "sources": ["Sources/VaporIOS/IOSForumPage.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporMacCore/ForumThreadPages.swift", "Sources/VaporMacCore/VaporAppCoreBridge.swift", "Sources/VaporMacCore/ForumSketch.swift", "Sources/VaporUI/VaporForumWorkspaceView.swift", "Sources/VaporUI/VaporSlotRenderer.swift", "Sources/VaporUI/ForumThreadReader.swift", "Sources/VaporUI/VaporMarkdown.swift", "Sources/VaporUI/ForumSketchView.swift", "Tests/VaporMacCoreTests/ForumThreadPageTests.swift", "ios/UITests/ForumInlinePanelTests.swift", "scripts/replay-ios-share.py"]
     },
+    "ipad-home": {
+      "title": "Keep the reader open when you turn an iPad",
+      "start": "An iPad in portrait shows Sessions for a simulated Mac Studio. Its Missions and sessions are read-only.",
+      "steps": [
+        {"action": "Tap Review release notes in Sessions.", "expect": "The list stays on the left. The paused Mission opens on the right.", "image": "ios-pad-portrait.png"},
+        {"action": "Turn the iPad to landscape.", "expect": "The same Mission stays open beside the list. All four tabs remain reachable.", "image": "ios-pad-landscape.png"},
+        {"action": "Tap Build iOS companion and return to portrait.", "expect": "The current turn replaces the Mission. The session stays selected and the list remains visible.", "image": "ios-pad-reader.png"}
+      ],
+      "run": ["scripts/replay-ios.sh", "ipad-home"],
+      "sources": ["Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSHomeStyle.swift", "Sources/VaporIOS/IOSDesign.swift", "Sources/VaporIOS/IOSPreview.swift", "ios/UITests/PadHomeTests.swift", "ios/UITests/TapTarget.swift", "ios/UITests/Rotation.swift", "scripts/replay-ios-share.py"]
+    },
     "ios-mission-grid": {
       "title": "Open a Mission or its session on iPhone",
       "start": "Sessions on iPhone shows two Missions on the selected Mac Studio. The synthetic host accepts reads only.",

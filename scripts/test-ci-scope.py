@@ -917,6 +917,12 @@ class CIScopeTests(unittest.TestCase):
                     exec(plan, context)
                 return context["selected"]
 
+            self.assertIn("ipad-home", self.jobs["ios-journey"])
+            self.assertEqual(journeys["ipad-home"]["run"], ["scripts/replay-ios.sh", "ipad-home"])
+            ipad = ("ios-pad-portrait", "ios-pad-landscape", "ios-pad-reader")
+            self.assertEqual(selected("ipad-home"), [("PadHomeTests", ipad)])
+            self.assertEqual([s["image"] for s in journeys["ipad-home"]["steps"]], [n + ".png" for n in ipad])
+            self.assertNotIn("PadHomeTests", dict(selected("composer-history")))
             for runtime in (17, 26):
                 Path(folder, "runner.json").write_text('{"runtimeVersion":"%d.0"}' % runtime)
                 for group in ("ci", "writing", "composer-history"):
@@ -2475,7 +2481,11 @@ class CIScopeTests(unittest.TestCase):
         older = dict(general, identifier="runtime.iOS-27-1", version="27.1")
         newer = dict(general, identifier="runtime.iOS-27-3", version="27.3")
         original = dict(general, identifier="runtime.iOS-27-0", version="27.0")
-        for runtimes, sdk, expected in (
+        self.assertIn('if [[ "${1:-}" == "ipad-home" ]]; then\n    export VAPOR_IOS_REPLAY_FAMILY=iPad', replay)
+        for runtimes, sdk, expected, *form in (
+            ([limited, general], "27.2", (tablet, general), "iPad"),
+            ([limited], "27.2", None, "iPad"),
+            ([newer, limited, general], "27.2", (tablet, general), "iPad"),
             ([original, general, newer], "27.2", (phone, general)),
             ([original, dict(general, isAvailable=False)], "27.2", None),
             ([original, dict(general, supportedDeviceTypes=[tablet])], "27.2", None),
@@ -2492,7 +2502,11 @@ class CIScopeTests(unittest.TestCase):
             ([general], "", None),
             ([general], "27.bad", None),
         ):
-            with self.subTest(runtimes=runtimes, sdk=sdk), tempfile.TemporaryDirectory() as folder:
+            family = form[0] if form else "iPhone"
+            env = {"VAPOR_IOS_REPLAY_FAMILY": family}
+            if sdk is not None:
+                env["VAPOR_IOS_SIMULATOR_SDK"] = sdk
+            with self.subTest(runtimes=runtimes, sdk=sdk, family=family), tempfile.TemporaryDirectory() as folder:
                 path = Path(folder, "runner.json")
                 inventory = {"runtimes": runtimes, "devicetypes": [special, phone, tablet]}
 
@@ -2505,11 +2519,11 @@ class CIScopeTests(unittest.TestCase):
                     self.assertEqual(args[-2:], [item["identifier"] for item in expected])
                     return b"12345678-90AB-4CDE-8123-0123456789AB"
 
-                with patch.dict(os.environ, {} if sdk is None else {"VAPOR_IOS_SIMULATOR_SDK": sdk}, clear=True), \
+                with patch.dict(os.environ, env, clear=True), \
                         patch("sys.argv", ["-", str(path)]), patch("sys.stdout", new=io.StringIO()), \
                         patch("subprocess.check_output", capture):
                     if expected is None:
-                        reason = "Expected an iOS simulator SDK" if sdk in ("", "27.bad") else "No supported iPhone"
+                        reason = "Expected an iOS simulator SDK" if sdk in ("", "27.bad") else f"No supported {family}"
                         with self.assertRaisesRegex(SystemExit, reason):
                             exec(create, {})
                         self.assertFalse(path.exists())

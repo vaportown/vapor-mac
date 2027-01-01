@@ -73,9 +73,9 @@
   },
   "journeys.replay": {
     "assessment": "supported",
-    "date": "2026-12-31",
-    "evidence": "On d3663faf with the session tab changes, vlint 0.9.3 map and map --summary list three saved app states at each Mac width, an iPhone guide link, and four installed app captures. The runners use VLINT_WALK_DIR. Cumulus rejected a missing action and an extra step, and ignored an unrelated note.",
-    "fingerprint": "2733601a81d8742c27a0f6eeb071a8996239fe174e25ebc3c6f4f2ba63d3575d"
+    "date": "2027-01-01",
+    "evidence": "For map blob bc78914d, vlint 0.9.3 map and map --summary found 98 journeys and 48 commands. The iPad run passes VLINT_WALK_DIR to the checkpoint writer and names the three portrait and landscape views in PadHomeTests. The 84 iPhone and 30 document probes passed. vlint rejected a changed map version.",
+    "fingerprint": "536da72cffc621f95ff8060dba39cbe6029fac6884fd1a8313578c92abe3fded"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -145,9 +145,9 @@
   },
   "share.draft": {
     "assessment": "supported",
-    "date": "2026-12-27",
-    "evidence": "Compared the extension, review, inbox, transfer, and two test files with 17a39441. Only the license headers differ. The extension stages a link and Add to draft writes it before acknowledging it. PromptShareTests checks one copy after relaunch. The failed write and interrupted transfer cases in PromptShareInboxTests are intact.",
-    "fingerprint": "d9466707445da65936fdb1e472b52d41418239564c3fa8f262ee3cc9fc3bb835"
+    "date": "2027-01-01",
+    "evidence": "On 0854fea5 both iPhone share runs and the CurrentPromptDraftStorage and PromptShareInbox suites passed. PromptShareTests checks the staged link, Add to draft and one copy after relaunch. The new iPad dispatch keeps the same three phone checkpoints and extension, review and inbox code.",
+    "fingerprint": "519c2f6d7204dbc71d3ccb47e61c414a5fb120a5aa8791125384bf1981982159"
   },
   "shortcut.notation": {
     "assessment": "supported",

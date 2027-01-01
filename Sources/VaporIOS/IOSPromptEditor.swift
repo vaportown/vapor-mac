@@ -33,6 +33,7 @@ struct IOSPromptEditor: UIViewRepresentable {
         private var isInstalling = false
         let dispatch = UIButton(type: .system)
         let voice = UIButton(type: .system)
+        private var heldVoice: ((Bool) -> Void)?
 
         init(_ parent: IOSPromptEditor) { self.parent = parent }
 
@@ -203,8 +204,21 @@ struct IOSPromptEditor: UIViewRepresentable {
                   SessionIdentity.same(activeEditor.text, parent.text) else { return }
             parent.onDispatch()
         }
-        @objc func beginVoice() { if activeEditor != nil && parent.voiceAvailable { parent.onVoice(true) } }
-        @objc func endVoice() { parent.onVoice(false) }
+        @objc func beginVoice() {
+            guard activeEditor != nil, parent.voiceAvailable, heldVoice == nil else { return }
+            heldVoice = parent.onVoice
+            heldVoice?(true)
+        }
+
+        @objc func endVoice() {
+            let release = heldVoice
+            heldVoice = nil
+            release?(false)
+        }
+
+        func textViewDidEndEditing(_ textView: UITextView) {
+            if textView === editor { endVoice() }
+        }
 
         private func move(_ direction: UITextLayoutDirection) {
             guard let editor = activeEditor, let selection = editor.selectedTextRange else { return }
@@ -358,6 +372,7 @@ struct IOSPromptEditor: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     static func dismantleUIView(_ editor: UITextView, coordinator: Coordinator) {
+        coordinator.endVoice()
         coordinator.parent.selection.range = nil
         coordinator.promptUndo.observeSystemManager(nil)
         coordinator.shimmer.clear()
