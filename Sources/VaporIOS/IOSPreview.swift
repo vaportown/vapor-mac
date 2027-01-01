@@ -160,10 +160,10 @@ enum IOSPreview {
     // Control UIKit's two asynchronous transitions without changing the
     // device's input language, starting a recording or touching a real draft.
     private final class AccessoryProbe: UITextView {
-        var focused = false
-        var mark: UITextRange?
-        override var isFirstResponder: Bool { focused }
-        override var markedTextRange: UITextRange? { mark }
+        var simulatesFirstResponder = false
+        var simulatedMarkedRange: UITextRange?
+        override var isFirstResponder: Bool { simulatesFirstResponder }
+        override var markedTextRange: UITextRange? { simulatedMarkedRange }
     }
 
     // spec[verify ui.focus.prompt]
@@ -191,18 +191,18 @@ enum IOSPreview {
             handler.voice.sendActions(for: .touchDown)
             handler.voice.sendActions(for: .touchUpInside)
         }
-        view.focused = true
+        view.simulatesFirstResponder = true
         guard let range = view.textRange(from: view.beginningOfDocument, to: view.endOfDocument),
               !range.isEmpty else { return false }
-        view.mark = range
+        view.simulatedMarkedRange = range
         tap()
-        view.mark = nil
+        view.simulatedMarkedRange = nil
         draft.compositionChanged(handler.composition, active: true)
         tap()
         draft.compositionChanged(handler.composition, active: false)
-        view.focused = false
+        view.simulatesFirstResponder = false
         tap()
-        view.focused = true
+        view.simulatesFirstResponder = true
         view.delegate = nil
         tap()
         view.text = "Earlier draft"
@@ -214,7 +214,7 @@ enum IOSPreview {
         guard sends == 0, presses.isEmpty else { return false }
         tap()
         handler.voice.sendActions(for: .touchDown)
-        view.focused = false
+        view.simulatesFirstResponder = false
         handler.textViewDidEndEditing(view)
         handler.voice.sendActions(for: .touchCancel)
         handler.dispatch.sendActions(for: .touchUpInside)

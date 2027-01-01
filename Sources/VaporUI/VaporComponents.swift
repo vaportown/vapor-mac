@@ -177,7 +177,7 @@ public struct VaporRowReadingStyle {
         self.largeText = largeText
     }
 
-    func heading(_ source: String) -> some View {
+    @MainActor func heading(_ source: String) -> some View {
         VaporMarkdownPreview(source, size: title, role: .prose)
             .fontWeight(.semibold)
             .foregroundStyle(VaporTheme.ink)
