@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import SwiftUI
+import VaporMacCore
 import VaporML
 import VaporTabLink
 import VaporUI
@@ -156,7 +157,7 @@ private struct NearbySessionsView: View {
                     ProgressView("Waiting for your Mac")
                 } else {
                     Text("Reply from your iPhone").font(VaporFont.bold(24))
-                    Text("Open Vapor on your Mac. In Settings, choose Pair iPhone under Sessions on iPhone.")
+                    Text("With the earlier menu bar companion on your Mac, open Settings. Under Sessions on iPhone, choose Pair iPhone.")
                     Text("Keep both devices on the same network. You can read and reply to all open sessions for up to eight hours. End access in Mac settings.")
                     Button {
                         guard DataScannerViewController.isSupported else {
@@ -172,7 +173,11 @@ private struct NearbySessionsView: View {
                         list = NearbyExample.board
                         selected = list?.sessions.first
                     }
+                    .frame(minHeight: 44)
                     .accessibilityIdentifier("ios.nearby.practice")
+                    Divider()
+                    Text(CompanionStorePolicy.desktopHelp)
+                    IOSDesktopHelp()
                 }
                 if !issue.isEmpty { Text(issue).foregroundStyle(VaporTheme.warn) }
             }

@@ -810,6 +810,19 @@ final class CompanionRecoveryTests: XCTestCase {
             relayAccess.value as? String == "Available" && !self.app.buttons["ios.settings.refresh"].exists
         }
 
+        // Open only the local steps. Do not open a browser or contact a server.
+        let help = button("ios.desktop.help")
+        XCTAssertEqual(help.label, "How to use Rex")
+        assertTapTarget(help)
+        help.tap()
+        let guide = app.descendants(matching: .any)["ios.desktop.guide"]
+        XCTAssertTrue(guide.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.staticTexts["Continue a Vapor session"].exists)
+        assertTapTarget(guide)
+        button("ios.desktop.done").tap()
+        XCTAssertTrue(help.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(relayAccess.value as? String, "Available")
+
         let computers = button("ios.settings.macs")
         XCTAssertEqual(computers.label, "Computers")
         assertTapTarget(computers)

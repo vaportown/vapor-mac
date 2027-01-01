@@ -1802,7 +1802,7 @@
       "steps": [
         {"action": "Open the companion before signing in.", "expect": "Open Apps is available before sign-in. The setup note for sessions, sign-in button, and reminder to use the same sign-in fit above the bottom edge.", "image": "01-ios-onboarding.png"},
         {"action": "Show work on the selected Mac Studio with another host offline.", "expect": "One Studio session needs a reply. The other shows Running commands. The offline Mac remains available in the picker.", "image": "02-ios-multi-host-tasks.png"},
-        {"action": "Sign in with no computers connected.", "expect": "Sessions explains how to connect a Mac or Linux computer with the same vapor.town sign-in.", "image": "02a-ios-no-macs.png"},
+        {"action": "Sign in with no computers connected.", "expect": "Sessions shows how to use Rex for Vapor 0.8 and explains which login to check on a computer already using Cloud Relay.", "image": "02a-ios-no-macs.png"},
         {"action": "Choose Linux PC while it is offline and Mac Studio is online.", "expect": "Sessions asks you to choose an online computer and keeps Linux PC selected until you switch.", "image": "02b-ios-offline-mac.png"},
         {"action": "Choose an online Mac with no sessions.", "expect": "A single New session action appears next to an explanation of how to follow work.", "image": "02c-ios-empty-sessions.png"},
         {"action": "Open the Mac Studio session from a notification.", "expect": "The question, prompt, selected Mac, Rex session, and Back action fit the compact detail page.", "image": "07-ios-session-detail.png"},

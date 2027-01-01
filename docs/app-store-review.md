@@ -6,7 +6,7 @@ Vapor for iOS is free and offers no purchases. Local Apps work without sign-in. 
 
 > To try Apps without signing in, tap Open Apps, choose New app, and name a reading list. Tap Add item, enter a title, and tap Save. Edit app changes the layout and fields. Share lets you review a signed design file before sending it. The file contains no entries or executable code. Open app previews a design from Files before adding an empty copy.
 
-> Vapor for iOS shows coding sessions and quotas from your own Macs. You can start sessions on a Mac through Cloud Relay. Install Vapor on your Mac and sign in there first. The first screen explains how to pair the phone.
+> Vapor for iOS shows sessions and quotas from computers already connected to Cloud Relay. Sign in with the same vapor.town login on both devices. Vapor 0.8 uses Rex for remote sessions. Tap "How to use Rex" to read the steps without signing in.
 >
 > To try the demo, tap "Sign in with vapor.town" on the first screen. The app shows a short pairing code and opens the vapor.town device page in a Safari sheet with that code filled in. On that page, open "Have a review code?" below the email field, enter the demo email and the review code below, and tap "Sign in with review code". No email is sent. Tap "Approve device" and wait a few seconds for the app to finish pairing. The demo vapor.town account includes an always-online host named "Demo Mac". You can start a session, hold a harness, or answer a question in Forum.
 >
@@ -42,7 +42,7 @@ Vapor for iOS is free and offers no purchases. Local Apps work without sign-in. 
 | Rule | Code |
 | --- | --- |
 | No purchase links on any storefront | `testUpdatePolicyIgnoresLegacyOffers` and `testNeutralCopyNamesNoPriceOrPurchase` |
-| The app explains it needs Vapor on a Mac | The setup steps on `OnboardingSignInView`, `CompanionStorePolicy.noMacs*` empty states |
+| The app explains when to use Rex and when to sign in to Cloud Relay | The setup steps on `OnboardingSignInView`, `CompanionStorePolicy.noMacs*` empty states |
 | Relay errors omit offers from older servers | `testLegacyDenialDiscardsOffersOnBothPlatforms` |
 | Device sign-in page identifies iOS (`client=ios`) | `CompanionStorePolicy.deviceSignInURL` |
 | Deletion of the vapor.town account (guideline 5.1.1(v)) | The deletion flow in `CompanionAppStore.swift`, its screen in `IOSAccessViews.swift`, and the vapor.town account endpoint from contract C7 |

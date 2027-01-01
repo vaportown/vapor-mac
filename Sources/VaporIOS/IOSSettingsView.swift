@@ -63,6 +63,8 @@ struct IOSSettingsView: View {
                         }
                     }
 
+                    IOSDesktopHelp()
+
                     IOSGroup(title: "Appearance") {
                         VaporAppearancePicker().fixedSize(horizontal: false, vertical: true).padding(14)
                     }

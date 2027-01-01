@@ -522,20 +522,26 @@ struct IOSListPlaceholder: View {
                 VaporActionLabel(.reconnect).button { store.reconnect() }.buttonStyle(.ios(.primary))
             }
         case .unpaired:
-            VaporStatusCard(title: CompanionStorePolicy.noMacsTitle, message: CompanionStorePolicy.noMacsMessage)
-                .accessibilityIdentifier("ios.sessions.noMacs")
-        case .offline(let canSwitch):
-            VaporStatusCard(
-                title: canSwitch ? "Selected computer unavailable" : "No computers online",
-                message: canSwitch ? "Choose an online computer to continue." : "Start Vapor on your computer, then refresh here."
-            ) {
-                if canSwitch && store.state.hosts.count == 1 {
-                    Button("Show all computers") { store.selectHost(nil) }.buttonStyle(.ios(.primary))
-                } else if !canSwitch {
-                    VaporActionLabel(.refresh).button { store.refreshAll() }.buttonStyle(.ios(.secondary))
-                }
+            VStack(spacing: 12) {
+                VaporStatusCard(title: CompanionStorePolicy.noMacsTitle, message: CompanionStorePolicy.noMacsMessage)
+                    .accessibilityIdentifier("ios.sessions.noMacs")
+                IOSDesktopHelp()
             }
-            .accessibilityIdentifier("ios.macs.offline")
+        case .offline(let canSwitch):
+            VStack(spacing: 12) {
+                VaporStatusCard(
+                    title: canSwitch ? "Selected computer unavailable" : "No computers online",
+                    message: canSwitch ? "Choose an online computer to continue." : CompanionStorePolicy.offlineMessage
+                ) {
+                    if canSwitch && store.state.hosts.count == 1 {
+                        Button("Show all computers") { store.selectHost(nil) }.buttonStyle(.ios(.primary))
+                    } else if !canSwitch {
+                        VaporActionLabel(.refresh).button { store.refreshAll() }.buttonStyle(.ios(.secondary))
+                    }
+                }
+                .accessibilityIdentifier("ios.macs.offline")
+                if !canSwitch { IOSDesktopHelp() }
+            }
         case .archived:
             VaporStatusCard(title: "No open sessions", message: "Archived sessions stay available to read or restore.") {
                 if let openArchive { Button("Archived sessions", action: openArchive).buttonStyle(.ios(.secondary)) }
