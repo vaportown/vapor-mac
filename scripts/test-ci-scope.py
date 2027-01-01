@@ -934,7 +934,8 @@ class CIScopeTests(unittest.TestCase):
                                      list(kept))
                     grid = dict(selected(group))["MissionGridTests"]
                     self.assertEqual(grid, ("ios-mixed-sessions", "ios-mixed-paused", "ios-mixed-original", "ios-mixed-wide",
-                                            "ios-mixed-withdrawal", "ios-mixed-recovered", "ios-mixed-session-detail"))
+                                            "ios-mixed-withdrawal", "ios-mixed-recovered", "ios-mixed-session-detail",
+                                            "ios-mixed-reading"))
                     self.assertEqual([name + ".png" for name in grid],
                                      [step["image"] for step in journeys["ios-mission-grid"]["steps"]])
                     chats = [frames for suite, frames in selected(group) if suite == "MissionQuestionTests"]

@@ -74,8 +74,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2027-01-01",
-    "evidence": "For map blob bc78914d, vlint 0.9.3 map and map --summary found 98 journeys and 48 commands. The iPad run passes VLINT_WALK_DIR to the checkpoint writer and names the three portrait and landscape views in PadHomeTests. The 84 iPhone and 30 document probes passed. vlint rejected a changed map version.",
-    "fingerprint": "536da72cffc621f95ff8060dba39cbe6029fac6884fd1a8313578c92abe3fded"
+    "evidence": "For map blob 901429ec, vlint 0.9.3 printed 98 journeys with 715 image steps across 48 replay commands. The iPad run and the phone mission replay pass VLINT_WALK_DIR to the screenshot writer. MissionGridTests adds ios-mixed-reading after the seven original views. The 84 iPhone and 30 document probes passed. vlint rejected a changed map version.",
+    "fingerprint": "4fbbb72fabc37be6320fed4c72fc8d92a47475f4c3f0e116c1f7f17c473794f3"
   },
   "mac.minimum": {
     "assessment": "supported",

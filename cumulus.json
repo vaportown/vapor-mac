@@ -525,7 +525,7 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-mission-grid/run", "equals": ["scripts/replay-ios.sh", "composer-history"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-mission-grid/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-mission-grid/steps", "each": "/expect"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-mission-grid/steps", "each": "/image", "equals": ["ios-mixed-sessions.png", "ios-mixed-paused.png", "ios-mixed-original.png", "ios-mixed-wide.png", "ios-mixed-withdrawal.png", "ios-mixed-recovered.png", "ios-mixed-session-detail.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-mission-grid/steps", "each": "/image", "equals": ["ios-mixed-sessions.png", "ios-mixed-paused.png", "ios-mixed-original.png", "ios-mixed-wide.png", "ios-mixed-withdrawal.png", "ios-mixed-recovered.png", "ios-mixed-session-detail.png", "ios-mixed-reading.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-mission/run", "equals": ["scripts/replay-ios.sh", "composer-history"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-mission/steps", "each": "/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-mission/steps", "each": "/expect"},

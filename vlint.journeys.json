@@ -1657,7 +1657,8 @@
         {"action": "Tap Collapse result and rotate the phone to landscape.", "expect": "The list appears on the left and the same paused Mission remains open on the right.", "image": "ios-mixed-wide.png"},
         {"action": "Return to portrait, swipe back from the leading edge and tap Ship the build as the Mac withdraws it.", "expect": "The phone reports that the Mission is unavailable and offers Reload Mission. No session opens in its place.", "image": "ios-mixed-withdrawal.png"},
         {"action": "Tap Back.", "expect": "Review release notes stays visible. Ship the build is gone and Build iOS companion returns to the ordinary sessions.", "image": "ios-mixed-recovered.png"},
-        {"action": "Tap Build iOS companion.", "expect": "The session opens at its current turn.", "image": "ios-mixed-session-detail.png"}
+        {"action": "Tap Build iOS companion.", "expect": "The session opens at its current turn.", "image": "ios-mixed-session-detail.png"},
+        {"action": "Reopen Sessions at the largest accessibility text size.", "expect": "The first Mission grows to fit the result, status and fuel. The four tabs stay reachable.", "image": "ios-mixed-reading.png"}
       ],
       "run": ["scripts/replay-ios.sh", "composer-history"],
       "sources": ["Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporMacCore/CompanionMissionGrid.swift", "Sources/VaporUI/VaporMissionCell.swift", "Sources/VaporUI/VaporMissionWorkspace.swift", "Tests/VaporMacCoreTests/CompanionMissionGridTests.swift", "ios/UITests/MissionGridTests.swift", "scripts/replay-ios-share.py"]

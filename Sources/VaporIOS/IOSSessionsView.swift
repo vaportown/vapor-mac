@@ -87,8 +87,9 @@ struct IOSSessionsView: View {
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.dynamicTypeSize) private var listTypeSize
 
-    private var rowReading: VaporTaskRowContent.ReadingStyle {
-        .init(title: IOSHomeStyle.reading, body: IOSHomeStyle.label, largeText: listTypeSize.isAccessibilitySize)
+    private var rowReading: VaporRowReadingStyle {
+        .init(title: IOSHomeStyle.reading, body: IOSHomeStyle.label,
+              detail: IOSHomeStyle.detail, largeText: listTypeSize.isAccessibilitySize)
     }
     @State private var scrollController = VaporScrollController()
     @State private var revealKeyboardSelection = false
@@ -841,7 +842,8 @@ struct IOSSessionsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     let hasResult = row.mission.lastResult?.isEmpty == false || row.mission.lastSummary?.isEmpty == false
                     VaporMissionCell(row.mission, host: store.state.hostName(for: row.id.host), density: hasResult ? .standard : .compact,
-                                     selected: cursor || gridMission == row.id, needsYou: row.manager?.needsYou == true) {
+                                     selected: cursor || gridMission == row.id, needsYou: row.manager?.needsYou == true,
+                                     reading: rowReading) {
                         choose(.mission(row.id))
                     }
                     .background {

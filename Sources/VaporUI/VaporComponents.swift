@@ -162,21 +162,32 @@ private struct SessionRowTimestamp: View {
     }
 }
 
-public struct VaporTaskRowContent: View {
-    /// Type for authored text. Compact controls and literal output keep their own faces.
-    public struct ReadingStyle {
-        let title: CGFloat
-        let body: CGFloat
-        let largeText: Bool
+/// Authored text shares a reading face across session and mission rows.
+/// Keep literal output, controls and metadata in their own type roles.
+public struct VaporRowReadingStyle {
+    let title: CGFloat
+    let body: CGFloat
+    let detail: CGFloat
+    let largeText: Bool
 
-        public init(title: CGFloat, body: CGFloat, largeText: Bool) {
-            self.title = title
-            self.body = body
-            self.largeText = largeText
-        }
+    public init(title: CGFloat, body: CGFloat, detail: CGFloat, largeText: Bool) {
+        self.title = title
+        self.body = body
+        self.detail = detail
+        self.largeText = largeText
     }
 
-    private let reading: ReadingStyle?
+    func heading(_ source: String) -> some View {
+        VaporMarkdownPreview(source, size: title, role: .prose)
+            .fontWeight(.semibold)
+            .foregroundStyle(VaporTheme.ink)
+            .lineLimit(largeText ? 3 : 2)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+public struct VaporTaskRowContent: View {
+    private let reading: VaporRowReadingStyle?
     public let task: TaskRecord
     private let clock: @MainActor () -> UInt64
     public var nowSecs: UInt64 { clock() }
@@ -212,7 +223,7 @@ public struct VaporTaskRowContent: View {
         hostName: String? = nil,
         hideTimestamp: Bool = false,
         activityIsCurrent: Bool = true,
-        reading: ReadingStyle? = nil,
+        reading: VaporRowReadingStyle? = nil,
         compact: Bool = false,
         modelDescriptor: TaskModelDescriptor? = nil,
         showProject: Bool = false,
@@ -257,11 +268,7 @@ public struct VaporTaskRowContent: View {
                 VStack(alignment: .leading, spacing: 2) {
                     VaporSessionSlot(.sessionRowTitle, task: task) {
                         if let reading {
-                            VaporMarkdownPreview(display.titleSource, size: reading.title, role: .prose)
-                                .fontWeight(.semibold)
-                                .foregroundStyle(VaporTheme.ink)
-                                .lineLimit(large ? 3 : 2)
-                                .fixedSize(horizontal: false, vertical: true)
+                            reading.heading(display.titleSource)
                         } else {
                             VaporMarkdownPreview(display.titleSource, size: compact ? 12 : 13.5, role: compact ? .title : .heading)
                                 .foregroundStyle(VaporTheme.ink)

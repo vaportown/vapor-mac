@@ -673,7 +673,7 @@ if journey in ("ci", "writing", "composer-history"):
     selected.append(("MissionQuestionTests", ("ios-mission-check", "ios-mission-pending", "ios-mission-found", "ios-mission-open", "ios-mission-choices")))
     selected.append(("MissionGridTests", (
         "ios-mixed-sessions", "ios-mixed-paused", "ios-mixed-original", "ios-mixed-wide", "ios-mixed-withdrawal",
-        "ios-mixed-recovered", "ios-mixed-session-detail",
+        "ios-mixed-recovered", "ios-mixed-session-detail", "ios-mixed-reading",
     )))
 # The dedicated runner replays all of access. CI uses fresh simulators
 # for host settings, media, session reviews, and navigation. Keep the full
