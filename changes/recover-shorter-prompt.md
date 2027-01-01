@@ -1,0 +1,5 @@
+- If you replace a prompt with shorter text and then erase it with Backspace, you can recover the replacement from your unsent drafts.
+- On Mac, saving the same service address keeps your Forum reply or answer. If a second Mac appears, choose the original Mac to resume writing.
+- On iPhone, your draft for a new Forum thread stays open when another Mac appears. Replies and answers for a specific Mac return after a fresh read from that Mac.
+- Keep your unsent message on iPhone while the connection pauses. The draft returns when the same session confirms access again.
+- The bundled Vapor Browser 0.16.1 resumes a paused workflow only on its original page. In another tab or after a reload, it asks before ending the previous run.

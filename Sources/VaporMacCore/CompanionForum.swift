@@ -19,8 +19,9 @@ public struct CompanionForumSelection: Sendable {
         let candidate = state.selectedHostId ?? (state.hosts.count == 1 ? state.hosts[0].hostId : nil)
         let host = candidate.flatMap { id -> String? in
             guard !state.subscriptionRequired, !id.isEmpty,
-                  id == id.trimmingCharacters(in: .whitespacesAndNewlines),
-                  state.hosts.contains(where: { SessionIdentity.same($0.hostId, id) }) else { return nil }
+                  id == id.trimmingCharacters(in: .whitespacesAndNewlines) else { return nil }
+            var matches = state.hosts.lazy.filter { SessionIdentity.same($0.hostId, id) }.makeIterator()
+            guard matches.next() != nil, matches.next() == nil else { return nil }
             return id
         }
         guard !SessionIdentity.same(remoteHost, host) || !SessionIdentity.same(selected, state.selectedHostId)

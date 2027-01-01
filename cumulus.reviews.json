@@ -20,8 +20,8 @@
   "browser.bundle": {
     "assessment": "supported",
     "date": "2026-12-28",
-    "evidence": "Staged Vapor Browser 0.15.6 build 100 from commit 2cb35d4d and immutable asset 956511387. The stager verified the tag, checksums, Developer ID, notarization, and Gatekeeper. LocalBrowserDiscovery uses the same version. The release wrapper preserves the signature. An isolated copy matched the staged files, modes, and links. All 19 helper and staging tests passed.",
-    "fingerprint": "6642f4f9381b8bc6fbfb99d849a6b7ebc93b10ff75843a0ecabd8c7fd7a0ee17"
+    "evidence": "Staged immutable Vapor Browser 0.16.1 asset 960622527 (build 102, commit 22266830). Verified the tag, checksums, Developer ID, notarization, and Gatekeeper. LocalBrowserDiscovery selects the same version. The release wrapper preserves the signature. An isolated copy matched every file, mode, and link. All eight Mach-O files matched their reviewed imports. All 19 staging and helper tests and 42 capture tests passed.",
+    "fingerprint": "a956e9d3e994da36b9180f7ccaeb0acf77d110307b03a19bc116f2000c94257d"
   },
   "browser.shortcut": {
     "assessment": "supported",

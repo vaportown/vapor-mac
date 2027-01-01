@@ -381,6 +381,8 @@ final class SessionGridMeasurement {
     static var active: SessionGridMeasurement?
     var opening: SessionOpenWork?
     var avatarMounts = 0
+    var observeAvatarMount: ((String) -> Void)?
+    var mountsAllRows = false
     var rebinds = 0
     var membershipScans = 0
     var mappedFrames = 0

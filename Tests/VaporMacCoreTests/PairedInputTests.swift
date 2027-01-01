@@ -57,7 +57,8 @@ private final class InputFixture {
     var onSend: (() -> Void)?
     var onSave: (() -> Void)?
     var beforeSend: (() -> Void)?
-    var onRead: (@MainActor () async -> Void)?
+    var onRead: (@MainActor () async throws -> Void)?
+    var failSave = false
     var onCheck: (@MainActor (String) async -> Void)?
 
     private static let approved = Result { try PairedInputLocator(Data(inputLocator.utf8)) }
@@ -73,7 +74,7 @@ private final class InputFixture {
 
     func open(current: (@MainActor () -> Bool)? = nil, nextID: (@MainActor () -> String)? = nil) -> PairedInputEditor {
         var channel = PairedInputEditor.Channel(current: current ?? { self.active }, read: {
-            await self.onRead?()
+            try await self.onRead?()
             return try JSONEncoder().encode(Offer(locator: self.locator, actions: self.allowed,
                 prompt_revision: self.revision, idle: self.idle, steer_turn: self.turn))
         }, send: { data, begin in
@@ -87,7 +88,11 @@ private final class InputFixture {
             self.checks.append(cancel)
             await self.onCheck?(id)
             return try self.receipt(id)
-        }, load: { self.saved }, save: { self.saved = $0; self.onSave?() }, now: { self.now })
+        }, load: { self.saved }, save: { keys in
+            if self.failSave { throw PairedInputError.unavailable }
+            self.saved = keys
+            self.onSave?()
+        }, now: { self.now })
         if let nextID { channel.nextID = nextID }
         return PairedInputEditor(locator: locator, channel: channel)
     }
@@ -691,6 +696,184 @@ extension PairedInputTests {
                 XCTAssertEqual(editor.draft, "Review before sending")
                 XCTAssertNotNil(editor.intent(for: .reply))
             }
+        }
+    }
+
+    // spec[verify session.live.outcome] spec[verify session.live.retry]
+    @MainActor func testInterruptedOfferHidesTheNextDraftAndPreservesTheQueue() async throws {
+        let f = try InputFixture()
+        let editor = f.open()
+        await editor.refresh()
+        editor.draft = "Check the first change."
+        await editor.submit(try XCTUnwrap(editor.intent(for: .queue)))
+        let queued = try XCTUnwrap(editor.items.first)
+        let text = "Keep the shorter title."
+        editor.draft = text
+        let stale = try XCTUnwrap(editor.intent(for: .steer))
+        f.onRead = { throw URLError(.timedOut) }
+        await editor.refresh()
+        await editor.refresh()
+        XCTAssertFalse(editor.unavailable)
+        XCTAssertTrue(editor.paused)
+        XCTAssertEqual(editor.expiresAt, 300)
+        XCTAssertTrue(editor.timings.isEmpty)
+        XCTAssertTrue(editor.draft.isEmpty)
+        editor.draft = "Late field update"
+        await editor.check(queued, cancel: true)
+        XCTAssertTrue(f.checks.isEmpty)
+        f.onRead = nil
+        f.outcome = "dropped"
+        await editor.refresh()
+        XCTAssertFalse(editor.paused)
+        XCTAssertEqual(editor.draft, text)
+        XCTAssertEqual(editor.items, [queued])
+        XCTAssertEqual(f.saved.map(\.id), [queued.id])
+        XCTAssertEqual(f.checks, [false])
+        await editor.submit(stale)
+        XCTAssertEqual(f.sent.count, 1)
+        f.outcome = "submitted"
+        await editor.submit(try XCTUnwrap(editor.intent(for: .steer)))
+        XCTAssertEqual(f.sent.count, 2)
+        let sent = try JSONSerialization.jsonObject(with: XCTUnwrap(f.sent.last)) as? [String: Any]
+        XCTAssertEqual(sent?["text"] as? String, text)
+    }
+
+    // spec[verify session.live.outcome] spec[verify session.live.authority]
+    @MainActor func testPreflightAndReceiptStorageFailureRequireAnotherTap() async throws {
+        for failSave in [false, true] {
+            let f = try InputFixture()
+            let editor = f.open()
+            await editor.refresh()
+            editor.draft = "Run the tests first."
+            let intent = try XCTUnwrap(editor.intent(for: .queue))
+            f.failSave = failSave
+            if !failSave { f.onRead = { throw PairedInputError.unavailable } }
+            await editor.submit(intent)
+            XCTAssertFalse(editor.unavailable)
+            XCTAssertTrue(editor.items.isEmpty)
+            XCTAssertTrue(f.saved.isEmpty)
+            XCTAssertEqual(editor.saveFailed, failSave)
+            XCTAssertEqual(editor.draft, failSave ? "Run the tests first." : "")
+            f.onRead = nil
+            f.failSave = false
+            await editor.refresh()
+            await editor.submit(intent)
+            XCTAssertTrue(f.sent.isEmpty)
+            XCTAssertEqual(editor.draft, "Run the tests first.")
+            if let retry = editor.intent(for: .queue) { await editor.submit(retry) }
+            XCTAssertEqual(f.sent.count, 1)
+            XCTAssertFalse(editor.saveFailed)
+        }
+    }
+
+    // spec[verify session.live.phone] spec[verify session.live.revocation]
+    @MainActor func testDisconnectedRowRequiresAVisibleMatchAndAFreshOffer() async throws {
+        for beforeSend in [false, true] {
+            let f = try InputFixture()
+            let rows = InputRows()
+            let session = f.observe(rows)
+            let observer = Task { await session.observe() }
+            defer { session.stop(); observer.cancel() }
+            rows.publish(f.frame("working", "a"))
+            try await waitFor { session.editor != nil }
+            let editor = try XCTUnwrap(session.editor)
+            await editor.refresh()
+            editor.draft = "Keep the date."
+            let intent = try XCTUnwrap(editor.intent(for: .queue))
+            if beforeSend {
+                f.beforeSend = { rows.publish(#"{"kind":"offline"}"#, notify: false) }
+                await editor.submit(intent)
+                f.beforeSend = nil
+            } else {
+                rows.publish(#"{"kind":"offline"}"#)
+                try await waitFor { session.stopped || editor.timings.isEmpty }
+            }
+            XCTAssertFalse(session.stopped)
+            XCTAssertFalse(editor.unavailable)
+            XCTAssertTrue(f.saved.isEmpty)
+            f.onRead = { XCTFail("A disconnected row cannot offer new actions.") }
+            await editor.refresh()
+            XCTAssertTrue(editor.draft.isEmpty)
+            XCTAssertTrue(editor.timings.isEmpty)
+            var attempts = 0
+            f.onRead = { attempts += 1; throw URLError(.timedOut) }
+            rows.publish(f.frame("working", beforeSend ? "a" : "b"))
+            try await waitFor { editor.unavailable || attempts > 0 }
+            XCTAssertTrue(editor.draft.isEmpty)
+            XCTAssertTrue(editor.timings.isEmpty)
+            f.onRead = nil
+            await editor.refresh()
+            await editor.submit(intent)
+            XCTAssertEqual(editor.draft, "Keep the date.")
+            XCTAssertTrue(f.sent.isEmpty)
+            XCTAssertNotNil(editor.intent(for: .queue))
+        }
+    }
+
+    // spec[verify session.live.outcome] spec[verify session.live.retry]
+    @MainActor func testDisconnectCanInterruptRestoringThePriorQueueKey() async throws {
+        let f = try InputFixture()
+        let rows = InputRows()
+        let session = f.observe(rows)
+        let observer = Task { await session.observe() }
+        defer { session.stop(); observer.cancel() }
+        rows.publish(f.frame("working", "a"))
+        try await waitFor { session.editor != nil }
+        let editor = try XCTUnwrap(session.editor)
+        await editor.refresh()
+        editor.draft = "Queue the first change."
+        await editor.submit(try XCTUnwrap(editor.intent(for: .queue)))
+        let keys = f.saved
+        editor.draft = "Leave the labels."
+        let stale = try XCTUnwrap(editor.intent(for: .steer))
+        f.beforeSend = {
+            rows.publish(#"{"kind":"offline"}"#, notify: false)
+            f.failSave = true
+        }
+        await editor.submit(stale)
+        f.beforeSend = nil
+        XCTAssertTrue(editor.draft.isEmpty)
+        XCTAssertFalse(editor.unavailable)
+        XCTAssertEqual(f.sent.count, 1)
+        f.failSave = false
+        rows.publish(f.frame("working", "a"))
+        try await waitFor { editor.unavailable || !editor.draft.isEmpty }
+        await editor.submit(stale)
+        XCTAssertEqual(editor.draft, "Leave the labels.")
+        XCTAssertEqual(f.saved, keys)
+        XCTAssertEqual(f.sent.count, 1)
+    }
+
+    // spec[verify session.live.revocation]
+    @MainActor func testSuspendedDraftCannotOutliveItsVisitOrArticle() async throws {
+        for loss in ["expired", "signed out", "another row", "closed", "bad offer", "article"] {
+            let f = try InputFixture()
+            let rows = InputRows()
+            let session = f.observe(rows)
+            let observer = Task { await session.observe() }
+            defer { session.stop(); observer.cancel() }
+            rows.publish(f.frame("working", "a"))
+            try await waitFor { session.editor != nil }
+            let editor = try XCTUnwrap(session.editor)
+            await editor.refresh()
+            var article = true
+            XCTAssertTrue(try editor.insert("Shorten this.", matching: SharedChapterInput(f.locator), current: { article }))
+            f.onRead = { throw URLError(.timedOut) }
+            await editor.refresh()
+            f.onRead = nil
+            switch loss {
+            case "expired": f.now = 300
+            case "signed out": f.active = false
+            case "another row": rows.publish(f.frame("working", "a").replacingOccurrences(of: "Books", with: "Other"))
+            case "bad offer": f.allowed = []
+            case "article": article = false
+            default: session.stop()
+            }
+            await editor.refresh()
+            XCTAssertTrue(editor.draft.isEmpty, loss)
+            XCTAssertEqual(editor.unavailable, loss != "article", loss)
+            XCTAssertNil(editor.intent(for: .queue), loss)
+            XCTAssertTrue(f.sent.isEmpty)
         }
     }
 

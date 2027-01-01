@@ -522,14 +522,14 @@ CAPTURE_SYMBOLS = {
         "_OBJC_CLASS_$_AVCaptureDevice",
     },
 }
-# Vapor Browser 0.15.6 (100), 2cb35d4d, Sources/VaporBrowserUI/PresenceProbe.swift.
+# Vapor Browser 0.16.1 (102), 22266830, Sources/VaporBrowserUI/PresenceProbe.swift.
 # cameraInUse (lines 357-379) reads the device list and running flags. responsiblePID
 # (line 238) resolves responsibility_get_pid_responsible_for_pid to exclude Browser's
 # own WebKit processes when checking microphone activity. Neither opens an input.
 # Match the signed executable itself, in addition to the release ZIP and signature
 # checks in stage-browser-release.py. A different build requires another review.
 BROWSER_EXECUTABLE = "Contents/Helpers/VaporBrowser.app/Contents/MacOS/vapor-browser"
-BROWSER_PRESENCE_SHA256 = "5749cef63775c53fcff3679c2a0b0726ffde82cb0f6092cff2c777ad59dde7bc"
+BROWSER_PRESENCE_SHA256 = "679ea1836e2ebf4c975e1710476b2038a68f77784229d287a1938cc37fa77011"
 BROWSER_PRESENCE_IMPORTS = {"_CMIOObjectGetPropertyData", "_CMIOObjectGetPropertyDataSize", "_dlsym"}
 
 # Browser starts this helper after the person chooses the phone for a passkey

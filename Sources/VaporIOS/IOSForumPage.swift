@@ -11,7 +11,7 @@ struct IOSForumPage: View {
     @State private var hostSnapshot: ForumSnapshot?
     @State private var selection: String?
     @State private var selectedQuestion: String?
-    @State private var lastReply: ForumReplyReceipt?
+    @State private var lastReply: (editor: ObjectIdentifier, receipt: ForumReplyReceipt)?
     @State private var readID = UUID()
     @State private var writeID: UUID?
     @State private var filter = ""
@@ -21,14 +21,15 @@ struct IOSForumPage: View {
     @State private var suspended = false
     @State private var hostDenied = false
     @State private var pending: UInt64 = 0
-    @State private var showingNewThread = false
-    @State private var title = ""
-    @State private var bodyText = ""
-    @State private var creating = false
     private struct SavedForum: Codable, Sendable { let snapshot: ForumSnapshot; let confirmedAt: Date }
     private func cacheName(_ host: String) -> String { "forum:host:" + host }
     private var scope: ForumConnection { store.forumSelection.scope(mode: store.client.mode) }
     private var showingReplica: Bool { scope.hostId == nil && hostSnapshot == nil && cachedAt != nil }
+    private var currentDrafts: ForumDrafts? { showingReplica ? store.forumDrafts.replica : store.forumDrafts.host }
+    private var replyReceipt: ForumReplyReceipt? {
+        guard let currentDrafts, lastReply?.editor == ObjectIdentifier(currentDrafts) else { return nil }
+        return lastReply?.receipt
+    }
     private var readerHost: String? { showingReplica ? nil : store.forumSelection.remoteHost }
     private var hasAccess: Bool { !suspended && !store.isPreview && store.isSignedIn && !store.state.subscriptionRequired }
     private var readerClient: VaporClient? {
@@ -70,16 +71,17 @@ struct IOSForumPage: View {
     }
 
     private func showThreads() {
-        guard !showingNewThread else { return }
+        guard !canStartThread || !store.forumDrafts.opening.showing else { return }
         selection = nil
         selectedQuestion = nil
     }
 
     private var workspace: some View {
-        VStack(spacing: 0) {
+        @Bindable var opening = store.forumDrafts.opening
+        return VStack(spacing: 0) {
             IOSHeader("Forum") {
-                if canStartThread && !showingNewThread {
-                    IOSIconButton(glyph: .add, label: "New thread", tint: VaporTheme.accent) { showingNewThread = true }
+                if canStartThread && !opening.showing {
+                    IOSIconButton(glyph: .add, label: "New thread", tint: VaporTheme.accent) { opening.showing = true }
                 }
             }
             if let cachedAt, readState == .ready {
@@ -102,21 +104,21 @@ struct IOSForumPage: View {
                 }
                 .padding(.horizontal, IOSMetric.gutter).padding(.vertical, 8)
             }
-            if canStartThread, showingNewThread {
+            if canStartThread, opening.showing {
                 VStack(alignment: .leading, spacing: 10) {
-                    TextField("", text: $title, prompt: Text("Thread title").foregroundStyle(VaporTheme.inkSubtle))
+                    TextField("", text: $opening.title, prompt: Text("Thread title").foregroundStyle(VaporTheme.inkSubtle))
                         .font(VaporFont.code(14))
-                        .padding(12).background(threadFieldBackground).disabled(creating)
-                    TextField("", text: $bodyText, prompt: Text("Opening post").foregroundStyle(VaporTheme.inkSubtle), axis: .vertical)
+                        .padding(12).background(threadFieldBackground).disabled(opening.creating)
+                    TextField("", text: $opening.body, prompt: Text("Opening post").foregroundStyle(VaporTheme.inkSubtle), axis: .vertical)
                         .lineLimit(3...8)
                         .font(VaporFont.code(14))
-                        .padding(12).background(threadFieldBackground).disabled(creating)
+                        .padding(12).background(threadFieldBackground).disabled(opening.creating)
                     HStack(spacing: 10) {
-                        Button("Cancel") { showingNewThread = false }
-                            .buttonStyle(.ios(.secondary)).disabled(creating)
-                        Button("Post") { [scope] in Task { await createThread(on: scope) } }
+                        Button("Cancel") { opening.showing = false }
+                            .buttonStyle(.ios(.secondary)).disabled(opening.creating)
+                        Button("Post") { [scope, opening] in Task { await createThread(on: scope, opening: opening) } }
                             .buttonStyle(.ios(.primary))
-                            .disabled(creating || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || bodyText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            .disabled(!opening.canSubmit)
                     }
                 }
                 .font(IOSType.body).foregroundStyle(VaporTheme.ink)
@@ -124,17 +126,14 @@ struct IOSForumPage: View {
                 VaporHairline()
             }
             VaporForumWorkspaceView(snapshot: snapshot, selectedThreadId: $selection, filter: $filter,
-                drafts: store.forumDrafts, selectedQuestion: $selectedQuestion, client: readerClient, hostId: readerHost,
+                drafts: currentDrafts, selectedQuestion: $selectedQuestion, client: readerClient, hostId: readerHost,
                 handoff: Binding(get: { store.workspacePageHandoff }, set: { store.workspacePageHandoff = $0 }),
-                lastReply: lastReply,
+                lastReply: replyReceipt,
                 readState: readState, onRetry: { [scope] in await refresh(scope) },
-                onAnswerQuestion: { [scope] question, answer, keep in
-                    await submit(.answer(question, .init(answer: answer, keepDecision: keep)), to: scope)
-                }, onPostReply: { [scope] thread, text in
-                    await submit(.reply(thread, text), to: scope)
-                })
+                onAnswerQuestion: answerQuestion, onPostReply: postReply)
                 .environment(\.vaporBlobSource, readerClient.map { VaporBlobSource(client: $0, hostId: readerHost) })
                 .id(scope)
+                .id(currentDrafts.map(ObjectIdentifier.init))
                 .id(hostDenied)
         }
         .task(id: scope) {
@@ -208,7 +207,6 @@ struct IOSForumPage: View {
         .onReceive(NotificationCenter.default.publisher(for: .vaporPairedWorkspaceSuspended).receive(on: RunLoop.main)) { note in
             guard fromCurrentReplica(note) else { return }
             suspended = true
-            store.forumDrafts = ForumDrafts()
             store.confirmedCache?.clear()
             clear()
         }
@@ -313,10 +311,6 @@ struct IOSForumPage: View {
         failure = nil
         cachedAt = nil
         pending = 0
-        title = ""
-        bodyText = ""
-        showingNewThread = false
-        creating = false
     }
 
     private func handleForumDenial(_ error: Error) -> Bool {
@@ -326,7 +320,7 @@ struct IOSForumPage: View {
                 store.confirmedCache?.clear(name: cacheName(host))
             }
             clear()
-            store.forumDrafts = ForumDrafts()
+            store.forumDrafts.clear()
             hostDenied = true
             firstRead = .failed(error.companionDescription)
             return true
@@ -386,6 +380,7 @@ struct IOSForumPage: View {
             guard current(target), readID == read else { return }
             guard visit == store.accountVisit else { firstRead = .disconnected; return }
             hostDenied = false
+            store.forumDrafts.confirm(host: host)
             display(loaded)
             hostSnapshot = loaded
             cachedAt = nil
@@ -401,34 +396,56 @@ struct IOSForumPage: View {
         }
     }
 
-    private func submit(_ write: CompanionForumWrite, to target: ForumConnection) async -> Bool {
-        guard current(target), writeID == nil, write.matches(snapshot) else { return false }
+    private var answerQuestion: (@MainActor (ForumQuestion, String, Bool) async -> Bool)? {
+        guard let drafts = currentDrafts else { return nil }
+        return { [scope] question, answer, keep in
+            await submit(.answer(question, .init(answer: answer, keepDecision: keep)), to: scope, from: drafts)
+        }
+    }
+
+    private var postReply: (@MainActor (ForumThread, String) async -> Bool)? {
+        guard let drafts = currentDrafts else { return nil }
+        return { [scope] thread, text in
+            await submit(.reply(thread, text), to: scope, from: drafts)
+        }
+    }
+
+    private func submit(_ write: CompanionForumWrite, to target: ForumConnection, from drafts: ForumDrafts) async -> Bool {
+        guard current(target), currentDrafts === drafts, writeID == nil, write.matches(snapshot) else { return false }
         let id = UUID()
         writeID = id
         defer { if writeID == id { writeID = nil } }
         let client = store.client
         let visit = store.accountVisit
+        let pending: (@MainActor () -> Bool)?
+        if case let .reply(thread, text) = write {
+            pending = drafts.pendingReply(project: thread.project, thread: thread.id, text: text)
+        } else { pending = nil }
         do {
             let receipt: ForumReplyReceipt?
             if let replica = try? PairedOfflineWorkspace.open(for: target.mode),
                case let (true, localReply) = try await replica.saveIfPresent(write) {
-                guard current(target), writeID == id else { return false }
                 receipt = localReply
-                failure = nil
-                _ = await readReplica(target)
+                if current(target), writeID == id {
+                    failure = nil
+                    _ = await readReplica(target)
+                }
             } else {
-                guard current(target), writeID == id, visit == store.accountVisit,
+                guard current(target), currentDrafts === drafts, writeID == id, visit == store.accountVisit,
                       let host = store.forumSelection.remoteHost, store.state.uniqueHost(host)?.online == true,
                       cachedAt == nil, let hostSnapshot, write.matches(hostSnapshot), write.matches(snapshot) else {
                     throw CocoaError(.fileReadNoSuchFile, userInfo: [NSLocalizedDescriptionKey: "Reconnect to this host to load this discussion before posting."])
                 }
                 receipt = try await write.send(using: client, host: host)
-                guard current(target), writeID == id, visit == store.accountVisit else { return false }
+                guard current(target), writeID == id, visit == store.accountVisit else {
+                    return store.forumDrafts.retains(drafts) && pending?() == true
+                }
                 await refresh(target)
             }
-            // A switch or access refusal retires both local and host receipts.
-            guard current(target), writeID == id else { return false }
-            lastReply = receipt
+            // The phone saved the write or the Mac acknowledged it before the refresh.
+            // Settle the original editor without showing its receipt on a new visit.
+            guard current(target), writeID == id else { return store.forumDrafts.retains(drafts) }
+            lastReply = receipt.map { (ObjectIdentifier(drafts), $0) }
             return true
         } catch {
             guard current(target), writeID == id, visit == store.accountVisit else { return false }
@@ -437,24 +454,18 @@ struct IOSForumPage: View {
         }
     }
 
-    private func createThread(on target: ForumConnection) async {
-        guard current(target), canStartThread, target.hostId == nil, writeID == nil else { return }
+    private func createThread(on target: ForumConnection, opening: CompanionForumDrafts.Opening) async {
+        guard current(target), canStartThread, target.hostId == nil, writeID == nil,
+              opening === store.forumDrafts.opening, opening.showing, opening.canSubmit else { return }
         let id = UUID()
         writeID = id
-        creating = true
-        defer {
-            if writeID == id {
-                writeID = nil
-                creating = false
-            }
-        }
+        defer { if writeID == id { writeID = nil } }
         do {
             let replica = try PairedOfflineWorkspace.open(for: target.mode)
-            _ = try await replica.post(project: "", thread: nil, title: title, body: bodyText)
+            try await opening.submit { title, body in
+                _ = try await replica.post(project: "", thread: nil, title: title, body: body)
+            }
             guard current(target), writeID == id else { return }
-            showingNewThread = false
-            title = ""
-            bodyText = ""
             failure = nil
             await readReplica(target)
         } catch { if current(target), writeID == id { failure = error.companionDescription } }

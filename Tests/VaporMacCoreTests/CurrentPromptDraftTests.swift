@@ -388,6 +388,41 @@ final class CurrentPromptDraftStorageTests: XCTestCase, @unchecked Sendable {
         third.flush()
     }
 
+    // spec[verify compose.draft.recover]
+    func testClearingAfterAReplacementRecoversTheNewWritingFirst() async throws {
+        func check(_ old: String, _ next: String, replacing range: NSRange?, expected: String,
+                   checkpoint: Bool = false) throws {
+            let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: file) }
+            let first = CurrentPromptDraft(file: file)
+            first.edit(text: old)
+            if checkpoint { first.checkpointBeforeReplacement() }
+            first.edit(text: next, replacing: range)
+            let shorter = String(next.dropLast())
+            first.edit(text: shorter, replacing: NSRange(shorter.utf16.count..<next.utf16.count))
+            XCTAssertTrue(first.flush())
+
+            let second = CurrentPromptDraft(file: file)
+            XCTAssertEqual(second.body.text, shorter)
+            second.edit(text: "", replacing: NSRange(0..<shorter.utf16.count))
+            XCTAssertTrue(second.flush())
+
+            let third = CurrentPromptDraft(file: file)
+            let preview = try XCTUnwrap(third.previous(.unsent))
+            XCTAssertEqual(Array(preview.body.text.utf8), Array(expected.utf8), old)
+            third.recoverClearedDraft()
+            XCTAssertEqual(third.body.text, expected, old)
+            XCTAssertTrue(third.flush())
+        }
+        // The same visible prefix follows either a paste or a deletion.
+        try check("notebook", "note", replacing: NSRange(0..<8), expected: "note", checkpoint: true)
+        try check("notebook", "note", replacing: NSRange(4..<8), expected: "notebook")
+        try check("Review tomorrow", "Review Q", replacing: NSRange(7..<15), expected: "Review Q")
+        try check("A🦀", "Aé", replacing: NSRange(1..<3), expected: "Aé")
+        // The trim action checkpoints the source without an editor selection.
+        try check("trim   ", "trim", replacing: nil, expected: "trim", checkpoint: true)
+    }
+
     func testReturningToAPairingReusesTheEditorOwnedByPendingWork() async throws {
         let url = try XCTUnwrap(URL(string: "https://example.test"))
         let a = RelayConnectionMode.cloudRelay(baseURL: url, token: "fixture-a")

@@ -23,7 +23,7 @@ public final class PairedInputSession {
         let rows: [Row]?
         let offset, total: UInt16?
     }
-    enum Match { case loading, page(UInt16), selected(Row), unavailable }
+    enum Match { case loading, offline, page(UInt16), selected(Row), unavailable }
 
     private let locator: PairedInputLocator
     private let reader: any ScopedSessionsReading
@@ -48,6 +48,7 @@ public final class PairedInputSession {
         guard raw.utf8.count <= 65_536,
               let frame = try? JSONDecoder().decode(Frame.self, from: Data(raw.utf8)) else { return .unavailable }
         if frame.kind == "loading" { return .loading }
+        if frame.kind == "offline", frame.rows == nil, frame.offset == nil, frame.total == nil { return .offline }
         guard frame.kind == "snapshot", let offset = frame.offset, let count = frame.total,
               count <= 256, offset < count, let items = frame.rows,
               items.count == min(50, Int(count - offset)), Set(items.map(\.id)).count == items.count
@@ -61,11 +62,19 @@ public final class PairedInputSession {
         return next < count ? .page(next) : .unavailable
     }
 
+    // spec[impl session.live.revocation]
+    // An offline reader can reconnect within this visit. Keep its expiry,
+    // but invalidate the pending action even before the observer wakes up.
     private func valid() -> Bool {
-        guard !stopped, current(), let selected,
-              case .selected(let live) = Self.resolve(reader.currentMessage(), row: locator.row_id)
-        else { return false }
-        return accept(live, following: selected)
+        guard !stopped, current(), let selected else { return false }
+        switch Self.resolve(reader.currentMessage(), row: locator.row_id) {
+        case .selected(let live): return accept(live, following: selected)
+        case .offline:
+            guard let editor, editor.expiresAt != nil else { return false }
+            editor.disconnect()
+            return true
+        default: return false
+        }
     }
 
     // The host rotates the revision when live status changes, even when the
@@ -73,9 +82,10 @@ public final class PairedInputSession {
     // Check the latest frame on each operation as well as on observer wakeup.
     private func accept(_ live: Row, following previous: Row) -> Bool {
         guard previous.matches(live) else { return false }
-        if previous.revision != live.revision {
+        let changed = previous.revision != live.revision
+        if changed || editor?.waitingForRow == true {
             selected = live
-            editor?.requireReview()
+            editor?.requireReview(turnChanged: changed)
         }
         return true
     }
@@ -89,6 +99,7 @@ public final class PairedInputSession {
                 guard !Task.isCancelled, !stopped, current() else { break }
                 switch Self.resolve(source.currentMessage(), row: locator.row_id) {
                 case .loading where selected == nil: continue
+                case .offline where editor?.expiresAt != nil: editor?.disconnect()
                 case .page(let offset) where selected == nil && offset > next:
                     next = offset
                     guard source.page(offset: offset) else { stop(); return }

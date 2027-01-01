@@ -247,6 +247,7 @@ public final class CurrentPromptDraft {
     private var entries = DraftEntries()
     @ObservationIgnored private var writer: DraftWriter?
     @ObservationIgnored private var writeSequence: UInt64 = 0
+    @ObservationIgnored private var replacementRevision: UInt64?
     public private(set) var storageUnavailable = false
     public var canRetrySave: Bool { writer != nil }
     public private(set) var shareDestination: String?
@@ -423,9 +424,13 @@ public final class CurrentPromptDraft {
         transcriptChange = nil
         unchangedTranscript = nil
         lastDictation = dictation
-        if !text.isEmpty && text.utf8.count < body.text.utf8.count {
-            if entries.writing.beforeDeletion == nil { entries.writing.beforeDeletion = body }
-        } else if !text.isEmpty { entries.writing.beforeDeletion = nil }
+        if !text.isEmpty {
+            if isDeletion(to: text, replacing: replacing) {
+                if entries.writing.beforeDeletion == nil { entries.writing.beforeDeletion = body }
+            } else {
+                entries.writing.beforeDeletion = nil
+            }
+        }
         var next = body
         next.text = text
         if !transcripts.isEmpty || dictation != nil || !speechCursors.isEmpty {
@@ -499,11 +504,27 @@ public final class CurrentPromptDraft {
         edit(next)
     }
 
+    // spec[impl compose.draft.recover]
+    // A shorter paste can leave the same prefix as Backspace. Only deletion
+    // removes the entire selected range without inserting any UTF-16 units.
+    private func isDeletion(to text: String, replacing range: NSRange?) -> Bool {
+        guard text.utf8.count < body.text.utf8.count else { return false }
+        if let range {
+            return body.text.utf16.count - text.utf16.count == range.length
+        }
+        // A composer action such as trimming whitespace has no editor range.
+        guard replacementRevision != revision else { return false }
+        return PromptTextEdit(from: body.text, to: text).new.length == 0
+    }
+
     /// Capture the source of a select-all replacement or an explicit composer transform.
     public func checkpointBeforeReplacement() {
-        guard !body.isEmpty, entries.cleared.last != body else { return }
-        entries.cleared.append(body)
-        persist(preservingSpeechSend: true, preservingLaunch: true)
+        guard !body.isEmpty else { return }
+        if entries.cleared.last != body {
+            entries.cleared.append(body)
+            persist(preservingSpeechSend: true, preservingLaunch: true)
+        }
+        replacementRevision = revision
     }
 
     private func edit(_ next: PromptDraftBody, dictating: Bool = false) {
