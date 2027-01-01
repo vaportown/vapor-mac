@@ -210,8 +210,9 @@ jobs:
       - name: Check that the launch gate fails when macOS kills an app at exec
         run: python3 scripts/test-verify-provisioning.py
 
-      - name: Assemble the unsigned companion test fixture from the CI products
+      - name: Assemble the ad hoc companion fixture from the CI products
         env:
+          TMPDIR: ${{ runner.temp }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail

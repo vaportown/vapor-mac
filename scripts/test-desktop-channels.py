@@ -51,6 +51,16 @@ class DistributionTests(unittest.TestCase):
                 result = subprocess.run(["bash", "-c", gate], env=dict(os.environ, TAG=tag))
                 self.assertEqual(result.returncode, 0 if tag == "ios-v0.14.122" else 1)
 
+    def test_macos_builds_use_the_fixture_scheme_and_temporary_output(self):
+        analysis = (WORKFLOWS / "code-security.yml").read_text()
+        self.assertEqual(analysis.count("-scheme VaporCompanionFixture "), 2)
+        self.assertNotIn("-scheme Vapor ", analysis)
+        steps = (WORKFLOWS / "ci.yml").read_text().split("\n      - name: ")
+        package, = (step for step in steps if "bash scripts/release-bundle-app.sh" in step)
+        self.assertIn('TMPDIR: ${{ runner.temp }}', package)
+        self.assertIn('--binary "$products/VaporCompanionFixture"', package)
+        self.assertIn('--out "$RUNNER_TEMP/packaging/Vapor.app"', package)
+
     def test_fixture_has_no_update_or_url_handler(self):
         package = (ROOT / "Package.swift").read_text()
         self.assertNotIn('.executable(name: "Vapor",', package)

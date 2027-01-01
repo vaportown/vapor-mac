@@ -135,7 +135,7 @@ jobs:
           set -euo pipefail
           mkdir -p .swiftpm/xcode/package.xcworkspace/xcshareddata/swiftpm
           cp Package.resolved .swiftpm/xcode/package.xcworkspace/xcshareddata/swiftpm/Package.resolved
-          xcodebuild -onlyUsePackageVersionsFromResolvedFile -scheme Vapor -configuration Debug \
+          xcodebuild -onlyUsePackageVersionsFromResolvedFile -scheme VaporCompanionFixture -configuration Debug \
             -clonedSourcePackagesDirPath "$GITHUB_WORKSPACE/.build" \
             -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/macos-build" -resolvePackageDependencies
       - name: Resolve the pinned iPhone package graph with Xcode
@@ -168,7 +168,7 @@ jobs:
           log="$RUNNER_TEMP/mac-build.log"
           if ! EXTERNAL_TOOLCHAINS_DIR="$VAPOR_CODEQL_METAL_REGISTRY" xcodebuild -onlyUsePackageVersionsFromResolvedFile -verbose -jobs 2 \
               -clonedSourcePackagesDirPath "$GITHUB_WORKSPACE/.build" \
-              -scheme Vapor -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/macos-build" \
+              -scheme VaporCompanionFixture -configuration Debug -destination 'generic/platform=macOS' -derivedDataPath "$RUNNER_TEMP/macos-build" \
               -xcconfig "$GITHUB_WORKSPACE/.github/codeql/original-swift-modules.xcconfig" VAPOR_SWIFT_MODULE_DIR="$RUNNER_TEMP/macos-build/compiler-modules" \
               ARCHS=arm64 ONLY_ACTIVE_ARCH=NO CODE_SIGNING_ALLOWED=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO CLANG_ENABLE_EXPLICIT_MODULES=NO \
               "TOOLCHAINS=$TOOLCHAINS \$(inherited)" "OTHER_SWIFT_FLAGS=\$(inherited) -j2" build > "$log" 2>&1; then
