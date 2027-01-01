@@ -26,10 +26,14 @@ final class PadHomeTests: XCTestCase {
             XCTAssertGreaterThanOrEqual(min(bounds.width, bounds.height), 750)
             XCTAssertTrue(list.isHittable)
             assertTapTarget(list)
-            // Match the desktop's initial divider bound. At full tablet
-            // widths, widening the window should give the reader more room.
-            XCTAssertLessThanOrEqual(list.frame.maxX - bounds.minX, bounds.width * 0.46)
-            XCTAssertLessThan(list.frame.maxX, reader.frame.minX)
+            // Measure the list viewport. A row button excludes its trailing
+            // actions and padding, so it can hide a divider too far right.
+            let sidebar = app.scrollViews.containing(.button, identifier: list.identifier).firstMatch
+            XCTAssertTrue(sidebar.exists)
+            let viewport = sidebar.frame
+            XCTAssertGreaterThanOrEqual(viewport.width, list.frame.width)
+            XCTAssertLessThanOrEqual(viewport.maxX - bounds.minX, bounds.width * 0.46)
+            XCTAssertLessThan(viewport.maxX, reader.frame.minX)
             XCTAssertTrue(bounds.insetBy(dx: -1, dy: -1).contains(reader.frame))
             assertCompactTabs(in: app)
             let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
