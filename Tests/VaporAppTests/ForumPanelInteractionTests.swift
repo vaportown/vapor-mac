@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import AppKit
 import SwiftUI
@@ -9,7 +9,6 @@ import VaporUI
 
 @MainActor
 final class ForumPanelInteractionTests: XCTestCase {
-    // spec[verify forum.view.documents]
     func testReadSourceToggleAndReplaceSamePostInTheForum() throws {
         let card = "```vapor-view-v1\n" + #"{"kind":"key_value_card","title":"Build","rows":[["Target","iPhone"],["Result","Passed"]]}"# + "\n```"
         func forum(_ body: String, selected: String? = "t") throws -> some View {

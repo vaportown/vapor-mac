@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 set -euo pipefail
 
@@ -240,6 +240,7 @@ else
 fi
 # Ship license and notice files alongside the code whose weights remain optional.
 cp "$ROOT_DIR/scripts/install.sh" "$OUT_PATH/Contents/Resources/install-vapor.sh"
+cp "$ROOT_DIR/LICENSE" "$OUT_PATH/Contents/Resources/LICENSE"
 LICENSES="$OUT_PATH/Contents/Resources/ThirdPartyLicenses"
 mkdir -p "$LICENSES"
 cp "$ROOT_DIR/Resources/Builtins/VaporAppCore-NOTICES.txt" "$LICENSES/"
@@ -324,7 +325,7 @@ cat > "$OUT_PATH/Contents/Info.plist" <<EOF
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>NSHumanReadableCopyright</key>
-  <string>Copyright © 2026 XTE Industries LLC. All rights reserved.</string>
+  <string>Copyright © 2026 XTE Industries LLC.</string>
   <key>SUEnableAutomaticChecks</key>
   <true/>
   <key>SUFeedURL</key>

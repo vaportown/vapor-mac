@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 /// A final decode of one 16 kHz segment. Times are relative to the first sample.
 /// An absent word list means this decoder supplied only text.

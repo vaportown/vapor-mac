@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 # Product screenshots from the real SwiftUI views, offscreen:
 #   bash scripts/render-marketing.sh

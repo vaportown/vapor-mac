@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import Foundation
 import XCTest
@@ -46,6 +46,22 @@ final class PhoneConversationPanelTests: XCTestCase, @unchecked Sendable {
         let reopened = ConversationPanel.phone(subject)
         XCTAssertEqual(reopened.tabs.count, 1)
         XCTAssertNil(reopened.closingOnPhone(try XCTUnwrap(again.tabs.last)))
+    }
+
+    // spec[verify ui.layout.built-in]
+    func testEarlierHostSuggestionIsInertAlongsideAnInstalledTab() throws {
+        let draft = "draft-v1.aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.cards.note-url-tag"
+        let bytes = Data("""
+        {"host_id":"studio","kind":"session","id":"fixture","revision":5,"focus":"draft","tabs":[
+        {"id":"forum","app":"forum","title":"Forum"},
+        {"id":"draft","app":"custom","title":"Reading list","target":"\(draft)"},
+        {"id":"saved","app":"custom","title":"Books","target":"installed-1"}]}
+        """.utf8)
+        let panel = try ConversationPanel.read(bytes, for: subject)
+        XCTAssertEqual(panel.tabs.map(\.installedAppTarget), [nil, nil, "installed-1"])
+        let saved = try XCTUnwrap(panel.adding(.links))
+        XCTAssertEqual(saved.tabs[1].target, draft)
+        XCTAssertEqual(saved.tabs[2].installedAppTarget, "installed-1")
     }
 
     func testInstalledAppPinUsesOnlyItsInstallationAndName() throws {

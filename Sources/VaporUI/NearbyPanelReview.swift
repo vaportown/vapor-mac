@@ -1,20 +1,33 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import CryptoKit
 import Foundation
 import SwiftUI
 import VaporMacCore
 
-/// The read-only design transport carries exactly one type of offer at a
-/// time. Its key, visible code and canonical payload are different for tabs.
+/// Keep the session, login, and layout purpose bound to each one-time code.
 // spec[impl field.agent.tabs+2] spec[impl session.live.revocation]
 public enum NearbyPanelReview {
     public static let prefix = "vapor-session-tabs-v1:"
 
     public static func binding(_ scope: SharedChapterScope, subject: FieldSubject, owner: String?) throws -> Data {
-        let key = try NearbyAppDesign.binding(scope, subject: subject, owner: owner)
+        guard subject.kind == .session, let host = subject.host else { throw CocoaError(.fileReadNoPermission) }
+        let identity = try scope.binding(owner: owner)
+        let bytes = try JSONEncoder().encode([identity, Data(host.utf8), Data(subject.id.utf8), Data(subject.project.utf8)])
+        let key = Data(SHA256.hash(data: bytes))
         return Data(SHA256.hash(data: Data(prefix.utf8) + key))
+    }
+
+    /// Reject an in-flight page if the login or the selected visit has
+    /// changed, including the initial page shown before any approval.
+    @MainActor public static func verifiedPage(_ expected: String, token: () -> String?,
+                                                current: () -> Bool, receive: () async throws -> Data) async throws -> Data {
+        func valid() -> Bool { !Task.isCancelled && current() && SessionIdentity.same(token(), expected) }
+        guard valid() else { throw CancellationError() }
+        let bytes = try await receive()
+        guard valid() else { throw CancellationError() }
+        return bytes
     }
 
     @MainActor package static func page(_ panel: ConversationPanel, subject: FieldSubject,
@@ -30,16 +43,14 @@ public enum NearbyPanelReview {
     @MainActor public final class Destination: Identifiable {
         public nonisolated let id = UUID()
         public let replacing: Int
-        public let canAddApp: Bool
         public let current: @MainActor () -> Bool
         fileprivate let fits: @MainActor (NearbyPanelLayout) -> Bool
         fileprivate let apply: @MainActor (NearbyPanelLayout) -> Bool
 
-        package init(replacing: Int, canAddApp: Bool, current: @escaping @MainActor () -> Bool,
+        package init(replacing: Int, current: @escaping @MainActor () -> Bool,
                      fits: @escaping @MainActor (NearbyPanelLayout) -> Bool,
                      apply: @escaping @MainActor (NearbyPanelLayout) -> Bool) {
             self.replacing = replacing
-            self.canAddApp = canAddApp
             self.current = current
             self.fits = fits
             self.apply = apply

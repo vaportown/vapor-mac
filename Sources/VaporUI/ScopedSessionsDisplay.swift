@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import Foundation
 import Observation
@@ -255,29 +255,6 @@ final class ScopedSessionsDisplay {
             total = count
             state = .page
             followMotion()
-        }
-    }
-}
-
-@MainActor @Observable
-final class ScopedSessionsPresentation {
-    private(set) var layout: ScopedSessionsLayout?
-    private(set) var isShipped = false
-    private(set) var rejected = false
-    @ObservationIgnored private var generation = UUID()
-
-    func replace(with source: ScopedSessionsLayoutSource) async {
-        guard !Task.isCancelled else { return }
-        let token = UUID()
-        generation = token
-        do {
-            let candidate = try await source.load()
-            guard generation == token, !Task.isCancelled else { return }
-            layout = candidate
-            isShipped = source == .shipped
-            rejected = false
-        } catch {
-            if generation == token && !Task.isCancelled { rejected = true }
         }
     }
 }

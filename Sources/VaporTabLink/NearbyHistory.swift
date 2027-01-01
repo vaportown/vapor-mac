@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 #if compiler(>=6.2) && canImport(Network) && canImport(CryptoKit)
 import CryptoKit
@@ -11,14 +11,15 @@ import Network
 /// the QR nor the Bonjour advertisement exposes any of those fields.
 struct HistoryInvitation {
     enum Mode: UInt8 {
-        case summaries = 1, turnPNG = 2, turnReply = 3, appDesign = 4
+        case summaries = 1, turnPNG = 2, turnReply = 3, tabLayout = 4
         var prefix: String { "vapor-history-v\(rawValue):" }
         var domain: String {
             switch self {
             case .summaries: "history-v1"
             case .turnPNG: "history-v2-turn-png"
             case .turnReply: "history-v3-turn-reply"
-            case .appDesign: "history-v4-app-design"
+            // Older peers use this wire domain for tab codes.
+            case .tabLayout: "history-v4-app-design"
             }
         }
         var singleTurn: Bool { self != .summaries }
@@ -97,8 +98,8 @@ struct HistoryInvitation {
         self.onClose = onClose
     }
 
-    public convenience init(appDesignBinding binding: Data, onClose: @escaping () -> Void, read: @escaping Read) throws {
-        try self.init(binding: binding, loopback: false, mode: .appDesign, read: read)
+    public convenience init(tabLayoutBinding binding: Data, onClose: @escaping () -> Void, read: @escaping Read) throws {
+        try self.init(binding: binding, loopback: false, mode: .tabLayout, read: read)
         self.onClose = onClose
     }
 
@@ -142,7 +143,7 @@ struct HistoryInvitation {
                             var frame = Reader(packet)
                             var query = Reader(try keys.request.open(&frame, sequence: sequence, header: Data(), limit: 4))
                             let first = try query.number(UInt32.self)
-                            guard mode != .appDesign || first == 0 else { return }
+                            guard mode != .tabLayout || first == 0 else { return }
                             if sequence == 1 {
                                 guard mode == .summaries || first == 0 else { return }
                                 try LinkClock.host.check(expiry: grant.expires, lifetimeMS: 120_000, now: Date())
@@ -236,8 +237,8 @@ struct HistoryInvitation {
         self.onClose = onClose
     }
 
-    public convenience init(appDesignBinding binding: Data, code: String, onClose: @escaping () -> Void) throws {
-        try self.init(binding: binding, code: code, loopback: nil, mode: .appDesign)
+    public convenience init(tabLayoutBinding binding: Data, code: String, onClose: @escaping () -> Void) throws {
+        try self.init(binding: binding, code: code, loopback: nil, mode: .tabLayout)
         self.onClose = onClose
     }
 

@@ -1,8 +1,9 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import CoreGraphics
 import Foundation
+import VaporMacCore
 
 /// The simulation publishes a complete frame in logical points, with a
 /// top-left origin. Drawing and interaction consume the same snapshot.
@@ -61,6 +62,15 @@ enum VaporScene {
         case card(status: String, topic: Int?, slot: Int?)
     }
 
+    // Keep the sample off the hot path for ordinary text and control nodes.
+    // A change to motion alone never changes the text layout or the target.
+    enum Motion: Equatable, Sendable {
+        case summarizing
+        case switching
+        indirect case submitted(UInt64)
+        indirect case activity(ActivitySweepState, epoch: UInt64)
+    }
+
     struct Node: Equatable, Sendable, Identifiable {
         let id: ID
         var rect: CGRect
@@ -75,6 +85,7 @@ enum VaporScene {
         var selected: Bool = false
         var enabled: Bool = true
         var ornament: Ornament?
+        var motion: Motion?
         var passage: Passage?
         var link: WebTarget?
 

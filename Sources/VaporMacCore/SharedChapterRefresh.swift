@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 /// The iPhone reads chapters and file blocks over one connection. Start a
 /// fresh schedule after each verified page. Only the last request's chapter

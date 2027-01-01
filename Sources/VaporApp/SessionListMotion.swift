@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import SwiftUI
 import VaporMacCore
@@ -187,6 +187,14 @@ private struct LaunchingMark: View {
 
 // MARK: - State-Change Flash
 
+extension PoolStore {
+    // A queued row and the session it becomes share one visit. Closing a
+    // surface or connecting again establishes a new baseline for that list.
+    func sessionFlashKey(_ row: String, inWindow: Bool) -> String {
+        (inWindow ? "window.\(windowToolVisit)." : "menu.\(menuToolVisit).") + row
+    }
+}
+
 /// The last mark each row was drawn with, by row key. A state change that moves a row to
 /// another section rebuilds the row there with fresh view state; this is how the new row
 /// knows it just changed and should flash too.
@@ -269,6 +277,7 @@ private struct SessionChangeTint: NSViewRepresentable {
 struct StateChangeFlash: ViewModifier {
     let key: String?
     let trigger: String
+    let current: Bool
     var tint: Color = VaporTheme.accent
     private struct Signal: Equatable {
         let key: String?
@@ -282,11 +291,17 @@ struct StateChangeFlash: ViewModifier {
 
     @State private var pulse: Pulse?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.controlActiveState) private var window
+
+    private var visible: Bool {
+        current && !reduceMotion && window != .inactive && contrast != .increased
+    }
 
     func body(content: Content) -> some View {
         content
             .background {
-                if let pulse, pulse.key == key, !reduceMotion {
+                if let pulse, pulse.key == key, visible {
                     SessionChangeTint(id: pulse.id, tint: tint)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -306,7 +321,7 @@ struct StateChangeFlash: ViewModifier {
                 // Only a change in that session's own history merits a flash.
                 if previous.key != current.key, pulse != nil { pulse = nil }
                 let changed = key.map { RowMarkMemory.shared.update($0, mark: trigger) } ?? false
-                if !reduceMotion && (changed || (previous.key == current.key && previous.trigger != current.trigger)) {
+                if visible && (changed || (previous.key == current.key && previous.trigger != current.trigger)) {
                     pulse = Pulse(key: key)
                 }
             }
@@ -315,8 +330,8 @@ struct StateChangeFlash: ViewModifier {
 
 extension View {
     /// `key` is the row's list key; pass it so a row that changed section still flashes.
-    func flashOnChange(of trigger: String, key: String? = nil, tint: Color = VaporTheme.accent) -> some View {
-        modifier(StateChangeFlash(key: key, trigger: trigger, tint: tint))
+    func flashOnChange(of trigger: String, key: String? = nil, current: Bool = true, tint: Color = VaporTheme.accent) -> some View {
+        modifier(StateChangeFlash(key: key, trigger: trigger, current: current, tint: tint))
     }
 }
 
@@ -442,7 +457,8 @@ struct QueuedDispatchRow: View {
             .contentShape(shape)
             .onTapGesture { onSelect?() }
             .overlay(alignment: .topTrailing) { actions }
-            .flashOnChange(of: Self.signal(pending), key: pending.id, tint: tint)
+            .flashOnChange(of: Self.signal(pending), key: store.sessionFlashKey(pending.id, inWindow: isCell),
+                           current: isCell ? store.isMainWindowOpen : store.isPopoverOpen, tint: tint)
             .onHover { isHovering = $0 }
             .animation(reduceMotion ? nil : SessionListMotion.spring, value: pending.phase)
             .animation(reduceMotion ? nil : .easeOut(duration: 0.12), value: showsActions)

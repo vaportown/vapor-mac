@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 #if DEBUG
 import CryptoKit
@@ -212,20 +212,6 @@ enum IOSPreview {
                 _ = store.notifications.checked(check, access: .authorized(alerts: true))
             }
         }
-        if scenario == .sessionAlert {
-            // The runner presses Home as soon as it sees the row. Keep the
-            // hosts in place until Notification Center has this delivery.
-            let tasks = store.state.tasks
-            store.state.tasks = []
-            Task {
-                do {
-                    try await postSessionNotification()
-                    store.state.tasks = tasks
-                } catch {
-                    assertionFailure("Could not schedule the test notification. \(error)")
-                }
-            }
-        }
         if scenario == .sessionRowActions, ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "paused" {
             advanceActivity(&store.state, step: 2)
             advanceActivity(&store.state, step: 3)
@@ -329,19 +315,50 @@ enum IOSPreview {
             ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "music"
     }
 
-    static let designLibrary: NativeAppsClient? = {
+    static let sessionLibrary: NativeAppsClient? = {
         guard IOSPreviewScenario.current == .sessionRowActions, let id = IOSPreviewScenario.draftTestID,
-              ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "app-design" else { return nil }
+              ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "session-apps" else { return nil }
         return NativeAppsClient(directory: FileManager.default.temporaryDirectory
-            .appendingPathComponent("design-" + id.uuidString, isDirectory: true))
+            .appendingPathComponent("session-apps-" + id.uuidString, isDirectory: true))
     }()
+
+    /// Mount the session only after the temporary library is ready. Returning
+    /// to the session must reuse the same app and its saved items.
+    struct SessionApps: ViewModifier {
+        let library: NativeAppsClient?
+        private enum Phase { case loading, ready, failed }
+        @State private var phase = Phase.loading
+
+        func body(content: Content) -> some View {
+            if let library {
+                switch phase {
+                case .loading:
+                    Color.clear.task {
+                        do {
+                            var state = try await library.perform(.list, revision: nil)
+                            try Task.checkCancellation()
+                            if state.apps.isEmpty {
+                                state = try await library.perform(.create(name: "Listening log"), revision: state.revision)
+                            }
+                            guard !Task.isCancelled else { return }
+                            phase = state.apps.map(\.view.name) == ["Listening log"] ? .ready : .failed
+                        } catch {
+                            if !Task.isCancelled { phase = .failed }
+                        }
+                    }
+                case .ready:
+                    content.environment(\.phoneApps, library)
+                case .failed:
+                    Text("Couldn’t prepare the Listening log fixture.")
+                }
+            } else {
+                content
+            }
+        }
+    }
 
     static let suggestedTabs = Data(#"{"focus":1,"tabs":[{"app":"files","pinned":true,"title":"Release files"},{"app":"files","pinned":true,"title":"Examples"},{"app":"notes","pinned":false,"title":"Minutes"}],"version":1}"#.utf8)
     static let changedTabs = Data(#"{"focus":0,"tabs":[{"app":"music","pinned":true,"title":"Intro"}],"version":1}"#.utf8)
-
-    static let appSuggestion = Data("""
-    {"app":"custom","id":"a5e551264f542684924f4b61a35860af26a67f1ab935652aa0acaea43ad7dfb1","target":"draft-v1.00112233445566778899aabbccddeeff.tag.note-url-tag","title":"Listening log"}
-    """.utf8)
 
     nonisolated static var sessionMission: Bool {
         IOSPreviewScenario.current == .sessionRowActions &&
@@ -353,26 +370,89 @@ enum IOSPreview {
             ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "forum-image"
     }
 
-    // The disposable simulator delivers this locally without a prompt or APNs registration.
-    private static func postSessionNotification() async throws {
-        let center = UNUserNotificationCenter.current()
-        let id = UUID().uuidString
-        guard try await center.requestAuthorization(options: [.provisional]) else {
-            return assertionFailure("The simulator denied local notifications.")
+    // Let XCTest start one local delivery after it finds the asking session.
+    // Keep the current step visible if a system call stalls.
+    struct SessionAlertControl: View {
+        private enum Phase: String {
+            case starting = "Preparing notification"
+            case authorizing = "Requesting provisional access"
+            case denied = "Notification access denied"
+            case ready = "Send test notification"
+            case scheduling = "Scheduling session notification"
+            case checking = "Waiting for Notification Center"
+            case delivered = "Session notification delivered"
+            case missing = "Session notification missing"
+            case failed = "Notification request failed"
         }
-        let content = UNMutableNotificationContent()
-        content.interruptionLevel = .passive
-        content.title = "Session needs you"
-        content.subtitle = "Mac Studio"
-        content.userInfo = ["vapor": ["eventType": "task_updated", "hostId": "studio", "taskId": "studio-review", "status": "waiting"]]
-        let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
-        try await center.add(request)
-        let deadline = ContinuousClock.now + .seconds(6)
-        repeat {
-            if await center.deliveredNotifications().contains(where: { $0.request.identifier == id }) { return }
-            try await Task.sleep(for: .milliseconds(100))
-        } while ContinuousClock.now < deadline
-        assertionFailure("The simulator did not deliver the session notification.")
+
+        private let launchID = ProcessInfo.processInfo.environment["VAPOR_IOS_ALERT_LAUNCH"].flatMap(UUID.init(uuidString:))
+        @State private var phase = Phase.starting
+        @State private var pendingStep = Phase.authorizing.rawValue
+
+        var body: some View {
+            Button(phase == .authorizing ? pendingStep : phase.rawValue) {
+                guard phase == .ready else { return }
+                phase = .scheduling
+                Task {
+                    do { try await postSessionNotification() }
+                    catch { phase = .failed }
+                }
+            }
+            .buttonStyle(.ios(.secondary))
+            .disabled(phase != .ready)
+            .accessibilityIdentifier("ios.preview.sessionAlert")
+            .accessibilityValue(Text(verbatim: launchID?.uuidString ?? ""))
+            .task { await prepareAccess() }
+            .task(id: phase) { await checkPendingAccess() }
+        }
+
+        private func prepareAccess() async {
+            guard phase == .starting else { return }
+            phase = .authorizing
+            let granted = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .provisional])
+            guard !Task.isCancelled, phase == .authorizing else { return }
+            guard let granted else { phase = .failed; return }
+            phase = granted ? .ready : .denied
+        }
+
+        // If the first reply is slow, read the system setting once. Neither
+        // reply can re-enable Send after the test has used it.
+        private func checkPendingAccess() async {
+            guard phase == .authorizing else { return }
+            do { try await Task.sleep(for: .seconds(8)) } catch { return }
+            pendingStep = "Reading notification settings"
+            let access = await IOSNotificationAccess.read()
+            guard !Task.isCancelled, phase == .authorizing else { return }
+            switch access {
+            case .provisional, .authorized: phase = .ready
+            case .denied: phase = .denied
+            case .notDetermined: pendingStep = "Waiting for a decision"
+            case .ephemeral: pendingStep = "Temporary notification access"
+            case .unknown: pendingStep = "Unknown notification setting"
+            }
+        }
+
+        private func postSessionNotification() async throws {
+            let center = UNUserNotificationCenter.current()
+            let id = UUID().uuidString
+            let content = UNMutableNotificationContent()
+            content.interruptionLevel = .passive
+            content.title = "Session needs you"
+            content.subtitle = "Mac Studio"
+            content.userInfo = ["vapor": ["eventType": "task_updated", "hostId": "studio", "taskId": "studio-review", "status": "waiting"]]
+            let request = UNNotificationRequest(identifier: id, content: content, trigger: nil)
+            try await center.add(request)
+            phase = .checking
+            let deadline = ContinuousClock.now + .seconds(6)
+            repeat {
+                if await center.deliveredNotifications().contains(where: { $0.request.identifier == id }) {
+                    phase = .delivered
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(100))
+            } while ContinuousClock.now < deadline
+            phase = .missing
+        }
     }
 
     static var illustratedForum: Bool {
@@ -1042,7 +1122,7 @@ enum IOSPreview {
     private static func task(id: String, host: String, title: String, state: TaskState, headline: String,
                              prompt: String? = nil, question: Bool = false, terminal: Bool = false) -> TaskRecord {
         let sessionBound = id == "studio-build" &&
-            ["handoff", "turn-image", "turn-reply", "app-design", "kept-session"]
+            ["handoff", "turn-image", "turn-reply", "session-apps", "kept-session"]
                 .contains(ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? "")
         #if targetEnvironment(simulator)
         let sessionPID: UInt32? = sessionBound && sessionMission ? 517 : nil

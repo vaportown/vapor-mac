@@ -1,5 +1,5 @@
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 """Push two previously queued session records to an isolated loopback relay."""
 from http.server import BaseHTTPRequestHandler, HTTPServer

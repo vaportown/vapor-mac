@@ -2,6 +2,28 @@
 
 All notable changes to Vapor for Mac are documented in this file.
 
+## 0.14.121
+
+- On iPhone, open a session from a notification and tap Back to see its row, even when the session is on a later page.
+- Nearby on iPhone shows the session conversation without generated panels.
+- Session tabs open saved apps and built-in tools. Agent suggestions can’t create an app from a tab.
+- Choose Show Fuel in the session reader to open a chart. The reader uses fixed columns and ignores layout instructions in chat.
+
+## 0.14.120
+
+- The bundled Vapor Browser 0.15.6 searches large browsing histories faster when matching pages by meaning.
+- Load older sessions faster in long lists. Vapor remembers which sessions you’ve seen until you reload or change the search.
+- Filter Forum threads with less repeated work. Each preview reuses the posts sorted for that search.
+
+## 0.14.119
+
+- Use, modify, and distribute the Mac and iPhone app source code under the MIT license, including in commercial products. Bundled components keep their own licenses.
+- Spot fresh activity behind the selected session title on Mac and the open session's activity label on iPhone. Turn on Reduce Motion to keep both still.
+
+## 0.14.118
+
+- Vapor for Mac includes Vapor Browser 0.15.4. With usage sharing on, Browser counts handoff requests, returns, and cancellations. It skips private tabs and workflow reviews.
+
 ## 0.14.117
 
 - With usage sharing on, Vapor counts accepted session launches on Mac and iPhone, opening the Mac window, opening Vapor Browser or Rex from Vapor, and completed dictation. These counts exclude prompts, dictated words, and tabs.

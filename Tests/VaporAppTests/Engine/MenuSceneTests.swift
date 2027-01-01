@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import AppKit
 import SwiftUI
@@ -42,6 +42,25 @@ final class MenuSceneTests: XCTestCase {
             window.close()
         }
         try run(root)
+    }
+
+    // spec[verify session.live.menu] spec[verify session.grid.activity]
+    func testOnlyTheExpandedMenuTitleCanReceiveActivity() throws {
+        let task = task("Searching")
+        let resting = try row(task)
+        let active = try XCTUnwrap(VaporScene.CompactRow(task: task, display: SessionDisplay(task),
+            slots: EnvironmentValues().vaporSessionSlotProjection,
+            detail: "Books", plainDetail: true, plainTitle: true, active: true))
+        XCTAssertFalse(resting.matches(active))
+        for width in [108.0, 320.0] {
+            let size = CGSize(width: width, height: VaporScene.CompactRow.height)
+            let before = resting.nodes(size: size) { _, _ in 70 }
+            let after = active.nodes(size: size) { _, _ in 70 }
+            XCTAssertTrue(before.allSatisfy { $0.motion == nil })
+            XCTAssertEqual(after.filter { $0.motion != nil }.map(\.id), ["menu.title"])
+            XCTAssertEqual(before.map(\.rect), after.map(\.rect))
+            XCTAssertEqual(before.map(\.text), after.map(\.text))
+        }
     }
 
     // spec[verify session.live.menu]

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 """Summarize one or more scroll-performance.json files from the same display rate."""
 
@@ -137,6 +137,7 @@ OUTCOMES = ("displayed", "dropped", "expired", "native")
 OPENING = ("mountedMs", "frameAppliedMs", "responseAppliedMs", "offerReadMs", "editorInstalledMs")
 GRID_WORK = ("root", "fit", "layout")
 HOST_WORK = ("constraints", "layout")
+SAMPLE_SKEW_MS = .05
 
 
 def opening_events(trace):
@@ -146,8 +147,48 @@ def opening_events(trace):
     return sorted(events.items(), key=lambda item: item[1])
 
 
-def check_opening_work(samples, trace, cpu, stages, label):
-    events = opening_events(trace)
+def layout_events(view):
+    trace = view.get("layoutTrace")
+    if not (isinstance(trace, dict) and type(trace.get("version")) is int and trace["version"] == 1 and
+            type(trace.get("dropped")) is int and trace["dropped"] == 0 and isinstance(trace.get("events"), list)):
+        return []
+    events = []
+    last = 0
+    for event in trace["events"]:
+        if not isinstance(event, dict):
+            return []
+        name, at = event.get("name"), event.get("cpuMs")
+        if not isinstance(name, str) or type(at) not in (int, float) or not math.isfinite(at) or at < last:
+            return []
+        events.append((name, at))
+        last = at
+    return events if events and events[0] == ("select", 0) else []
+
+
+def opening_work_events(view, cpu):
+    # sampleOpening reads the grid, host, and trace on the main-thread
+    # CPU clock. Use a complete set of those marks for CPU differences.
+    # Older receipts only have the display clock in readerOpening.
+    display = opening_events(view["readerOpening"])
+    events = layout_events(view)
+    if not events or events[-1][0] != "editor" or events[-1][1] > cpu + SAMPLE_SKEW_MS:
+        return display
+    marks = [(name, at) for name, at in events[1:] if name in ("select", "mount", "narrow", "editor")]
+    if len(marks) != len(display):
+        return display
+    last_cpu = last_display = 0
+    for (name, at), (event, elapsed) in zip(marks, display):
+        if name != event or at > elapsed + SAMPLE_SKEW_MS:
+            return display
+        # Each endpoint samples the two clocks separately. Bound the
+        # difference here so an earlier idle period cannot hide excess work.
+        if at - last_cpu > elapsed - last_display + 2 * SAMPLE_SKEW_MS:
+            return display
+        last_cpu, last_display = at, elapsed
+    return marks
+
+
+def check_opening_work(samples, events, cpu, stages, label):
     require(isinstance(samples, dict) and samples.keys() == {k for k, _ in events}, f"{label} events")
     previous = {key: (0, 0) for key in stages}
     last_time = last_total = 0
@@ -165,9 +206,8 @@ def check_opening_work(samples, trace, cpu, stages, label):
         if "fit" in stages:
             require(sample["layout"]["calls"] <= sample["fit"]["calls"], "grid document totals")
         require(total <= cpu + 1e-6, f"{label} totals")
-        # One thread, with nested work charged once. Allow 50 µs between
-        # reading the display clock and sampling the thread clock.
-        require(total - last_total <= at - last_time + .05, f"{label} interval")
+        # One thread, with nested work charged once. Allow 50 µs between samples.
+        require(total - last_total <= at - last_time + SAMPLE_SKEW_MS, f"{label} interval")
         last_time, last_total = at, total
 
 
@@ -186,9 +226,10 @@ def check_opening(view, ready):
             "reader opening order")
     if "gridDocument" in view:
         cpu = sum(view["mainThreadMs"][:ready])
-        check_opening_work(view["gridDocument"], trace, cpu, GRID_WORK, "grid document")
+        events = opening_work_events(view, cpu)
+        check_opening_work(view["gridDocument"], events, cpu, GRID_WORK, "grid document")
         if "windowHost" in view:
-            check_opening_work(view["windowHost"], trace, cpu, HOST_WORK, "window host")
+            check_opening_work(view["windowHost"], events, cpu, HOST_WORK, "window host")
 
 
 def check_presentations(view):
@@ -496,30 +537,18 @@ def clip_summary(groups):
 def opening_builders(view):
     # Nested callbacks share the main-thread clock. Attribute each interval
     # to the innermost measured builder, including repeated evaluations.
-    trace = view.get("layoutTrace")
-    if not (isinstance(trace, dict) and type(trace.get("version")) is int and trace["version"] == 1 and
-            type(trace.get("dropped")) is int and trace["dropped"] == 0):
-        return None
-    events = trace.get("events")
-    if not isinstance(events, list) or not events or not isinstance(events[0], dict) or events[0].get("name") != "select":
-        return None
     costs = [0, 0, 0]
     parts = {"headerBody": 0, "sidebarBody": 1, "sidebarContent": 1}
     stack, seen = [], set()
     start, last = None, 0
-    for event in events:
-        if not isinstance(event, dict):
-            return None
-        name, at = event.get("name"), event.get("cpuMs")
-        if not isinstance(name, str) or type(at) not in (int, float) or not math.isfinite(at) or at < last:
-            return None
+    for name, at in layout_events(view):
         if start is not None:
             costs[parts[stack[-1]] if stack else 2] += at - last
         last = at
         if name == "mount":
             if start is None or stack or not {"headerBody", "sidebarContent"} <= seen:
                 return None
-            if at > sum(view["mainThreadMs"][:view["editorReadyIndex"]]) + .05:
+            if at > sum(view["mainThreadMs"][:view["editorReadyIndex"]]) + SAMPLE_SKEW_MS:
                 return None
             return at - start, *costs
         if name == "hostLayoutBegin" and start is None:

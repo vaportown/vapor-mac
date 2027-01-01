@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 #if os(macOS)
 import AppKit
@@ -15,7 +15,7 @@ extension MainWindowModel {
 }
 
 extension MainWindowView {
-    // spec[impl forum.page.rich]
+    // spec[impl forum.page.rich+2]
     func forumImages(for task: TaskRecord) -> MacForumImageAccess? {
         let store = store
         let model = model

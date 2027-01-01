@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import XCTest
 
@@ -254,14 +254,6 @@ func waitForSheetValue(_ expected: String, timeout: TimeInterval = 12,
         pause(delay)
     } while now() < poll.deadline
     return false
-}
-
-// Use the physical key and an explicit Shift for the initial capital.
-// This keeps the fixture's spelling independent of sentence capitalization.
-@MainActor
-func typeLetter(_ letter: String, in field: XCUIElement) {
-    let key = letter.lowercased()
-    field.typeKey(XCUIKeyboardKey(rawValue: key), modifierFlags: key == letter ? [] : .shift)
 }
 
 // XCTest can finish a tap on a visible key without entering anything.

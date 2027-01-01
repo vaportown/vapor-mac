@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import AppKit
 import SwiftUI
@@ -15,7 +15,7 @@ extension EnvironmentValues {
 final class SessionScrollActivity {
     let controller = VaporScrollController(wheelTargetsViewport: true)
     @ObservationIgnored private var shown: UInt64?
-    @ObservationIgnored private var scrolling = false
+    private(set) var scrolling = false
     @ObservationIgnored private weak var latestGrid: MainWindowModel.GridArrangement?
     @ObservationIgnored private var latestTime: UInt64?
     @ObservationIgnored private weak var menu: PoolStore?

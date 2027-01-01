@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 #if compiler(>=6.2) && canImport(Network) && canImport(CryptoKit)
 import Foundation
@@ -80,15 +80,16 @@ final class NearbyHistoryTests: XCTestCase {
         XCTAssertThrowsError(try read(unrelated.keys(challenge: nonce).reply))
     }
 
-    // spec[verify app.panel.custom] spec[verify session.live.revocation]
-    func testDesignCodesExpireAndCannotBecomeAnOriginalOrASummary() throws {
+    // spec[verify field.agent.tabs+2] spec[verify session.live.revocation]
+    func testTabLayoutCodesExpireAndCannotBecomeAnOriginalOrASummary() throws {
         let binding = random32()
         let now = Date(timeIntervalSince1970: 333)
-        let grant = try HistoryInvitation(binding: binding, now: now, mode: .appDesign)
+        let grant = try HistoryInvitation(binding: binding, now: now, mode: .tabLayout)
         XCTAssertTrue(grant.code.hasPrefix("vapor-history-v4:"))
+        XCTAssertEqual(grant.mode.domain, "history-v4-app-design")
         XCTAssertThrowsError(try HistoryInvitation(binding: binding, now: now.addingTimeInterval(120),
-                                                        code: grant.code, mode: .appDesign))
-        let peer = try HistoryInvitation(binding: binding, now: now, code: grant.code, mode: .appDesign)
+                                                        code: grant.code, mode: .tabLayout))
+        let peer = try HistoryInvitation(binding: binding, now: now, code: grant.code, mode: .tabLayout)
         XCTAssertEqual(try peer.remaining(.viewer, now: now.addingTimeInterval(119)), .seconds(1))
         let challenge = random32()
         let sealed = try grant.keys(challenge: challenge).reply.seal(Data([42]), sequence: 1, header: Data())
@@ -102,18 +103,18 @@ final class NearbyHistoryTests: XCTestCase {
         }
     }
 
-    // spec[verify app.panel.custom] spec[verify session.live.revocation]
-    @MainActor func testDesignReadsOnlyOnePageAndWithdrawalPreventsFinalConfirmation() async throws {
+    // spec[verify field.agent.tabs+2] spec[verify session.live.revocation]
+    @MainActor func testTabLayoutReadsOnlyOnePageAndWithdrawalPreventsFinalConfirmation() async throws {
         let binding = random32()
         for end in ["withdraw", "expand", "wrong owner"] {
             var reads = 0
-            let host = try NearbyHistoryHost(binding: binding, loopback: true, mode: .appDesign) { index in
+            let host = try NearbyHistoryHost(binding: binding, loopback: true, mode: .tabLayout) { index in
                 XCTAssertNil(index)
                 reads += 1
                 return Data([42])
             }
             defer { host.close() }
-            let viewer = try await connect(end == "wrong owner" ? random32() : binding, to: host, mode: .appDesign)
+            let viewer = try await connect(end == "wrong owner" ? random32() : binding, to: host, mode: .tabLayout)
             defer { viewer.close() }
             if end != "wrong owner" {
                 let approved = try await viewer.update(expand: nil)
@@ -123,7 +124,7 @@ final class NearbyHistoryTests: XCTestCase {
             }
             do {
                 _ = try await viewer.update(expand: end == "expand" ? 1 : nil)
-                XCTFail("An unauthorized design request succeeded")
+                XCTFail("An unauthorized tab request succeeded")
             } catch {}
             XCTAssertEqual(reads, end == "wrong owner" ? 0 : 1)
         }

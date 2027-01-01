@@ -1,12 +1,11 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import SwiftUI
 import VaporMacCore
 
 /// Keep the host's presentation separate from saved posts, including when the extension
 /// supplies panel markup or a post spans multiple pages.
-// spec[impl forum.view.documents]
 struct ForumThreadReader: View {
     let thread: ForumThread
     let snapshot: ForumSnapshot

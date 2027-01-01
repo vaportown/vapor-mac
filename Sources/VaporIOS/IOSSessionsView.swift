@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import SwiftUI
 import UIKit
@@ -77,6 +77,10 @@ struct IOSSessionsView: View {
     @State private var listRevision = 0
     @FocusState private var searching: Bool
     private typealias Cursor = CompanionMissionGrid.Cursor
+    private struct RowMeasurement: Equatable {
+        let frame: CGRect
+        let requested: Bool
+    }
     @State private var keyboardSelection: Cursor?
     @State private var preferredColumn: Int?
     @State private var requestPromptFocus = false
@@ -344,7 +348,7 @@ struct IOSSessionsView: View {
                             detailPane(task, wide: wide)
                                 .vaporBackSwipe(width: width) {
                                     if !wide, store.sessionSelection.detail?.matches(task) == true {
-                                        closeDetail()
+                                        closeDetail(returnToList: true)
                                     }
                                 }
                         }
@@ -577,13 +581,14 @@ struct IOSSessionsView: View {
 
     // spec[impl session.panel.open]
     private func detailPane(_ task: TaskRecord, wide: Bool) -> some View {
+        let close = { closeDetail(returnToList: !wide) }
         let mode = store.client.mode
         let canRead = !store.isPreview && store.isSignedIn && store.macChoices.permitsMissionSession(task.hostId)
         let reader = canRead ? store.client : nil
         let browserPin = store.browserPin(for: task)
         var panel = reader
         #if DEBUG && targetEnvironment(simulator)
-        if store.isPreview, IOSPreview.meetingStorage != nil || IOSPreview.forumImage || IOSPreview.designLibrary != nil {
+        if store.isPreview, IOSPreview.meetingStorage != nil || IOSPreview.forumImage || IOSPreview.sessionLibrary != nil {
             panel = store.client
         }
         #endif
@@ -618,10 +623,10 @@ struct IOSSessionsView: View {
             }
         }
         .phoneMusic { IOSMusicPanel(store: store, task: task, visit: store.accountVisit) }
-        .phoneAppDesign { [visit = store.accountVisit] current, install, destination in
+        .phoneSessionTabs { [visit = store.accountVisit] current, destination in
             if let scope = SharedChapterScope(task) {
-                IOSAppDesign(store: store, task: task, scope: scope, subject: subject, visit: visit,
-                             current: current, pin: install, destination: destination)
+                IOSSessionTabs(store: store, task: task, scope: scope, subject: subject, visit: visit,
+                               current: current, destination: destination)
                     .id(IOSPairedQuestion.Identity(task, visit: visit))
             }
         }
@@ -633,7 +638,7 @@ struct IOSSessionsView: View {
             }
         }
         .recordHeader {
-            IOSSheetHeader(title: "Session", cancelTitle: wide ? "Close" : "Back", onCancel: closeDetail) {
+            IOSSheetHeader(title: "Session", cancelTitle: wide ? "Close" : "Back", onCancel: close) {
                 #if DEBUG && targetEnvironment(simulator)
                 IOSPreview.activityControl(in: store, for: task)
                 #endif
@@ -643,19 +648,25 @@ struct IOSSessionsView: View {
             .onAppear { if !wide { detailHeaderFocused = true } }
             .onKeyPress(.escape, phases: .down) { key in
                 guard detailHeaderFocused, key.modifiers.isEmpty else { return .ignored }
-                closeDetail()
+                close()
                 return .handled
             }
-            .accessibilityAction(.escape, closeDetail)
+            .accessibilityAction(.escape, close)
         }
         .environment(\.phoneSessionPanel, canRead || store.isPreview ? store.phonePanels.visit(task) : nil)
         #if DEBUG && targetEnvironment(simulator)
-        .environment(\.phoneApps, store.isPreview ? IOSPreview.designLibrary : nil)
+        .modifier(IOSPreview.SessionApps(library: store.isPreview ? IOSPreview.sessionLibrary : nil))
         #endif
         .id(IOSPairedQuestion.Identity(task, visit: store.accountVisit))
     }
 
-    private func closeDetail() {
+    private func closeDetail(returnToList: Bool = false) {
+        // Compact detail removed the list. Select its page before dismissing
+        // the route, even if a push opened it before the list first appeared.
+        if returnToList, let task = inspectedTask {
+            select(.session(task.hostIdentity))
+            revealKeyboardSelection = true
+        }
         openedMeeting = nil
         store.inspectedTaskIdentity = nil
         listFocused = true
@@ -790,9 +801,9 @@ struct IOSSessionsView: View {
     }
 
     // spec[impl session.grid.layout]
-    @ViewBuilder private func sessionSections(_ sections: [CompanionSessionActivity.Section], columns: Int) -> some View {
+    @ViewBuilder private func sessionSections(_ sections: [CompanionSessionActivity.Section], columns: Int, limit: Int) -> some View {
         ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
-            let remaining = visibleSessions - sections.prefix(index).reduce(0) { $0 + $1.rows.count }
+            let remaining = limit - sections.prefix(index).reduce(0) { $0 + $1.rows.count }
             if remaining > 0 {
                 VaporSectionHeader(section.title)
                 sessionCells(columns: columns) {
@@ -800,7 +811,7 @@ struct IOSSessionsView: View {
                 }
             }
         }
-        if sections.reduce(0, { $0 + $1.rows.count }) > visibleSessions {
+        if sections.reduce(0, { $0 + $1.rows.count }) > limit {
             VaporPageFooter("More sessions", limit: $visibleSessions, step: SessionGrid.recentPage)
         }
     }
@@ -918,7 +929,9 @@ struct IOSSessionsView: View {
                                           initialOffsetY: scrollController.verticalOffset) {
                         VStack(alignment: .leading, spacing: 8) {
                             missionSection(list.rows)
-                            sessionSections(sections, columns: columns)
+                            // Measure the selected page on the first layout after Back.
+                            // Waiting for onChange can clamp the reveal to the previous page.
+                            sessionSections(sections, columns: columns, limit: required)
                             if sections.isEmpty && !showsMissions {
                                 Text("No matches. Try a project name or a few words from a prompt.")
                                     .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
@@ -930,10 +943,15 @@ struct IOSSessionsView: View {
                             .fixedSize(horizontal: false, vertical: true)
                             .environment(\.vaporProjectLabels, groups.projectLabels)
                             .coordinateSpace(name: "iosSessionsDocument")
-                            .onPreferenceChange(SelectedSessionFrameKey.self) { frame in
-                                guard !frame.isEmpty, revealKeyboardSelection else { return }
-                                revealKeyboardSelection = false
-                                scrollController.reveal(top: frame.minY - 6, bottom: frame.maxY + 6)
+                            .backgroundPreferenceValue(SelectedSessionFrameKey.self) { frame in
+                                // A new request can reuse the same frame. The first
+                                // frame can also change while UIKit fits the list.
+                                let row = RowMeasurement(frame: frame, requested: revealKeyboardSelection)
+                                Color.clear.allowsHitTesting(false).onChange(of: row, initial: true) { _, value in
+                                    guard !value.frame.isEmpty else { return }
+                                    scrollController.measureSelectedRow(value.frame, requested: value.requested)
+                                    if value.requested { revealKeyboardSelection = false }
+                                }
                             }
                     }
                     // The wide sidebar stays mounted when switching hosts.
@@ -979,11 +997,15 @@ struct IOSSessionsView: View {
         keyboardSelection = nil
         preferredColumn = nil
         revealKeyboardSelection = false
+        scrollController.cancelRowReveal()
     }
 
     private func select(_ id: Cursor?, column: Int? = nil) {
         preferredColumn = column
-        if keyboardSelection != id { revealKeyboardSelection = id != nil }
+        if keyboardSelection != id {
+            scrollController.cancelRowReveal()
+            revealKeyboardSelection = id != nil
+        }
         keyboardSelection = id
     }
 
@@ -2436,11 +2458,14 @@ private struct IOSSessionDetail: View {
     @State private var copiedSession: String?
     @State private var revealRequest = 0
     @State private var historyShowsHeadline = false
+    @State private var highlightingSummary = false
     @State private var input: IOSPairedInput.Invitation?
     @State private var conversationVisible = false
+    @State private var conversationScroll = VaporScrollController()
     @State private var reading = NearbyReading.Reader()
     @State private var files = NearbyFilePreview.Reader()
     @Environment(\.conversationShowsBrowser) private var showingBrowser
+    @Environment(\.vaporSessionMotionVisible) private var parentVisible
     @Environment(\.scenePhase) private var scene
     @State private var tools = PublicSessionActivity()
 
@@ -2492,6 +2517,8 @@ private struct IOSSessionDetail: View {
                     }.id(input.id)
                 }
             }
+            .environment(\.vaporSessionMotionVisible, parentVisible && conversationVisible && !showingBrowser && readingVisible()
+                         && detailVisible() && store.selectedTab == .tasks && !store.updateRequired && !store.state.subscriptionRequired)
         }
         .onChange(of: input?.id) { _, id in
             if reading.pendingEdit?.invitation != id { reading.discardEdit() }
@@ -2516,10 +2543,14 @@ private struct IOSSessionDetail: View {
         let promptIsTitle = hasPrompt && SessionFacts.distinctPrompt(task, title: display.title) == nil
         let requestFirst = activity.needsYou || !current
         let sample = PublicSessionActivity.Sample(task, current: current && scene == .active)
-        let card = IOSSessionActivityCard(store: store, activity: activity, recent: tools.recentTools(for: sample),
+        // spec[impl session.live.phone] spec[impl session.live.freshness]
+        let live = current && client != nil && !highlightingSummary && display.activity == task.headline
+        let card = IOSSessionActivityCard(store: store, activity: activity,
+                                          sweep: ActivitySweep(task: task, active: live, controller: conversationScroll),
+                                          recent: tools.recentTools(for: sample),
                                           switches: scene == .active ? store.sessionActivity.switches(for: task) : [])
         let prompt = VaporSubmittedPrompt(task.prompt, isTitle: promptIsTitle) { UIPasteboard.general.string = $0 }
-        return VaporSmoothScrollView(scrollToTopTrigger: revealRequest) {
+        return VaporSmoothScrollView(scrollToTopTrigger: revealRequest, controller: conversationScroll) {
             VStack(alignment: .leading, spacing: 16) {
                 HStack(spacing: 12) {
                     if current {
@@ -2531,12 +2562,8 @@ private struct IOSSessionDetail: View {
                     }
                     VStack(alignment: .leading, spacing: 6) {
                         if !promptIsTitle {
-                            VaporMarkdownPreview(display.titleSource, size: 15, role: .heading)
-                                .lineLimit(activity.needsYou ? 2 : nil)
-                                .textSelection(.enabled)
-                                .accessibilityAddTraits(.isHeader)
-                                .font(IOSType.headline)
-                                .foregroundStyle(VaporTheme.ink)
+                            IOSSessionTitle(source: display.titleSource,
+                                            request: activity.needsYou ? task.attention : nil)
                         }
                         HStack(spacing: 6) {
                             if !task.project.isEmpty { VaporProjectChip(name: task.project, slot: projectSlot) }
@@ -2613,6 +2640,7 @@ private struct IOSSessionDetail: View {
             }
             .padding(IOSMetric.gutter)
             .onPreferenceChange(IOSHistoryShowsHeadline.self) { historyShowsHeadline = $0 }
+            .onPreferenceChange(SummaryHighlightActive.self) { highlightingSummary = $0 }
         }
         .background(VaporTheme.panelBg)
         .onChange(of: sample, initial: true) { _, next in tools.observe(next) }
@@ -2622,10 +2650,57 @@ private struct IOSSessionDetail: View {
     }
 }
 
+/// Leave room for the request by default. Use a separate disclosure so
+/// opening a link and selecting words never toggle the heading.
+// spec[impl markdown.rich.shared] spec[impl session.live.phone]
+private struct IOSSessionTitle: View {
+    let source: String
+    let request: TaskAttention?
+    @State private var expanded = false
+    @State private var clipped = false
+
+    var body: some View {
+        let title = VaporMarkdownPreview(source, size: 15, role: .heading, selectable: true)
+            .font(IOSType.headline)
+            .foregroundStyle(VaporTheme.ink)
+        HStack(alignment: .top, spacing: 4) {
+            title
+                .lineLimit(request != nil && !expanded ? 2 : nil)
+                .textSelection(.enabled)
+                .accessibilityAddTraits(.isHeader)
+            if request != nil && (clipped || expanded) {
+                IOSIconButton(glyph: expanded ? .chevronDown : .chevronRight,
+                              label: expanded ? "Collapse title" : "Show full title") { expanded.toggle() }
+                    .accessibilityIdentifier("ios.session.title.disclosure")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            if request != nil && !expanded {
+                // Measure both heights before the button takes any space. A wider
+                // window or shorter title can remove the disclosure again.
+                title.lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .background {
+                        GeometryReader { visible in
+                            let height = visible.size.height
+                            title.lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+                                .onGeometryChange(for: Bool.self) { $0.size.height > height + 0.5 } action: { clipped = $0 }
+                        }
+                    }
+                    .hidden().allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        .onChange(of: request) { _, _ in expanded = false }
+        .onChange(of: source) { _, _ in expanded = false }
+    }
+}
+
 /// Give each request and activity update its own heading and message.
 private struct IOSSessionActivityCard: View {
     let store: IOSPoolStore
     let activity: IOSSessionActivity
+    let sweep: ActivitySweep
     let recent: [String]
     let switches: [CompanionSessionActivity.Switch]
 
@@ -2659,6 +2734,8 @@ private struct IOSSessionActivityCard: View {
                     Text(verbatim: activity.message)
                         .font(IOSType.body)
                         .foregroundStyle(VaporTheme.ink)
+                        .modifier(SessionSwitchTransition(switching: activity.isSwitching))
+                        .modifier(sweep)
                         .accessibilityIdentifier("ios.activity.message")
                 }
                 if let guidance = activity.guidance {

@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import SwiftUI
 import VaporCoreBindings
@@ -18,7 +18,7 @@ extension MarkdownReading {
         text.utf8.contains(96) && (text.contains("```vapor-sketch") || text.contains("```vapor-image"))
     }
 
-    // spec[impl forum.page.rich] spec[impl markdown.remote.no-fetch]
+    // spec[impl forum.page.rich+2] spec[impl markdown.remote.no-fetch]
     nonisolated static func image(_ block: MarkdownBlock, in source: String) -> ForumImage? {
         guard block.kind == .code, block.info == "vapor-image", block.quoteDepth == 0,
               block.marker.isEmpty, block.indent == 0, block.end > block.start,

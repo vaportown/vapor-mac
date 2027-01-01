@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 // How the XPC service sends the app its two streams, `level` and `caption`. XPC's
 // asynchronous sends have no documented bound or flow control, so each of them is sent as a

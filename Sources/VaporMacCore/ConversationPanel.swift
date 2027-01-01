@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import Foundation
 
@@ -27,6 +27,14 @@ package struct ConversationPanel: Codable, Equatable, Sendable {
         package var layoutOnly: Bool { replaceable || id.hasPrefix("saved-layout/") }
         package var localApp: App? { layoutOnly ? nil : app }
 
+        // Earlier hosts could send an app suggestion in place of an installation.
+        // Preserve the tab without opening the private library for a suggestion.
+        // spec[impl ui.layout.built-in]
+        package var installedAppTarget: String? {
+            guard localApp == .custom, let target, !target.hasPrefix("draft-v1.") else { return nil }
+            return target
+        }
+
         package static func == (lhs: Self, rhs: Self) -> Bool {
             lhs.id == rhs.id && lhs.app == rhs.app && lhs.pinned == rhs.pinned
                 && lhs.title.utf8.elementsEqual(rhs.title.utf8) && SessionIdentity.same(lhs.target, rhs.target)
@@ -39,29 +47,6 @@ package struct ConversationPanel: Codable, Equatable, Sendable {
     package let revision: UInt64
     package private(set) var tabs: [Tab]
     package private(set) var focus: String?
-
-    package func contains(_ proposal: PanelAppProposal) -> Bool {
-        guard SessionIdentity.same(host_id, proposal.subject.host), SessionIdentity.same(id, proposal.subject.id),
-              kind == (proposal.subject.kind == .session ? "session" : "mission"),
-              let tab = tabs.first(where: { $0.id == proposal.tabID }) else { return false }
-        return PanelAppProposal(subject: proposal.subject, tab: tab) == proposal
-    }
-
-    /// Use the panel's existing compare-and-set revision. No item, design
-    /// name, local revision or receipt is sent back with the opaque handle.
-    package func installing(_ proposal: PanelAppProposal, from reply: NativeAppsSnapshot) -> Self? {
-        guard contains(proposal), let index = tabs.firstIndex(where: { $0.id == proposal.tabID }),
-              let installation = proposal.installation(in: reply) else { return nil }
-        var result = self
-        result.tabs[index] = Tab(id: proposal.tabID, title: "Custom app", app: .custom,
-                                 target: installation, pinned: tabs[index].pinned)
-        return result
-    }
-
-    package func confirms(_ edit: Self) -> Bool {
-        host_id == edit.host_id && kind == edit.kind && id == edit.id && revision > edit.revision
-            && revision - edit.revision == 1 && tabs == edit.tabs && focus == edit.focus
-    }
 
     package func adding(_ app: App) -> Self? {
         guard tabs.count < 32, App.builtIns.contains(app) else { return nil }

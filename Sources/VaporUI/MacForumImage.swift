@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 #if os(macOS)
 import CryptoKit
@@ -46,7 +46,7 @@ package struct MacForumImageAccess: Sendable {
         guard try await block(image, nil, while: selected).isEmpty else { throw CocoaError(.fileReadCorruptFile) }
     }
 
-    // spec[impl forum.page.rich] spec[impl markdown.remote.no-fetch]
+    // spec[impl forum.page.rich+2] spec[impl markdown.remote.no-fetch]
     @MainActor func load(_ image: ForumImage, while selected: () -> Bool) async throws -> CGImage {
         try await check(image, while: selected)
         var bytes = Data()

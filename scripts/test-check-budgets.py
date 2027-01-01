@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 """The Linux test-time budget: three runs, class-sum and overhead figures, and what fails a run."""
 import contextlib
@@ -13,6 +13,7 @@ import re
 import stat
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 spec = importlib.util.spec_from_file_location("check_budgets", ROOT / "scripts/check-budgets.py")
@@ -244,6 +245,31 @@ printf "PERF_METRIC reducer_event_us_p99=3.0\\nPERF_METRIC grid_arrange_ms_p99=0
 
 
 class MainTests(unittest.TestCase):
+    def setUp(self):
+        # Keep the default-limit fixtures independent of the machine running them.
+        cpu = patch.object(check_budgets, "runner_cpu", return_value="unknown")
+        self.runner = cpu.start()
+        self.addCleanup(cpu.stop)
+
+    def test_provisional_limit_only_applies_to_the_measured_runner(self):
+        measured = "AMD EPYC 7763 64-Core Processor (4 logical CPUs)"
+        for cpu, limit, readings in [
+            (measured, 1250, [1160, 1165, 1174, 1176, 1181, 1200, 1201, 1222, 1250, 1251, 1176 + 300]),
+            (measured.replace("4 logical", "8 logical"), 1150, [1151, 1222]),
+            ("AMD EPYC 9V74 80-Core Processor (4 logical CPUs)", 1150, [883, 913, 1156, 1222]),
+            ("unknown", 1150, [1150, 1151]),
+        ]:
+            self.runner.return_value = cpu
+            for total in readings:
+                with self.subTest(cpu=cpu, total=total):
+                    # The same added time appears in all three runs.
+                    script = FAKE_BINARY.replace("0.020", f"{(total - 10) / 1000:.3f}")
+                    code, out = self.main(script=script)
+                    self.assertEqual(code, int(total > limit), out)
+                    self.assertIn(f"| `core_test_ms` | **{total} ms** | <= {limit} ms |", out)
+                    self.assertIn("| `core_test_overhead_ms` |", out)
+                    self.assertIn("| <= 250 ms |", out)
+
     def main(self, *args, executed=2, script=FAKE_BINARY):
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / "VaporMacPackageTests.xctest"

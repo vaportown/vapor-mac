@@ -1,8 +1,9 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 #if DEBUG
 import AppKit
+import CryptoKit
 import SwiftUI
 import XCTest
 import VaporMacCore
@@ -32,14 +33,18 @@ final class NearbyPanelReviewTests: XCTestCase {
 
     private func destination(_ current: @escaping @MainActor () -> Bool = { true },
                              apply: @escaping @MainActor (NearbyPanelLayout) -> Bool) -> NearbyPanelReview.Destination {
-        NearbyPanelReview.Destination(replacing: 0, canAddApp: true, current: current, fits: { _ in true }, apply: apply)
+        NearbyPanelReview.Destination(replacing: 0, current: current, fits: { _ in true }, apply: apply)
     }
 
     // spec[verify field.agent.tabs+2] spec[verify session.live.revocation]
     func testOneViewerOnlyRenamingTheSourceOrClosingTheMacRequiresAnotherReview() async throws {
         let scope = try XCTUnwrap(SharedChapterScope(row()))
         let key = try NearbyPanelReview.binding(scope, subject: subject, owner: "reader")
-        let design = try NearbyAppDesign.binding(scope, subject: subject, owner: "reader")
+        // An earlier app suggestion used the same transport without the tab prefix.
+        let identity = try scope.binding(owner: "reader")
+        let bytes = try JSONEncoder().encode([identity, Data("studio".utf8), Data("selected".utf8), Data("clips".utf8)])
+        let design = Data(SHA256.hash(data: bytes))
+        XCTAssertEqual(key, Data(SHA256.hash(data: Data("vapor-session-tabs-v1:".utf8) + design)))
         let another = try NearbyPanelReview.binding(scope, subject: subject, owner: "another")
         XCTAssertNotEqual(design, key)
         XCTAssertNotEqual(another, key)
@@ -49,7 +54,7 @@ final class NearbyPanelReviewTests: XCTestCase {
             var live = original
             var reads = 0
             var saved: [String] = []
-            let host = try NearbyHistoryHost(binding: key, loopback: true, mode: .appDesign) { [subject] index in
+            let host = try NearbyHistoryHost(binding: key, loopback: true, mode: .tabLayout) { [subject] index in
                 XCTAssertNil(index)
                 return try await NearbyPanelReview.page(original, subject: subject, current: { true }) {
                     reads += 1
@@ -63,7 +68,7 @@ final class NearbyPanelReviewTests: XCTestCase {
             XCTAssertLessThanOrEqual((NearbyPanelReview.prefix + code).utf8.count, 128)
             let wrongKey = change == "login" || change == "app design"
             let viewer = try NearbyHistoryViewer(binding: change == "login" ? another : change == "app design" ? design : key,
-                                                 code: code, loopback: XCTUnwrap(host.port), mode: .appDesign)
+                                                 code: code, loopback: XCTUnwrap(host.port), mode: .tabLayout)
             defer { viewer.close() }
             XCTAssertEqual(reads, 0)
             if wrongKey {
@@ -106,7 +111,7 @@ final class NearbyPanelReviewTests: XCTestCase {
     func testBothSidesOfEveryReadCheckTheSelectedSessionAndLocalEdits() async throws {
         let original = try panel()
         let data = try NearbyPanelLayout(original, for: subject).encoded()
-        func selection(_ generation: UInt64, _ wrapper: String) -> ShareAppDesign.Selection {
+        func selection(_ generation: UInt64, _ wrapper: String) -> ShareSessionTabs.Selection {
             .init(generation: generation, session: PairedQuestionSession(row(wrapper)), subject: subject, panel: original)
         }
         XCTAssertNotEqual(selection(1, "a"), selection(1, "b"))
@@ -156,7 +161,7 @@ final class NearbyPanelReviewTests: XCTestCase {
             var token: String? = "original"
             var reads = 0
             @MainActor func page() async throws -> Data {
-                try await NearbyAppDesign.verifiedPage("original", token: { token }, current: { true }) {
+                try await NearbyPanelReview.verifiedPage("original", token: { token }, current: { true }) {
                     reads += 1
                     token = replacement
                     return data

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 """The ways into a recording listed below, pinned: a tripwire for review, not a proof.
 
@@ -31,6 +31,7 @@ process opens the microphone.
 """
 
 import functools
+import hashlib
 import pathlib
 import plistlib
 import re
@@ -157,7 +158,7 @@ FAMILIES = {
     # recording: they hold window, onboarding, shortcut, permission, and model settings.
     "defaults": (
         ["UserDefaults", "NSUserDefaults", "AppStorage", "CFPreferences"],
-        {DELEGATE, "Sources/VaporApp/ScopedSessionsWindow.swift", "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/MainWindow/WindowDragArea.swift",
+        {DELEGATE, "Sources/VaporApp/MainWindow/MainWindowModel.swift", "Sources/VaporApp/MainWindow/WindowDragArea.swift",
          "Sources/VaporApp/NotificationLaunch.swift", "Sources/VaporApp/OnboardingWindow.swift",
          "Sources/VaporApp/IntelligenceSettings.swift",
          # The hidden scene fixture uses a fresh UUID suite for identity and alerts only.
@@ -379,7 +380,6 @@ DEFAULTS_KEY = re.compile(rb'(?:forKey(?:Path)?\s*:|forKeys\s*:|AppStorage\(|CFP
 DEFAULTS_KEYS = {
     "Sources/VaporApp/AppDelegate.swift": {"OnboardingPolicy.completedKey", "dictionaryRepresentation"},
     "Sources/VaporApp/MainWindow/MainWindowModel.swift": {"Self.densityKey", "Self.gridWidthKey"},
-    "Sources/VaporApp/ScopedSessionsWindow.swift": {'"vapor.sessions.table.columns"'},
     "Sources/VaporApp/MainWindow/WindowDragArea.swift": {'"AppleActionOnDoubleClick"'},
     "Sources/VaporApp/NotificationLaunch.swift": {"key"},
     "Sources/VaporApp/OnboardingWindow.swift": {"OnboardingPolicy.completedKey"},
@@ -439,6 +439,8 @@ ENVIRONMENT_NAMES = {
     "VAPOR_IOS_SAMPLE_SHARE",
     # Only the Debug simulator can advance the synthetic session-row-actions fixture.
     "VAPOR_IOS_ACTIVITY_UPDATES",
+    # The Debug simulator shows the launch UUID to XCTest only on the session alert fixture.
+    "VAPOR_IOS_ALERT_LAUNCH",
     # After the synthetic answer in that simulator, reopen its receipt by UUID without scanning.
     "VAPOR_IOS_QUESTION_TEST_ID",
     # Debug simulator only, in the session-row-actions fixture with a draft test ID.
@@ -520,6 +522,16 @@ CAPTURE_SYMBOLS = {
         "_OBJC_CLASS_$_AVCaptureDevice",
     },
 }
+# Vapor Browser 0.15.6 (100), 2cb35d4d, Sources/VaporBrowserUI/PresenceProbe.swift.
+# cameraInUse (lines 357-379) reads the device list and running flags. responsiblePID
+# (line 238) resolves responsibility_get_pid_responsible_for_pid to exclude Browser's
+# own WebKit processes when checking microphone activity. Neither opens an input.
+# Match the signed executable itself, in addition to the release ZIP and signature
+# checks in stage-browser-release.py. A different build requires another review.
+BROWSER_EXECUTABLE = "Contents/Helpers/VaporBrowser.app/Contents/MacOS/vapor-browser"
+BROWSER_PRESENCE_SHA256 = "5749cef63775c53fcff3679c2a0b0726ffde82cb0f6092cff2c777ad59dde7bc"
+BROWSER_PRESENCE_IMPORTS = {"_CMIOObjectGetPropertyData", "_CMIOObjectGetPropertyDataSize", "_dlsym"}
+
 # Browser starts this helper after the person chooses the phone for a passkey
 # (WindowPhonePasskeys.present). OpenSSL uses dlopen and dlsym for its module
 # loader, and objc2 resolves classes for CoreBluetooth. Pin the helper alone.
@@ -765,10 +777,17 @@ def scan_binary(root):
         return [f"{SYMBOL_LABEL}: {MAIN_EXECUTABLE} is not in {root}"]
     listings = {name: subprocess.run(["nm", "-u", "-j", "-arch", "all", str(path)], capture_output=True, text=True, check=True).stdout
                 for name, path in files.items()}
-    return scan_symbols(listings)
+    browser_digest = None
+    if BROWSER_EXECUTABLE in files:
+        digest = hashlib.sha256()
+        with files[BROWSER_EXECUTABLE].open("rb") as source:
+            for chunk in iter(lambda: source.read(1024 * 1024), b""):
+                digest.update(chunk)
+        browser_digest = digest.hexdigest()
+    return scan_symbols(listings, browser_digest=browser_digest)
 
 
-def scan_symbols(listings):
+def scan_symbols(listings, *, browser_digest=None):
     """What differs from the pinned capture symbols in `nm -u -j` listings, by file."""
     if isinstance(listings, str):
         # The main executable's listing, beside a speech service that imports its pinned set.
@@ -783,7 +802,10 @@ def scan_symbols(listings):
     for name in sorted(set(listings) | {MAIN_EXECUTABLE}):
         found = capture_symbols(listings.get(name, ""), lookups=name != MAIN_EXECUTABLE)
         before = len(problems)
-        compare(problems, f"{SYMBOL_LABEL} in {name}", found, CAPTURE_SYMBOLS.get(name, set()))
+        expected = CAPTURE_SYMBOLS.get(name, set())
+        if name == BROWSER_EXECUTABLE and browser_digest == BROWSER_PRESENCE_SHA256:
+            expected = BROWSER_PRESENCE_IMPORTS
+        compare(problems, f"{SYMBOL_LABEL} in {name}", found, expected)
         if len(problems) > before:
             problems.append(f"{SYMBOL_LABEL} imported by {name}: " + (", ".join(sorted(found)) or "none"))
     return problems

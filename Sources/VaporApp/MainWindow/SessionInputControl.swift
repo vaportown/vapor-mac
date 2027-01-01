@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import SwiftUI
 import VaporMacCore
@@ -273,6 +273,8 @@ struct SessionInputControl: View {
                 }
                 Text(sending ? "Sending" : operation == .cancel ? "Cancelling" : label)
                     .foregroundStyle(VaporTheme.ink)
+                    .modifier(SubmissionTint(receipt: editor.submittedReplyID == item.id ? item.id : nil,
+                                             active: visible && accepting))
                     .accessibilityIdentifier("vapor.session.input.status")
                 if item.hasBrowserContext && (outgoing || item.phase != .submitted) {
                     VaporGlyphIcon(glyph: .paperclip, size: 12)

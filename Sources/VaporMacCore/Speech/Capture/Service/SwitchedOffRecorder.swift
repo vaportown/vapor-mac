@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 // The recorder the shipped speech service drives while capture is switched off. It holds no
 // capture, source, file system, or path: every start is refused with `switchedOff`, and

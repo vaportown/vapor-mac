@@ -1,11 +1,11 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import Foundation
 
 /// A saved post describes one immutable PNG. Reading a description never
 /// opens a file. The selected session must separately authorize a preview.
-// spec[impl forum.page.rich]
+// spec[impl forum.page.rich+2]
 public struct ForumImage: Equatable, Sendable {
     public let file: String
     public let sha256: String

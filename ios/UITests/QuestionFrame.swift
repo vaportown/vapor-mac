@@ -1,11 +1,11 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import CoreImage
 import Foundation
 
-/// Each prebuilt replay waits for its own screenshot or the one schedule
-/// switch receipt. The host never treats a switch as a captured frame.
+/// Each prebuilt replay waits for its own screenshot, schedule switch,
+/// or notification launch. An app action never counts as an image.
 enum QuestionFrame {
     struct UnconfirmedSwitch: Error {}
 
@@ -51,6 +51,10 @@ enum QuestionFrame {
            !FileManager.default.fileExists(atPath: root.appendingPathComponent("schedule-switch").path) {
             return nil
         }
+        if name == "ios-alert-launch",
+           !FileManager.default.fileExists(atPath: root.appendingPathComponent("alert-launch").path) {
+            return nil
+        }
         return try capture(name, device: root.lastPathComponent, in: root, now: { ContinuousClock.now }) {
             RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.05))
         }
@@ -61,7 +65,7 @@ enum QuestionFrame {
         let nonce = UUID().uuidString
         let request = root.appendingPathComponent("request")
         let accepted = root.appendingPathComponent(nonce + ".accepted")
-        let switching = name == "ios-interval-background"
+        let switching = name == "ios-interval-background" || name == "ios-alert-launch"
         let response = root.appendingPathComponent(nonce + (switching ? ".activated" : ".png"))
         let unconfirmed = root.appendingPathComponent(nonce + ".unconfirmed")
         let failed = root.appendingPathComponent("failed")
@@ -77,9 +81,8 @@ enum QuestionFrame {
             || name == "Shared tab on Studio" || name == "ios-layout-review"
             || name == "ios-notes-recovered" || name == "ios-interval-draft"
         let start = now()
-        let capture = Duration.seconds(95)
-        var deadline = start + (first ? capture : .seconds(50))
-        let latest = start + capture + .seconds(30)
+        var deadline = start + .seconds(first ? 95 : 50)
+        let latest = start + .seconds(125)
         var acknowledged = false
         while true {
             // XCTest can be descheduled until after a timely host capture.
@@ -111,10 +114,11 @@ enum QuestionFrame {
                     }
                     return bytes
                 }
-                // Allow one 90-second capture and five seconds for delivery.
-                // Rechecking this receipt cannot restart the timer.
+                // One held screenshot can take 120 seconds. Keep five seconds
+                // for delivery and the original 125-second cap from the request.
+                // Switching apps keeps its shorter command deadline.
                 acknowledged = true
-                deadline = min(latest, observed + capture)
+                deadline = switching ? min(latest, observed + .seconds(95)) : latest
             }
             guard observed < deadline else {
                 throw Failure("Timed out waiting for \(name). Host acknowledged: \(acknowledged).")

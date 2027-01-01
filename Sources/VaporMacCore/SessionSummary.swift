@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import Foundation
 
@@ -379,6 +379,7 @@ public struct SessionDisplay: Equatable, Sendable {
     }
     public let supplement: Supplement?
     public let activity: String?
+    public var isSwitching: Bool { activity == TaskPresentation.switchingLogin }
     public let pending: SessionChapters.PendingTurn?
     public let status: String?
     public let showingPreview: Bool
@@ -439,7 +440,7 @@ public struct SessionDisplay: Equatable, Sendable {
             } else if task.headline == "Waiting for client status" || task.state == .waiting {
                 activity = "Waiting for client status"
             } else {
-                activity = TaskPresentation.activity(task.headline) ?? "Working"
+                activity = TaskPresentation.currentActivity(task.headline) ?? "Working"
             }
         } else {
             activity = nil

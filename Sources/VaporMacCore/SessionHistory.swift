@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import Foundation
 
@@ -139,6 +139,8 @@ public struct SessionHistoryBrowser: Sendable {
     public private(set) var submitted = ""
     public var cursors: [SessionHistoryCursor] = []
     public private(set) var page: SessionHistoryPage?
+    // Build this on the first append and discard it with the loaded rows.
+    private var identities: Set<String> = []
     public var displayed: SessionHistoryRow?
     public private(set) var error: String?
     public private(set) var revision = UUID()
@@ -165,6 +167,7 @@ public struct SessionHistoryBrowser: Sendable {
     public mutating func reload() {
         error = nil
         page = nil
+        identities = []
         displayed = nil
         loading = true
         madeProgress = true
@@ -202,9 +205,16 @@ public struct SessionHistoryBrowser: Sendable {
                 error = "Couldn’t advance through session history. Retry or start a new search."
                 return
             }
-            var ids = Set(previous.tasks.map(\.identityKey))
-            let additions = incoming.tasks.filter { ids.insert($0.identityKey).inserted }
-            let added = Set(additions.map(\.identityKey))
+            if identities.isEmpty {
+                identities = Set(previous.tasks.map(\.identityKey))
+            }
+            var added = Set<String>()
+            let additions = incoming.tasks.filter { row in
+                let key = row.identityKey
+                guard identities.insert(key).inserted else { return false }
+                added.insert(key)
+                return true
+            }
             let previews = incoming.previewIds.filter { added.contains(SessionIdentity.component($0)) }
             let combined = SessionHistoryPage(tasks: previous.tasks + additions, nextCursor: incoming.nextCursor,
                                               previewIds: previous.previewIds + previews)
@@ -218,6 +228,7 @@ public struct SessionHistoryBrowser: Sendable {
 
     private mutating func clearResults() {
         page = nil
+        identities = []
         displayed = nil
         cursors = []
     }

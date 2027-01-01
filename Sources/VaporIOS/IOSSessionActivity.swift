@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import VaporMacCore
 
@@ -10,6 +10,7 @@ struct IOSSessionActivity {
     let heading: String
     let message: String
     private(set) var isQuestion = false
+    let isSwitching: Bool
     let guidance: String?
     let needsYou: Bool
     let rexPath: String?
@@ -18,6 +19,7 @@ struct IOSSessionActivity {
     let updatedAtSecs: UInt64?
 
     init(_ task: TaskRecord, display: SessionDisplay, current: Bool, mac: String, historyShowsHeadline: Bool) {
+        isSwitching = current && display.isSwitching
         guard current else {
             heading = "Updates paused"
             message = "Waiting for an update from \(mac)."

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 """Exercise real Files on a disposable, signed-out iPhone simulator."""
 
@@ -16,10 +16,6 @@ import wave
 ROOT = Path(__file__).resolve().parents[1]
 SESSION = {"version": 1, "issuer": "https://vapor.town", "audience": "vapor.sessions.paired.v1",
            "host_id": "fixture-owned-offline", "grant_id": "g-" + "a" * 32}
-LAYOUT = {"schema": 1, "id": "sessions", "revision": 1, "query": "sessions.list", "title": "Sessions",
-          "columns": [{"id": "session-name", "field": "name", "label": "Conversation"},
-                      {"id": "session-status", "field": "status", "label": "Status"},
-                      {"id": "session-project", "field": "project", "label": "Project"}]}
 
 
 def simulator(*args):
@@ -42,9 +38,8 @@ def stage(device):
     directory.mkdir(exist_ok=True)
     if directory.resolve().parent != group or directory.is_symlink():
         raise RuntimeError("Files storage is outside the new app group")
-    for name, value in [("Vapor-Sessions-Fixture", SESSION), ("Vapor-Conversation-Layout", LAYOUT)]:
-        with (directory / (name + ".json")).open("x", encoding="utf-8") as file:
-            json.dump(value, file)
+    with (directory / "Vapor-Sessions-Fixture.json").open("x", encoding="utf-8") as file:
+        json.dump(SESSION, file)
     # A minute of silence keeps native controls active across a trip to the Home Screen.
     with (directory / "Vapor-Audio-Preview.wav").open("xb") as stream, wave.open(stream, "wb") as audio:
         audio.setparams((1, 2, 8000, 0, "NONE", "not compressed"))
@@ -67,7 +62,7 @@ def main():
             ["xcodebuild", "test", "-onlyUsePackageVersionsFromResolvedFile", "-parallel-testing-enabled", "NO",
              "-project", "VaporIOS.xcodeproj", "-scheme", "VaporIOS", "-configuration", "Debug",
              "-destination", f"platform=iOS Simulator,id={device}", "-derivedDataPath", str(ROOT / "dist/ios-Debug"),
-             "-only-testing:VaporIOSUITests/ReviewedSessionsTests/testOwnedFilesPickLayoutThenRestoreAfterReentry",
+             "-only-testing:VaporIOSUITests/ReviewedSessionsTests/testOwnedLocatorStaysRestrictedAfterReentry",
              "-only-testing:VaporIOSUITests/ReviewedSessionsTests/testPreviewAudioInBackgroundWithoutChangingPrompt",
              *result, "ARCHS=arm64", "CODE_SIGN_IDENTITY=-", "CODE_SIGNING_REQUIRED=NO"],
             cwd=ROOT / "ios", env={**os.environ, "TEST_RUNNER_VAPOR_REVIEWED_FILES": "1"}, check=True)

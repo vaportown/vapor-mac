@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 #if os(macOS)
 import AppKit
@@ -40,6 +40,26 @@ public struct SelectedSessionFrameKey: PreferenceKey {
         if next != .zero {
             value = next
         }
+    }
+}
+
+/// A selected row can report its frame while UIKit still measures the previous page.
+/// spec[impl session.grid.layout]
+struct VaporRowReveal {
+    var frame: CGRect = .zero
+
+    mutating func measure(_ row: CGRect, requested: Bool) {
+        guard !row.isEmpty, requested || !frame.isEmpty else { return }
+        frame = row
+    }
+
+    mutating func take(in visible: CGRect, documentHeight: CGFloat, attached: Bool = true) -> CGFloat? {
+        guard attached, !frame.isEmpty, !visible.isEmpty, documentHeight >= frame.maxY else { return nil }
+        defer { frame = .zero }
+        // Clamp the six-point margin at the document edges once the whole row fits.
+        if frame.minY < visible.minY { return max(0, frame.minY - 6) }
+        if frame.maxY > visible.maxY { return min(documentHeight, frame.maxY + 6) - visible.height }
+        return nil
     }
 }
 
@@ -235,6 +255,7 @@ private struct VaporScrollDocument<Content: View>: View {
 
     private var measuredContent: some View {
         content
+            .coordinateSpace(name: VaporScrollController.documentSpace)
             #if os(macOS)
             // Report the natural height even while the host has the previous
             // document's frame. An inserted row can then grow past that frame.
@@ -252,6 +273,7 @@ private struct VaporScrollDocument<Content: View>: View {
             .tint(VaporTheme.accent)
             .redacted(reason: environment.redactionReasons)
             .environment(\.scenePhase, environment.scenePhase)
+            .environment(\.vaporSessionMotionVisible, environment.vaporSessionMotionVisible)
             .environment(environment[VaporOverlayCoordinator.self])
             .environment(environment[WorkflowNavigation.self])
             .environment(\.vaporProjectLabels, environment.vaporProjectLabels)
@@ -634,6 +656,7 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
 
         if scrollToTopTrigger != lastScrollResetToken {
             lastScrollResetToken = scrollToTopTrigger
+            motion?.cancelRowReveal(in: self)
             setContentOffset(.zero, animated: false)
         }
     }
@@ -646,6 +669,14 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
             initialOffsetY = 0
             motion?.revealing = true
             defer { motion?.revealing = false }
+            setContentOffset(CGPoint(x: 0, y: target), animated: false)
+        }
+        // Restore a saved position first. Only move further if the selected
+        // row is outside that viewport once the document has been fitted.
+        if let motion, motion.scrollView === self, measuredWidth != nil,
+           let target = motion.rowReveal.take(in: bounds, documentHeight: contentSize.height, attached: window != nil) {
+            motion.revealing = true
+            defer { motion.revealing = false }
             setContentOffset(CGPoint(x: 0, y: target), animated: false)
         }
         updateIndicatorGeometry()
@@ -686,6 +717,12 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
         return true
     }
 
+    func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+        // Even a bounce on a short page is a reading gesture.
+        motion?.cancelRowReveal(in: self)
+        motion?.stopSweep()
+    }
+
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         motion?.moved(in: self, to: bounds, height: contentSize.height)
         guard window != nil, updateIndicatorGeometry() else { return }
@@ -715,7 +752,11 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        guard window == nil else { return }
+        if window != nil {
+            if let motion, motion.scrollView === self, !motion.rowReveal.frame.isEmpty { setNeedsLayout() }
+            return
+        }
+        motion?.cancelRowReveal(in: self)
         fadeTask?.cancel()
         fadeTask = nil
         fade = VaporScrollFade()
@@ -729,6 +770,24 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
 /// Programmatic scroll controller shared by macOS (`NSScrollView`) and iOS (`UIScrollView`).
 @MainActor
 public final class VaporScrollController {
+    static let documentSpace = "vaporScrollDocument"
+    weak var sweep: ActivitySweep.Playback?
+
+    fileprivate func stopSweep() {
+        sweep?.pass = nil
+        sweep = nil
+    }
+
+    func allowsSweep(in frame: CGRect) -> Bool {
+        guard let scrollView, let window = scrollView.window, visibleBounds?.intersects(frame) == true else { return false }
+        #if os(macOS)
+        return window.occlusionState.contains(.visible) && !scrollView.inLiveResize
+        #elseif os(iOS)
+        return window.windowScene?.activationState == .foregroundActive
+            && !scrollView.isTracking && !scrollView.isDragging && !scrollView.isDecelerating
+        #endif
+    }
+
     /// A restricted reader replaces its one authorized window as the person
     /// scrolls. Revealing a selected row must not request another window.
     var onScroll: ((CGRect, CGFloat, Bool) -> Void)?
@@ -740,7 +799,9 @@ public final class VaporScrollController {
         let y = min(max(0, bounds.minY), max(0, height - bounds.height))
         let previous = lastY
         lastY = y
-        guard !revealing, y != previous else { return }
+        guard y != previous else { return }
+        stopSweep()
+        guard !revealing else { return }
         #if os(macOS)
         movement &+= 1
         onMovement?()
@@ -779,9 +840,28 @@ public final class VaporScrollController {
     /// recreating the viewport instead of publishing every scroll to SwiftUI.
     public var verticalOffset: CGFloat { lastY }
 
+    fileprivate var rowReveal = VaporRowReveal()
+
+    /// Keep the latest measurement until the attached viewport can reveal the selection.
+    public func measureSelectedRow(_ frame: CGRect, requested: Bool) {
+        rowReveal.measure(frame, requested: requested)
+        if !rowReveal.frame.isEmpty { scrollView?.setNeedsLayout() }
+    }
+
+    public func cancelRowReveal() {
+        rowReveal.frame = .zero
+    }
+
+    fileprivate func cancelRowReveal(in view: UIScrollView) {
+        if view === scrollView { rowReveal.frame = .zero }
+    }
+
     fileprivate weak var scrollView: UIScrollView? {
         didSet {
-            if scrollView !== oldValue { lastY = scrollView?.contentOffset.y ?? 0 }
+            if scrollView !== oldValue {
+                if oldValue != nil { rowReveal.frame = .zero }
+                lastY = scrollView?.contentOffset.y ?? 0
+            }
         }
     }
     #endif
@@ -868,6 +948,7 @@ public final class VaporScrollController {
         }
         #elseif os(iOS)
         guard let scrollView else { return }
+        rowReveal.frame = .zero
         scrollView.layoutIfNeeded()
         let maxY = max(0, scrollView.contentSize.height - scrollView.bounds.height)
         let clampedY = min(max(0, y), maxY)

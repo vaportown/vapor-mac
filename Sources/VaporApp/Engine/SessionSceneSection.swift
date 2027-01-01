@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import AppKit
 import SwiftUI
@@ -93,6 +93,7 @@ private struct SessionSceneViewport: NSViewRepresentable {
     let complete: () -> Void
     @Environment(\.colorScheme) private var scheme
     @Environment(\.colorSchemeContrast) private var contrast
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.sessionScroll) private var activity
 
     func makeCoordinator() -> SessionGridDriver {
@@ -112,6 +113,8 @@ private struct SessionSceneViewport: NSViewRepresentable {
         defer { meter?.end(previous) }
 #endif
         let driver = context.coordinator
+        host.viewport.sessionMotionSuspended = reduceMotion || contrast == .increased
+            || activity?.scrolling == true || overlay.isMenuOpen || !model.filter.isEmpty || model.showsArchive
         driver.appearance(scheme: scheme, contrast: contrast)
         driver.configure(grid: grid, rows: rows, map: map, slots: slots, activity: activity, complete: complete)
     }

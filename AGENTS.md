@@ -244,7 +244,7 @@ Run `vlint walk mission-notes` with Xcode and Metal on a Mac. The offscreen test
 
 Run `vlint walk forum-images` with Xcode and Metal on the dedicated Mac runner. This journey prohibits activation. It opens a synthetic session’s saved post at two widths, checks that the first visit reads no file, recovers from a denied preview and verifies that collapse clears the image.
 
-Run `vlint walk review-app-tab` with Xcode and Metal on the dedicated Mac runner. The view stays offscreen with activation prohibited. Inspect both widths. Cancel must leave the library untouched. Retry must link the saved copy once. Adding an item must leave the shared tabs unchanged.
+Run `vlint walk open-pinned-app` with Xcode and Metal on the dedicated Mac runner. The view stays offscreen with activation prohibited. At 320 and 560 points, add an item to the pinned Reading list. Check that the private library saves the item and the shared tabs stay unchanged.
 
 Run `vlint walk menu-link-review` with Xcode and Metal on the dedicated Mac runner. The transparent panel stays offscreen and prohibits activation. Check the first click, Dismiss and the hover preview at both widths. A test handler records the one intended open. Replacing the summary during a press must leave the new link and session closed.
 
@@ -385,7 +385,7 @@ Run `bunx --package https://github.com/vaportown/vlint/releases/download/v0.9.3/
 
 The writing replay searches Recent prompts, reopens a draft after relaunch, and checks that pressing and holding Add attachment shows a hint without opening the picker. It also checks the guidance above the keyboard when the phone is offline or a launch reply times out. After a timeout, only Send again can repeat the unchanged prompt. The Mission check opens a prompt as a brief on an online Mac and returns to the original draft.
 
-The dedicated runner needs Xcode, XcodeGen, and an available iOS simulator runtime. The script creates a fresh simulator and checks the app's state before capturing each preview. If only the system bars have appeared, it retries the screenshot without repeating the action. The limit of eight captures includes one allowed simulator timeout. The next attempt uses a fresh file. A blank XCTest attachment fails immediately. Inspect every PNG for the expected content and check `runner.json` to confirm the simulator was removed.
+The dedicated runner needs Xcode, XcodeGen, and an available iOS simulator runtime. The script creates a fresh simulator and checks the app's state before capturing each preview. If only the system bars have appeared, it retries the screenshot without repeating the action. The limit of eight captures includes one allowed simulator timeout. The next attempt uses a fresh file. A blank XCTest attachment fails immediately. Inspect every PNG for the expected content and check `runner.json` to confirm the simulator was removed. The simulator starts without the services in `scripts/quiet-ios-simulator.py`, such as Siri, Health, and Maps. Take a service off that list before you add a journey that needs it.
 
 Preview initialization skips Keychain and lifecycle networking, blocks accidental HTTP, disables interaction, and never requests APNs permissions. The checkpoints cover onboarding, sessions and quotas on the selected host, and recovery after a relay refusal or expired sign-in. Live authentication and push delivery require separate evidence.
 
@@ -467,19 +467,17 @@ Use the pinned `vlint walk ios-session-music` on the dedicated simulator runner.
 
 For a device check, choose a .vmusic project and its WAV from Files. Save a copy, change a credited part in Vapor Music on the desktop, then choose the edit on the phone. Reopen both scores with their own player links. Confirm the originals still open in Files after you sign out.
 
-## Suggested app on iPhone
+## Session tabs and installed apps on iPhone
 
 Use the pinned `vlint walk share-session-tabs` for the offscreen Mac approval at 320 and 720 points. Compare both Files names and the selected tab. Cancel once, then approve in a fresh review. The fixture observes the choice without starting nearby sharing.
 
-In `ios-session-tabs` and `ios-app-design`, tap New tab once in the folded header. Confirm that Apps opens and Expand becomes available before continuing. A second tap can close the picker.
+In `ios-session-tabs` and `ios-installed-app`, tap New tab once in the folded header. Confirm that Apps opens and Expand becomes available before continuing. A second tap can close the picker.
 
 Run the pinned `vlint walk ios-session-tabs` on a dedicated simulator. Change the Mac tabs during review and wait for the old list to disappear. Scan again and accept the layout. Clear Examples, check that the first letter enables Save without hiding the keyboard, then finish typing Pocket. Confirm a later review keeps the edited pin. Use `bash scripts/check-apple.sh debug VaporAppTests.NearbyPanelReviewTests` for the encrypted loopback checks.
 
 On dedicated devices, use the same login, Wi-Fi and session. In New tab on the Mac, choose Share tabs with iPhone and check the names before showing the code. On iPhone choose New tab, then Scan tabs. Stop sharing before accepting and verify a new code is needed. After a new review, open a shared pin and check that no content appears automatically.
 
-Use the pinned `vlint walk ios-app-design` on the dedicated simulator runner. The synthetic Mac sends one design and the phone saves into a temporary Apps folder. Withdraw the design before creation, then scan the replacement. Reopen Listening log from installed apps and check that River Light survived closing its tab.
-
-Sign in to Vapor with the same login on both dedicated devices and open the same session. On the Mac, choose Share design with iPhone on the proposed tab. On iPhone, tap New tab and Scan app design. Inspect the fields, then choose Review app. Stop sharing on the Mac and confirm the create action disappears. Use a new code, create a copy, save an item and check the other device cannot see it. Check that a different session, an expired code and a signed-out phone cannot load the suggestion.
+Use the pinned `vlint walk ios-installed-app` on the dedicated simulator runner. Open Listening log from the temporary Apps library. Save River Light, close the tab, and reopen the app. Check that River Light appears in a single Listening log tab.
 
 ## Forum images on iPhone
 

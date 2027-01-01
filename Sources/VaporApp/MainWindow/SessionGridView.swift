@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import AppKit
 import SwiftUI
@@ -886,6 +886,14 @@ struct SessionCell: View {
     @Environment(\.vaporSessionSlotProjection) private var slots
 
     private var mark: TaskMark { TaskPresentation.mark(for: task) }
+    // spec[impl session.grid.activity] spec[impl ui.motion.reduced]
+    private func titleMotion(_ display: SessionDisplay) -> ActivitySweep {
+        let active = isSelected && activity?.scrolling != true && model.filter.isEmpty && !model.showsArchive
+            && store.isMainWindowOpen && !model.sessionsCovered && !overlayCoordinator.isMenuOpen
+            && model.workspaceConnected(store) && store.canSweep(task, display: display)
+        return ActivitySweep(task: task, active: active, controller: activity?.controller)
+    }
+
     private func dismissActions(for id: String) {
         overlayCoordinator.dismissGridActions("main.session." + id)
     }
@@ -974,7 +982,9 @@ struct SessionCell: View {
         }
         .buttonStyle(.plain)
         .overlay(alignment: .topTrailing) { hoverActions(title: display.title) }
-        .flashOnChange(of: TaskPresentation.changeSignal(for: task), key: store.pendingDispatches.rowKey(for: task),
+        .flashOnChange(of: TaskPresentation.changeSignal(for: task),
+                       key: store.sessionFlashKey(store.pendingDispatches.rowKey(for: task), inWindow: true),
+                       current: store.sessionsCurrent && store.isMainWindowOpen,
                        tint: mark == .needsYou ? VaporTheme.warn : VaporTheme.accent)
         .background {
             // The recycled grid already publishes its selected row's frame.
@@ -1056,6 +1066,7 @@ struct SessionCell: View {
                     chip
                     modelView
                     progressText(display.progress ?? SessionMarkView.spokenState(mark))
+                        .modifier(SessionSwitchTransition(switching: display.isSwitching))
                     if let hostName {
                         Text(hostName)
                             .font(VaporFont.regular(10.5))
@@ -1099,7 +1110,7 @@ struct SessionCell: View {
         return VStack(alignment: .leading, spacing: overview ? 1 : 2) {
             HStack(spacing: overview ? 3 : 4) {
                 markView.frame(width: side, height: side)
-                let label = Text(verbatim: state)
+                let label = Text(verbatim: state).modifier(SessionSwitchTransition(switching: display.isSwitching))
                 if (display.progress == nil || model.sessionMap.order == .latest) && !showsHoverActions {
                     let timestamp = model.sessionMap.order == .latest ? task.updatedAtSecs : since
                     LiveClock(store: store, relativeTo: timestamp) { now in
@@ -1124,12 +1135,14 @@ struct SessionCell: View {
             .lineLimit(1)
             .minimumScaleFactor(0.9)
             .foregroundStyle(mark == .needsYou ? VaporTheme.warn : mark == .failed ? VaporTheme.err : VaporTheme.inkMuted)
+            .modifier(SummaryShimmer(active: display.showingPreview && display.activity == nil))
             VaporMarkdownPreview(display.titleSource, size: 11, role: .heading)
                 .lineLimit((result == nil ? 3 : 2) - (overview ? 1 : 0))
                 .allowsTightening(overview)
                 .minimumScaleFactor(overview ? 0.92 : 1)
                 .truncationMode(overview && result != nil ? .middle : .tail)
                 .foregroundStyle(VaporTheme.ink)
+                .modifier(titleMotion(display))
                 .privacySensitive()
             if let result { SessionSummaryNote(note: result, lines: 1) }
         }
@@ -1172,6 +1185,7 @@ struct SessionCell: View {
                 .foregroundStyle(VaporTheme.ink)
                 .lineLimit(lines)
                 .truncationMode(.tail)
+                .modifier(titleMotion(display))
                 .frame(maxWidth: .infinity, alignment: .leading)
             if store.marks.isPinned(task), section != .pinned {
                 VaporGlyphIcon(glyph: .pin, size: 10).foregroundStyle(VaporTheme.inkSubtle)
@@ -1179,6 +1193,8 @@ struct SessionCell: View {
             if (density == .compact || density == .list),
                display.progress != nil || (task.needsYou && lastResult(display) != nil) {
                 progressText(display.progress ?? SessionMarkView.spokenState(mark))
+                    .modifier(SessionSwitchTransition(switching: display.isSwitching))
+                    .modifier(SummaryShimmer(active: display.showingPreview && display.activity == nil && lastResult(display) != nil))
                     .frame(minWidth: 24, alignment: .trailing).opacity(showsHoverActions ? 0 : 1)
             } else {
                 LiveClock(store: store, relativeTo: since) { now in

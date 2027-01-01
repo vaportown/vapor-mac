@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 // Moves the old dictation engine's recovery files (Float32 CAF, `dictation-<uuid>.caf`, in
 // a caches folder the system may purge) into the recordings folder's layout: 16-bit chunks

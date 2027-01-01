@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import CryptoKit
 import SwiftUI
@@ -20,16 +20,13 @@ struct IOSReviewedSessions: View {
     @State private var locator: Data?
     @State private var scope = UUID()
     @State private var menus = VaporOverlayCoordinator()
-    private enum Document { case locator, layout }
     private struct Pick: Identifiable {
         let selection: ReviewedLocatorImport.Pick
         var id: UUID { selection.id }
-        let document: Document
         let locator: Data?
     }
     @State private var pick: Pick?
     @State private var reader = ReviewedLocatorImport()
-    @State private var layout: ScopedSessionsLayoutSource = .shipped
     @State private var message: String?
     @State private var importTask: Task<Void, Never>?
 
@@ -37,11 +34,7 @@ struct IOSReviewedSessions: View {
         VStack(spacing: 0) {
             Group {
                 if let locator, phase == .active {
-                    ScopedSessionsView(scopeID: scope, initialLayout: layout,
-                                       layoutPicker: ScopedSessionsLayoutPicker(choose: { choose(.layout) }, restore: {
-                                           layout = .shipped
-                                           message = nil
-                                       })) { mount in
+                    ScopedSessionsView(scopeID: scope) { mount in
                         guard let bearer = KeychainTokenStore().load() else { throw ReaderError.unavailable }
                         return try ScopedSessionsReaders.paired(locatorJSON: locator, deviceBearer: bearer, mount: mount)
                     }
@@ -50,7 +43,7 @@ struct IOSReviewedSessions: View {
                         Text("Reviewed Sessions").font(IOSType.title).accessibilityAddTraits(.isHeader)
                         Text(message ?? "Choose the Sessions view file issued by your Mac for this device.")
                             .font(IOSType.reading).foregroundStyle(VaporTheme.inkMuted).multilineTextAlignment(.center)
-                        Button("Choose view file") { choose(.locator) }
+                        Button("Choose view file") { choose() }
                             .buttonStyle(VaporActionButtonStyle(variant: .secondary))
                     }
                     .padding(IOSMetric.gutter)
@@ -64,7 +57,7 @@ struct IOSReviewedSessions: View {
             }
             VaporHairline()
             VaporMenuTrigger(id: "reviewed-session-options", coordinator: menus, items: {
-                var items = [VaporMenuItem(id: "choose", title: "Choose view file") { choose(.locator) }]
+                var items = [VaporMenuItem(id: "choose", title: "Choose view file") { choose() }]
                 if locator != nil {
                     items.append(VaporMenuItem(id: "forget", title: "Forget view") {
                         clear()
@@ -104,18 +97,18 @@ struct IOSReviewedSessions: View {
         }
     }
 
-    private func choose(_ document: Document) {
+    private func choose() {
         guard phase == .active, pick == nil else { return }
         cancelImport()
         guard let device = Self.deviceWitness() else {
             message = "Couldn’t read the device sign-in. Unlock your phone and try again."
             return
         }
-        pick = Pick(selection: reader.begin(principal: device), document: document, locator: locator)
+        pick = Pick(selection: reader.begin(principal: device), locator: locator)
     }
 
     private static func deviceWitness() -> Data? {
-        // A signed-out phone can import the public file and layout. Opening the
+        // A signed-out phone can import the public locator. Opening the
         // host reader requires its own sign-in. A locked store cancels the pick.
         do {
             guard let token = try KeychainTokenStore().loadIfAvailable() else { return Data() }
@@ -130,29 +123,15 @@ struct IOSReviewedSessions: View {
               reader.current(selected.selection, principal: Self.deviceWitness) else { cancelImport(); return }
         message = nil
         importTask = Task {
-            switch selected.document {
-            case .locator:
-                let outcome = await reader.replace(selected.selection, principal: Self.deviceWitness, read: {
-                    try await ReviewedLocatorImport.read(file)
-                }, admit: ReviewedLocatorImport.sessions, save: Self.saved.save(token:))
-                switch outcome {
-                case .saved(let data):
-                    layout = .shipped
-                    scope = UUID()
-                    locator = data
-                case .failed: message = "Couldn’t open this paired Sessions view. Choose another view file."
-                case .discarded: break
-                }
-            case .layout:
-                defer { reader.finish(selected.selection) }
-                do {
-                    let table = try await ScopedSessionsLayoutSource.file(file).load()
-                    guard reader.current(selected.selection, principal: Self.deviceWitness) else { return }
-                    layout = .document(try JSONEncoder().encode(table))
-                } catch {
-                    guard reader.current(selected.selection, principal: Self.deviceWitness) else { return }
-                    message = "Couldn’t apply this layout."
-                }
+            let outcome = await reader.replace(selected.selection, principal: Self.deviceWitness, read: {
+                try await ReviewedLocatorImport.read(file)
+            }, admit: ReviewedLocatorImport.sessions, save: Self.saved.save(token:))
+            switch outcome {
+            case .saved(let data):
+                scope = UUID()
+                locator = data
+            case .failed: message = "Couldn’t open this paired Sessions view. Choose another view file."
+            case .discarded: break
             }
         }
     }
@@ -167,7 +146,6 @@ struct IOSReviewedSessions: View {
     private func clear() {
         scope = UUID()
         cancelImport()
-        layout = .shipped
         locator = nil
         message = nil
     }

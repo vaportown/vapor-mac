@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import Foundation
 #if canImport(FoundationNetworking)
@@ -82,7 +82,6 @@ extension ForumSnapshot {
 }
 
 /// An extension can rewrite a view. Its text can span pages and must never serve as a source record.
-// spec[impl forum.view.documents]
 public struct ForumThreadPreview: Sendable {
     public struct Cursor: Decodable, Hashable, Sendable {
         let post: String

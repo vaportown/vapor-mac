@@ -1,8 +1,10 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import AppKit
 import QuartzCore
+import VaporMacCore
+import VaporUI
 import XCTest
 @testable import VaporApp
 
@@ -56,6 +58,118 @@ final class VaporSceneViewTests: XCTestCase {
         try XCTUnwrap(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0,
                                      windowNumber: 0, context: nil, characters: "\r", charactersIgnoringModifiers: "\r",
                                      isARepeat: false, keyCode: code))
+    }
+
+    // spec[verify session.grid.activity] spec[verify ui.motion.reduced]
+    func testFreshActivityIlluminatesOnlyTheTitleAndLeavesNoWorkForTheDisplayLink() throws {
+        func sample(_ label: String, at time: UInt64, epoch: UInt64 = 7) -> VaporScene.Motion {
+            let task = TaskRecord(id: "one", prompt: "Review", title: "Estimates", provider: .codex,
+                                  cwd: "/fixture", project: "Books", rexSession: "shell", state: .working,
+                                  headline: label, createdAtSecs: 1, updatedAtSecs: time, hostId: "studio")
+            return .activity(.init(task: task, active: true), epoch: epoch)
+        }
+        try render { view, _ in
+            view.flushFrame()
+            let row = card(7)
+            let baseline = sample("Working", at: 100)
+            let fresh = sample("Reading files", at: 101)
+            var title = VaporScene.Node(id: "title", rect: CGRect(x: 32, y: 22, width: 200, height: 34),
+                                        clip: bounds, style: .title, text: "Estimates", maxLines: 2, motion: baseline)
+            view.apply(frame(1, [row, title], focus: row.id))
+            let slot = try XCTUnwrap(view.slots[title.id])
+            let text = try XCTUnwrap(slot.lines[0])
+            let button = try XCTUnwrap(view.slots[row.id]?.element)
+            let anchor = text.frame
+            let target = view.scene?.hit(CGPoint(x: 42, y: 24))
+            XCTAssertEqual(target, row.target)
+            title.motion = fresh
+            view.apply(frame(2, [row, title], changed: [title.id], focus: row.id))
+            XCTAssertEqual(view.textLayouts, 0)
+            XCTAssertNil(slot.artwork, "An offscreen window cannot start a pass")
+
+            // Exercise the foreground decision in virtual time. Keep the test window hidden.
+            @MainActor func offer(_ previous: VaporScene.Motion?, time: UInt64 = 102) {
+                slot.updateSweep(from: previous, allowed: true, now: time, ink: .black)
+            }
+            offer(nil)
+            offer(fresh)
+            offer(sample("Working", at: 100, epoch: 8))
+            offer(baseline, time: 200)
+            offer(baseline, time: 99)
+            XCTAssertNil(slot.artwork)
+            offer(baseline)
+            let art = try XCTUnwrap(slot.artwork)
+            let sweep = try XCTUnwrap(art.sweep)
+            let key = VaporSceneArtwork.activityKey
+            let pass = try XCTUnwrap(sweep.animation(forKey: key) as? CABasicAnimation)
+            XCTAssertEqual(pass.keyPath, "position.x")
+            XCTAssertEqual(pass.repeatCount, 0)
+            XCTAssertEqual(pass.duration, VaporMotion.activityDuration)
+            XCTAssertEqual(sweep.bounds.width, art.layer.bounds.width * VaporMotion.activityBand, accuracy: 0.001)
+            let colors = try XCTUnwrap(sweep.colors as? [CGColor])
+            XCTAssertEqual(colors[1].alpha, CGFloat(VaporMotion.activityOpacity), accuracy: 0.001)
+            XCTAssertTrue(art.layer.masksToBounds)
+            XCTAssertLessThan(art.layer.bounds.width, anchor.width)
+            XCTAssertLessThan(art.layer.bounds.height, title.rect.height)
+            XCTAssertTrue(art.layer.superlayer?.sublayers?.first === art.layer)
+            XCTAssertLessThanOrEqual(sweep.frame.maxX, 0)
+            offer(sample("Thinking", at: 100))
+            XCTAssertTrue(slot.artwork?.sweep === sweep)
+            XCTAssertTrue(slot.lines[0] === text)
+            XCTAssertEqual(text.frame, anchor)
+            XCTAssertTrue(view.slots[row.id]?.element === button)
+            XCTAssertEqual(view.scene?.focus, row.id)
+            XCTAssertEqual(view.scene?.hit(CGPoint(x: 42, y: 24)), target)
+
+            view.sessionMotionSuspended = true
+            XCTAssertNil(sweep.animation(forKey: key))
+            view.sessionMotionSuspended = false
+            XCTAssertNil(sweep.animation(forKey: key), "Enabling motion must not replay a previous report")
+            offer(fresh)
+            XCTAssertNil(slot.artwork)
+            offer(baseline)
+            let interrupted = try XCTUnwrap(slot.artwork?.sweep)
+            title.motion = nil
+            view.apply(frame(3, [row, title], changed: [title.id], focus: row.id))
+            XCTAssertNil(interrupted.animation(forKey: key))
+            XCTAssertNil(slot.artwork)
+            XCTAssertTrue(slot.lines[0] === text)
+            XCTAssertFalse(view.frameRequested)
+            XCTAssertTrue(view.clock?.isPaused == true)
+        }
+    }
+
+    // spec[verify session.live.reply] spec[verify session.live.retry] spec[verify ui.motion.reduced]
+    func testSubmissionTintFollowsOneReceiptAndStopsForSelection() throws {
+        try render { view, _ in
+            let status = VaporScene.Node(id: "reader.status", rect: CGRect(x: 12, y: 10, width: 338, height: 18),
+                                        clip: bounds, style: .muted, text: "✓ Submitted · Reading files", role: .text)
+            view.apply(frame(1, [status]))
+            let slot = try XCTUnwrap(view.slots[status.id])
+            let text = try XCTUnwrap(slot.lines[0])
+            let receipt = VaporScene.Motion.submitted(5)
+            slot.updateConfirmation(from: nil, to: receipt, allowed: false)
+            slot.updateConfirmation(from: receipt, to: receipt, allowed: true)
+            XCTAssertNil(slot.artwork)
+            slot.updateConfirmation(from: nil, to: receipt, allowed: true)
+            let fill = try XCTUnwrap(slot.artwork?.layer)
+            let fade = try XCTUnwrap(fill.animation(forKey: "vapor.submitted") as? CABasicAnimation)
+            XCTAssertEqual(fade.keyPath, "opacity")
+            XCTAssertEqual((fade.fromValue as? NSNumber)?.doubleValue, VaporMotion.confirmationOpacity)
+            XCTAssertEqual(fade.duration, VaporMotion.confirmationDuration)
+            XCTAssertEqual(fade.repeatCount, 0)
+            XCTAssertEqual(fill.opacity, 0)
+            XCTAssertLessThan(fill.bounds.width, text.bounds.width)
+            slot.updateConfirmation(from: receipt, to: receipt, allowed: true)
+            XCTAssertTrue(slot.artwork?.layer === fill)
+            slot.select(NSRange(location: 0, length: 1))
+            XCTAssertNil(fill.animation(forKey: "vapor.submitted"))
+            XCTAssertNil(fill.superlayer)
+            slot.updateConfirmation(from: receipt, to: .submitted(6), allowed: true)
+            XCTAssertNil(slot.artwork)
+            XCTAssertTrue(slot.lines[0] === text)
+            XCTAssertEqual(slot.selectedRange, NSRange(location: 0, length: 1))
+        }
     }
 
     // spec[verify session.grid.layout] spec[verify ui.grid.assistive]

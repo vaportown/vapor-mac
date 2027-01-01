@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 #if DEBUG
 import AppKit
@@ -11,8 +11,8 @@ import XCTest
 
 @MainActor
 final class PanelAppJourneyTests: XCTestCase {
-    // spec[verify app.panel.custom] spec[verify field.agent.visibility+2]
-    func testReviewCreateRetryAndAddAnItemInThePinnedTab() throws {
+    // spec[verify app.native.local+3] spec[verify field.agent.visibility+2]
+    func testAddAnItemInThePinnedTab() throws {
         _ = NSApplication.shared.setActivationPolicy(.prohibited)
         XCTAssertEqual(NSApplication.shared.activationPolicy(), .prohibited)
         VaporFonts.register()
@@ -25,7 +25,7 @@ final class PanelAppJourneyTests: XCTestCase {
         let session = URLSession(configuration: configuration)
         defer { session.invalidateAndCancel() }
         let client = VaporClient(mode: .local(.defaultLocal), session: session, useNativeTransport: false)
-        let subject = SuggestedLibrary.subject
+        let subject = PinnedLibrary.subject
         let project = ProjectInfo(name: subject.project, path: "/demo/books", activeRexSession: false, hostId: subject.host)
         let task = TaskRecord(id: subject.id, prompt: "Collect the sources for this week", title: "Coastal history",
                               provider: .codex, cwd: "/demo/books", project: project.name, rexSession: "",
@@ -39,17 +39,11 @@ final class PanelAppJourneyTests: XCTestCase {
             let store = SnapshotRenderer.makeStore(nowSecs: 1_765_000_000, tasks: [task])
             let model = MainWindowModel(defaults: nil)
             model.select(task.hostIdentity, store: store)
-            let library = SuggestedLibrary()
-            var panel = try SuggestedLibrary.panel()
-            var edits = [ConversationPanel]()
+            let library = PinnedLibrary()
+            let panel = try PinnedLibrary.panel()
             let source = ConversationPanelSource(host: "studio", generation: 1, apps: library) { selection, change in
                 XCTAssertEqual(selection, subject)
-                if let change {
-                    edits.append(change)
-                    if edits.count == 1 { throw URLError(.timedOut) }
-                    XCTAssertEqual(edits.first, change)
-                    panel = try SuggestedLibrary.confirm(change)
-                }
+                XCTAssertNil(change, "The item belongs to the private library.")
                 return panel
             }
             let coordinator = VaporOverlayCoordinator()
@@ -83,31 +77,8 @@ final class PanelAppJourneyTests: XCTestCase {
                     XCTAssertFalse(window.isVisible)
                     try SnapshotRenderer.writePNG(host, to: url(step), size: size)
                 }
-                _ = try button("review")
-                XCTAssertTrue(library.commands.withLock { $0.isEmpty })
-                try capture("suggested")
-                try press("review")
-                _ = try button("create")
-                try capture("review")
-                try press("cancel")
-                _ = try button("review")
-                XCTAssertTrue(edits.isEmpty)
-                XCTAssertEqual(library.commands.withLock { $0 }, [.list])
-                try capture("cancelled")
-                try press("review")
-                try press("create")
-                _ = try button("review")
-                XCTAssertEqual(edits.count, 1)
-                try capture("retry")
-                try press("review")
-                try press("create")
                 _ = try button("add")
-                XCTAssertEqual(edits.count, 2)
-                XCTAssertEqual(panel.tabs.map(\.id), ["forum", "books", "later"])
-                XCTAssertEqual(panel.tabs[1].target, SuggestedLibrary.book)
-                XCTAssertEqual(panel.tabs[1].title, "Custom app")
-                XCTAssertEqual(panel.focus, "books")
-                XCTAssertTrue(panel.tabs[1].isPinned)
+                XCTAssertEqual(library.commands.withLock { $0 }, [.list])
                 try capture("pinned")
                 try press("add")
                 let deadline = ContinuousClock.now + .seconds(4)
@@ -128,10 +99,9 @@ final class PanelAppJourneyTests: XCTestCase {
                 XCTAssertEqual(save.accessibilityPerformPress?(), true)
                 _ = try button("add")
                 _ = try SnapshotRenderer.element(in: host, text: "The lighthouse log")
-                XCTAssertEqual(edits.count, 2, "The item belongs to the private library.")
                 let writes = library.commands.withLock { commands in
                     commands.compactMap { command -> String? in
-                        guard case .save(let app, nil, let values) = command, app == SuggestedLibrary.book else { return nil }
+                        guard case .save(let app, nil, let values) = command, app == PinnedLibrary.book else { return nil }
                         return values.title
                     }
                 }

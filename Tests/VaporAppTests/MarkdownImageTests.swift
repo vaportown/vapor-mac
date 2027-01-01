@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import XCTest
 @testable import VaporUI
@@ -9,7 +9,7 @@ final class MarkdownImageTests: XCTestCase {
     private let line = #"{"file":"f_g2qcmbzc248wrna0vt0x58xjnn","sha256":"cc4a48b076ba0975fefccf6f824c712201767eb6051fa38a7bf4f0b794ac0b93","mime":"image/png","bytes":69,"alt":"A red square"}"#
     private var fenced: String { "```vapor-image\n" + line + "\n```" }
 
-    // spec[verify forum.page.rich]
+    // spec[verify forum.page.rich+2]
     func testOnlyCompleteTopLevelHostImageFencesDescribeSavedFiles() throws {
         for text in [fenced, fenced + "\n", "Café 🐚\n\n" + fenced + "\n\nTwo.", fenced + "\nMore"] {
             let entries = MarkdownReading.project(text)

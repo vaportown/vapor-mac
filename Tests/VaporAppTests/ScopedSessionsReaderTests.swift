@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import AppKit
 import SwiftUI
@@ -151,65 +151,6 @@ final class ScopedSessionsReaderTests: XCTestCase {
         await newer.value
     }
 
-    func testLegacyHeadingsFailClosedWithoutRewritingThePreference() throws {
-        let suite = "test.vapor.layout." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let key = "vapor.sessions.table.columns"
-        func apply(_ edits: [[String: String]], revision: NSNumber = 1) -> ScopedSessionsLayoutSource {
-            defaults.set(["batch": ["viewId": "sessions", "baseRevision": revision, "edits": edits] as [String: Any]], forKey: key)
-            let saved = defaults.object(forKey: key) as? NSDictionary
-            let result = ScopedSessionsWindow.savedLayout(defaults: defaults)
-            XCTAssertEqual(defaults.object(forKey: key) as? NSDictionary, saved)
-            return result
-        }
-        func rename(_ text: String) -> [String: String] {
-            ["op": "renameColumn", "id": "session-name", "label": text]
-        }
-        let full = String(repeating: "🍒", count: 48)
-        XCTAssertNotEqual(apply([rename(full)]), .unavailable)
-        for invalid in [full + "x", "", " \u{FEFF} ", "a\u{061C}b", "a\u{2066}b", "a\u{007F}b"] {
-            XCTAssertEqual(apply([rename(invalid)]), .unavailable)
-        }
-        XCTAssertEqual(apply([rename("A"), rename("B")]), .unavailable)
-        XCTAssertEqual(apply([["op": "hideColumn", "id": "session-name"]]), .unavailable)
-        XCTAssertEqual(apply([], revision: 2), .unavailable)
-        XCTAssertEqual(apply([], revision: true), .unavailable)
-    }
-
-    func testPreviousPersonalHeadingsAndAtomicPortableLayoutReplacement() async throws {
-        let suite = "test.vapor.layout." + UUID().uuidString
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let preference: [String: Any] = [
-            "batch": ["viewId": "sessions", "baseRevision": 1,
-                      "edits": [["op": "hideColumn", "id": "session-project"],
-                                ["op": "renameColumn", "id": "session-name", "label": "Conversation"]]]
-        ]
-        defaults.set(preference, forKey: "vapor.sessions.table.columns")
-        let presentation = ScopedSessionsPresentation()
-        await presentation.replace(with: ScopedSessionsWindow.savedLayout(defaults: defaults))
-        let personal = try XCTUnwrap(presentation.layout)
-        XCTAssertEqual(personal.columns.map(\.label), ["Conversation", "Status"])
-        let valid = try JSONEncoder().encode(personal)
-        let raw = String(decoding: valid, as: UTF8.self)
-        for bad in [raw.replacingOccurrences(of: "sessions.list", with: "other.list"),
-                    raw.replacingOccurrences(of: "session-status", with: "session-name"),
-                    raw.replacingOccurrences(of: #""field":"name""#, with: #""field":"prompt""#),
-                    raw.replacingOccurrences(of: #""title":"Sessions""#, with: #""title":"Sessions","title":"Changed""#),
-                    String(repeating: "x", count: 16 * 1024 + 1)] {
-            await presentation.replace(with: .document(Data(bad.utf8)))
-            XCTAssertEqual(presentation.layout, personal)
-            XCTAssertTrue(presentation.rejected)
-        }
-        await presentation.replace(with: .shipped)
-        XCTAssertEqual(presentation.layout?.columns.map(\.label), ["Session", "Status", "Project"])
-        XCTAssertTrue(presentation.isShipped)
-        XCTAssertFalse(presentation.rejected)
-        defaults.set(["batch": ["baseRevision": 2]], forKey: "vapor.sessions.table.columns")
-        XCTAssertEqual(ScopedSessionsWindow.savedLayout(defaults: defaults), .unavailable)
-    }
-
     // spec[verify files.ingest.regular-only]
     func testPrivateHelperFileAndEntrypointFailClosed() throws {
         let base = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -286,10 +227,6 @@ extension ScopedSessionsReaderTests {
         try await checkRestrictedScroll(height: 580, jumpTo: 51, total: 52)
     }
 
-    func testCancellingLayoutReviewReturnsToTheSameAuthorizedRowsWithoutASelection() async throws {
-        try await checkRestrictedScroll(height: 580, reviewLayout: true)
-    }
-
     func testReversingADragDuringARestrictedReadFollowsTheLatestPosition() async throws {
         let reader = ControlledSessionsReader()
         let display = ScopedSessionsDisplay(scope: UUID())
@@ -315,14 +252,10 @@ extension ScopedSessionsReaderTests {
         XCTAssertEqual(reader.requests, [25, 0])
     }
 
-    private func checkRestrictedScroll(height: CGFloat, reviewLayout: Bool = false,
+    private func checkRestrictedScroll(height: CGFloat,
                                        jumpTo: Int? = nil, total: Int = 100) async throws {
         let reader = ControlledSessionsReader()
-        let fuel: ScopedFuelOpener = { _ in
-            XCTFail("Cancelling review must not open the Fuel reader")
-            throw ScopedSessionsReaderError.unavailable
-        }
-        let view = ScopedSessionsView(scopeID: UUID(), openFuel: reviewLayout ? fuel : nil) { _ in reader }
+        let view = ScopedSessionsView(scopeID: UUID()) { _ in reader }
             .environment(\.accessibilityEnabled, true)
         let host = NSHostingView(rootView: view)
         host.sizingOptions = []
@@ -404,17 +337,6 @@ extension ScopedSessionsReaderTests {
         XCTAssertNil(findRow(0))
         XCTAssertTrue(viewport(host) === scroll)
         XCTAssertEqual(clip.bounds.minY, y, accuracy: 1)
-        if reviewLayout {
-            for id in ["scoped-fuel-edit", "scoped-fuel-cancel"] {
-                let button = try SnapshotRenderer.element(in: host, id: id, enabled: true)
-                XCTAssertTrue(button.accessibilityPerformPress?() == true, id)
-            }
-            try await eventually { findRow(49) != nil }
-            let restored = try XCTUnwrap(viewport(host))
-            XCTAssertEqual(restored.contentView.bounds.minY, y, accuracy: 1)
-            XCTAssertEqual(reader.requests, [next])
-            return
-        }
         let focus = try XCTUnwrap(findRow(46))
         XCTAssertEqual((focus as AnyObject).accessibilityPerformPress?(), true)
         try await eventually { (self.nativeNode("save", in: host) as AnyObject?)?.isAccessibilityEnabled?() == true }
@@ -470,14 +392,11 @@ extension ScopedSessionsReaderTests {
     // spec[ref ui.query.one-socket+2]
     func testSDKAndNativeWindowSelectPageLocateAndWithdrawThroughOneSocket() async throws {
         try await withFixture("live") { directory, profile in
-            let document = directory.appendingPathComponent("personal.json")
-            let layout = try ScopedSessionsLayout.personalHeadings(["session-name": "Conversation"], hidden: ["session-project"])
-            try layout.write(to: document)
-            guard case .layout(let url, let file) = ScopedSessionsLaunch(arguments: [
-                "Vapor", "--sessions-view", profile.path, "--layout", document.path
-            ]) else { return XCTFail("Expected the restricted launch mode and its chosen layout") }
+            guard case .profile(let url) = ScopedSessionsLaunch(arguments: [
+                "Vapor", "--sessions-view", profile.path
+            ]) else { return XCTFail("Expected the restricted launch mode") }
             VaporFonts.register()
-            let view = ScopedSessionsWindowContent(profileURL: url, layout: .file(file)).environment(\.accessibilityEnabled, true)
+            let view = ScopedSessionsWindowContent(profileURL: url).environment(\.accessibilityEnabled, true)
             let host = NSHostingView(rootView: view)
             let frame = CGRect(x: 0, y: 0, width: 550, height: 580)
             let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -501,10 +420,9 @@ extension ScopedSessionsReaderTests {
             let saved = "row-r-" + String(format: "%032x", 1)
             let other = "row-r-" + String(format: "%032x", 51)
             try await press(saved)
-            let privateProject = "Release review"
             let spoken = try XCTUnwrap((find(saved) as AnyObject?)?.accessibilityLabel?())
-            XCTAssertTrue(spoken.contains("Conversation, Quarterly estimates"))
-            XCTAssertFalse(spoken.contains(privateProject))
+            XCTAssertTrue(spoken.contains("Session, Quarterly estimates"))
+            XCTAssertTrue(spoken.contains("Project, Release review"))
             try await press("save")
             try capture("scoped-sessions-saved")
             try await press("next")
@@ -520,11 +438,6 @@ extension ScopedSessionsReaderTests {
                 return doc.bounds.height > 2000 && scroll.documentVisibleRect.maxY >= doc.bounds.maxY - 1
             }
             try capture("scoped-sessions-reopened")
-            try await press("restore-layout")
-            try await eventually {
-                (find(saved) as AnyObject?)?.accessibilityLabel?()?.contains("Project, " + privateProject) == true
-            }
-            try capture("scoped-sessions-shipped")
             try Data().write(to: directory.appendingPathComponent("withdraw"))
             try await eventually { find("state") != nil && find(saved) == nil && find("reopen") == nil }
             let trace = try String(contentsOf: directory.appendingPathComponent("requests"), encoding: .utf8)
@@ -533,37 +446,25 @@ extension ScopedSessionsReaderTests {
         }
     }
 
-    func testNarrowWindowImportsPreviousPortableDocumentAndRejectsBeforeOpeningTheReader() async throws {
+    // spec[verify ui.layout.built-in]
+    func testNarrowWindowUsesTheSameColumnsAndDeclinesLayoutArguments() async throws {
         try await withFixture("live") { directory, profile in
-            let invalid = directory.appendingPathComponent("invalid.json")
-            try Data(#"{"schema":3}"#.utf8).write(to: invalid)
-            let fixture = #"{"schema":1,"id":"sessions","revision":1,"query":"sessions.list","title":"Sessions","columns":[{"id":"session-name","field":"name","label":"Conversation"},{"id":"session-status","field":"status","label":"Status"},{"id":"session-project","field":"project","label":"Project"}]}"#
-            let exported = directory.appendingPathComponent("personal-view.json")
-            if let source = ProcessInfo.processInfo.environment["VAPOR_TEST_SESSION_LAYOUT"] {
-                let bytes = try ScopedSessionsFile.read(URL(fileURLWithPath: source), maximum: 16 * 1024, credential: false)
-                XCTAssertEqual(bytes, Data(fixture.utf8), "Expected the generated previous-version fixture")
-                try bytes.write(to: exported)
-            } else {
-                try Data(fixture.utf8).write(to: exported)
-            }
-            @MainActor func root(_ file: URL) -> some View {
-                ScopedSessionsWindowContent(profileURL: profile, layout: .file(file))
-                    .id(file).environment(\.accessibilityEnabled, true)
-            }
+            XCTAssertEqual(ScopedSessionsLaunch(arguments: [
+                "Vapor", "--sessions-view", profile.path, "--layout", "columns.json"
+            ]), .invalid)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("requests").path))
+            let root = ScopedSessionsWindowContent(profileURL: profile).environment(\.accessibilityEnabled, true)
             let frame = CGRect(x: 0, y: 0, width: 312, height: 610)
             let window = NSWindow(contentRect: frame, styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
-            let host = NSHostingView(rootView: root(invalid))
+            let host = NSHostingView(rootView: root)
             window.contentView = host
             host.frame = frame
             defer { window.contentView = nil }
-            try await eventually { self.nativeNode("layout-error", in: host) != nil }
-            XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("requests").path))
-            host.rootView = root(exported)
             let firstRow = "row-r-" + String(format: "%032x", 1)
             try await eventually {
                 let label = (self.nativeNode(firstRow, in: host) as AnyObject?)?.accessibilityLabel?()
-                return label == "Conversation, Quarterly estimates. Status, Working · Saved. Project, Release review"
+                return label == "Session, Quarterly estimates. Status, Working · Saved. Project, Release review"
             }
             if let folder = ProcessInfo.processInfo.environment["VAPOR_TEST_IMAGES"] {
                 let image = try XCTUnwrap(host.bitmapImageRepForCachingDisplay(in: host.bounds))

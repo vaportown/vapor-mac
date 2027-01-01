@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import CoreGraphics
 import Foundation
@@ -228,14 +228,16 @@ extension VaporScene {
             let available = width - 2 * inset
             let top = area.minY
             nodes.append(.init(id: "reader", rect: area, clip: area, style: .panel,
-                               target: .init(id: "reader", epoch: data.epoch, intent: .action("read"), session: data.id)))
+                               target: .init(id: "reader", epoch: data.epoch, intent: .action("read"), session: data.id),
+                               motion: data.confirmation.map(Motion.submitted)))
             guard width >= 128, area.height >= 56 else { return }
             let progress = data.hasWindowHeader && !data.status.isEmpty && area.height >= 230
             let header: CGFloat = data.hasWindowHeader ? (progress ? 32 : 8) : (area.height >= 180 ? 64 : 42)
             if progress {
                 let rect = CGRect(x: x + inset, y: top + 12, width: available, height: 18)
                 nodes.append(.init(id: "reader.status", rect: rect, clip: area, style: .muted, text: data.status,
-                                   role: .text, label: data.status, identifier: "vapor.reader.status"))
+                                   role: .text, label: data.status, identifier: "vapor.reader.status",
+                                   motion: data.isSwitching ? .switching : nil))
             }
             if !data.hasWindowHeader {
                 let title = CGRect(x: x + inset, y: top + 10, width: max(1, available - 42), height: 21)
@@ -244,7 +246,8 @@ extension VaporScene {
                 if header > 42, !data.status.isEmpty {
                     let rect = CGRect(x: title.minX, y: title.maxY + 2, width: title.width, height: 17)
                     nodes.append(.init(id: "reader.status", rect: rect, clip: area, style: .muted, text: data.status,
-                                       role: .text, label: data.status, identifier: "vapor.reader.status"))
+                                       role: .text, label: data.status, identifier: "vapor.reader.status",
+                                       motion: data.isSwitching ? .switching : nil))
                 }
                 let button = CGRect(x: area.maxX - inset - 28, y: top + 8, width: 28, height: 28)
                 nodes.append(.init(id: "reader.close", rect: button, clip: area, style: .button, text: "×",

@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import SwiftUI
 import VaporMacCore
@@ -201,6 +201,7 @@ struct MenuSessionsView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .summaryDocument(store, renderWindow: renderWindow)
+        .environment(\.sessionMenuPanel, true)
         .modifier(MenuSessionKeys(store: store, menus: overlayCoordinator, rows: rows,
                                   recentLimit: $shownRecent, foldedRecent: $foldedRecent, selection: $selection))
         // Every arrival, departure, reorder and state change animates on one spring,
@@ -401,6 +402,10 @@ private struct MenuSessionRow: View {
         let local = TaskPresentation.metaSegments(task: task, modelLabel: modelLabel)
         let segments = metaSegments(local, status: display.status)
         let expanded = mount != nil && store.sessionInputs.expanded == mount
+        // The open reply is the menu's selected session. Hover alone
+        // never transfers the sweep to a neighboring row.
+        let active = expanded && store.isPopoverOpen && sessionScroll?.scrolling != true
+            && !overlayCoordinator.isMenuOpen && store.canSweep(task, display: display)
         let request = expanded && task.needsYou
         let browser = task.browserNeed.flatMap { store.sessionBrowser.link(for: task) == nil ? nil : $0 }
         let useStatus = task.needsYou || display.latestTurn != nil || display.replyExcerpt != nil || display.showingPreview
@@ -427,6 +432,7 @@ private struct MenuSessionRow: View {
                         .multilineTextAlignment(.leading)
                         .fixedSize(horizontal: false, vertical: permission)
                         .truncationMode(.tail)
+                        .modifier(ActivitySweep(task: task, active: active, controller: sessionScroll?.controller))
                         .privacySensitive()
                 }
                 // spec[impl session.menu-bar.summaries]
@@ -444,6 +450,7 @@ private struct MenuSessionRow: View {
                         .font(VaporFont.regular(10.5))
                         .foregroundStyle(mark == .working ? VaporTheme.rexBlue : VaporTheme.inkMuted)
                         .lineLimit(1)
+                        .modifier(SessionSwitchTransition(switching: display.isSwitching))
                         .layoutPriority(1)
                 }
             }
@@ -506,7 +513,7 @@ private struct MenuSessionRow: View {
                let row = VaporScene.CompactRow(task: task, display: display, slots: slots, detail: meta,
                                                 plainDetail: plain,
                                                 plainTitle: !permission && (recent.isEmpty || VaporFontRegistry.isRegularAvailable),
-                                                recent: recent.map { Self.toolIcon($0) }) {
+                                                recent: recent.map { Self.toolIcon($0) }, active: active) {
                 VStack(alignment: .leading, spacing: 2) {
                     ZStack(alignment: .topLeading) {
                         MenuSceneSurface(row: row, offer: offer, frames: sceneFrames)
@@ -640,7 +647,10 @@ private struct MenuSessionRow: View {
             }
         }
         .background(rowBackground)
-        .flashOnChange(of: TaskPresentation.changeSignal(for: task), key: store.pendingDispatches.rowKey(for: task), tint: mark == .needsYou ? VaporTheme.warn : VaporTheme.accent)
+        .flashOnChange(of: TaskPresentation.changeSignal(for: task),
+                       key: store.sessionFlashKey(store.pendingDispatches.rowKey(for: task), inWindow: false),
+                       current: store.sessionsCurrent && store.isPopoverOpen,
+                       tint: mark == .needsYou ? VaporTheme.warn : VaporTheme.accent)
         .onHover(perform: setHover)
         .onChange(of: permission) { _, _ in controlChangedAt = Date() }
         .onChange(of: browser?.requestId) { _, _ in controlChangedAt = Date() }

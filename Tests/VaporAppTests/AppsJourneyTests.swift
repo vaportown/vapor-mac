@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 #if DEBUG
 import AppKit
@@ -37,7 +37,6 @@ final class AppsJourneyTests: XCTestCase {
         await model.load()
         await model.apply(.create(name: "Books"))
         let id = try XCTUnwrap(model.activeID)
-        // spec[verify app.panel.custom]
         let local = try XCTUnwrap(model.snapshot)
         let definition = try XCTUnwrap(model.app?.view.id)
         XCTAssertEqual(PinnedNativeApp.resolve(id, in: local)?.id, id)

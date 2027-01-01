@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import XCTest
 
@@ -51,8 +51,8 @@ final class PromptDraftRecoveryTests: XCTestCase {
             keyboardIntroduction.buttons["Continue"].tap()
         }
         if meeting {
-            // Use Shift for the capital, then the visible keyboard. During
-            // hardware-only entry the simulator hid the keyboard after “Samp”.
+            // A synthetic Shift-S can open the accent picker. Press each
+            // visible key once, including the initial capital.
             let keyboard = app.keyboards.firstMatch
             let hide = app.buttons["Hide keyboard"]
             guard keyboard.waitForExistence(timeout: 5), waitForToolbarButton(hide, in: app, timeout: 5) else {
@@ -60,13 +60,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
                 XCTFail("Expected the keyboard and Hide keyboard before entering the meeting draft.")
                 return app
             }
-            let complete = enterPromptKeys(writing, type: { key in
-                if key == key.lowercased() {
-                    tapLetter(key, on: keyboard)
-                } else {
-                    typeLetter(key, in: prompt)
-                }
-            }) { prefix in
+            let complete = enterPromptKeys(writing, type: { tapLetter($0, on: keyboard) }) { prefix in
                 guard waitForPromptValue(prefix, in: prompt), app.state == .runningForeground else { return false }
                 return prefix == writing || (keyboard.exists && hide.exists && hide.isHittable)
             }

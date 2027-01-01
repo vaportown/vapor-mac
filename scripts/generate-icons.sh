@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 # Deterministically generates macOS AppIcon.icns and MenuBarIcon(@2x).png
 # from the canonical Vapor Euler Spiral SVG (Sources/VaporApp/Resources/vapor-mark.svg).

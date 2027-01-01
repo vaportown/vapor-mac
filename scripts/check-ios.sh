@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -45,6 +45,10 @@ cp "$ROOT_DIR/Package.resolved" VaporIOS.xcodeproj/project.xcworkspace/xcsharedd
 xcodebuild -onlyUsePackageVersionsFromResolvedFile -quiet -project VaporIOS.xcodeproj -scheme VaporIOS \
   -configuration "$CONFIGURATION" -destination "generic/platform=$PLATFORM" \
   -derivedDataPath "$BUILD_DIR" ARCHS=arm64 "${SIGNING_FLAGS[@]}" "$BUILD_ACTION"
+if [[ "$CONFIGURATION" == Release || "${GITHUB_ACTIONS:-}" == true ]]; then
+  python3 "$ROOT_DIR/scripts/check-ios-sdk.py" "$PRODUCT" "$SDK"
+fi
+cmp "$ROOT_DIR/LICENSE" "$PRODUCT/LICENSE"
 cmp "$ROOT_DIR/Resources/Builtins/VaporSwift-NOTICES.txt" "$PRODUCT/VaporSwift-NOTICES.txt"
 cmp "$ROOT_DIR/Resources/Builtins/VaporAppCore-NOTICES.txt" "$PRODUCT/VaporAppCore-NOTICES.txt"
 python3 "$ROOT_DIR/scripts/check-apple-sqlite.py" "$PRODUCT" "$SDK"

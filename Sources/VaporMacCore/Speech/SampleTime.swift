@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 // Time in a recording is counted in captured samples from its start, never read from the
 // wall clock. A pause adds wall-clock time and no samples, and a change of the device's

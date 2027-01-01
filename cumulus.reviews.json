@@ -7,21 +7,21 @@
   },
   "apps.local": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "Traced the Mac and iPhone library entries, including opening Apps on iPhone before sign-in. Checked the empty library, the book list grouped by tag, title and layout editor, and the share screen. In the 320- and 560-point session panels I cancelled a suggestion, retried a failed pin, added The lighthouse log and checked that the list showed the saved item. Native app, panel, receipt and nearby design tests covered deletion, stale approval, duplicate installs and design-only transfer using the 0.7.70 core.",
-    "fingerprint": "b14234c73534ad255b1af22b8735e260187f16bd42c954e97727fba2c9595aa2"
+    "date": "2026-12-28",
+    "evidence": "Compared VaporIOSApp.swift 9e10becc with 4a0f4f7. Only the session alert preview adds a control. Traced Settings on Mac and iPhone and Open Apps before sign-in. In run 52238126903, the empty library offered New app and Open app. AppsJourney reopened both books grouped by tag. The wide Mac and iPhone previews showed Next and Read, and both editors showed Book and By tag.",
+    "fingerprint": "01e6a671730c00b5078fa69309150c00bf049aa22de5960056fb6db4016bd6ab"
   },
   "apps.spaces": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "Traced Spaces, joining by invitation, membership refresh and the signed exchange through SpacesView, SpaceItems, SpaceReview, SpacesModel and SpaceService. Opening and filtering only read items. Confirm sends the reviewed copy. The view choice and the saved item position are local. SpaceServiceTests and SpacesFlowTests cover request fields, sign-out, 60 new items above the selected guide, filter changes and lost access.",
-    "fingerprint": "27b8f6e9ab139975a94d96a52fa06a40518f9cdd9b522ee74c7805431af73a55"
+    "date": "2026-12-27",
+    "evidence": "Compared SpacesView, SpaceItems, SpaceReview, SpacesModel, SpaceService, and both test files with 17a39441. Only the license headers differ. The invitation and membership checks, reviewed copy before posting, and local view choice match the three README passages.",
+    "fingerprint": "d9aedf7a63a8b0d33a850f89fd199e2903a7ec32c7bcca403b02d4a6c9827aaa"
   },
   "browser.bundle": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "Checked the release wrapper, pin and installer for Browser 0.13.9 (build 69). Staged immutable asset 902814022 through the release script, checked the Developer ID and Gatekeeper result, then compared the staged Browser with the separately verified release using verify-embedded-browser.py. The wrapper supplies the admitted app with --preserve-browser-signature. The helper and staging regression tests passed.",
-    "fingerprint": "5d8fed7fcc3ce779250440f3ed003e0f7a3edda3a4c67e1a7c8adb99a9880ff7"
+    "date": "2026-12-28",
+    "evidence": "Staged Vapor Browser 0.15.6 build 100 from commit 2cb35d4d and immutable asset 956511387. The stager verified the tag, checksums, Developer ID, notarization, and Gatekeeper. LocalBrowserDiscovery uses the same version. The release wrapper preserves the signature. An isolated copy matched the staged files, modes, and links. All 19 helper and staging tests passed.",
+    "fingerprint": "6642f4f9381b8bc6fbfb99d849a6b7ebc93b10ff75843a0ecabd8c7fd7a0ee17"
   },
   "browser.shortcut": {
     "assessment": "supported",
@@ -44,8 +44,8 @@
   "dispatch.recovery": {
     "assessment": "supported",
     "date": "2026-12-27",
-    "evidence": "Compared PoolStore.send at 1dcee77a and 17a1c81f with the combined source. An accepted reply resolves the original pending row. Only a current, uncancelled launch can report dispatch. Receipt lookups and refused launches report none. Relay refusal clears stale views and uses the local message. QueuedDispatchTests asserts the event count for acceptance and refusal. The earlier 1dcee77a model picker, pending row, timeout, and receipt suites passed, and the offscreen refusal hid previous sessions. The caller and receipt checks at 864030d0 precede pane selection.",
-    "fingerprint": "b5d14930c6ee931efd3001c41a84173949c74f0bc9ba0aeb82184f38127ea871"
+    "evidence": "Compared PendingDispatchActions, PendingDispatchFile, and PendingDispatchStore with 17a39441. Only the license headers differ. The original request and host identify the saved launch. Check launch reads that receipt and leaves a separate send to the person.",
+    "fingerprint": "8fd47b34203f575c517f956e91bffbea10fa0c440ead001155be0ae9a2c91c5a"
   },
   "fuel.paired": {
     "assessment": "supported",
@@ -73,15 +73,15 @@
   },
   "journeys.replay": {
     "assessment": "supported",
-    "date": "2026-12-27",
-    "evidence": "vlint 0.9.3 listed 97 journeys and 715 distinct captures. Its summary agrees with the map and it rejected version 2. I traced VLINT_WALK_DIR to the offscreen Home and session windows runners and the iPhone previews. The two iPhone checkpoint lists match the test names. The settings assertions cover Unavailable, Refresh, and Available with no plan link. The image, missing action, extra step, note, and wording probes reopened journeys.replay. The adjacent title probe stayed quiet.",
-    "fingerprint": "362890c243eca2dd277bad0a053fbc58d8bbf4567539dc1a5b37fd3345019b28"
+    "date": "2026-12-31",
+    "evidence": "On d3663faf with the session tab changes, vlint 0.9.3 map and map --summary list three saved app states at each Mac width, an iPhone guide link, and four installed app captures. The runners use VLINT_WALK_DIR. Cumulus rejected a missing action and an extra step, and ignored an unrelated note.",
+    "fingerprint": "2733601a81d8742c27a0f6eeb071a8996239fe174e25ebc3c6f4f2ba63d3575d"
   },
   "mac.minimum": {
     "assessment": "supported",
-    "date": "2026-12-17",
-    "evidence": "At 83a8c36e, Package.swift sets macOS v14 and scripts/bundle-app.sh sets LSMinimumSystemVersion to 14.0. README, AGENTS and all seven journey prerequisites still agree. The separate Rex requirement stays in place. Pinned 0.16.0 located all 12 passages and detected a change at each revised journey pointer.",
-    "fingerprint": "22b0ade1a6ddfc1de3fbef211b9d56eceab6a296ad20101503908082e64e0b00"
+    "date": "2026-12-27",
+    "evidence": "The README opening specifies macOS 14+ and Apple silicon. Package.swift sets macOS v14 and the Mac bundle sets LSMinimumSystemVersion to 14.0. All 12 passages agree on the minimum. Removing the licensing label from the opening leaves the system requirement intact.",
+    "fingerprint": "0a3e9b0989094eeae22316389873a6b64a4d529009075b4a1aaa9c6c7bd847cd"
   },
   "opencode.setup": {
     "assessment": "supported",
@@ -115,9 +115,9 @@
   },
   "review.scope": {
     "assessment": "supported",
-    "date": "2026-12-27",
-    "evidence": "With the CI release of Cumulus 0.16.0, 634 cases, 84 map probes, and 30 document probes passed. In a disposable copy the documented commands and minimum version reopened only review.scope. A shortcut qualifier reopened dispatch.diagram in the full report and was absent from changes-only. The panel default reopened both matching claims. Coverage caught a split, an excluded or moved document, and a missing base. Adding and removing an unmarked term produced candidates. The Required job test rejected failed and skipped detection.",
-    "fingerprint": "c5879674008908c928a19329170ae795d1d6eb2d8a5896ac4119bd8cc9851746"
+    "date": "2026-12-31",
+    "evidence": "On d3663faf with the session tab changes, the CI pin (Cumulus 0.16.0) passed 635 edit cases, 84 iPhone probes, and 30 document probes. The updated iPhone fixture checks the installed app images. The coverage check found no gaps.",
+    "fingerprint": "d076ac2198b50fecf48d33f00cfc3ea7f918ecb50326ea1813504e385bc3f2ef"
   },
   "rex.requirements": {
     "assessment": "supported",
@@ -133,9 +133,9 @@
   },
   "session.archive": {
     "assessment": "supported",
-    "date": "2026-12-21",
-    "evidence": "Inspected MainWindowModel and SessionArchive on 9ec944fb. A move cannot run in Archive, and taking a snapshot only reads the managed connection and registered rows. Archiving still checks host identity and wrapper, offers to stop a working session, and waits for the host before changing its mark. Unarchive clears the mark without restarting a pane. The existing 24-row paging, filter retention and preview paths are unchanged.",
-    "fingerprint": "163ef20f0af80dee62e1af7d9c14ce03c4c49c6f6c0fab31411532d441c7a555"
+    "date": "2026-12-28",
+    "evidence": "Compared dfc7afe9 with the update to SessionHistory.swift. The ID set belongs to the loaded pages. Reload and a source change discard it, and a retry keeps the same cursor. ContinuousHistoryTests and SessionHistoryTests passed 13 cases on macOS. Checked the Stop offer, confirmed closure, and Unarchive in SessionArchive and SessionMarksStore against the pinned host at 1471ef7e. SessionGrid uses groups of 24. OlderSessions keeps the host filter, Show older after an empty result, and Retry on an interrupted read.",
+    "fingerprint": "ae21b0cb09a43e395bfe7c586c8df74805c58135755ab66dcac7961f843d4a43"
   },
   "session.prompts": {
     "assessment": "supported",
@@ -145,20 +145,20 @@
   },
   "share.draft": {
     "assessment": "supported",
-    "date": "2026-12-22",
-    "evidence": "The three captures in artifact 17515470811 on cef48194 show review before adding and the exact original draft with one link after relaunch. The app and extension paths are unchanged. In job 157417597819 the sheet was still blank when Save was due. The new fixture spends only unused sheet time on a read of that same foreground sheet. It cannot select the activity a third time. All six clock cases, 12 focused checks and the Swift parse passed. The same draft, save, cancel and duplicate assertions remain in the simulator journey for CI.",
-    "fingerprint": "b3e9728e79b7c0e36b6c7623d3ae6add19117224eb614e7321b66f79ee107a27"
+    "date": "2026-12-27",
+    "evidence": "Compared the extension, review, inbox, transfer, and two test files with 17a39441. Only the license headers differ. The extension stages a link and Add to draft writes it before acknowledging it. PromptShareTests checks one copy after relaunch. The failed write and interrupted transfer cases in PromptShareInboxTests are intact.",
+    "fingerprint": "d9466707445da65936fdb1e472b52d41418239564c3fa8f262ee3cc9fc3bb835"
   },
   "shortcut.notation": {
     "assessment": "supported",
-    "date": "2026-12-15",
-    "evidence": "On aaa512a with the optional shortcut, all six KeyChordTests passed. The suggested Option-Space and a recorded Command-Option-K use the same keycap order as their symbols and spoken names. The tooltip follows the same order. scripts/verify-repo.sh ran the repository scan and all eight notation tests, including reversed modifiers and a symbol outside the catalog.",
-    "fingerprint": "6b5faa0de2e7582e004519e29f6311a55b41e3e327fd499c9bd6ded2cebeb4cc"
+    "date": "2026-12-27",
+    "evidence": "Compared scripts/check-shortcut-notation.py with 17a39441. Only the license header differs. KeyChord lists Command, Control, Option, and Shift in that order. The repository scan and all eight notation tests passed.",
+    "fingerprint": "577f0e3305cf29231d73f9a59db64547f6bb5734de1c06ce8be7f02ada82ac0b"
   },
   "spec.pin": {
     "assessment": "supported",
-    "date": "2026-12-27",
-    "evidence": "Cumulus 0.16.0 showed the panel rule at 44d1603bd1d5bfca58e8130fcd5c3c6d82e22277. The index matched Git. The native and pinned checks passed locally, and the CI script fetched that commit. Both checks rejected a changed index with a matching local digest in a temporary copy. The rule probe reopened only spec.pin. The date probe reopened none.",
-    "fingerprint": "55690d82810b72e2a8a6ee35f0595e52b1b3660634235f35962dc3f9e343ad4f"
+    "date": "2027-01-01",
+    "evidence": "Cumulus 0.16.0 showed field.panel.above-title at 37ded4e29638dbe9dad9e6fe5f847c524239d49f. Its text and index match Git. The native and pinned CI checks passed. Both rejected a changed index with a matching local digest in a disposable copy. The rule edit reopened only spec.pin. A lock date edit reopened nothing.",
+    "fingerprint": "aec5aaa22dde7e5e78cb4d45ffd56701585aca01456b0a5afcb4c5ba96553a43"
   }
 }

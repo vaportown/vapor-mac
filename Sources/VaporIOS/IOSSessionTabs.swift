@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import SwiftUI
 import VaporMacCore
@@ -7,26 +7,22 @@ import VaporTabLink
 import VaporUI
 import VisionKit
 
-/// A phone can review one app design or a separate layout. Neither
-/// invitation grants the other device access to app or document data.
-// spec[impl app.panel.custom] spec[impl session.live.revocation]
-struct IOSAppDesign: View {
+/// Review built-in tab names and positions before copying them to this iPhone.
+// spec[impl field.agent.tabs+2] spec[impl session.live.revocation]
+struct IOSSessionTabs: View {
     let store: IOSPoolStore
     let task: TaskRecord
     let scope: SharedChapterScope
     let subject: FieldSubject
     let visit: UUID
     let current: @MainActor () -> Bool
-    let pin: @MainActor (NativeApp) -> Bool
     let destination: NearbyPanelReview.Destination
-    @State private var presented = false
     @State private var tabs: NearbyPanelReview.Destination?
-    @Environment(\.dynamicTypeSize) private var textSize
     @Environment(\.phoneApps) private var library
 
     private var sample: Bool {
         #if DEBUG && targetEnvironment(simulator)
-        store.isPreview && library != nil && library === IOSPreview.designLibrary
+        store.isPreview && library != nil && library === IOSPreview.sessionLibrary
         #else
         false
         #endif
@@ -47,26 +43,14 @@ struct IOSAppDesign: View {
 
     var body: some View {
         if eligible {
-            let layout = textSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
-            layout {
-                if destination.canAddApp {
-                    Button("Scan app design") { if eligible { presented = true } }
-                        .buttonStyle(.ios(.secondary, fill: true))
-                        .accessibilityIdentifier("ios.design.scan")
-                        .fullScreenCover(isPresented: $presented) {
-                            Sheet(store: store, scope: scope, subject: subject, sample: sample, client: library ?? NativeAppsClient(),
-                                  destination: nil, current: { eligible }, pin: pin, dismiss: { presented = false })
-                        }
+            Button("Scan tabs") { if eligible { tabs = destination } }
+                .buttonStyle(.ios(.secondary, fill: true))
+                .accessibilityIdentifier("ios.layout.scan")
+                .fullScreenCover(item: $tabs) { captured in
+                    Sheet(store: store, scope: scope, subject: subject, sample: sample,
+                          destination: captured, current: { eligible && captured.current() },
+                          dismiss: { tabs = nil })
                 }
-                Button("Scan tabs") { if eligible { tabs = destination } }
-                    .buttonStyle(.ios(.secondary, fill: true))
-                    .accessibilityIdentifier("ios.layout.scan")
-                    .fullScreenCover(item: $tabs) { captured in
-                        Sheet(store: store, scope: scope, subject: subject, sample: sample, client: nil,
-                              destination: captured, current: { eligible && captured.current() },
-                              pin: { _ in false }, dismiss: { tabs = nil })
-                    }
-            }
         }
     }
 
@@ -75,10 +59,8 @@ struct IOSAppDesign: View {
         let scope: SharedChapterScope
         let subject: FieldSubject
         let sample: Bool
-        let client: NativeAppsClient?
-        let destination: NearbyPanelReview.Destination?
+        let destination: NearbyPanelReview.Destination
         let current: @MainActor () -> Bool
-        let pin: @MainActor (NativeApp) -> Bool
         let dismiss: () -> Void
         @Environment(\.scenePhase) private var scene
         @State private var scanner = UUID()
@@ -86,7 +68,6 @@ struct IOSAppDesign: View {
         @State private var visit: UUID?
         @State private var access: SharedChapterAccess?
         @State private var viewer: NearbyHistoryViewer?
-        @State private var reader: NearbyAppDesign.Reader?
         @State private var layoutReader: NearbyPanelReview.Reader?
         @State private var problem: String?
         @State private var finished = false
@@ -95,36 +76,30 @@ struct IOSAppDesign: View {
         #endif
 
         private var scanning: Bool { !finished && visit == nil && problem == nil }
-        private var ended: String {
-            destination == nil
-                ? "Sharing ended. Check Apps if you started saving. Ask your Mac for a new code to try again."
-                : "These tabs changed or sharing ended. Your tabs are unchanged. Ask your Mac for a new tab code."
-        }
+        private let ended = "These tabs changed or sharing ended. Your tabs are unchanged. Ask your Mac for a new tab code."
         private let camera = "Check camera access in Settings and use an iPhone that supports scanning."
 
         var body: some View {
             VStack(spacing: 0) {
-                IOSSheetHeader(title: destination == nil ? "Suggested app" : "Session tabs", cancelTitle: "Close",
+                IOSSheetHeader(title: "Session tabs", cancelTitle: "Close",
                                onCancel: { stop(); dismiss() }) { EmptyView() }
                 VaporSmoothScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         if let problem {
-                            Text(problem).accessibilityIdentifier("ios.design.problem")
+                            Text(problem).accessibilityIdentifier("ios.layout.problem")
                             Button("Scan a new code") {
                                 guard current(), scene == .active else { return }
                                 scanner = UUID()
                                 self.problem = nil
                             }
                             .buttonStyle(.ios(.secondary, fill: true))
-                            .accessibilityIdentifier("ios.design.retry")
+                            .accessibilityIdentifier("ios.layout.retry")
                         } else if scanning {
                             scan
-                        } else if let layoutReader, let destination, current(), scene == .active {
-                            reviewTabs(layoutReader, destination)
-                        } else if let reader, current(), scene == .active {
-                            review(reader)
+                        } else if let layoutReader, current(), scene == .active {
+                            reviewTabs(layoutReader)
                         } else {
-                            Text(destination == nil ? "Checking the suggestion…" : "Checking the tabs…")
+                            Text("Checking the tabs…")
                         }
                     }
                     .fixedSize(horizontal: false, vertical: true)
@@ -150,11 +125,7 @@ struct IOSAppDesign: View {
         }
 
         @ViewBuilder private var scan: some View {
-            if destination != nil {
-                Text("On your Mac, open New tab in this session. Choose Share tabs with iPhone and check the names. Use the same Vapor login and Wi-Fi. Tap the code here to end other nearby sharing and review these tabs.")
-            } else {
-                Text("Use the same Vapor login and Wi-Fi on both devices. On your Mac, open the suggested app in this session and choose Share design with iPhone. Tap the code here to end other nearby session sharing and see the design.")
-            }
+            Text("On your Mac, open New tab in this session. Choose Share tabs with iPhone and check the names. Use the same Vapor login and Wi-Fi. Tap the code here to end other nearby sharing and review these tabs.")
             #if DEBUG && targetEnvironment(simulator)
             if sample {
                 Button("Use test code") {
@@ -164,7 +135,7 @@ struct IOSAppDesign: View {
                     visit = UUID()
                 }
                 .buttonStyle(.ios(.secondary, fill: true))
-                .accessibilityIdentifier("ios.design.sample")
+                .accessibilityIdentifier("ios.layout.sample")
             } else { cameraView }
             #else
             cameraView
@@ -182,47 +153,11 @@ struct IOSAppDesign: View {
                     .id(scanner)
                     .frame(height: 280)
                     .clipShape(RoundedRectangle(cornerRadius: IOSMetric.groupRadius))
-                    .accessibilityLabel(destination == nil ? "Scan the design code on your Mac" : "Scan the tab code on your Mac")
+                    .accessibilityLabel("Scan the tab code on your Mac")
             } else { Text(camera) }
         }
 
-        @ViewBuilder private func review(_ reader: NearbyAppDesign.Reader) -> some View {
-            Text(verbatim: reader.title).font(IOSType.reading.bold()).accessibilityAddTraits(.isHeader)
-            Text(verbatim: reader.layout + " · " + reader.fields)
-            switch reader.phase {
-            case .suggested, .unavailable, .saved:
-                if reader.phase == .saved {
-                    Text("Saved in Apps. Review again to pin the same copy.")
-                } else if reader.phase == .unavailable {
-                    Text("Couldn’t confirm this app. Check Apps and review again. If you removed it, ask for a new design.")
-                } else {
-                    Text("Review checks Apps on this iPhone. It won’t save anything or share your items.")
-                }
-                Button("Review app") { if current(), scene == .active { reader.review() } }
-                    .buttonStyle(.ios(.primary, fill: true))
-                    .accessibilityIdentifier("ios.design.review")
-            case .checking:
-                Text("Checking Apps…")
-            case .ready:
-                Text("Save a private copy in Apps and pin it for this session visit. Your items stay on this iPhone. Retrying uses the same copy.")
-                Button("Create and pin") { if current(), scene == .active { reader.create() } }
-                    .buttonStyle(.ios(.primary, fill: true))
-                    .accessibilityIdentifier("ios.design.create")
-                #if DEBUG && targetEnvironment(simulator)
-                if sample {
-                    Button("Withdraw on test Mac") { withdrawn = true }
-                        .buttonStyle(.ios(.secondary, fill: true))
-                        .accessibilityIdentifier("ios.design.withdraw")
-                }
-                #endif
-            case .creating:
-                Text("Checking the design and saving…")
-            case .closed:
-                EmptyView()
-            }
-        }
-
-        @ViewBuilder private func reviewTabs(_ reader: NearbyPanelReview.Reader, _ destination: NearbyPanelReview.Destination) -> some View {
+        @ViewBuilder private func reviewTabs(_ reader: NearbyPanelReview.Reader) -> some View {
             Text("Only tab names, order, pins, and selection will be copied. No files, app data, or web pages are shared.")
                 .accessibilityIdentifier("ios.layout.scope")
             if destination.replacing > 0 {
@@ -257,8 +192,6 @@ struct IOSAppDesign: View {
             visit = nil
             code = nil
             problem = reason
-            reader?.close()
-            reader = nil
             layoutReader?.close()
             layoutReader = nil
             viewer?.onClose = nil
@@ -270,7 +203,7 @@ struct IOSAppDesign: View {
 
         private func run(_ id: UUID, code: String) async {
             guard current(), visit == id, scene == .active, !Task.isCancelled else { return }
-            if destination != nil && !sample && !code.hasPrefix(NearbyPanelReview.prefix) { stop(ended); return }
+            if !sample && !code.hasPrefix(NearbyPanelReview.prefix) { stop(ended); return }
             store.chapterAccess?.revoke()
             let grant = SharedChapterAccess(scope: scope) { if visit == id { stop(ended) } }
             access = grant
@@ -282,28 +215,18 @@ struct IOSAppDesign: View {
                 let page: @MainActor () async throws -> Data
                 if sample {
                     #if DEBUG && targetEnvironment(simulator)
-                    guard code == "sample", store.isPreview, IOSPreview.designLibrary != nil else { throw CancellationError() }
-                    if destination != nil {
-                        page = { withdrawn ? IOSPreview.changedTabs : IOSPreview.suggestedTabs }
-                    } else {
-                        guard client === IOSPreview.designLibrary else { throw CancellationError() }
-                        page = {
-                            guard !withdrawn else { throw CancellationError() }
-                            return IOSPreview.appSuggestion
-                        }
-                    }
+                    guard code == "sample", store.isPreview, IOSPreview.sessionLibrary != nil else { throw CancellationError() }
+                    page = { withdrawn ? IOSPreview.changedTabs : IOSPreview.suggestedTabs }
                     #else
                     throw CancellationError()
                     #endif
                 } else {
                     guard !store.isPreview, let token = store.cloudToken else { throw CancellationError() }
                     let owner = try await store.client.fetchCurrentDeviceUserId(token: token)
-                    let binding = try destination == nil
-                        ? NearbyAppDesign.binding(scope, subject: subject, owner: owner)
-                        : NearbyPanelReview.binding(scope, subject: subject, owner: owner)
+                    let binding = try NearbyPanelReview.binding(scope, subject: subject, owner: owner)
                     guard live(), SessionIdentity.same(store.cloudToken, token) else { throw CancellationError() }
-                    let invite = destination == nil ? code : String(code.dropFirst(NearbyPanelReview.prefix.count))
-                    let peer = try NearbyHistoryViewer(appDesignBinding: binding, code: invite) {
+                    let invite = String(code.dropFirst(NearbyPanelReview.prefix.count))
+                    let peer = try NearbyHistoryViewer(tabLayoutBinding: binding, code: invite) {
                         if visit == id { stop(ended) }
                     }
                     viewer = peer
@@ -313,44 +236,28 @@ struct IOSAppDesign: View {
                             let fresh = try await store.client.fetchCurrentDeviceUserId(token: token)
                             guard SessionIdentity.same(owner, fresh), live() else { throw CancellationError() }
                         }
-                        return try await NearbyAppDesign.verifiedPage(token, token: { store.cloudToken }, current: live) {
+                        return try await NearbyPanelReview.verifiedPage(token, token: { store.cloudToken }, current: live) {
                             try await peer.update(expand: nil)
                         }
                     }
                 }
                 let bytes = try await page()
                 guard live() else { throw CancellationError() }
-                if let destination {
-                    let review = try NearbyPanelReview.Reader(bytes, destination: destination)
-                    layoutReader = review
-                    while live() {
-                        let next = ContinuousClock.now + .seconds(4)
-                        while live() && !review.checking && ContinuousClock.now < next {
-                            try await Task.sleep(for: .milliseconds(120))
-                        }
-                        if try await review.update(current: live, page: page) {
-                            stop()
-                            dismiss()
-                            return
-                        }
-                    }
-                    throw CancellationError()
-                }
-                guard let client else { throw CancellationError() }
-                let review = try NearbyAppDesign.Reader(bytes, for: subject, client: client)
-                reader = review
+                let review = try NearbyPanelReview.Reader(bytes, destination: destination)
+                layoutReader = review
                 while live() {
-                    let next = ContinuousClock.now + .seconds(3)
-                    while live() && review.phase != .checking && review.phase != .creating && ContinuousClock.now < next {
+                    let next = ContinuousClock.now + .seconds(4)
+                    while live() && !review.checking && ContinuousClock.now < next {
                         try await Task.sleep(for: .milliseconds(120))
                     }
-                    if try await review.update(current: live, page: page, pin: pin) {
+                    if try await review.update(current: live, page: page) {
                         stop()
                         dismiss()
                         return
                     }
                 }
-            } catch { /* Changed, expired or withdrawn designs need a new code. */ }
+                throw CancellationError()
+            } catch { /* Changed, expired, or withdrawn tabs need a new code. */ }
             if visit == id { stop(ended) }
         }
     }

@@ -1,8 +1,10 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import AppKit
 import QuartzCore
+import SwiftUI
+import VaporUI
 
 /// Pure decoration stays below the text. The containing node owns the only
 /// hit target, voice and ordering information for the control.
@@ -12,36 +14,60 @@ struct VaporSceneArtwork {
     var chipInset: CGFloat?
     var pulse: CALayer?
     var shimmer: CAGradientLayer?
+    var sweep: CAGradientLayer?
 
     // spec[impl summary.pending.original] spec[impl ui.motion.reduced]
     // Move only a one-point underline. The words, selection, and link
     // geometry stay stationary and never require a display callback.
     static func summarizing(size: CGSize, ink: NSColor) -> Self {
+        let (root, line) = band(size: size, height: 1, ink: ink.withAlphaComponent(0.38))
+        return Self(layer: root, shimmer: line)
+    }
+
+    static let activityKey = "vapor.activity"
+
+    // spec[impl session.grid.activity] spec[impl ui.motion.reduced]
+    static func activity(size: CGSize, ink: NSColor) -> Self {
+        let (root, line) = band(size: size, height: size.height,
+                                ink: ink.withAlphaComponent(VaporMotion.activityOpacity))
+        line.add(pass(for: line, width: size.width), forKey: activityKey)
+        return Self(layer: root, sweep: line)
+    }
+
+    private static func band(size: CGSize, height: CGFloat, ink: NSColor) -> (CALayer, CAGradientLayer) {
         let line = CAGradientLayer()
-        line.frame = CGRect(x: -size.width * 0.55, y: size.height - 1, width: size.width * 0.55, height: 1)
-        line.colors = [NSColor.clear.cgColor, ink.withAlphaComponent(0.38).cgColor, NSColor.clear.cgColor]
+        let width = size.width * VaporMotion.activityBand
+        line.frame = CGRect(x: -width, y: size.height - height, width: width, height: height)
+        line.colors = [NSColor.clear.cgColor, ink.cgColor, NSColor.clear.cgColor]
         line.startPoint = CGPoint(x: 0, y: 0.5)
         line.endPoint = CGPoint(x: 1, y: 0.5)
         let root = CALayer()
         root.frame = CGRect(origin: .zero, size: size)
+        root.masksToBounds = true
         root.addSublayer(line)
-        return Self(layer: root, shimmer: line)
+        return (root, line)
+    }
+
+    private static func pass(for band: CALayer, width: CGFloat) -> CABasicAnimation {
+        let pass = CABasicAnimation(keyPath: "position.x")
+        pass.fromValue = -band.bounds.width / 2
+        pass.toValue = width + band.bounds.width / 2
+        pass.duration = VaporMotion.activityDuration
+        pass.timingFunction = CAMediaTimingFunction(name: .linear)
+        return pass
     }
 
     /// Mirror LaunchingMark on a compositor layer. Neither the icon nor its
     /// containing card needs a display callback while Rex is starting.
     func setReducedMotion(_ reduced: Bool) {
+        if reduced { sweep?.removeAnimation(forKey: Self.activityKey) }
         if let shimmer {
             let key = "vapor.summarizing"
             if reduced {
                 shimmer.removeAnimation(forKey: key)
             } else if shimmer.animation(forKey: key) == nil {
-                let sweep = CABasicAnimation(keyPath: "position.x")
-                sweep.fromValue = -shimmer.bounds.width / 2
-                sweep.toValue = layer.bounds.width + shimmer.bounds.width / 2
-                sweep.duration = 2.8
+                let sweep = Self.pass(for: shimmer, width: layer.bounds.width)
                 sweep.repeatCount = .infinity
-                sweep.timingFunction = CAMediaTimingFunction(name: .linear)
                 shimmer.add(sweep, forKey: key)
             }
         }
@@ -91,12 +117,15 @@ final class VaporSceneLayer {
     func update(_ next: VaporScene.Node, visible: CGRect, host: VaporSceneView, reading: VaporSceneReading?,
                 scale: CGFloat, force: Bool, focused: Bool) -> Bool {
         let theme = host.palette
+        let previous = node.motion
+        let moved = node.rect.origin != next.rect.origin || clip.frame.origin != visible.origin
         let changedText = node.passage !== next.passage || !node.text.utf8.elementsEqual(next.text.utf8)
         var changedArt = node.ornament != next.ornament
         if case .avatar(let id, _, _, _) = node.ornament, case .avatar(let newID, _, _, _) = next.ornament {
             changedArt = changedArt || !id.utf8.elementsEqual(newID.utf8)
         }
         let redraw = force || node.rect.size != next.rect.size || changedArt || node.selected != next.selected
+            || (node.motion == .summarizing) != (next.motion == .summarizing)
         let repaint = redraw || node.style != next.style || node.role != next.role
             || node.enabled != next.enabled || showsFocus != focused || (focused && node.link != next.link)
         var reflow = force || node.style != next.style || node.role != next.role || node.rect.height != next.rect.height
@@ -126,17 +155,18 @@ final class VaporSceneLayer {
         node = next
         clip.frame = visible
         face.frame = node.rect.offsetBy(dx: -visible.minX, dy: -visible.minY)
-        if redraw {
+        if redraw && artwork?.sweep == nil {
             artwork?.setReducedMotion(true)
             artwork?.layer.removeFromSuperlayer()
-            if node.id == VaporScene.Conversation.pendingStatus, NSApp?.activationPolicy() != .prohibited {
+            if (node.id == VaporScene.Conversation.pendingStatus || node.motion == .summarizing),
+               NSApp?.activationPolicy() != .prohibited {
                 artwork = .summarizing(size: node.rect.size, ink: theme.ink)
             } else {
                 artwork = node.ornament.flatMap { host.makeArtwork?($0, node.rect.size, scale, node.selected) }
             }
             if let artwork {
                 face.insertSublayer(artwork.layer, at: 0)
-                artwork.setReducedMotion(host.reducedMotion)
+                artwork.setReducedMotion(artwork.shimmer == nil ? host.reducedMotion : !host.allowsSessionMotion)
             }
         }
         if repaint { paintFace(theme: theme, focused: focused, scale: scale) }
@@ -156,6 +186,24 @@ final class VaporSceneLayer {
             layout?.draw(in: face, clip: local, scale: scale, layers: &lines)
             if selectedRange != nil { paintSelection() }
         }
+        if previous == .switching, node.motion != .switching || force || moved || replaced { stopSwitch() }
+        // spec[impl session.switch.shown]
+        // Fade only the explicit lookup label. A failure, a question or
+        // the next report replaces it immediately.
+        if node.motion == .switching, previous != .switching, changedText, node.enabled,
+           !force, !moved, !replaced, host.allowsSessionMotion, host.visibleRect.intersects(visible) {
+            let fade = CATransition()
+            fade.type = .fade
+            fade.duration = VaporMotion.microDuration
+            face.add(fade, forKey: "vapor.switch")
+        }
+        if (node.motion != nil && (node.style == .title || node.style == .menuTitle)) || artwork?.sweep != nil {
+            // A different activity label can change the caption's width on
+            // the same frame. Keep the running pass clipped to its new face.
+            let allowed = !force && !changedText && !moved && host.allowsSessionMotion && host.visibleRect.intersects(visible)
+            updateSweep(from: previous, allowed: allowed,
+                        now: UInt64(max(0, Date().timeIntervalSince1970)), ink: theme.ink)
+        }
         if renew, let role = node.role, role != .editor {
             let item = element ?? VaporSceneElement()
             item.update(node, in: host, focused: focused)
@@ -166,6 +214,78 @@ final class VaporSceneLayer {
             element = item
         }
         return reflow && layout != nil
+    }
+
+    func stopSwitch() {
+        face.removeAnimation(forKey: "vapor.switch")
+    }
+
+    // spec[impl session.live.reply] spec[impl ui.motion.reduced]
+    // Only the check and its verb receive the tint. The live activity
+    // following them remains legible at its original contrast.
+    func updateConfirmation(from prior: VaporScene.Motion?, to next: VaporScene.Motion?, allowed: Bool) {
+        guard node.id == "reader.status" else { return }
+        if allowed && prior == next && node.motion != .switching { return }
+        stopConfirmation()
+        let label = VaporScene.Reader.submittedLabel
+        guard allowed, case .submitted = next, node.motion != .switching, selectedRange == nil,
+              let first = lines[0], let text = first.string as? NSAttributedString,
+              text.string.hasPrefix(label) else { return }
+        let prefix = text.attributedSubstring(from: NSRange(location: 0, length: label.utf16.count))
+        let fill = CALayer()
+        fill.frame = first.frame
+        fill.frame.size.width = min(first.frame.width, ceil(prefix.size().width))
+        fill.backgroundColor = NSColor(VaporTheme.ok).cgColor
+        fill.cornerRadius = 4
+        fill.opacity = 0
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = VaporMotion.confirmationOpacity
+        fade.toValue = 0
+        fade.duration = VaporMotion.confirmationDuration
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        fill.add(fade, forKey: "vapor.submitted")
+        face.insertSublayer(fill, at: 0)
+        artwork = VaporSceneArtwork(layer: fill)
+    }
+
+    func stopConfirmation() {
+        guard node.id == "reader.status", let artwork else { return }
+        artwork.layer.removeAnimation(forKey: "vapor.submitted")
+        artwork.layer.removeFromSuperlayer()
+        self.artwork = nil
+    }
+
+    // The source is the previous accepted frame. Selection, mount, resize,
+    // restoration and replacement each establish a fresh baseline.
+    func updateSweep(from previous: VaporScene.Motion?, allowed: Bool, now: UInt64, ink: NSColor) {
+        func stop() {
+            guard artwork?.sweep != nil else { return }
+            artwork?.setReducedMotion(true)
+            artwork?.layer.removeFromSuperlayer()
+            artwork = nil
+        }
+        guard allowed, node.enabled, node.style == .title || node.style == .menuTitle,
+              case let .activity(before, oldEpoch) = previous,
+              case let .activity(next, epoch) = node.motion, oldEpoch == epoch else { return stop() }
+        let playing = artwork?.sweep?.animation(forKey: VaporSceneArtwork.activityKey) != nil
+        if playing && next.canContinue(previous: before, now: now) { return }
+        stop()
+        guard next.shouldPlay(previous: before, now: now, playing: playing) else { return }
+        // A single line can sit in a two-line slot. Keep the band within
+        // the laid-out label, even in a wide list with a short title.
+        var box = CGRect.null
+        for line in lines.values {
+            guard let text = line.string as? NSAttributedString else { continue }
+            var frame = line.frame
+            frame.size.width = min(frame.width, ceil(text.size().width))
+            box = box.union(frame)
+        }
+        box = box.intersection(face.bounds)
+        guard !box.isEmpty else { return }
+        let nextArt = VaporSceneArtwork.activity(size: box.size, ink: ink)
+        nextArt.layer.frame = box
+        face.insertSublayer(nextArt.layer, at: 0)
+        artwork = nextArt
     }
 
     private func paintFace(theme: VaporSceneAppearance, focused: Bool, scale: CGFloat) {
@@ -219,6 +339,7 @@ final class VaporSceneLayer {
             range.location > value.length - range.length { return select(nil) }
         let selected = range.flatMap { $0.length == 0 ? nil : value.substring(with: $0) }
         selectedRange = range
+        if range != nil { stopConfirmation() }
         element?.setAccessibilitySelectedTextRange(range ?? NSRange(location: 0, length: 0))
         element?.setAccessibilitySelectedText(selected)
         if let element { NSAccessibility.post(element: element, notification: .selectedTextChanged) }
@@ -246,6 +367,8 @@ final class VaporSceneLayer {
     }
 
     func retire() {
+        if node.motion == .switching { stopSwitch() }
+        stopConfirmation()
         artwork?.setReducedMotion(true)
         select(nil)
         element?.retire()

@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import SwiftUI
 import VaporMacCore
@@ -283,13 +283,13 @@ public struct VaporFieldDetail<Detail: View>: View {
 
     private var browserPin: PhoneBrowserPin?
     private var music: (() -> AnyView)?
-    private var appDesign: (@MainActor (@escaping @MainActor () -> Bool, @escaping @MainActor (NativeApp) -> Bool, NearbyPanelReview.Destination) -> AnyView)?
+    private var sessionTabs: (@MainActor (@escaping @MainActor () -> Bool, NearbyPanelReview.Destination) -> AnyView)?
 
-    public func phoneAppDesign<Design: View>(
-        @ViewBuilder _ make: @escaping @MainActor (@escaping @MainActor () -> Bool, @escaping @MainActor (NativeApp) -> Bool, NearbyPanelReview.Destination) -> Design
+    public func phoneSessionTabs<Picker: View>(
+        @ViewBuilder _ make: @escaping @MainActor (@escaping @MainActor () -> Bool, NearbyPanelReview.Destination) -> Picker
     ) -> Self {
         var view = self
-        view.appDesign = { AnyView(make($0, $1, $2)) }
+        view.sessionTabs = { AnyView(make($0, $1)) }
         return view
     }
 
@@ -434,6 +434,9 @@ public struct VaporFieldDetail<Detail: View>: View {
                         .padding(.vertical, 4)
                 }
                 detail.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    #if os(iOS)
+                    .transformEnvironment(\.vaporSessionMotionVisible) { $0 = $0 && !sheet }
+                    #endif
                     .environment(\.conversationShowsBrowser, open && allowed && reading?.choosingApp != true
                                  && tab?.localApp == .browser && browser != nil)
             }
@@ -884,7 +887,7 @@ public struct VaporFieldDetail<Detail: View>: View {
                     #else
                     // Present a camera from the sheet or panel itself. The scroll
                     // document has its own hosting controller and environment.
-                    if allowed, let design = designPicker(reading, tabs: tabs) { design.padding(.horizontal, 12) }
+                    if allowed, let picker = tabsPicker(reading, tabs: tabs) { picker.padding(.horizontal, 12) }
                     PanelAppChoices(browser: browser != nil, offered: sharedItem?.visible(in: reading.subject)?.app,
                                     installed: allowed ? { app in
                         guard selectedReading === reading, reading.tabs == tabs,
@@ -947,7 +950,7 @@ public struct VaporFieldDetail<Detail: View>: View {
         }
     }
 
-    private func designPicker(_ reading: FieldForumReading, tabs: ConversationPanel) -> AnyView? {
+    private func tabsPicker(_ reading: FieldForumReading, tabs: ConversationPanel) -> AnyView? {
         guard reading.subject.kind == .session, let visit = reading.phoneVisit else { return nil }
         let revision = reading.phoneRevision
         func current() -> Bool {
@@ -956,7 +959,7 @@ public struct VaporFieldDetail<Detail: View>: View {
                 (reading.choosingApp || tabs.tabs.isEmpty)
         }
         let destination = NearbyPanelReview.Destination(
-            replacing: tabs.phoneLayoutCount, canAddApp: tabs.tabs.count < 32, current: current,
+            replacing: tabs.phoneLayoutCount, current: current,
             fits: { tabs.tabs.count - tabs.phoneLayoutCount + $0.tabs.count <= 32 },
             apply: { layout in
                 guard scene == .active, current(),
@@ -966,11 +969,7 @@ public struct VaporFieldDetail<Detail: View>: View {
                 collapse()
                 return true
             })
-        return appDesign?(current, { app in
-            guard scene == .active, current(), let next = tabs.selectingOnPhone(.custom, installed: app) else { return false }
-            reading.chooseOnPhone(next)
-            return true
-        }, destination)
+        return sessionTabs?(current, destination)
     }
 
     @ViewBuilder private func phonePage(_ reading: FieldForumReading, allowed: Bool) -> some View {
@@ -991,7 +990,7 @@ public struct VaporFieldDetail<Detail: View>: View {
                 music().id(reading.subject)
             } else if tab.app == .notes, allowed, let notes {
                 notePage(reading, tab: tab, source: notes)
-            } else if tab.app == .custom, allowed, let target = tab.target {
+            } else if allowed, let target = tab.installedAppTarget {
                 PinnedNativeApp(target: target, client: phoneApps ?? NativeAppsClient()).id([tab.id, target])
             } else {
                 let offer = scene == .active ? sharedItem?.visible(in: reading.subject) : nil
@@ -1029,26 +1028,9 @@ public struct VaporFieldDetail<Detail: View>: View {
                 } else {
                     Text("Reconnect to the host with this app.").padding()
                 }
-            } else if tab.app == .custom, let target = tab.target {
-                if target.hasPrefix("draft-v1.") {
-                    if let key = panelRequest, let source = panelSource, let panel = reading.tabs,
-                       let proposal = PanelAppProposal(subject: key.subject, tab: tab) {
-                        ProposedPanelApp(proposal: proposal, panel: panel, pinned: tab.isPinned,
-                                         source: source, client: source.apps) {
-                            scene == .active && panelRequest == key && selectedReading === reading
-                                && !reading.folded && !reading.saving && !reading.choosingApp
-                                && reading.tabs == panel && reading.tab == tab
-                        } apply: { next in
-                            reading.apply(next)
-                        }
-                        .id([ObjectIdentifier(reading).debugDescription, String(panel.revision), tab.id, target])
-                    } else {
-                        Text("This suggestion isn’t available. Ask for a new app tab.").padding()
-                    }
-                } else if let panelSource {
-                    PinnedNativeApp(target: target, client: panelSource.apps)
-                        .id([ObjectIdentifier(reading).debugDescription, tab.id, target])
-                }
+            } else if let target = tab.installedAppTarget, let panelSource {
+                PinnedNativeApp(target: target, client: panelSource.apps)
+                    .id([ObjectIdentifier(reading).debugDescription, tab.id, target])
             } else {
                 Text("This version of Vapor can’t open this tab.").font(VaporFont.reading(13)).padding()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Copyright 2026 XTE Industries LLC
-# SPDX-License-Identifier: FSL-1.1-MIT
+# SPDX-License-Identifier: MIT
 
 """Check that both generated Swift files match the immutable SDK consumed by SwiftPM."""
 import argparse
@@ -10,6 +10,8 @@ import os
 import pathlib
 import re
 import subprocess
+import sys
+import time
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -24,8 +26,24 @@ def github_metadata(endpoint):
     # GitHub-hosted runners share an anonymous API quota. The workflow supplies
     # its read-only token to gh for metadata; public asset downloads use no token.
     if os.environ.get("GH_TOKEN"):
-        data = subprocess.check_output(["gh", "api", "--hostname", "github.com", endpoint])
-        return json.loads(data)
+        command = ["gh", "api", "--hostname", "github.com", endpoint]
+        for delay in (1, 2, None):
+            try:
+                data = subprocess.check_output(command, stderr=subprocess.PIPE, timeout=45)
+            except subprocess.CalledProcessError as error:
+                message = error.stderr or b""
+                transient = (b"error connecting to api.github.com" in message.splitlines()
+                             or re.search(rb"\(HTTP (?:429|500|502|503|504)\)", message))
+                if delay is None or not transient:
+                    sys.stderr.write(message.decode(errors="replace"))
+                    raise
+            except subprocess.TimeoutExpired:
+                if delay is None:
+                    raise
+            else:
+                return json.loads(data)
+            print(f"GitHub metadata unavailable. Retrying {endpoint} in {delay}s.", file=sys.stderr)
+            time.sleep(delay)
     with urllib.request.urlopen("https://api.github.com/" + endpoint, timeout=45) as response:
         return json.load(response)
 

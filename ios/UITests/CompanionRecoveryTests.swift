@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import XCTest
 
@@ -440,9 +440,47 @@ final class CompanionRecoveryTests: XCTestCase {
     }
 
     // spec[verify notification.reach.interfaces-and-triggers]
-    func testOpeningNotificationReturnsToAskingSession() {
-        launch("session-alert")
-        button("vapor.sessions.row.studio:studio-review")
+    func testOpeningNotificationReturnsToAskingSession() throws {
+        continueAfterFailure = false
+        let launchID: String?
+        if let data = try QuestionFrame.request("ios-alert-launch") {
+            // Attach to the standalone fixture. A second launch would replace
+            // its process while iOS is answering the permission request.
+            let receipt = try JSONDecoder().decode([String: String].self, from: data)
+            launchID = try XCTUnwrap(receipt["nonce"])
+            guard app.state == .runningForeground || app.wait(for: .runningForeground, timeout: 8) else {
+                return XCTFail("The notification preview did not reach the foreground.")
+            }
+        } else {
+            launchID = nil
+            launch("session-alert")
+        }
+        let row = app.buttons["vapor.sessions.row.studio:studio-review"]
+        guard row.exists || row.waitForExistence(timeout: 8) else {
+            notificationCheckpoint("initial")
+            return XCTFail("The asking session did not appear before sending the notification.")
+        }
+        XCTAssertEqual(app.state, .runningForeground)
+        let send = button("ios.preview.sessionAlert")
+        if let launchID, send.value as? String != launchID {
+            return XCTFail("The notification preview belongs to another launch.")
+        }
+        // On a fresh iOS 27 simulator the permission request alone can
+        // outlast the entire delivery check. Start that check after Send.
+        let accessStart = ProcessInfo.processInfo.systemUptime
+        guard send.isEnabled || send.wait(for: \.isEnabled, toEqual: true, timeout: 20) else {
+            notificationCheckpoint("access")
+            let step = (try? send.snapshot().label) ?? "Missing notification control"
+            return XCTFail("Vapor could not confirm notification access. Last step \(step).")
+        }
+        print("Waited \(ProcessInfo.processInfo.systemUptime - accessStart)s for notification access.")
+        send.tap()
+        guard send.wait(for: \.label, toEqual: "Session notification delivered", timeout: 8) else {
+            notificationCheckpoint("delivery")
+            let step = (try? send.snapshot().label) ?? "Missing notification control"
+            return XCTFail("Notification Center did not confirm the session notification. Last step \(step).")
+        }
+        XCTAssertTrue(row.exists)
         XCTAssertEqual(app.state, .runningForeground)
         guard pressHomeToBackground(app) else {
             notificationCheckpoint("home")
@@ -603,7 +641,7 @@ final class CompanionRecoveryTests: XCTestCase {
     }
 
     func testDelayedCheckpointWakeRequiresTheExactHostReceipt() throws {
-        enum Reply { case ready, pending, otherNonce, noReceipt, replacedReceipt, badPNG, failed }
+        enum Reply { case ready, pending, otherNonce, noReceipt, replacedReceipt, badPNG, failed, launched, staleLaunch }
         let png = Data([137, 80, 78, 71, 13, 10, 26, 10, 42])
         func run(_ reply: Reply, at wakes: [Int], name: String = "ios-settings-retry", line: UInt = #line) throws -> Data {
             let fm = FileManager.default
@@ -636,6 +674,11 @@ final class CompanionRecoveryTests: XCTestCase {
                 let id = try XCTUnwrap(nonce)
                 if reply == .failed { try Data().write(to: folder.appendingPathComponent("failed")) }
                 if reply == .replacedReceipt { try Data().write(to: folder.appendingPathComponent(id + ".accepted")) }
+                if reply == .launched || reply == .staleLaunch {
+                    let accepted = try Data(contentsOf: folder.appendingPathComponent(id + ".accepted"))
+                    try (reply == .launched ? accepted : Data()).write(to: folder.appendingPathComponent(id + ".activated"))
+                    return
+                }
                 try (reply == .badPNG ? Data() : png).write(to: folder.appendingPathComponent(id + ".png"))
             }
         }
@@ -644,8 +687,14 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertEqual(try run(.ready, at: [16, 51, 59]), png)
         XCTAssertEqual(try run(.ready, at: [20, 96, 104], name: "ios-access-retry"), png)
         XCTAssertEqual(try run(.ready, at: [1, 52, 87], name: "ios-connected-macs"), png)
+        XCTAssertEqual(try run(.ready, at: [1, 97, 102], name: "ios-notes-auto"), png)
+        let launch = try run(.launched, at: [1, 2], name: "ios-alert-launch")
+        XCTAssertEqual(try JSONDecoder().decode([String: String].self, from: launch)["name"], "ios-alert-launch")
+        XCTAssertThrowsError(try run(.staleLaunch, at: [1], name: "ios-alert-launch"))
+        XCTAssertThrowsError(try run(.ready, at: [50], name: "ios-alert-launch"))
         // Reading the same receipt again cannot restart either timer.
-        XCTAssertThrowsError(try run(.pending, at: [16, 110, 111]))
+        XCTAssertThrowsError(try run(.pending, at: [16, 110, 111], name: "ios-interval-background"))
+        XCTAssertThrowsError(try run(.pending, at: [1, 97, 124, 125], name: "ios-notes-auto"))
         XCTAssertThrowsError(try run(.pending, at: [39, 124, 125]))
         XCTAssertThrowsError(try run(.pending, at: [50]))
         XCTAssertThrowsError(try run(.pending, at: [95], name: "ios-access-retry"))

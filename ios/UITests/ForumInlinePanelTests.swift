@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import XCTest
 
@@ -226,7 +226,6 @@ final class ForumInlinePanelTests: XCTestCase {
         XCTAssertFalse(app.buttons["vapor.forum.clear"].exists)
     }
 
-    // spec[verify forum.view.documents]
     func testReadAnAgentCardAndItsOriginalSourceInTheThread() {
         continueAfterFailure = false
         let app = XCUIApplication()

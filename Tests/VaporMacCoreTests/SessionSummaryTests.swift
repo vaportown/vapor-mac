@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import XCTest
 @testable import VaporMacCore
@@ -12,7 +12,8 @@ final class SessionHeadlineTests: XCTestCase {
                                       cwd: "/demo", project: "sample", rexSession: "example", state: state,
                                       headline: headline, createdAtSecs: 1, updatedAtSecs: 2))
         }
-        for label in ["Thinking", "Reading files", "Running commands", "Editing files", "Searching", "Calling tools", "Working"] {
+        for label in ["Thinking", "Reading files", "Running commands", "Editing files", "Searching", "Calling tools",
+                      "Working", "Compacting the conversation", "Looking for a login with room"] {
             XCTAssertEqual(display(.working, label).activity, label)
             XCTAssertEqual(display(.waiting, label).activity, "Waiting for client status")
             XCTAssertNil(display(.waiting, label).status)
@@ -22,6 +23,9 @@ final class SessionHeadlineTests: XCTestCase {
         }
         XCTAssertEqual(display(.idle, "Waiting for client status").status, TaskPresentation.idleStatus)
         XCTAssertEqual(display(.idle, "Reading files finished.").status, "Reading files finished.")
+        XCTAssertEqual(display(.idle, "Switching harness: private reason").status, TaskPresentation.idleStatus)
+        XCTAssertEqual(display(.failed, "Switching harness: private reason").status, "Failed")
+        XCTAssertEqual(display(.idle, "Switching harnesses took a minute.").status, "Switching harnesses took a minute.")
     }
 
     // spec[verify session.grid.activity] spec[verify markdown.rich.shared]
@@ -754,7 +758,20 @@ final class SessionSummaryWireTests: SessionSummaryFixture {
         for headline in ["Running on codex:", "Running on claude:work", "Continued on codex:work?", "Running on codex:work with changes"] {
             XCTAssertNil(SessionDisplay(task(headline: headline)).status)
         }
-        XCTAssertEqual(SessionDisplay(task(headline: "Switching harness: limit reached")).status, "Switching harness")
+        for headline in ["Switching harness: limit reached", "Looking for a login with room"] {
+            let switching = task(headline: headline)
+            let display = SessionDisplay(switching)
+            XCTAssertTrue(display.isSwitching)
+            XCTAssertEqual(display.progress, "Looking for a login with room")
+            XCTAssertEqual(TaskPresentation.statusText(switching), display.progress)
+            XCTAssertNil(display.status)
+            XCTAssertFalse(SessionDisplay(switching, current: false).isSwitching)
+            XCTAssertFalse(ActivitySweepState(task: switching, active: true).active)
+        }
+        let compacting = task(headline: "Compacting the conversation")
+        XCTAssertEqual(SessionDisplay(compacting).activity, "Compacting the conversation")
+        XCTAssertFalse(SessionDisplay(compacting).isSwitching)
+        XCTAssertFalse(ActivitySweepState(task: compacting, active: true).active)
 
         let resumed = task(headline: "Which branch?")
         let request = try XCTUnwrap(SessionSummaryRequest(tasks: [resumed], features: features, local: true))

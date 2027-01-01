@@ -1,5 +1,5 @@
 // Copyright 2026 XTE Industries LLC
-// SPDX-License-Identifier: FSL-1.1-MIT
+// SPDX-License-Identifier: MIT
 
 import AppKit
 import SwiftUI
@@ -400,6 +400,7 @@ struct SessionDetailView: View {
             Text(disconnected ? "Disconnected" : stateWord)
                 .font(VaporFont.regular(12.5))
                 .foregroundStyle(VaporTheme.ink)
+                .modifier(SessionSwitchTransition(switching: !disconnected && store.display(task).isSwitching))
                 .layoutPriority(1)
             if task.updatedAtSecs > 0 {
                 LiveClock(store: store) { now in
