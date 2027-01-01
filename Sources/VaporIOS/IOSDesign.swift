@@ -15,7 +15,7 @@ import VaporUI
 //  - Type:     OpenMono for headings, controls, and metadata. Plex Sans for messages and explanations.
 //  - Layout:   16pt gutters, 44pt minimum touch targets, 8pt radius for controls, 10pt for groups.
 //  - Color:    ink for primary text, accent only for the one primary action and selection, err for destructive.
-//  - Buttons:  primary (accent tint), secondary (field fill + rule), ghost (text only), destructive.
+//  - Buttons:  primary (solid accent), secondary (field fill + rule), ghost (text only), destructive (outlined).
 //  - Chrome:   IOSHeader on screens, IOSSheetHeader on full-pane flows, IOSTabBar at the bottom.
 
 enum IOSMetric {
@@ -61,7 +61,18 @@ extension View {
 
 // MARK: Buttons
 
-enum IOSButtonVariant { case primary, secondary, ghost, destructive }
+enum IOSButtonVariant {
+    case primary, secondary, ghost, destructive
+
+    var surface: VaporButtonVariant {
+        switch self {
+        case .primary: .accent
+        case .secondary: .secondary
+        case .ghost: .ghost
+        case .destructive: .destructive
+        }
+    }
+}
 
 struct IOSButtonStyle: ButtonStyle {
     var variant: IOSButtonVariant = .secondary
@@ -69,45 +80,15 @@ struct IOSButtonStyle: ButtonStyle {
     var compact = false
     var fill = false
     var minimumTouch: CGFloat = IOSMetric.touch
-    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous)
         configuration.label
             .font(variant == .ghost ? IOSType.body : IOSType.bodyBold)
-            .foregroundStyle(isEnabled ? foreground : VaporTheme.inactiveInk)
             .padding(.horizontal, variant == .ghost ? 8 : 14)
             .frame(minHeight: compact ? 36 : IOSMetric.touch)
             .frame(maxWidth: fill ? .infinity : nil)
-            .background(shape.fill(isEnabled ? background(configuration.isPressed) : VaporTheme.calloutBg))
-            .overlay(shape.strokeBorder(isEnabled ? stroke : VaporTheme.ruleSubtle, lineWidth: 0.75))
+            .vaporButtonSurface(variant.surface, radius: IOSMetric.controlRadius, pressed: configuration.isPressed)
             .iosTouchTarget(minHeight: minimumTouch, minWidth: minimumTouch)
-    }
-
-    private var foreground: Color {
-        switch variant {
-        case .primary: VaporTheme.accent
-        case .secondary, .ghost: VaporTheme.ink
-        case .destructive: VaporTheme.err
-        }
-    }
-
-    private func background(_ pressed: Bool) -> Color {
-        switch variant {
-        case .primary: VaporTheme.accent.opacity(pressed ? 0.28 : 0.14)
-        case .secondary: pressed ? VaporTheme.pressFill : VaporTheme.fieldBg
-        case .ghost: pressed ? VaporTheme.hoverFill : .clear
-        case .destructive: VaporTheme.err.opacity(pressed ? 0.22 : 0.10)
-        }
-    }
-
-    private var stroke: Color {
-        switch variant {
-        case .primary: VaporTheme.accent.opacity(0.40)
-        case .secondary: VaporTheme.rule
-        case .ghost: .clear
-        case .destructive: VaporTheme.err.opacity(0.32)
-        }
     }
 }
 

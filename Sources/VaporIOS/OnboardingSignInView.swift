@@ -65,7 +65,7 @@ struct OnboardingSignInView: View {
                         .font(IOSType.reading)
                         .foregroundStyle(VaporTheme.ink)
                         .accessibilityIdentifier("ios.onboarding.setup")
-                    IOSDesktopHelp()
+                    IOSDesktopHelp(variant: .primary)
                     Divider().padding(.vertical, 2)
                     Text(CompanionStorePolicy.relayHelp)
                         .font(IOSType.reading)
@@ -129,7 +129,7 @@ struct OnboardingSignInView: View {
                         }
                         .frame(maxWidth: .infinity)
                     }
-                    .buttonStyle(IOSButtonStyle(variant: .primary, fill: true))
+                    .buttonStyle(.ios(.secondary, fill: true))
                     .accessibilityIdentifier("ios.onboarding.signIn")
                     .disabled(store.isSigningIn)
                     .padding(.horizontal, 24)
@@ -174,6 +174,7 @@ struct OnboardingSignInView: View {
 /// Keep the instructions available offline, before sign-in and without
 /// attaching a session, login, or device identifier to the guide.
 struct IOSDesktopHelp: View {
+    var variant: IOSButtonVariant = .secondary
     @State private var presented = false
 
     var body: some View {
@@ -183,7 +184,7 @@ struct IOSDesktopHelp: View {
             Label("How to use Rex", systemImage: "laptopcomputer.and.iphone")
                 .fixedSize(horizontal: false, vertical: true)
         }
-        .buttonStyle(.ios(.secondary, fill: true))
+        .buttonStyle(.ios(variant, fill: true))
         .accessibilityIdentifier("ios.desktop.help")
         .sheet(isPresented: $presented) {
             NavigationStack {

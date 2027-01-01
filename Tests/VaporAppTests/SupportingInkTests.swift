@@ -74,6 +74,47 @@ final class SupportingInkTests: XCTestCase {
         }
     }
 
+    func testButtonLabelsKeepContrastDuringInteraction() {
+        let variants: [VaporButtonVariant] = [.accent, .destructive, .secondary, .inverted, .ghost]
+        for palette in VaporPalette.allCases {
+            let colors = VaporThemeColors(palette)
+            for scheme in [ColorScheme.light, .dark] {
+                var environment = EnvironmentValues()
+                environment.colorScheme = scheme
+                for variant in variants {
+                    for hovered in [false, true] {
+                        for increased in [false, true] {
+                            func paint(_ pressed: Bool, enabled: Bool = true) -> VaporButtonAppearance {
+                                VaporButtonAppearance(variant, colors: colors, enabled: enabled, pressed: pressed,
+                                                      hovered: hovered, increasedContrast: increased)
+                            }
+                            let note = "\(palette.rawValue) \(scheme) \(variant), hover \(hovered), contrast \(increased)"
+                            let resting = paint(false)
+                            let pressed = paint(true)
+                            XCTAssertGreaterThan(pressed.width, resting.width, note)
+                            for state in [resting, pressed] {
+                                let text = state.label.resolve(in: environment)
+                                let fill = state.fill.resolve(in: environment)
+                                if variant == .ghost, fill.opacity == 0 {
+                                    for surface in [colors.panel, colors.field, colors.callout, colors.rowHover] {
+                                        XCTAssertGreaterThanOrEqual(contrast(text, on: surface.resolve(in: environment)), 4.5, note)
+                                    }
+                                } else {
+                                    // Resolve an opaque surface rather than ignoring a translucent tint.
+                                    XCTAssertEqual(fill.opacity, 1, note)
+                                    XCTAssertGreaterThanOrEqual(contrast(text, on: fill), 4.5, note)
+                                }
+                            }
+                            let disabled = paint(true, enabled: false)
+                            XCTAssertEqual(disabled.label.resolve(in: environment), colors.inactiveInk.resolve(in: environment))
+                            XCTAssertEqual(disabled.width, paint(false, enabled: false).width)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private func contrast(_ ink: Color.Resolved, on surface: Color.Resolved) -> Float {
         func luminance(_ color: Color.Resolved) -> Float {
             0.2126 * color.linearRed + 0.7152 * color.linearGreen + 0.0722 * color.linearBlue
