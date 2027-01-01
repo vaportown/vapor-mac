@@ -9,7 +9,7 @@
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
       <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
       <link>https://vapor.town/docs/mac-app#switch</link>
-      <description>Vapor for Mac now opens from the Dock and Command-Tab. It requires Apple silicon and macOS 15 or later. Follow the guide to check your copy, keep Vapor Browser working and install the desktop app separately. This notice leaves your current app in place.</description>
+      <description>If you rely on Cloud Relay or Nearby sessions on iPhone or iPad, keep your current app and service in place. The desktop app uses Rex for remote access. It requires Apple silicon and macOS 15 or later. Open the guide before switching. This notice leaves your current app in place.</description>
     </item>
   </channel>
 </rss>

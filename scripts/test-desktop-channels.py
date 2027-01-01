@@ -107,6 +107,9 @@ class DistributionTests(unittest.TestCase):
         self.assertEqual(item.findtext("link"), GUIDE)
         self.assertIn("Apple silicon", item.findtext("description"))
         self.assertIn("macOS 15", item.findtext("description"))
+        self.assertIn("Cloud Relay or Nearby sessions", item.findtext("description"))
+        self.assertIn("keep your current app and service", item.findtext("description"))
+        self.assertIn("Rex for remote access", item.findtext("description"))
         self.assertNotIn("<", item.findtext("description"))
 
 
