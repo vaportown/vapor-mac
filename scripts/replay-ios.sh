@@ -285,7 +285,7 @@ if stopping:
 def remaining():
     seconds = deadline - time.monotonic()
     if seconds <= 0:
-        sys.exit("Simulator preview termination could not be verified within 60s.")
+        sys.exit("Simulator preview termination could not be verified within 120s.")
     return seconds
 
 def confirm_stopped():
@@ -319,13 +319,10 @@ def after_timeout(options):
         options = {"stderr": subprocess.PIPE, "text": True}
     print(f"::warning::Simulator preview {action} timed out. Retrying once.", file=sys.stderr, flush=True)
     try:
-        # Reserve the last 15 seconds for readback. A second slow reply
-        # still needs positive evidence before deleting the checkpoint.
-        retry = min(45, remaining()) if stopping else 60
+        # In run 53294588276 a 45s retry expired with the preview
+        # still alive. Keep a single retry and leave 30s for readback.
+        retry = min(90, remaining()) if stopping else 60
         result = subprocess.run(command, timeout=retry, check=True, **options)
-        if stopping:
-            remaining()
-        return result
     except subprocess.TimeoutExpired:
         if stopping:
             unchanged()
@@ -342,6 +339,13 @@ def after_timeout(options):
                 or "found nothing to terminate" not in error.stderr.splitlines() or running()):
             raise
         confirm_stopped()
+    else:
+        if stopping:
+            # Keep readback outside the retry handlers. A failed inventory
+            # or container query is never a second termination result.
+            unchanged()
+            confirm_stopped()
+        return result
 
 # A timed-out client may have written part of the path. Only emit a
 # complete result from a successful query of the same installed app.
@@ -349,7 +353,7 @@ options = {"stdout": subprocess.PIPE, "text": True} if lookup else {}
 try:
     result = subprocess.run(command, timeout=int(timeout), check=True, **options)
 except subprocess.TimeoutExpired:
-    deadline = time.monotonic() + 60
+    deadline = time.monotonic() + (120 if stopping else 60)
     result = after_timeout(options)
 if lookup:
     paths = result.stdout.splitlines()

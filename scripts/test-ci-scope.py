@@ -282,7 +282,9 @@ class CIScopeTests(unittest.TestCase):
                  "dead-before", "wrong-pid", "wrong-scenario", "wrong-saved", "moved", "new-owner",
                  "offline", "duplicate", "other-container", "lookup-error", "expired", "pid-reused",
                  "twice-gone", "twice-running", "twice-moved", "twice-new-owner", "twice-reused",
-                 "twice-offline", "twice-expired", "twice-other-container")
+                 "twice-offline", "twice-expired", "twice-other-container", "slow-second",
+                 "success-live", "success-late", "success-new-owner", "success-other-container",
+                 "success-inventory-error", "success-lookup-error")
         for case in cases:
             with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
                 receipt = Path(folder, "runner.json")
@@ -318,16 +320,16 @@ class CIScopeTests(unittest.TestCase):
                         if case == "moved":
                             source.rename(source.with_suffix(".old"))
                             source.write_bytes(saved.read_bytes())
-                        live[0] = case.startswith("twice-") or case in (
-                            "finishing", "second", "still-running", "other-error", "mismatched-error")
+                        live[0] = case.startswith(("twice-", "success-")) or case in (
+                            "finishing", "second", "slow-second", "still-running", "other-error", "mismatched-error")
                         clock[0] += timeout
                         raise subprocess.TimeoutExpired(command, timeout)
-                    self.assertLessEqual(clock[0] + timeout, 100)
+                    self.assertLessEqual(clock[0] + timeout, 160)
                     if command == stop:
                         self.assertEqual(len(calls), 2)
                         self.assertTrue(live[0])
+                        self.assertEqual(timeout, 90)
                         if case.startswith("twice-"):
-                            self.assertEqual(timeout, 45)
                             clock[0] += timeout
                             live[0] = case == "twice-running"
                             if case == "twice-moved":
@@ -336,39 +338,49 @@ class CIScopeTests(unittest.TestCase):
                             if case == "twice-new-owner":
                                 receipt.write_text("{}")
                             raise subprocess.TimeoutExpired(command, timeout)
-                        clock[0] += 29
-                        if case == "second":
+                        clock[0] += 82 if case == "slow-second" else 29
+                        if case in ("second", "slow-second") or case.startswith("success-"):
+                            live[0] = case == "success-live"
+                            if case == "success-new-owner":
+                                receipt.write_text("{}")
+                            if case == "success-late":
+                                clock[0] = 161
                             return subprocess.CompletedProcess(command, 0)
                         live[0] = case == "still-running"
                         raise subprocess.CalledProcessError(1 if case == "other-error" else 3, command,
                                                             stderr="unknown" if case == "mismatched-error" else missing)
                     if command == inventory:
+                        if case == "success-inventory-error" and calls.count(inventory) == 1:
+                            raise subprocess.TimeoutExpired(command, timeout)
                         row = dict(udid=device, state="Booted", isAvailable=case not in ("offline", "twice-offline"))
                         rows = [row, row] if case == "duplicate" else [row]
                         clock[0] += 5
                         return subprocess.CompletedProcess(command, 0, stdout=json.dumps(dict(devices={"iOS": rows})))
                     self.assertEqual(command, lookup)
-                    if case == "lookup-error":
+                    if case in ("lookup-error", "success-lookup-error") and calls.count(lookup) == 1:
                         raise subprocess.TimeoutExpired(command, timeout, output=str(home))
                     if case in ("expired", "twice-expired"):
-                        clock[0] = 101
-                    live[0] = case in ("pid-reused", "twice-reused")
-                    container = home.parent if case in ("other-container", "twice-other-container") else home
+                        clock[0] = 161
+                    live[0] = case in ("pid-reused", "twice-reused", "success-live")
+                    container = home.parent if case in ("other-container", "twice-other-container", "success-other-container") else home
                     return subprocess.CompletedProcess(command, 0, stdout=str(container))
 
                 args = ["-", str(receipt), "30", *stop[2:], str(source), "apps-empty:ios-apps-empty"]
                 with patch("sys.argv", args), patch("os.kill", probe), patch("subprocess.run", run), \
                         patch("time.monotonic", lambda: clock[0]):
-                    if case in ("primary", "second"):
+                    if case == "primary":
                         exec(script, {})
-                        self.assertEqual(calls, [stop] * (2 if case == "second" else 1))
-                    elif case in ("gone", "finishing", "twice-gone"):
+                        self.assertEqual(calls, [stop])
+                    elif case in ("second", "slow-second", "gone", "finishing", "twice-gone"):
                         exec(script, {})
                         self.assertEqual(calls, [stop] * (1 if case == "gone" else 2) + [inventory, lookup])
-                        self.assertLessEqual(clock[0], 100)
+                        self.assertLessEqual(clock[0], 160)
                     else:
                         with self.assertRaises((SystemExit, subprocess.SubprocessError)):
                             exec(script, {})
+                        if case.startswith("success-"):
+                            self.assertLessEqual(calls.count(inventory), 1)
+                            self.assertLessEqual(calls.count(lookup), 1)
                         if case == "first-error":
                             self.assertEqual(calls, [stop])
                         if case in ("dead-before", "wrong-pid", "wrong-scenario", "wrong-saved"):
@@ -1045,6 +1057,7 @@ class CIScopeTests(unittest.TestCase):
                     ("ios-nearby-file", "testNearbyFilePreviewReplacesTextWithPNGAndDisconnects", "session-media"),
                     ("ios-nearby-reading", "testReadOneSharedPDFAndClearItOnDisconnect", "session-media"),
                     ("ios-turn-image", "testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage", "session-media"),
+                    ("ios-reply-practice", "testReviewAPracticeReplyAndKeepTheDraftOnReturn", "session-actions"),
                     ("ios-turn-reply", "testReadOneOriginalReplyFoldAndRecoverAfterWithdrawal", "session-actions"),
                 ]:
                     self.assertEqual(journeys[journey]["run"], ["scripts/replay-ios.sh", shard])
@@ -1490,7 +1503,10 @@ class CIScopeTests(unittest.TestCase):
         # Run image replacements separately to leave room for new journeys in
         # the shared JSON scan. Wording edits must reopen the review only.
         images = {name for name, edit in cases.items() if edit["pointer"].endswith("/image")}
-        self.assertEqual(len(images), 81)
+        self.assertEqual(len(images), 86)
+        self.assertTrue({"replay.nearby-preview", "replay.nearby-edit", "replay.ios-apps-layout",
+                         "replay.ios-forum-return", "replay.ios-apps-return"} <= images)
+        self.assertEqual(cases["replay.nearby-run"]["pointer"], "/journeys/ios-reply-practice/run")
         self.assertTrue({"replay.ios-text-reading", "replay.ios-text-code"} <= images)
         self.assertIn("replay.ios-harness-settings-image", images)
         for width in (320, 560):
@@ -1502,11 +1518,11 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(cases.keys() - images, {
             "replay.ios-large-prompt", "replay.ios-summary-gap",
             "replay.session-summary-cutoff-expect", "replay.scene-summary-gap-action",
-            "replay.session-confirm-action",
+            "replay.session-confirm-action", "replay.nearby-run",
         })
         for edit in cases.values():
             self.assertEqual(edit["expect"], ["journeys.replay"])
-            self.assertEqual(edit["expectBroken"], edit["expect"] if edit["pointer"].endswith("/image") else [])
+            self.assertEqual(edit["expectBroken"], edit["expect"] if edit["pointer"].endswith(("/image", "/run")) else [])
         documents = json.loads(script["DOCUMENT_CASES"].read_bytes())
         self.assertEqual(len(documents), 30)
         for step in ("manual", "local", "paid", "folder", "charge", "requested", "uncertain", "check", "upgrade"):
@@ -1549,11 +1565,11 @@ class CIScopeTests(unittest.TestCase):
                 }))
             self.assertTrue(options["check"])
             self.assertEqual(args[:4], ["cumulus", "probe", "vlint.journeys.json", "--pointer"])
-            image = args[4].endswith("/image")
+            exact = args[4].endswith(("/image", "/run"))
             expected = ["journeys.replay"]
             return subprocess.CompletedProcess(args, 0, json.dumps({
                 "path": args[2], "source": expected, "affected": expected,
-                "broken": expected if image and not omit_failure else [],
+                "broken": expected if exact and not omit_failure else [],
             }))
 
         with patch("subprocess.run", side_effect=probe):
@@ -3324,6 +3340,35 @@ class CIScopeTests(unittest.TestCase):
                 calls = 0 if failure in ("owner", "device", "unexpected", "stale", "stale-receipt", "missing") else (
                     1 if failure in ("timeout", "empty", "interleave") else len(names) - (failure == "lost-owner"))
                 self.assertEqual(actions, ([] if failure == "owner" else ["xcodebuild"]) + ["xcrun"] * calls)
+
+    def test_phone_reply_checkpoints_are_served_with_or_without_the_tab_viewer(self):
+        import json
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        phone = "12345678-90AB-4CDE-8123-0123456789AB"
+        prefix = "-only-testing:VaporIOSUITests/"
+        reply = prefix + "SessionRowActionTests/testReviewAPracticeReplyAndKeepTheDraftOnReturn"
+        keep = prefix + "SessionRowActionTests/testKeepRunningSessionAndReviewANewPromptAfterRefusal"
+        names = ("ios-reply-preview", "ios-reply-edit")
+        with tempfile.TemporaryDirectory() as folder:
+            for runtime in ("18.5", "26.0"):
+                Path(folder, "runner.json").write_text(json.dumps({"runtimeVersion": runtime}))
+                scope = {"__file__": str(script)}
+                with patch("sys.argv", [str(script), phone, folder, "session-actions"]):
+                    exec(plan, scope)
+                groups = scope["capture_groups"]
+                self.assertEqual(groups([reply]), [names])
+                combined = groups(scope["suites"])
+                self.assertEqual(combined.count(names), 1)
+                self.assertEqual(len(combined), 2 if runtime == "26.0" else 1)
+                self.assertNotIn(names, groups([case for case in scope["suites"] if case != reply]))
+            with patch("sys.argv", [str(script), phone, folder, "composer-history"]):
+                exec(plan, scope)
+            self.assertEqual(scope["capture_groups"]([keep]), [
+                ("ios-session-keep", "ios-session-kept", "ios-session-declined",
+                 "ios-session-prompt", "ios-session-queued")])
 
     def test_methods_without_meeting_or_schedule_screens_do_not_request_frames(self):
         import time

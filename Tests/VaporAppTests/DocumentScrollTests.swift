@@ -430,6 +430,42 @@ final class DocumentScrollTests: XCTestCase {
     }
 
     // spec[verify session.grid.layout]
+    func testReturningToTheEdgeRevealsOnlyTheClippedFractionOfTheRow() throws {
+        let viewport = CGRect(x: 0, y: 500, width: 360, height: 220)
+        // The captured phone shifted by 6 2/3 points on return.
+        for pixels in [CGFloat(1) / 3, 0.5, CGFloat(2) / 3, 1] {
+            for above in [false, true] {
+                let y = above ? viewport.minY - pixels : viewport.maxY - 44 + pixels
+                let row = CGRect(x: 0, y: y, width: 240, height: 44)
+                var reveal = VaporRowReveal()
+                reveal.measure(row, requested: true)
+                let position = try XCTUnwrap(reveal.take(in: viewport, documentHeight: 1_200))
+                XCTAssertEqual(position, viewport.minY + (above ? -pixels : pixels), accuracy: 0.001)
+                XCTAssertNil(reveal.take(in: viewport, documentHeight: 1_200))
+                reveal.measure(row, requested: true)
+                let restored = CGRect(origin: CGPoint(x: 0, y: position), size: viewport.size)
+                XCTAssertNil(reveal.take(in: restored, documentHeight: 1_200))
+            }
+        }
+    }
+
+    // spec[verify session.grid.layout]
+    func testPartiallyCoveredSessionReturnsClearOfTheTabsAndThenStaysStill() throws {
+        let viewport = CGRect(x: 0, y: 500, width: 360, height: 220)
+        // The tap can land while the tabs cover the bottom 5 2/3 points.
+        let overlap = CGFloat(17) / 3
+        let row = CGRect(x: 0, y: viewport.maxY - 56 + overlap, width: 320, height: 56)
+        var reveal = VaporRowReveal()
+        reveal.measure(row, requested: true)
+        let y = try XCTUnwrap(reveal.take(in: viewport, documentHeight: row.maxY + 8))
+        XCTAssertEqual(y - viewport.minY, overlap + 6, accuracy: 0.001)
+        let restored = viewport.offsetBy(dx: 0, dy: y - viewport.minY)
+        XCTAssertTrue(restored.contains(row))
+        reveal.measure(row, requested: true)
+        XCTAssertNil(reveal.take(in: restored, documentHeight: row.maxY + 8))
+    }
+
+    // spec[verify session.grid.layout]
     func testPhoneRevealFollowsLayoutChangesOnlyWhileTheRequestIsPending() {
         var reveal = VaporRowReveal()
         let first = CGRect(x: 0, y: 0, width: 360, height: 220)

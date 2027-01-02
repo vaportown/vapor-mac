@@ -449,9 +449,11 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
         (frames / "failed").touch()
 
 
-def run_xctest(arguments, device, deadline, **options):
+def capture_groups(arguments):
     # Match the selected methods even when replaying several groups together.
     cases = {
+        "SessionRowActionTests/testReviewAPracticeReplyAndKeepTheDraftOnReturn",
+        "SessionRowActionTests/testKeepRunningSessionAndReviewANewPromptAfterRefusal",
         "SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse",
         "SessionRowActionTests/testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal",
         "SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage",
@@ -482,6 +484,11 @@ def run_xctest(arguments, device, deadline, **options):
     viewer = tabs + "/testSharedMacTabInPortraitAndLandscape"
     if "IOSTabScreenTests" in planned and (tabs in arguments or viewer in arguments):
         groups.append(planned["IOSTabScreenTests"])
+    return groups
+
+
+def run_xctest(arguments, device, deadline, **options):
+    groups = capture_groups(arguments)
     if not groups:
         return subprocess.run(arguments, **options)
     record = json.loads((output / "runner.json").read_bytes())
@@ -780,6 +787,8 @@ if journey in ("ci", "access", "session-layout"):
         ("ios-layout-review", "ios-layout-changed", "ios-layout-pins", "ios-layout-guide", "ios-layout-kept"),
     ))
 if journey in ("ci", "access", "session-actions"):
+    selected.append(("SessionRowActionTests/testReviewAPracticeReplyAndKeepTheDraftOnReturn",
+                     ("ios-reply-preview", "ios-reply-edit")))
     # Leave room for the PDF and image replays in the media job.
     selected.append(("SessionRowActionTests/testReadOneOriginalReplyFoldAndRecoverAfterWithdrawal",
                      ("ios-turn-reply-confirm", "ios-turn-reply-open", "ios-turn-reply-end", "ios-turn-reply-folded",

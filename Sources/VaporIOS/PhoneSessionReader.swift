@@ -87,8 +87,9 @@ private enum ReplyFiles {
     var offer: Session.Offer? {
         offline || row.review ? nil : editor.available(board?.offer, readAt: readAt)
     }
+    var replyTarget: Session.ReplyTarget? { Session.ReplyTarget(row: row, offer: offer) }
     var canSend: Bool {
-        offer != nil && !voiceBusy && !pending && !sending && !storageFailed
+        replyTarget != nil && !voiceBusy && !pending && !sending && !storageFailed
             && Session.canSend(text.trimmingCharacters(in: .whitespaces))
     }
 
@@ -137,9 +138,11 @@ private enum ReplyFiles {
         defer { fetching = false }
         do {
             guard case let .board(value) = try await phone.request(.snapshot(session: original.id)),
-                  value.matches(host: host, row: original) else { throw Session.Failure.invalid }
+                  value.matches(host: host, row: original), let updated = value.sessions.first else {
+                throw Session.Failure.invalid
+            }
             guard !Task.isCancelled, !sending, revision == editor.deliveryRevision else { return false }
-            if value != board { board = value }
+            if value != board || !updated.sameDestination(as: row) { board = value }
             readAt = revision
             offline = false
             return true
@@ -151,9 +154,9 @@ private enum ReplyFiles {
 
     /// The button captures the offer whose label the person saw. Never
     /// reinterpret an idle Reply as Queue, or a correction as a later turn.
-    func send(_ timing: Session.Timing, offer shown: Session.Offer, seen: Presentation) async {
-        guard accepts(seen), canSend, offer == shown, let input = Session.Input(
-            offer: shown, timing: timing, text: seen.text.trimmingCharacters(in: .whitespaces)
+    func send(_ timing: Session.Timing, to target: Session.ReplyTarget, seen: Presentation) async {
+        guard accepts(seen), canSend, target.matches(replyTarget), let input = Session.Input(
+            offer: target.offer, timing: timing, text: seen.text.trimmingCharacters(in: .whitespaces)
         ) else { return }
         guard phone != nil else {
             notice = "Practice reply reviewed. Nothing was sent."

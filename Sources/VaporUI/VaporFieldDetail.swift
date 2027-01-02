@@ -782,7 +782,25 @@ public struct VaporFieldDetail<Detail: View>: View {
                     }
                     #endif
                     if showTitle {
+                        #if os(iOS)
+                        // The same app can have a bottom tab and a tab inside
+                        // this record. Name the panel without adding a row.
+                        ViewThatFits(in: .horizontal) {
+                            HStack(spacing: 8) {
+                                Text("Panel").font(.caption.weight(.medium))
+                                    .foregroundStyle(.secondary)
+                                    .padding(.horizontal, 6).padding(.vertical, 2)
+                                    .background(.quaternary, in: Capsule())
+                                Text(verbatim: title).font(.subheadline)
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                            Label { Text(verbatim: title).font(.subheadline).lineLimit(1) } icon: {
+                                Image(systemName: "rectangle.topthird.inset.filled").foregroundStyle(.secondary)
+                            }
+                        }.foregroundStyle(VaporTheme.ink)
+                        #else
                         Text(verbatim: title).font(VaporFont.regular(13)).lineLimit(1).foregroundStyle(VaporTheme.ink)
+                        #endif
                         Spacer(minLength: 0)
                     }
                     VaporGlyphIcon(glyph: .chevronDown, size: 14)
@@ -802,6 +820,9 @@ public struct VaporFieldDetail<Detail: View>: View {
             .help(VaporShortcut.fieldPanel.labelling(action))
             .accessibilityLabel(action)
             .accessibilityValue(open ? "Expanded" : "Collapsed")
+            #if os(iOS)
+            .accessibilityHint(open ? "Hides the panel above this conversation" : "Shows the panel above this conversation")
+            #endif
             .accessibilityIdentifier("vapor.field.toggle")
         }
     }

@@ -56,9 +56,17 @@ struct VaporRowReveal {
     mutating func take(in visible: CGRect, documentHeight: CGFloat, attached: Bool = true) -> CGFloat? {
         guard attached, !frame.isEmpty, !visible.isEmpty, documentHeight >= frame.maxY else { return nil }
         defer { frame = .zero }
-        // Clamp the six-point margin at the document edges once the whole row fits.
-        if frame.minY < visible.minY { return max(0, frame.minY - 6) }
-        if frame.maxY > visible.maxY { return min(documentHeight, frame.maxY + 6) - visible.height }
+        // A fitted row can miss the viewport by a fraction of a point when
+        // UIKit restores an offset on the pixel grid. Reveal that fraction
+        // without adding a second, six-point jump on Back or edge swipe.
+        if frame.minY < visible.minY {
+            let margin: CGFloat = visible.minY - frame.minY <= 1 ? 0 : 6
+            return max(0, frame.minY - margin)
+        }
+        if frame.maxY > visible.maxY {
+            let margin: CGFloat = frame.maxY - visible.maxY <= 1 ? 0 : 6
+            return min(documentHeight, frame.maxY + margin) - visible.height
+        }
         return nil
     }
 }
