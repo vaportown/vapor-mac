@@ -1,0 +1,1 @@
+- Use the VoiceOver Headings rotor to move between session groups. The Needs you rotor jumps to sessions waiting for you.

@@ -72,6 +72,7 @@ struct IOSSessionsView: View {
     }
 
     @State private var query = ""
+    @State private var status = IOSSessionStatus.all
     @State private var visibleSessions = SessionGrid.recentPage
     @State private var visibleArchives = SessionGrid.recentPage
     @State private var listRevision = 0
@@ -201,7 +202,9 @@ struct IOSSessionsView: View {
             .background(VaporTheme.panelBg)
         }
         .onChange(of: Data(query.utf8)) { resetList() }
+        .onChange(of: status) { resetList() }
         .onChange(of: ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId)) {
+            status = .all
             resetList()
             visibleArchives = SessionGrid.recentPage
         }
@@ -223,7 +226,10 @@ struct IOSSessionsView: View {
             rowMenu = nil
             requestPromptFocus = false
         }
-        .onChange(of: store.accountVisit) { _, _ in resetCursor() }
+        .onChange(of: store.accountVisit) { _, _ in
+            status = .all
+            resetCursor()
+        }
         .onChange(of: mission) { _, visit in
             if visit == nil { clearMissionEditor() }
         }
@@ -776,6 +782,7 @@ struct IOSSessionsView: View {
             store.beginMission()
         }, checkSessions: { host in
             query = ""
+            status = .all
             store.inspectedTaskIdentity = nil
             store.selectHost(host)
             store.refreshAll()
@@ -811,18 +818,54 @@ struct IOSSessionsView: View {
         resetCursor()
         // A push can switch hosts and clear a filter in the same update as
         // opening detail. Restore only a target resolved in the new scope.
-        if query.isEmpty, !searching, let task = inspectedTask { select(.session(task.hostIdentity)) }
+        if query.isEmpty, !searching, let task = inspectedTask,
+           status.includes(store.sessionActivity.currentSection(task)) { select(.session(task.hostIdentity)) }
         scrollController = VaporScrollController()
         listRevision &+= 1
     }
 
-    private func sectionStyle(_ id: TaskSection?) -> IOSHomeStyle.Section? {
-        switch id {
-        case .needsYou: .needsYou
-        case .working: .working
-        case .ready: .idle
-        case .done: .done
-        case nil: nil
+    private func results(width: CGFloat) -> IOSSessionResults {
+        let list = mixedList
+        let groups = VaporAppCoreBridge.shared.sessionGroups(list.sessions, query: query, width: Float(width))
+        return IOSSessionResults(source: list, groups: groups, activity: store.sessionActivity, status: status)
+    }
+
+    @ViewBuilder private func sessionSearch(_ result: IOSSessionResults, hasMissions: Bool, width: CGFloat) -> some View {
+        HStack(spacing: 8) {
+            VaporMobileSearch(prompt: hasMissions ? "Find sessions or Missions" : "Find sessions",
+                              text: $query, focus: $searching, scope: "ios.sessions",
+                              font: IOSType.body, caption: IOSType.meta) {
+                focusResults(width: width)
+            }
+            // Give the keyboard's clear and submit controls the full line.
+            if !searching {
+                IOSSessionStatusControl(choice: $status, counts: result.counts)
+                    .fixedSize(horizontal: !listTypeSize.isAccessibilitySize, vertical: true)
+                    .frame(maxWidth: listTypeSize.isAccessibilitySize ? max(IOSMetric.touch, (width - IOSMetric.gutter * 2 - 8) * 0.45) : nil,
+                           alignment: .trailing)
+            }
+        }
+        .padding(.horizontal, IOSMetric.gutter)
+        .padding(.vertical, 8)
+        if status != .all {
+            Button { status = .all } label: {
+                HStack(spacing: 6) {
+                    Text(status.label).font(IOSType.bodyBold).fixedSize(horizontal: false, vertical: true)
+                    Text(result.counts[status, default: 0].formatted()).font(IOSType.meta)
+                    VaporGlyphIcon(glyph: .close, size: 17).accessibilityHidden(true)
+                }
+                .foregroundStyle(VaporTheme.accent)
+                .padding(.horizontal, 10)
+                .iosTouchTarget(minHeight: VaporTheme.actionTouch)
+                .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: IOSMetric.controlRadius))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Clear session filter")
+            .accessibilityValue(status.label)
+            .accessibilityIdentifier("ios.sessions.filter.clear")
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, IOSMetric.gutter)
+            .padding(.bottom, 4)
         }
     }
 
@@ -846,8 +889,8 @@ struct IOSSessionsView: View {
         ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
             let remaining = limit - sections.prefix(index).reduce(0) { $0 + $1.rows.count }
             if remaining > 0 {
-                let current = sectionStyle(section.id)
-                let previous = index == 0 ? nil : sectionStyle(sections[index - 1].id)
+                let current = IOSSessionStatus.code(section.id)
+                let previous = index == 0 ? nil : IOSSessionStatus.code(sections[index - 1].id)
                 let split = current.map {
                     IOSHomeStyle.row(before: previous, section: $0, searching: !query.isEmpty,
                                      context: false, excerpt: false, relaxed: listTypeSize.isAccessibilitySize).beginsGroup
@@ -874,7 +917,7 @@ struct IOSSessionsView: View {
     // spec[impl list.one] spec[impl mission.grid.section] spec[impl ui.stats.compact]
     @ViewBuilder private func missionSection(_ rows: [CompanionMissionGrid.Row], context: [String: String]) -> some View {
         let grid = store.missionGrid
-        if !rows.isEmpty || grid.failed || grid.hasMore {
+        if !rows.isEmpty || (status == .all && (grid.failed || grid.hasMore)) {
             VaporSectionHeader("Missions")
             ForEach(rows) { row in
                 let cursor = keyboardSelection == .mission(row.id)
@@ -892,33 +935,34 @@ struct IOSSessionsView: View {
                         }
                     }
                     if let manager = row.manager {
-                        let section = store.sessionActivity.isCurrent(manager) ? TaskPresentation.section(for: manager) : nil
-                        let style = rowStyle(for: manager, section: sectionStyle(section), context: context[manager.hostIdentity])
+                        let section = store.sessionActivity.currentSection(manager)
+                        let style = rowStyle(for: manager, section: IOSSessionStatus.code(section), context: context[manager.hostIdentity])
                         taskRow(manager, owner: row.id, layout: style).padding(.leading, 16)
                     }
                 }
             }
-            if grid.failed {
+            if grid.failed && status == .all {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Some Missions are unavailable. Check the connection to your computer.")
                         .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
                     Button("Retry Missions") { grid.refresh() }.buttonStyle(.ios(.secondary)).disabled(grid.busy)
                 }
             }
-            if grid.hasMore {
+            if grid.hasMore && status == .all {
                 Button("More Missions") { grid.refresh(more: true) }.buttonStyle(.ios(.secondary)).disabled(grid.busy)
             }
         }
     }
 
     private func sessionList(width: CGFloat) -> some View {
-        let list = mixedList
+        let result = results(width: width)
+        let list = result.list
         let tasks = list.sessions
         let grid = store.missionGrid
         let ticket = scenePhase == .active ? grid.request : nil
-        let showsMissions = !list.rows.isEmpty || grid.failed || grid.hasMore
+        let showsMissions = !list.rows.isEmpty || (status == .all && (grid.failed || grid.hasMore))
         let hasArchive = !filteredArchive.isEmpty
-        let placeholder = tasks.isEmpty && !showsMissions && query.isEmpty
+        let placeholder = status == .all && tasks.isEmpty && !showsMissions && query.isEmpty
             ? CompanionListPlaceholder(state: store.state, list: .sessions, hasArchive: hasArchive) : nil
         return VStack(spacing: 0) {
             IOSHeader("Sessions") {
@@ -935,10 +979,8 @@ struct IOSSessionsView: View {
                 }
             }
             NearbySessionsButton(store: store)
-            if !tasks.isEmpty || showsMissions || !query.isEmpty {
-                IOSSearchField(prompt: showsMissions ? "Find sessions or Missions" : "Find sessions", text: $query, focus: $searching) {
-                    focusResults(width: width)
-                }
+            if status != .all || !tasks.isEmpty || showsMissions || !query.isEmpty {
+                sessionSearch(result, hasMissions: showsMissions, width: width)
             }
             if let pendingShareScope, pendingShareScope == store.currentDraft.shareDestination {
                 Button("Review shared item", action: startNewSession).buttonStyle(.ios(.secondary))
@@ -980,8 +1022,8 @@ struct IOSSessionsView: View {
                                        openArchive: { choose(.reader(.archive)) },
                                        refreshSessions: { await refreshSessions() })
                 } else {
-                    let groups = VaporAppCoreBridge.shared.sessionGroups(tasks, query: query, width: Float(width))
-                    let sections = store.sessionActivity.sections(groups)
+                    let groups = result.groups
+                    let sections = result.sections
                     let columns = visibleColumns(width: width)
                     // A notification can open detail before this viewport exists.
                     // A working session can also move below the fold while read.
@@ -999,7 +1041,8 @@ struct IOSSessionsView: View {
                             // Waiting for onChange can clamp the reveal to the previous page.
                             sessionSections(sections, columns: columns, limit: required, context: context)
                             if sections.isEmpty && !showsMissions {
-                                Text("No matches. Try a project name or a few words from a prompt.")
+                                Text(status == .all ? "No matches. Try a project name or a few words from a prompt."
+                                     : "No sessions match this filter. Clear the filter to see other results.")
                                     .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
                             }
                         }.padding(.horizontal, IOSMetric.gutter).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
@@ -1098,10 +1141,9 @@ struct IOSSessionsView: View {
     }
 
     private func focusResults(width: CGFloat) {
-        let list = mixedList
-        let groups = VaporAppCoreBridge.shared.sessionGroups(list.sessions, query: query, width: Float(width))
-        let first = store.sessionActivity.sections(groups).lazy.compactMap { $0.rows.first }.first
-        select(list.cursors.first ?? first.map { .session($0.hostIdentity) })
+        let result = results(width: width)
+        let first = result.sections.lazy.compactMap { $0.rows.first }.first
+        select(result.list.cursors.first ?? first.map { .session($0.hostIdentity) })
         searching = false
         listFocused = true
     }
@@ -1126,9 +1168,9 @@ struct IOSSessionsView: View {
         case .escape: code = MainWindowKeys.escapeKey
         default: code = 0
         }
-        let list = mixedList
-        let groups = VaporAppCoreBridge.shared.sessionGroups(list.sessions, query: query, width: Float(width))
-        let sections = store.sessionActivity.sections(groups)
+        let result = results(width: width)
+        let list = result.list
+        let sections = result.sections
         let rows = list.rows.compactMap(\.manager) + sections.flatMap(\.rows)
         let first = list.cursors.first ?? rows.first.map { Cursor.session($0.hostIdentity) }
         let (selected, selectedMission, context) = list.keyboardSelection(keyboardSelection ?? first, in: rows)
@@ -1162,7 +1204,7 @@ struct IOSSessionsView: View {
         case .openSessionMenu:
             guard let target, showRowMenu(target) else { return .ignored }
         case .focusFilter:
-            guard !rows.isEmpty || !list.rows.isEmpty || !query.isEmpty else { return .ignored }
+            guard status != .all || !rows.isEmpty || !list.rows.isEmpty || !query.isEmpty else { return .ignored }
             searching = true
         case .newSession:
             choose(.newSession(focus: true))
@@ -1173,6 +1215,7 @@ struct IOSSessionsView: View {
         case .escape where mission != nil: requestDeparture(.back)
         case .escape where !showNewTaskSheet && inspectedTask != nil: closeDetail()
         case .escape where !query.isEmpty: query = ""
+        case .escape where status != .all: status = .all
         case .escape where keyboardSelection != nil: resetCursor()
         default: return .ignored
         }
@@ -1184,11 +1227,14 @@ struct IOSSessionsView: View {
               store.isSignedIn, !store.state.subscriptionRequired,
               let task = store.sessionSelection.requested(in: visibleTasks) else { return }
         query = ""
+        status = .all
         open(task)
     }
 
     private func resolve(_ target: SessionTarget) -> TaskRecord? {
-        target.record(in: visibleTasks, mode: store.client.mode, list: mixedList)
+        guard let task = target.record(in: visibleTasks, mode: store.client.mode, list: mixedList),
+              status.includes(store.sessionActivity.currentSection(task)) else { return nil }
+        return task
     }
 
     private func perform(_ id: String, target: SessionTarget) {

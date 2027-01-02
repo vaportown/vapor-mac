@@ -239,7 +239,7 @@ public enum VaporTheme {
 
     /// Leave a point for pixel rounding when a button follows wrapped text.
     /// The painted label can stay compact inside the full touch area.
-    static let actionTouch: CGFloat = 45
+    public static let actionTouch: CGFloat = 45
 
     // MARK: - Surface Palette
     // The person's vapor.town palette (`VaporAppearanceModel`), named after the site's tokens.

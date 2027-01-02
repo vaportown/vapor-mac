@@ -1,0 +1,1 @@
+- In Nearby sessions, choose Review reply or press Command+Shift+R to check the words and destination before sending. Try it in the practice session without a Mac.

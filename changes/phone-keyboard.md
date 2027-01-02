@@ -1,0 +1,1 @@
+- Use Hold to dictate with larger text and the keyboard open. If the selected Mac, project, or model changes, review the new destination before sending.

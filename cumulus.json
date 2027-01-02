@@ -258,7 +258,7 @@
         {"path": "AGENTS.md", "quote": "CI requires evidence for every claim."}
       ],
       "maxAgeDays": 365,
-      "review": "Use the minimum Cumulus release and compare it with the CI pin. In a disposable checkout, edit each command and the minimum version separately. Expect only review.scope to reopen. Write the proposed review map to a temporary file and confirm the input stays intact. Qualify the README shortcut sentence without changing its quote. Expect dispatch.diagram in the full report and the check. Compare with --changes-only. Try a nearby heading edit and a change to ShortcutBinding.default separately. Try a split paragraph, an excluded document, an exact move, a missing base, an unmarked term in both directions, and an unrelated heading. Check the Required result after a failed or skipped detection job."
+      "review": "Use the minimum Cumulus release and compare it with the CI pin. In a disposable checkout, edit each command and the minimum version separately. Expect only review.scope to reopen. Write the proposed review map to a temporary file and confirm the input stays intact. Qualify the COMPANION.md shortcut sentence without changing its quote. Expect dispatch.diagram in the full report and the check. Compare with --changes-only. Try a nearby heading edit and a change to ShortcutBinding.suggested separately. Try a split paragraph, an excluded document, an exact move, a missing base, an unmarked term in both directions, and an unrelated heading. Check the Required result after a failed or skipped detection job."
     },
     "mac.minimum": {
       "statement": "The former Mac companion requires macOS 14 or later.",
@@ -661,13 +661,15 @@
         {"path": "vlint.journeys.json", "pointer": "/journeys/review-mission-answer/steps/1/action"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/compose-above-sessions/steps", "each": "/image", "equals": ["compact-prompt-sessions.png", "compact-prompt-expanded.png", "compact-prompt-history.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/compose-above-sessions/steps", "each": "/action"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps", "each": "/image", "equals": ["ios-recent-search.png", "ios-recent-preview.png", "ios-attach-hint.png", "ios-session-actions.png", "ios-prompt-unfocused.png", "ios-prompt-large-text.png", "ios-prompt-expanded.png", "ios-send-failure.png", "ios-send-unconfirmed.png", "ios-send-repeat.png", "ios-link-draft.png", "ios-mission-action.png", "ios-prompt-brief.png"]},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps", "each": "/image", "equals": ["ios-recent-search.png", "ios-recent-preview.png", "ios-attach-hint.png", "ios-session-filter.png", "ios-session-waiting.png", "ios-session-actions.png", "ios-prompt-unfocused.png", "ios-prompt-large-text.png", "ios-prompt-expanded.png", "ios-send-failure.png", "ios-send-unconfirmed.png", "ios-send-repeat.png", "ios-link-draft.png", "ios-mission-action.png", "ios-prompt-brief.png"]},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps", "each": "/action"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/5/expect"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/6/expect"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/3/expect"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/4/expect"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/7/expect"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/8/expect"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/9/expect"},
-        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/12/expect"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/11/expect"},
+        {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/14/expect"},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps", "each": "/image", "equals": ["ios-access-retry.png", "ios-settings-retry.png", "ios-harness-settings.png", "ios-connected-macs.png", "ios-switched-sessions.png", "ios-session-mac-picker.png", "ios-model-closed.png", "ios-model-tiers.png", "ios-model-frontier.png", "ios-model-selected.png", "ios-saved-macs.png", "ios-pool-owners.png", "ios-forum-threads.png", "ios-forum-later.png", "ios-forum-return.png", "ios-apps-settings.png", "ios-apps-library.png", "ios-apps-layout.png", "ios-apps-later.png", "ios-apps-editor.png", "ios-apps-return.png", "ios-notifications-off.png", "ios-notifications-restored.png", "ios-microphone-off.png", "ios-microphone-allowed.png", "ios-microphone-blocked.png", "ios-microphone-ready.png", "ios-microphone-revoked.png", "ios-text-reading.png", "ios-text-code.png"]},
         {"path": "scripts/replay-ios-share.py", "line": "\"ForumInlinePanelTests/testSwipeFromThreadReturnsToForumThenOpenAppsFromSettings\","},
         {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps", "each": "/action"}

@@ -1,10 +1,12 @@
 {
+  "replay.ios-session-waiting": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/4/expect", "value": "Clearing the status deletes the search text.", "expect": ["journeys.replay"], "expectBroken": []},
+  "replay.ios-session-filter": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/3/expect", "value": "The choices have no labels or counts.", "expect": ["journeys.replay"], "expectBroken": []},
   "replay.ios-text-reading": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/28/image", "value": "ios-microphone-revoked.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
   "replay.ios-text-code": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/29/image", "value": "ios-text-reading.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
   "replay.ios-harness-settings-image": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/2/image", "value": "ios-harness-settings-wrong.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
   "replay.session-behind": {"path": "vlint.journeys.json", "pointer": "/journeys/read-session-chapters/steps/7/image", "value": "session-chapters-confirmed.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
   "replay.session-confirm-action": {"path": "vlint.journeys.json", "pointer": "/journeys/read-session-chapters/steps/8/action", "value": "Keep rereading just the old page.", "expect": ["journeys.replay"], "expectBroken": []},
-  "replay.ios-large-prompt": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/5/expect", "value": "Larger Text hides Cancel while typing.", "expect": ["journeys.replay"], "expectBroken": []},
+  "replay.ios-large-prompt": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-prompt-history/steps/7/expect", "value": "Larger Text hides Cancel while typing.", "expect": ["journeys.replay"], "expectBroken": []},
   "replay.mac-session-tabs-approval": {"path": "vlint.journeys.json", "pointer": "/journeys/share-session-tabs/steps/1/image", "value": "layout-review-320.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
   "replay.ios-session-tabs-withdrawal": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-session-tabs/steps/1/image", "value": "ios-layout-review.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
   "replay.ios-forum-document-fallback": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-forum-documents/steps/2/image", "value": "ios-forum-card.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
