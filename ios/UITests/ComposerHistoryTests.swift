@@ -365,7 +365,7 @@ final class ComposerHistoryTests: XCTestCase {
     }
 
     // spec[verify ui.focus.navigation] spec[verify compose.draft.recover]
-    func testExpansionLeavesHistoryClosedWithEitherExit() {
+    func testExpansionLeavesHistoryClosedWithCollapseAndBack() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
@@ -386,7 +386,7 @@ final class ComposerHistoryTests: XCTestCase {
         hide.tap()
         XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
 
-        for useEscape in [false, true] {
+        for useBack in [false, true] {
             openHistory(in: app)
             assertVisible(search, in: app)
             reveal(expand, in: app)
@@ -394,14 +394,21 @@ final class ComposerHistoryTests: XCTestCase {
             XCTAssertTrue(tabs.waitForNonExistence(timeout: 5))
             XCTAssertFalse(search.exists)
             XCTAssertTrue(editor.wait(for: \.isHittable, toEqual: true, timeout: 5))
-            if useEscape {
-                // One Escape leaves the keyboard, one leaves the larger editor.
-                editor.tap()
+            if useBack {
+                // The accessory invokes the editor's registered Escape command.
+                // A simulator with a software keyboard can acknowledge typeKey
+                // without delivering it. Back uses the header's Escape action.
+                tapSheetTarget(editor, in: app, "Expanded prompt", briefPress: true)
                 XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
-                editor.typeKey(.escape, modifierFlags: [])
+                XCTAssertTrue(waitForToolbarButton(hide, in: app, timeout: 5))
+                hide.tap()
+                XCTAssertTrue(hide.waitForNonExistence(timeout: 5))
                 XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
                 XCTAssertFalse(tabs.exists)
-                app.typeKey(.escape, modifierFlags: [])
+                XCTAssertFalse(search.exists)
+                XCTAssertEqual(editor.value as? String, text)
+                let back = app.buttons["Back"]
+                tapSheetTarget(back, in: app, "Back to regular prompt", titleBand: true)
             } else {
                 tapSheetTarget(expand, in: app, "Collapse prompt")
             }

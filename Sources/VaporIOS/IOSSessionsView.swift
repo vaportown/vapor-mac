@@ -1686,12 +1686,15 @@ private struct IOSNewTaskSheet: View {
     private func didLeaveEditor() {
         guard sheetActive else { return }
         store.currentDraft.flush()
-        if let returnToList { returnToList() }
+        // On iPad an expanded editor still owns Back after the
+        // keyboard leaves. Give the list focus only in the regular view.
+        if let returnToList, !expanded { returnToList() }
         else { headerFocused = true }
     }
 
     private var header: some View {
-        IOSSheetHeader(title: "New session", cancelTitle: "Cancel", onCancel: closeComposer) {
+        IOSSheetHeader(title: "New session", cancelTitle: expanded ? "Back" : "Cancel",
+                       onCancel: expanded ? leaveExpanded : closeComposer) {
             let offer = sendOffer
             let send = offer.label
             let primary = VaporAction.primary([(send.action, send.isEnabled)])
@@ -1713,11 +1716,18 @@ private struct IOSNewTaskSheet: View {
                 guard !voiceBusy, !attachmentLoading, !sending else { return .ignored }
                 if showsAttachments { endAttachmentVisit() }
                 else if showsHistory { writingMode = .regular }
-                else if expanded { setExpanded(false) }
+                else if expanded { leaveExpanded() }
                 else { closeComposer() }
             }
             return .handled
         }
+    }
+
+    // A delayed Back from the larger editor cannot dismiss the composer.
+    private func leaveExpanded() {
+        guard sheetActive, expanded else { return }
+        if showsAttachments { endAttachmentVisit() }
+        else { setExpanded(false) }
     }
 
     private func setExpanded(_ expand: Bool) {
