@@ -17,7 +17,7 @@ final class ReviewedCaptureTests: XCTestCase {
                    model: SessionModelPreference = .init(), signedIn: UUID? = nil,
                    document: UUID? = nil, context: Bool = false) -> CompanionSendTarget {
             CompanionSendTarget(account: signedIn ?? account, visit: document ?? visit, host: host,
-                                project: project, model: model, hosts: rows, hasContext: context)
+                                project: project, model: model, hosts: rows, projects: [], hasContext: context)
         }
         let a = mac("a", "Studio"), b = mac("b", "Laptop")
         let auto = offer([a, b])
@@ -36,6 +36,35 @@ final class ReviewedCaptureTests: XCTestCase {
         XCTAssertNotEqual(pinned, offer([a], host: "a", document: UUID()))
         XCTAssertNotEqual(pinned, offer([a], host: "a", context: true))
         XCTAssertNotEqual(offer([mac("caf\u{e9}", "Work")]), offer([mac("cafe\u{301}", "Work")]))
+    }
+
+    // spec[verify compose.send.observed-revision]
+    func testSendTracksTheProjectOnEachOnlineComputer() {
+        let account = UUID(), visit = UUID()
+        let hosts = ["a", "b", "away"].map {
+            HostSummary(hostId: $0, name: $0, online: $0 != "away", lastSeenSecs: 0,
+                        projectCount: 1, activeTasks: 0)
+        }
+        func folder(_ host: String?, _ path: String = "/Sample", name: String = "Sample", active: Bool = false) -> ProjectInfo {
+            ProjectInfo(name: name, path: path, activeRexSession: active, hostId: host)
+        }
+        func offer(_ paths: [ProjectInfo], host: String? = nil, project: String? = "Sample") -> CompanionSendTarget {
+            CompanionSendTarget(account: account, visit: visit, host: host, project: project,
+                                model: .init(), hosts: hosts, projects: paths, hasContext: false)
+        }
+        let a = folder("a"), b = folder("b")
+        XCTAssertTrue(offer([a]).projectAvailable)
+        XCTAssertFalse(offer([b], host: "a").projectAvailable)
+        XCTAssertFalse(offer([folder("away"), folder(nil), folder("a", name: "Other")]).projectAvailable)
+        XCTAssertTrue(offer([], project: nil).projectAvailable)
+        XCTAssertNotEqual(offer([a]), offer([b]))
+        XCTAssertNotEqual(offer([a]), offer([a, b]))
+        XCTAssertNotEqual(offer([a], host: "a"), offer([folder("a", "/other/Sample")], host: "a"))
+        XCTAssertNotEqual(offer([folder("a", "/caf\u{e9}"), b]), offer([folder("a", "/cafe\u{301}"), b]))
+        XCTAssertNotEqual(offer([a, folder("b", "/old")]), offer([b, folder("a", "/old")]))
+        XCTAssertEqual(offer([a, b]), offer([b, folder("a", active: true), folder("away")]))
+        XCTAssertEqual(offer([a], host: "a"), offer([a, b], host: "a"))
+        XCTAssertEqual(offer([a], project: nil), offer([b], project: nil))
     }
 
     // spec[verify files.ingest.bytes-not-paths]

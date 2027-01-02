@@ -2216,14 +2216,7 @@ private struct IOSNewTaskSheet: View {
     private var destination: String? {
         selectedHostId ?? (store.state.hosts.count == 1 ? store.state.hosts.first?.hostId : nil)
     }
-    private var projectAvailable: Bool {
-        guard let selectedProject else { return true }
-        let choices = store.macChoices
-        return availableProjects.contains {
-            SessionIdentity.same($0.name, selectedProject) &&
-                (selectedHostId != nil || choices.host($0.hostId)?.online == true)
-        }
-    }
+    private var projectAvailable: Bool { sendTarget.projectAvailable }
     private var modelDestinationHelp: String? {
         destination == nil ? store.modelPreference.relayHostRequirement : nil
     }
@@ -2269,7 +2262,8 @@ private struct IOSNewTaskSheet: View {
     private var sendTarget: CompanionSendTarget {
         CompanionSendTarget(account: store.accountVisit, visit: attachmentVisit, host: destination,
                             project: selectedProject, model: store.modelPreference,
-                            hosts: store.macChoices.hosts, hasContext: phoneContext != nil)
+                            hosts: store.macChoices.hosts, projects: store.state.projects,
+                            hasContext: phoneContext != nil)
     }
     private var sendOffer: IOSPromptOffer {
         IOSPromptOffer(draft: store.currentDraft, sharing: needsReview, target: sendTarget,

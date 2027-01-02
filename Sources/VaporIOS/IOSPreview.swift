@@ -159,7 +159,7 @@ enum IOSPreview {
     #if targetEnvironment(simulator)
     // Control UIKit's two asynchronous transitions without changing the
     // device's input language, starting a recording or touching a real draft.
-    private final class AccessoryProbe: UITextView {
+    private final class AccessoryProbe: IOSPromptEditor.PromptTextView {
         var simulatesFirstResponder = false
         var simulatedMarkedRange: UITextRange?
         override var isFirstResponder: Bool { simulatesFirstResponder }
@@ -170,7 +170,7 @@ enum IOSPreview {
     private static let sampleVisit = UUID()
     private static func sampleTarget(ultra: Bool = false) -> CompanionSendTarget {
         CompanionSendTarget(account: sampleAccount, visit: sampleVisit, host: "studio", project: "Sample",
-                            model: .init(ultra: ultra), hosts: [], hasContext: false)
+                            model: .init(ultra: ultra), hosts: [], projects: [], hasContext: false)
     }
 
     // spec[verify ui.focus.prompt]
@@ -279,9 +279,15 @@ enum IOSPreview {
               !seen.accepts(draft, sharing: true, target: target) else { return false }
         handler.parent = render()
         handler.syncDispatch()
-        guard command == handler.sendCommandID else { return false }
+        guard command == handler.sendCommandID,
+              let cached = view.keyCommands?.first(where: { $0.input == "\r" && $0.modifierFlags == .command }),
+              let action = cached.action else { return false }
         handler.parent = render(ultra: true)
         handler.syncDispatch()
+        // Deliver the old command through the same responder. A fresh
+        // Command-Return still works even though both actions say Send.
+        guard UIApplication.shared.sendAction(action, to: view, from: cached, for: nil), taps == 1,
+              view.invokeCommand(input: "\r", modifiers: .command), taps == 2 else { return false }
         return !seen.accepts(draft, sharing: false, target: sampleTarget(ultra: true))
             && handler.parent.offer.label.name == seen.label.name && handler.parent.offer.key != seen.key
             && handler.sendCommandID != command && handler.dispatch.accessibilityValue == "Studio, Ultra"

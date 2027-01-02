@@ -345,7 +345,7 @@ struct IOSPromptEditor: UIViewRepresentable {
     }
 
     @MainActor
-    final class PromptTextView: UITextView {
+    class PromptTextView: UITextView {
         override var keyCommands: [UIKeyCommand]? {
             // UIKit can build the command list during the responder handoff.
             // Recheck focus and composition at dispatch, including for cached commands.
