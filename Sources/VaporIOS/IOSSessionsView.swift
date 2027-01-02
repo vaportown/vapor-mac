@@ -1577,6 +1577,7 @@ private struct IOSNewTaskSheet: View {
 
     var body: some View {
         composer
+            .preference(key: IOSExpandedWriting.self, value: expanded && returnToList == nil)
             .overlay { VaporMenuOverlayHost(coordinator: menus) }
             .coordinateSpace(name: "vaporPanel")
             .alert("Send this prompt again?", isPresented: Binding(
@@ -1806,10 +1807,10 @@ private struct IOSNewTaskSheet: View {
         })
     }
 
-    // The keyboard and persistent tabs share the lower edge. Reclaim only
-    // surrounding space, preserving the text size, line count and tap targets.
+    // Let a short keyboard viewport keep its spacing as the editor
+    // expands. The same UITextView keeps the selection and native undo.
     private func tightEditor(in height: CGFloat) -> Bool {
-        !expanded && typeSize.isAccessibilitySize && height < 400
+        typeSize.isAccessibilitySize && height < 400
     }
 
     private func promptHeight(in height: CGFloat) -> CGFloat {
@@ -1827,12 +1828,25 @@ private struct IOSNewTaskSheet: View {
         // UITextView has eight points of padding above and below its text.
         let lines = ceil(font.lineHeight * (sendFailure == nil ? 3 : 2)) + 16
         let baseline = typeSize.isAccessibilitySize ? IOSHomeStyle.relaxedPromptLine : IOSHomeStyle.promptLine
-        let minimum = max(baseline, lines) + liveInset
+        let extraLine = expanded && typeSize.isAccessibilitySize ? ceil(font.lineHeight) : 0
+        let minimum = max(baseline, lines) + liveInset + extraLine
         let tight = tightEditor(in: height)
         let gap: CGFloat = tight ? IOSHomeStyle.compactGap : 10
         return VaporFormGroup(verticalInset: tight ? IOSHomeStyle.compactGap : 12, spacing: gap) {
             VStack(alignment: .leading, spacing: gap) {
                 editorToolbar
+                if expanded && typeSize.isAccessibilitySize {
+                    Text(verbatim: computerName)
+                        .font(IOSType.caption)
+                        .foregroundStyle(VaporTheme.ink)
+                        .lineLimit(2)
+                        .truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityLabel("Computer")
+                        .accessibilityValue(Text(verbatim: computerName))
+                        .accessibilityIdentifier("ios.prompt.expandedComputer")
+                        .privacySensitive()
+                }
                 IOSPromptEditor(selection: selection, font: font, draft: store.currentDraft,
                                 requestFocus: $requestPromptFocus, dismissOverlay: dismissOverlay,
                                 didLeaveEditor: didLeaveEditor,
@@ -1937,10 +1951,14 @@ private struct IOSNewTaskSheet: View {
             }
             IOSMediaPreviewButton()
                 .disabled(voiceBusy)
-            Button(expanded ? "Collapse" : "Expand") { expanded.toggle() }
-                .buttonStyle(.ios(.secondary))
-                .accessibilityLabel(expanded ? "Collapse prompt" : "Expand prompt")
-                .accessibilityIdentifier("vapor.prompt.expand")
+            Button(expanded ? "Collapse" : "Expand") {
+                expanded.toggle()
+                returnToTop += 1
+            }
+            .buttonStyle(.ios(.secondary))
+            .accessibilityLabel(expanded ? "Collapse prompt" : "Expand prompt")
+            .accessibilityHint(expanded ? "Shows the destination and recent prompts." : "Gives this draft more room.")
+            .accessibilityIdentifier("vapor.prompt.expand")
         }
     }
 

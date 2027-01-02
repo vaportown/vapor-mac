@@ -66,6 +66,9 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(help.waitForExistence(timeout: 5))
         XCTAssertTrue(help.label.contains("Check for updates"))
         XCTAssertTrue(help.label.contains("practice offline"))
+        XCTAssertFalse(help.frame.isEmpty)
+        XCTAssertTrue(app.frame.contains(help.frame), "The update guidance is clipped.")
+        XCTAssertGreaterThanOrEqual(help.frame.minY + 1, button("practice").frame.maxY)
         button("practice").tap()
         guard ready(field), button("respond").waitForExistence(timeout: 8) else {
             return XCTFail("Missing the practice composer.")

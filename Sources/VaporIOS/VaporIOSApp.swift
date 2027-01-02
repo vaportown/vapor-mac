@@ -73,11 +73,22 @@ struct VaporIOSApp: App {
     }
 }
 
+/// A compact New session can temporarily expand over the tab bar.
+/// SwiftUI restores the default when the editor or the account leaves.
+struct IOSExpandedWriting: PreferenceKey {
+    static let defaultValue = false
+
+    static func reduce(value: inout Bool, nextValue: () -> Bool) {
+        value = value || nextValue()
+    }
+}
+
 private struct IOSOwnerWindow: View {
     let store: IOSPoolStore
     let pushDelegate: PushNotificationDelegate
     let openReviewedSessions: () -> Void
     @State private var publicWorkflow: String?
+    @State private var expandedWriting = false
     @State private var localApps = NativeAppsModel()
     @State private var showLocalApps = false
     @Environment(\.scenePhase) private var scenePhase
@@ -112,6 +123,7 @@ private struct IOSOwnerWindow: View {
                     ))
             }
         }
+        .onPreferenceChange(IOSExpandedWriting.self) { expandedWriting = $0 }
         .modifier(IOSWindowTooltips())
         .environment(\.panelSizes, store.panelSizes)
         .onChange(of: store.updateRequired || !store.isSignedIn) { _, restricted in
@@ -219,16 +231,18 @@ private struct IOSOwnerWindow: View {
                 IOSPreview.SessionAlertControl()
             }
             #endif
-            let counts = store.sessionActivity.counts
-            IOSTabBar(selected: selected, sessions: counts.sessions, needsYou: counts.needsYou) { tab in
-                let destination: CompanionTab = switch tab {
-                case .sessions: .tasks
-                case .pool: .pool
-                case .forum: .forum
-                case .apps: .apps
-                case .settings: .settings
+            if !expandedWriting {
+                let counts = store.sessionActivity.counts
+                IOSTabBar(selected: selected, sessions: counts.sessions, needsYou: counts.needsYou) { tab in
+                    let destination: CompanionTab = switch tab {
+                    case .sessions: .tasks
+                    case .pool: .pool
+                    case .forum: .forum
+                    case .apps: .apps
+                    case .settings: .settings
+                    }
+                    store.navigate(.tab(destination))
                 }
-                store.navigate(.tab(destination))
             }
         }
         .background(VaporTheme.panelBg)

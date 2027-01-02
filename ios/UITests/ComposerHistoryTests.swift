@@ -196,6 +196,42 @@ final class ComposerHistoryTests: XCTestCase {
         }
     }
 
+    private func checkExpansion(_ app: XCUIApplication, prompt: XCUIElement, text: String) {
+        let send = app.buttons["ios.prompt.send"]
+        let accessory = app.buttons["ios.prompt.keyboardAction"]
+        let keyboard = app.keyboards.firstMatch
+        let hide = app.buttons["Hide keyboard"]
+        let tabs = app.buttons["vapor.compact.tab.sessions"]
+        let expand = app.buttons["vapor.prompt.expand"]
+        let beforeHeight = prompt.frame.height
+        let destination = send.value as? String
+        tapSheetTarget(expand, in: app, "Expand prompt")
+        XCTAssertTrue(expand.wait(for: \.label, toEqual: "Collapse prompt", timeout: 5))
+        XCTAssertTrue(tabs.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(waitForToolbarButton(prompt, in: app, timeout: 5))
+        XCTAssertGreaterThan(prompt.frame.height, beforeHeight)
+        XCTAssertTrue(keyboard.exists && hide.isHittable)
+        XCTAssertEqual(prompt.value as? String, text)
+        XCTAssertEqual(send.value as? String, destination)
+        XCTAssertEqual(accessory.value as? String, destination)
+        let computer = app.staticTexts["ios.prompt.expandedComputer"]
+        XCTAssertTrue(computer.waitForExistence(timeout: 5))
+        XCTAssertEqual(computer.value as? String, "Mac Studio")
+        XCTAssertLessThanOrEqual(computer.frame.maxY, prompt.frame.minY + 1)
+        XCTAssertLessThanOrEqual(computer.frame.maxY, keyboard.frame.minY)
+        assertTapTarget(expand)
+        capture("ios-prompt-expanded", in: app)
+        tapSheetTarget(expand, in: app, "Collapse prompt")
+        XCTAssertTrue(tabs.waitForExistence(timeout: 5))
+        XCTAssertTrue(expand.wait(for: \.label, toEqual: "Expand prompt", timeout: 5))
+        XCTAssertTrue(waitForToolbarButton(prompt, in: app, timeout: 5))
+        XCTAssertEqual(prompt.frame.height, beforeHeight, accuracy: 1)
+        XCTAssertTrue(keyboard.exists && hide.isHittable)
+        XCTAssertEqual(prompt.value as? String, text)
+        XCTAssertEqual(send.value as? String, destination)
+        XCTAssertFalse(computer.exists)
+    }
+
     private func leavePrompt(compact: Bool, nativeBurst: Bool = false) {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -274,6 +310,7 @@ final class ComposerHistoryTests: XCTestCase {
             XCTAssertTrue(accessory.exists)
             XCTAssertEqual(accessory.value as? String, send.value as? String)
             XCTAssertTrue((send.value as? String)?.contains("Mac Studio") == true)
+            if !nativeBurst { checkExpansion(app, prompt: prompt, text: text) }
         }
         // The software keyboard simulator can log typeKey without delivering a
         // key press. The accessory dispatches the editor's registered Escape
