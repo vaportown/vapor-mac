@@ -3329,6 +3329,35 @@ class CIScopeTests(unittest.TestCase):
                     1 if failure in ("timeout", "empty", "interleave") else len(names) - (failure == "lost-owner"))
                 self.assertEqual(actions, ([] if failure == "owner" else ["xcodebuild"]) + ["xcrun"] * calls)
 
+    def test_phone_reply_checkpoints_are_served_with_or_without_the_tab_viewer(self):
+        import json
+        from unittest.mock import patch
+        script = ROOT / "scripts/replay-ios-share.py"
+        text = script.read_text()
+        plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
+        phone = "12345678-90AB-4CDE-8123-0123456789AB"
+        prefix = "-only-testing:VaporIOSUITests/"
+        reply = prefix + "SessionRowActionTests/testReviewAPracticeReplyAndKeepTheDraftOnReturn"
+        keep = prefix + "SessionRowActionTests/testKeepRunningSessionAndReviewANewPromptAfterRefusal"
+        names = ("ios-reply-preview", "ios-reply-edit")
+        with tempfile.TemporaryDirectory() as folder:
+            for runtime in ("18.5", "26.0"):
+                Path(folder, "runner.json").write_text(json.dumps({"runtimeVersion": runtime}))
+                scope = {"__file__": str(script)}
+                with patch("sys.argv", [str(script), phone, folder, "session-actions"]):
+                    exec(plan, scope)
+                groups = scope["capture_groups"]
+                self.assertEqual(groups([reply]), [names])
+                combined = groups(scope["suites"])
+                self.assertEqual(combined.count(names), 1)
+                self.assertEqual(len(combined), 2 if runtime == "26.0" else 1)
+                self.assertNotIn(names, groups([case for case in scope["suites"] if case != reply]))
+            with patch("sys.argv", [str(script), phone, folder, "composer-history"]):
+                exec(plan, scope)
+            self.assertEqual(scope["capture_groups"]([keep]), [
+                ("ios-session-keep", "ios-session-kept", "ios-session-declined",
+                 "ios-session-prompt", "ios-session-queued")])
+
     def test_methods_without_meeting_or_schedule_screens_do_not_request_frames(self):
         import time
         from unittest.mock import patch

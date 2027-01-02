@@ -45,6 +45,7 @@ final class SessionRowActionTests: XCTestCase {
 
     // spec[verify session.live.phone] spec[verify session.timeline.composer]
     func testReviewAPracticeReplyAndKeepTheDraftOnReturn() {
+        continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
         app.launch()

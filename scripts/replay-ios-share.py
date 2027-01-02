@@ -449,9 +449,11 @@ def capture_checkpoints(frames, device, groups, stop, deadline, saved):
         (frames / "failed").touch()
 
 
-def run_xctest(arguments, device, deadline, **options):
+def capture_groups(arguments):
     # Match the selected methods even when replaying several groups together.
     cases = {
+        "SessionRowActionTests/testReviewAPracticeReplyAndKeepTheDraftOnReturn",
+        "SessionRowActionTests/testKeepRunningSessionAndReviewANewPromptAfterRefusal",
         "SessionRowActionTests/testCheckQuestionReceiptAfterLostDeliveryResponse",
         "SessionRowActionTests/testForumOpensOnlyTheReferencedShareAndReturnsAfterWithdrawal",
         "SessionRowActionTests/testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage",
@@ -482,6 +484,11 @@ def run_xctest(arguments, device, deadline, **options):
     viewer = tabs + "/testSharedMacTabInPortraitAndLandscape"
     if "IOSTabScreenTests" in planned and (tabs in arguments or viewer in arguments):
         groups.append(planned["IOSTabScreenTests"])
+    return groups
+
+
+def run_xctest(arguments, device, deadline, **options):
+    groups = capture_groups(arguments)
     if not groups:
         return subprocess.run(arguments, **options)
     record = json.loads((output / "runner.json").read_bytes())
