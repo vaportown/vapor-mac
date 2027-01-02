@@ -69,7 +69,7 @@ class DesktopSigningTests(unittest.TestCase):
         self.assertIn("app.processIdentifier", qualify)
         self.assertIn("activationPolicy == .regular", qualify)
 
-    def test_the_two_cli_names_keep_one_identity_after_distribution(self):
+    def test_shared_cli_helpers_and_existing_desktop_daemon_keep_their_identifiers(self):
         source = "c" * 40
         resources = self.contents / "Resources"
         resources.mkdir()
@@ -77,7 +77,7 @@ class DesktopSigningTests(unittest.TestCase):
             desktop.sign_bundle(self.app, ("codesign", "--sign", "fixture"), self.root)
         self.assertEqual((resources / "VaporSource.txt").read_text(), source + "\n")
         helpers = self.contents / "Helpers"
-        for helper, identifier in (("vapor", "town.vapor.vapor"), ("vapord", "town.vapor.vapor"),
+        for helper, identifier in (("vapor", "town.vapor.vapor"), ("vapord", "vapord"),
                                    ("vapor-plugin-host", "town.vapor.vapor-plugin-host")):
             commands = [c.args for c in signed.call_args_list if c.args[-1] == helpers / helper]
             self.assertEqual(len(commands), 2)

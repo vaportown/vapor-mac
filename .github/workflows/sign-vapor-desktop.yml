@@ -173,8 +173,8 @@ jobs:
             codesign --verify --strict --deep "$copy"
             cmp dist/source.txt "$copy/Contents/Resources/VaporSource.txt"
             for helper in vapor vapord vapor-plugin-host; do
-              name=town.vapor.vapor
-              if [[ "$helper" == vapor-plugin-host ]]; then name=town.vapor.vapor-plugin-host; fi
+              name=town.vapor.$helper
+              if [[ "$helper" == vapord ]]; then name=vapord; fi
               codesign --verify --strict "-R=identifier \"$name\" and anchor apple generic and certificate leaf[subject.OU] = \"8AAP53VTW3\"" "$copy/Contents/Helpers/$helper"
             done
             xcrun stapler validate "$copy"

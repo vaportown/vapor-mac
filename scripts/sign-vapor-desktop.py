@@ -18,10 +18,10 @@ signing = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(signing)
 require, run = signing.require, signing.run
 
-# The command-line package hard-links vapor and vapord. Keep both under
-# the identifier that macOS expects after a service upgrade.
-CLI = {"vapor": "town.vapor.vapor", "vapord": "town.vapor.vapor",
-       "vapor-plugin-host": "town.vapor.vapor-plugin-host"}
+# Keep the bundled LaunchAgent's existing identity. The standalone
+# package links its own vapord to vapor and never copies this daemon.
+HELPERS = {"vapor": "town.vapor.vapor", "vapord": "vapord",
+           "vapor-plugin-host": "town.vapor.vapor-plugin-host"}
 SOURCE = "Resources/VaporSource.txt"
 APP = "Vapor.app"
 BUNDLE = "town.vapor.app"
@@ -88,7 +88,7 @@ def sign_bundle(app, sign, private):
     for target in [*(framework / "XPCServices" / (name + ".xpc") for name in XPC),
                    framework / "Autoupdate", framework / "Updater.app", contents / FRAMEWORK,
                    *sorted((contents / "Helpers").iterdir()), app]:
-        identifier = CLI.get(target.name) if target.parent == contents / "Helpers" else None
+        identifier = HELPERS.get(target.name) if target.parent == contents / "Helpers" else None
         identity = ("--identifier", identifier, "--pagesize", "16384") if identifier else ()
         run(*sign, "--options", "runtime", *identity, target)
         requirement = f'anchor apple generic and certificate leaf[subject.OU] = "{signing.TEAM}"'
