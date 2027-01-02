@@ -477,19 +477,25 @@ public extension VaporStatusCard where Actions == EmptyView {
 /// Groups related controls in a scrolling native page, including iOS Settings and the composer.
 public struct VaporFormGroup<Content: View>: View {
     private let title: String?
+    private let verticalInset: CGFloat
+    private let spacing: CGFloat
     private let content: Content
 
-    public init(_ title: String? = nil, @ViewBuilder content: () -> Content) {
+    public init(_ title: String? = nil, verticalInset: CGFloat = 12, spacing: CGFloat = 10,
+                @ViewBuilder content: () -> Content) {
+        self.verticalInset = verticalInset
+        self.spacing = spacing
         self.title = title
         self.content = content()
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: spacing) {
             if let title { VaporSectionHeader(title) }
             content
         }
-        .padding(12)
+        .padding(.horizontal, 12)
+        .padding(.vertical, verticalInset)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(VaporTheme.fieldBg))
     }

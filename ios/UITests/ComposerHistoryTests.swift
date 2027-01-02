@@ -266,7 +266,14 @@ final class ComposerHistoryTests: XCTestCase {
             assertTapTarget(hold)
             XCTAssertLessThanOrEqual(hold.frame.width, 320)
             XCTAssertLessThanOrEqual(hold.frame.maxY, keyboard.frame.minY)
+            let tabs = app.buttons["vapor.compact.tab.sessions"]
+            XCTAssertTrue(tabs.exists)
+            XCTAssertLessThanOrEqual(hold.frame.maxY, tabs.frame.minY, "The tab bar covers the microphone.")
             XCTAssertTrue(hold.isHittable)
+            let accessory = app.buttons["ios.prompt.keyboardAction"]
+            XCTAssertTrue(accessory.exists)
+            XCTAssertEqual(accessory.value as? String, send.value as? String)
+            XCTAssertTrue((send.value as? String)?.contains("Mac Studio") == true)
         }
         // The software keyboard simulator can log typeKey without delivering a
         // key press. The accessory dispatches the editor's registered Escape

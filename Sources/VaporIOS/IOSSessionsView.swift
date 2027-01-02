@@ -1539,7 +1539,7 @@ private struct IOSNewTaskSheet: View {
         let id = UUID()
         let owner: CurrentPromptDraft
         let scope: AttachmentScope
-        let accountVisit: UUID
+        let target: CompanionSendTarget
         let revision: UInt64
         let host: String?
         let hostName: String
@@ -1682,8 +1682,9 @@ private struct IOSNewTaskSheet: View {
             let send = offer.label
             let primary = VaporAction.primary([(send.action, send.isEnabled)])
             send.button { dispatch(offer) }
-                .id(send.name)
+                .id(offer.key)
                 .accessibilityIdentifier("ios.prompt.send")
+                .accessibilityValue(Text(verbatim: offer.destinationLabel))
                 .buttonStyle(.ios(primary == send.action ? .primary : .secondary))
         }
         .focusable()
@@ -1713,7 +1714,9 @@ private struct IOSNewTaskSheet: View {
                 onEmptyClick: expanded ? { focusPromptIfEditable(allowWhileAttachmentsOpen: false) } : nil
             ) {
                 documentContent(height: geometry.size.height)
-                    .padding(IOSMetric.gutter)
+                    .padding(.horizontal, IOSMetric.gutter)
+                    .padding(.bottom, IOSMetric.gutter)
+                    .padding(.top, tightEditor(in: geometry.size.height) ? IOSHomeStyle.compactGap : IOSMetric.gutter)
                     .coordinateSpace(name: "iosPromptDocument")
                     .onPreferenceChange(VaporHistoryFrame.self) { historyFrames = $0 }
             }
@@ -1793,6 +1796,12 @@ private struct IOSNewTaskSheet: View {
         })
     }
 
+    // The keyboard and persistent tabs share the lower edge. Reclaim only
+    // surrounding space, preserving the text size, line count and tap targets.
+    private func tightEditor(in height: CGFloat) -> Bool {
+        !expanded && typeSize.isAccessibilitySize && height < 400
+    }
+
     private func promptHeight(in height: CGFloat) -> CGFloat {
         if expanded { return max(IOSHomeStyle.expandedPrompt, height - (store.currentDraft.transcripts.isEmpty ? 224 : 336)) }
         guard sendFailure != nil, !livePrompt else { return 100 }
@@ -1809,8 +1818,10 @@ private struct IOSNewTaskSheet: View {
         let lines = ceil(font.lineHeight * (sendFailure == nil ? 3 : 2)) + 16
         let baseline = typeSize.isAccessibilitySize ? IOSHomeStyle.relaxedPromptLine : IOSHomeStyle.promptLine
         let minimum = max(baseline, lines) + liveInset
-        return VaporFormGroup {
-            VStack(alignment: .leading, spacing: 10) {
+        let tight = tightEditor(in: height)
+        let gap: CGFloat = tight ? IOSHomeStyle.compactGap : 10
+        return VaporFormGroup(verticalInset: tight ? IOSHomeStyle.compactGap : 12, spacing: gap) {
+            VStack(alignment: .leading, spacing: gap) {
                 editorToolbar
                 IOSPromptEditor(selection: selection, font: font, draft: store.currentDraft,
                                 requestFocus: $requestPromptFocus, dismissOverlay: dismissOverlay,
@@ -1901,7 +1912,19 @@ private struct IOSNewTaskSheet: View {
                 .accessibilityIdentifier("ios.prompt.checkSessions")
                 .accessibilityHint("Keeps the draft and opens Sessions without sending another copy.")
             }
-            Spacer(minLength: 0)
+            if !typeSize.isAccessibilitySize && !store.launchUnconfirmed {
+                Text(verbatim: computerName)
+                    .font(IOSType.caption)
+                    .foregroundStyle(VaporTheme.inkMuted)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .layoutPriority(-1)
+                    .accessibilityHidden(true)
+                    .privacySensitive()
+            } else {
+                Spacer(minLength: 0)
+            }
             IOSMediaPreviewButton()
                 .disabled(voiceBusy)
             Button(expanded ? "Collapse" : "Expand") { expanded.toggle() }
@@ -2193,14 +2216,7 @@ private struct IOSNewTaskSheet: View {
     private var destination: String? {
         selectedHostId ?? (store.state.hosts.count == 1 ? store.state.hosts.first?.hostId : nil)
     }
-    private var projectAvailable: Bool {
-        guard let selectedProject else { return true }
-        let choices = store.macChoices
-        return availableProjects.contains {
-            SessionIdentity.same($0.name, selectedProject) &&
-                (selectedHostId != nil || choices.host($0.hostId)?.online == true)
-        }
-    }
+    private var projectAvailable: Bool { sendTarget.projectAvailable }
     private var modelDestinationHelp: String? {
         destination == nil ? store.modelPreference.relayHostRequirement : nil
     }
@@ -2235,17 +2251,31 @@ private struct IOSNewTaskSheet: View {
         return nil
     }
     private var canDispatch: Bool { sendDisabledReason == nil }
+    private var computerName: String {
+        guard store.currentDraft.body.destination != nil else { return "Choose a computer" }
+        guard let destination else { return "Auto" }
+        return store.macChoices.host(destination)?.name ?? "Unavailable"
+    }
+    private var destinationLabel: String {
+        "Computer \(computerName), project \(selectedProject ?? "Auto"), model \(store.modelPreference.label)"
+    }
+    private var sendTarget: CompanionSendTarget {
+        CompanionSendTarget(account: store.accountVisit, visit: attachmentVisit, host: destination,
+                            project: selectedProject, model: store.modelPreference,
+                            hosts: store.macChoices.hosts, projects: store.state.projects,
+                            hasContext: phoneContext != nil)
+    }
     private var sendOffer: IOSPromptOffer {
-        IOSPromptOffer(draft: store.currentDraft, sharing: needsReview, sending: sending,
-                       disabledReason: sendDisabledReason)
+        IOSPromptOffer(draft: store.currentDraft, sharing: needsReview, target: sendTarget,
+                       destinationLabel: destinationLabel, sending: sending, disabledReason: sendDisabledReason)
     }
 
     private func dispatch(_ offer: IOSPromptOffer) {
-        guard offer.accepts(store.currentDraft, sharing: needsReview),
+        guard offer.accepts(store.currentDraft, sharing: needsReview, target: sendTarget),
               canDispatch, pendingRepeat == nil, pendingReview == nil else { return }
         let review = Review(owner: store.currentDraft, scope: attachmentScope,
-                            accountVisit: store.accountVisit, revision: store.currentDraft.revision,
-                            host: destination, hostName: store.state.hostName(for: destination) ?? "Computer",
+                            target: offer.key.target, revision: store.currentDraft.revision,
+                            host: destination, hostName: computerName,
                             project: selectedProject, route: store.modelPreference,
                             context: phoneContext, capture: store.currentDraft.body.capture, isRepeat: store.launchUnconfirmed)
         if review.isRepeat { pendingRepeat = review }
@@ -2263,7 +2293,7 @@ private struct IOSNewTaskSheet: View {
 
     private func stillCurrent(_ review: Review) -> Bool {
         sheetActive && scenePhase == .active && store.currentDraft === review.owner
-            && review.scope == attachmentScope && review.accountVisit == store.accountVisit
+            && review.scope == attachmentScope && review.target == sendTarget
             && review.owner.revision == review.revision && SessionIdentity.same(review.host, destination)
             && projectAvailable && SessionIdentity.same(review.project, selectedProject) && review.route == store.modelPreference
             && SessionIdentity.same(review.context, phoneContext)

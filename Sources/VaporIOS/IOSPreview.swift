@@ -159,11 +159,22 @@ enum IOSPreview {
     #if targetEnvironment(simulator)
     // Control UIKit's two asynchronous transitions without changing the
     // device's input language, starting a recording or touching a real draft.
-    private final class AccessoryProbe: UITextView {
+    private final class AccessoryProbe: IOSPromptEditor.PromptTextView {
         var simulatesFirstResponder = false
         var simulatedMarkedRange: UITextRange?
         override var isFirstResponder: Bool { simulatesFirstResponder }
         override var markedTextRange: UITextRange? { simulatedMarkedRange }
+    }
+
+    private final class SentOffers {
+        var keys: [IOSPromptOffer.Key] = []
+    }
+
+    private static let sampleAccount = UUID()
+    private static let sampleVisit = UUID()
+    private static func sampleTarget(ultra: Bool = false) -> CompanionSendTarget {
+        CompanionSendTarget(account: sampleAccount, visit: sampleVisit, host: "studio", project: "Sample",
+                            model: .init(ultra: ultra), hosts: [], projects: [], hasContext: false)
     }
 
     // spec[verify ui.focus.prompt]
@@ -175,7 +186,8 @@ enum IOSPreview {
         let parent = IOSPromptEditor(
             selection: .init(), font: .preferredFont(forTextStyle: .body), draft: draft,
             requestFocus: .constant(false), dismissOverlay: { false }, didLeaveEditor: {},
-            offer: IOSPromptOffer(draft: draft, sharing: false, disabledReason: nil), voiceAvailable: true,
+            offer: IOSPromptOffer(draft: draft, sharing: false, target: sampleTarget(),
+                                  destinationLabel: "Studio", disabledReason: nil), voiceAvailable: true,
             onVoice: { presses.append($0) }, onDispatch: { _ in sends += 1 }
         )
         let handler = parent.makeCoordinator()
@@ -230,16 +242,20 @@ enum IOSPreview {
         let draft = CurrentPromptDraft(file: file)
         draft.setDestination(host: "studio", project: "Sample")
         draft.edit(text: "Ready")
-        let first = IOSPromptOffer(draft: draft, sharing: false, disabledReason: nil)
+        let target = sampleTarget()
+        let first = IOSPromptOffer(draft: draft, sharing: false, target: target,
+                                   destinationLabel: "Studio", disabledReason: nil)
         guard draft.prepareLaunch(revision: draft.revision, confirmedRepeat: false),
-              !first.accepts(draft, sharing: false) else { return false }
-        var taps = 0
-        @MainActor func render() -> IOSPromptEditor {
+              !first.accepts(draft, sharing: false, target: target) else { return false }
+        let sent = SentOffers()
+        @MainActor func render(ultra: Bool = false) -> IOSPromptEditor {
             IOSPromptEditor(
                 selection: .init(), font: .preferredFont(forTextStyle: .body), draft: draft,
                 requestFocus: .constant(false), dismissOverlay: { false }, didLeaveEditor: {},
-                offer: IOSPromptOffer(draft: draft, sharing: false, disabledReason: nil), voiceAvailable: false,
-                onVoice: { _ in }, onDispatch: { _ in taps += 1 }
+                offer: IOSPromptOffer(draft: draft, sharing: false, target: sampleTarget(ultra: ultra),
+                                      destinationLabel: ultra ? "Studio, Ultra" : "Studio", disabledReason: nil),
+                voiceAvailable: false,
+                onVoice: { _ in }, onDispatch: { sent.keys.append($0.key) }
             )
         }
         let review = render()
@@ -251,18 +267,35 @@ enum IOSPreview {
         view.simulatesFirstResponder = true
         view.inputAccessoryView = handler.accessory()
         let end = NSRange(location: view.textStorage.length, length: 0)
-        guard review.offer.label.action == .review, review.offer.accepts(draft, sharing: false),
+        guard review.offer.label.action == .review, review.offer.accepts(draft, sharing: false, target: target),
               handler.textView(view, shouldChangeTextIn: end, replacementText: "!") else { return false }
         view.textStorage.replaceCharacters(in: end, with: "!")
         handler.textViewDidChange(view)
         handler.dispatch.sendActions(for: .touchUpInside)
-        guard draft.flush(), taps == 0, !draft.launchUnconfirmed, draft.body.text == "Ready!",
-              !review.offer.accepts(draft, sharing: false) else { return false }
+        guard draft.flush(), sent.keys.isEmpty, !draft.launchUnconfirmed, draft.body.text == "Ready!",
+              !review.offer.accepts(draft, sharing: false, target: target) else { return false }
         handler.parent = render()
         handler.syncDispatch()
         handler.dispatch.sendActions(for: .touchUpInside)
-        return taps == 1 && handler.parent.offer.label.action == .send
-            && !handler.parent.offer.accepts(draft, sharing: true)
+        let seen = handler.parent.offer
+        let command = handler.sendCommandID
+        guard sent.keys == [seen.key], seen.label.action == .send, seen.accepts(draft, sharing: false, target: target),
+              !seen.accepts(draft, sharing: true, target: target) else { return false }
+        handler.parent = render()
+        handler.syncDispatch()
+        guard command == handler.sendCommandID,
+              let cached = view.keyCommands?.first(where: { $0.input == "\r" && $0.modifierFlags == .command }),
+              let action = cached.action else { return false }
+        handler.parent = render(ultra: true)
+        handler.syncDispatch()
+        // Deliver the old command through the same responder. A fresh
+        // Command-Return still works even though both actions say Send.
+        guard UIApplication.shared.sendAction(action, to: view, from: cached, for: nil), sent.keys == [seen.key],
+              view.invokeCommand(input: "\r", modifiers: .command),
+              sent.keys == [seen.key, handler.parent.offer.key] else { return false }
+        return !seen.accepts(draft, sharing: false, target: sampleTarget(ultra: true))
+            && handler.parent.offer.label.name == seen.label.name && handler.parent.offer.key != seen.key
+            && handler.sendCommandID != command && handler.dispatch.accessibilityValue == "Studio, Ultra"
     }()
     #endif
 
