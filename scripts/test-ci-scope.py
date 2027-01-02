@@ -282,7 +282,9 @@ class CIScopeTests(unittest.TestCase):
                  "dead-before", "wrong-pid", "wrong-scenario", "wrong-saved", "moved", "new-owner",
                  "offline", "duplicate", "other-container", "lookup-error", "expired", "pid-reused",
                  "twice-gone", "twice-running", "twice-moved", "twice-new-owner", "twice-reused",
-                 "twice-offline", "twice-expired", "twice-other-container")
+                 "twice-offline", "twice-expired", "twice-other-container", "slow-second",
+                 "success-live", "success-late", "success-new-owner", "success-other-container",
+                 "success-inventory-error", "success-lookup-error")
         for case in cases:
             with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
                 receipt = Path(folder, "runner.json")
@@ -318,16 +320,16 @@ class CIScopeTests(unittest.TestCase):
                         if case == "moved":
                             source.rename(source.with_suffix(".old"))
                             source.write_bytes(saved.read_bytes())
-                        live[0] = case.startswith("twice-") or case in (
-                            "finishing", "second", "still-running", "other-error", "mismatched-error")
+                        live[0] = case.startswith(("twice-", "success-")) or case in (
+                            "finishing", "second", "slow-second", "still-running", "other-error", "mismatched-error")
                         clock[0] += timeout
                         raise subprocess.TimeoutExpired(command, timeout)
-                    self.assertLessEqual(clock[0] + timeout, 100)
+                    self.assertLessEqual(clock[0] + timeout, 160)
                     if command == stop:
                         self.assertEqual(len(calls), 2)
                         self.assertTrue(live[0])
+                        self.assertEqual(timeout, 90)
                         if case.startswith("twice-"):
-                            self.assertEqual(timeout, 45)
                             clock[0] += timeout
                             live[0] = case == "twice-running"
                             if case == "twice-moved":
@@ -336,39 +338,49 @@ class CIScopeTests(unittest.TestCase):
                             if case == "twice-new-owner":
                                 receipt.write_text("{}")
                             raise subprocess.TimeoutExpired(command, timeout)
-                        clock[0] += 29
-                        if case == "second":
+                        clock[0] += 82 if case == "slow-second" else 29
+                        if case in ("second", "slow-second") or case.startswith("success-"):
+                            live[0] = case == "success-live"
+                            if case == "success-new-owner":
+                                receipt.write_text("{}")
+                            if case == "success-late":
+                                clock[0] = 161
                             return subprocess.CompletedProcess(command, 0)
                         live[0] = case == "still-running"
                         raise subprocess.CalledProcessError(1 if case == "other-error" else 3, command,
                                                             stderr="unknown" if case == "mismatched-error" else missing)
                     if command == inventory:
+                        if case == "success-inventory-error" and calls.count(inventory) == 1:
+                            raise subprocess.TimeoutExpired(command, timeout)
                         row = dict(udid=device, state="Booted", isAvailable=case not in ("offline", "twice-offline"))
                         rows = [row, row] if case == "duplicate" else [row]
                         clock[0] += 5
                         return subprocess.CompletedProcess(command, 0, stdout=json.dumps(dict(devices={"iOS": rows})))
                     self.assertEqual(command, lookup)
-                    if case == "lookup-error":
+                    if case in ("lookup-error", "success-lookup-error") and calls.count(lookup) == 1:
                         raise subprocess.TimeoutExpired(command, timeout, output=str(home))
                     if case in ("expired", "twice-expired"):
-                        clock[0] = 101
-                    live[0] = case in ("pid-reused", "twice-reused")
-                    container = home.parent if case in ("other-container", "twice-other-container") else home
+                        clock[0] = 161
+                    live[0] = case in ("pid-reused", "twice-reused", "success-live")
+                    container = home.parent if case in ("other-container", "twice-other-container", "success-other-container") else home
                     return subprocess.CompletedProcess(command, 0, stdout=str(container))
 
                 args = ["-", str(receipt), "30", *stop[2:], str(source), "apps-empty:ios-apps-empty"]
                 with patch("sys.argv", args), patch("os.kill", probe), patch("subprocess.run", run), \
                         patch("time.monotonic", lambda: clock[0]):
-                    if case in ("primary", "second"):
+                    if case == "primary":
                         exec(script, {})
-                        self.assertEqual(calls, [stop] * (2 if case == "second" else 1))
-                    elif case in ("gone", "finishing", "twice-gone"):
+                        self.assertEqual(calls, [stop])
+                    elif case in ("second", "slow-second", "gone", "finishing", "twice-gone"):
                         exec(script, {})
                         self.assertEqual(calls, [stop] * (1 if case == "gone" else 2) + [inventory, lookup])
-                        self.assertLessEqual(clock[0], 100)
+                        self.assertLessEqual(clock[0], 160)
                     else:
                         with self.assertRaises((SystemExit, subprocess.SubprocessError)):
                             exec(script, {})
+                        if case.startswith("success-"):
+                            self.assertLessEqual(calls.count(inventory), 1)
+                            self.assertLessEqual(calls.count(lookup), 1)
                         if case == "first-error":
                             self.assertEqual(calls, [stop])
                         if case in ("dead-before", "wrong-pid", "wrong-scenario", "wrong-saved"):
