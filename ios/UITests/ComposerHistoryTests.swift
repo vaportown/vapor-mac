@@ -364,6 +364,56 @@ final class ComposerHistoryTests: XCTestCase {
         window.coordinate(withNormalizedOffset: offset).tap()
     }
 
+    // spec[verify ui.focus.navigation] spec[verify compose.draft.recover]
+    func testExpansionLeavesHistoryClosedWithEitherExit() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launch()
+        tapNewSession(in: app)
+        let editor = app.textViews["vapor.compose.prompt"]
+        let tabs = app.buttons["vapor.compact.tab.sessions"]
+        let keyboard = app.keyboards.firstMatch
+        let history = app.buttons["ios.prompt.history"]
+        let search = app.textFields["vapor.composer.history.search"]
+        let expand = app.buttons["vapor.prompt.expand"]
+        XCTAssertTrue(editor.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        editor.tap()
+        let text = "Keep this draft"
+        enterText(text, in: editor)
+        let hide = app.buttons["Hide keyboard"]
+        XCTAssertTrue(hide.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        hide.tap()
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+
+        for useEscape in [false, true] {
+            openHistory(in: app)
+            assertVisible(search, in: app)
+            reveal(expand, in: app)
+            tapSheetTarget(expand, in: app, "Expand over previous history")
+            XCTAssertTrue(tabs.waitForNonExistence(timeout: 5))
+            XCTAssertFalse(search.exists)
+            XCTAssertTrue(editor.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            if useEscape {
+                // One Escape leaves the keyboard, one leaves the larger editor.
+                editor.tap()
+                XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+                editor.typeKey(.escape, modifierFlags: [])
+                XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+                XCTAssertFalse(tabs.exists)
+                app.typeKey(.escape, modifierFlags: [])
+            } else {
+                tapSheetTarget(expand, in: app, "Collapse prompt")
+            }
+            XCTAssertTrue(tabs.waitForExistence(timeout: 5))
+            XCTAssertTrue(expand.wait(for: \.label, toEqual: "Expand prompt", timeout: 5))
+            XCTAssertEqual(history.value as? String, "Collapsed")
+            XCTAssertFalse(search.exists)
+            XCTAssertTrue(waitForToolbarButton(editor, in: app, timeout: 5))
+            XCTAssertEqual(editor.value as? String, text)
+        }
+    }
+
     func testSearchingPastPromptsPreservesTheNewDraft() {
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
