@@ -6,6 +6,53 @@ import Foundation
 /// The session list in the main window: what a search matches, where the keyboard moves the
 /// selection, and which session is selected when the list changes under it.
 public enum SessionBrowser {
+    /// Match the desktop's shortest distinguishing folder suffix for
+    /// repeated titles. Group and sort only for display. A label or a
+    /// shortened ID can never select a session or change its order.
+    public static func rowContexts(_ tasks: [TaskRecord]) -> [String: String] {
+        var result: [String: String] = [:]
+        let titles = Dictionary(grouping: tasks, by: TaskPresentation.title)
+        for matches in titles.values where matches.count > 1 {
+            let folders = Dictionary(grouping: matches) { task -> [Substring] in
+                let parts = task.cwd.split(separator: "/")
+                // Never expand the local account name on a phone.
+                if task.cwd.first == "/", parts.first == "Users" || parts.first == "home" {
+                    return Array(parts.dropFirst(2))
+                }
+                return parts
+            }
+            let ordered = folders.keys.sorted { $0.reversed().lexicographicallyPrecedes($1.reversed()) }
+            for (index, path) in ordered.enumerated() {
+                func shared(_ neighbor: Int) -> Int {
+                    guard ordered.indices.contains(neighbor) else { return 0 }
+                    return zip(path.reversed(), ordered[neighbor].reversed()).prefix(while: { $0.0 == $0.1 }).count
+                }
+                let count = 1 + max(shared(index - 1), shared(index + 1))
+                let folder = path.suffix(count).joined(separator: "/")
+                guard let rows = folders[path] else { continue }
+                if rows.count == 1, !folder.isEmpty, let row = rows.first {
+                    result[row.hostIdentity] = folder
+                    continue
+                }
+                // Keep a readable discriminator even when two computers
+                // reused the same short local ID. Do not show host IDs.
+                let prefixes = Dictionary(grouping: rows, by: { String($0.id.prefix(8)) })
+                for (prefix, tied) in prefixes {
+                    for (id, matches) in Dictionary(grouping: tied, by: \.id) {
+                        let stable = matches.sorted { $0.hostIdentity < $1.hostIdentity }
+                        let name = tied.count > matches.count ? id : prefix
+                        for (offset, task) in stable.enumerated() {
+                            let code = stable.count > 1 ? "\(name) #\(offset + 1)" : name
+                            result[task.hostIdentity] = [task.provider.displayName, folder, code]
+                                .filter { !$0.isEmpty }.joined(separator: " · ")
+                        }
+                    }
+                }
+            }
+        }
+        return result
+    }
+
     /// Sessions in the order they are listed: needs you, working, ready, then recent.
     public static func ordered(_ groups: TaskGroups) -> [TaskRecord] {
         groups.needsYou + groups.working + groups.ready + groups.done

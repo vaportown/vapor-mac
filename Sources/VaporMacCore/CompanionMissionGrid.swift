@@ -49,6 +49,12 @@ public final class CompanionMissionGrid {
             }
         }
 
+        /// Managers are displayed in their own rows above the paged list.
+        /// Include both groups before choosing names for the list and VoiceOver.
+        public func rowContexts(visibleSessions: [TaskRecord]) -> [String: String] {
+            SessionBrowser.rowContexts(rows.compactMap(\.manager) + visibleSessions)
+        }
+
         public func owner(of task: TaskRecord) -> Key? {
             rows.first { $0.manager?.hasSameArchiveBinding(as: task) == true }?.id
         }

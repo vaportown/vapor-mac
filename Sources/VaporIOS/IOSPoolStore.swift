@@ -29,8 +29,12 @@ final class IOSPoolStore {
     let music = PhoneMusic()
     private(set) var phonePanels = PhonePanels()
     let missionGrid = CompanionMissionGrid()
+    @ObservationIgnored private var sessionRefresh: PhoneSessionRefresh?
+    @ObservationIgnored private var waitingForGeneration: UInt64?
+    private(set) var waitingForSessions = false
     private(set) var accountVisit = UUID() {
         didSet {
+            endSessionRefresh()
             phonePanels = PhonePanels()
             chapterAccess?.revoke()
             updateMissionAccess()
@@ -404,6 +408,7 @@ final class IOSPoolStore {
     }
 
     private func stopConnection() {
+        endSessionRefresh()
         replicaTask?.cancel()
         replicaTask = nil
         activeReplica = nil
@@ -929,6 +934,7 @@ final class IOSPoolStore {
     private func startSurfaceConnection() {
         do {
             let connection = try SurfaceConnection(mode: client.mode)
+            endSessionRefresh()
             activeConnection = connection
             feed = SurfaceFeed()
             hasSessionList = false
@@ -945,6 +951,7 @@ final class IOSPoolStore {
                     }
                 }
                 guard let self, self.activeConnection === connection else { return }
+                self.endSessionRefresh()
                 self.activeConnection = nil
                 self.wsLoopTask = nil
                 PoolReducer.markDisconnected(state: &self.state)
@@ -970,6 +977,11 @@ final class IOSPoolStore {
             activeConnection?.refresh()
         }
         if let error = update.accessError, handleReadAccessError(error, relayConnection: true) { return }
+        if update.loadedSessionList, frame.refreshGeneration >= (waitingForGeneration ?? 0) {
+            waitingForSessions = false
+            waitingForGeneration = nil
+        }
+        sessionRefresh?.observe(generation: frame.refreshGeneration, loadedSessionList: update.loadedSessionList)
         if let confirmedAt = sessionSaves.confirmedAt(for: frame.change, update: update, now: nowSecs) {
             hasSessionList = true
             if let outcome = recovery.confirmedList() {
@@ -999,6 +1011,38 @@ final class IOSPoolStore {
     }
 
     func refreshAll() { activeConnection?.refresh() }
+
+    func endSessionRefresh() {
+        sessionRefresh?.interrupt()
+        waitingForGeneration = nil
+        sessionRefresh = nil
+        waitingForSessions = false
+    }
+
+    /// The Mission grid already watches its own ticket, including cancellation.
+    /// Only a fresh resource accepted by this SurfaceFeed ends the list refresh.
+    func refreshSessionList() async -> PhoneSessionRefresh.Outcome {
+        guard !Task.isCancelled, sceneActive, isSignedIn, !isPreview,
+              !updateRequired, !state.subscriptionRequired, sessionRefresh == nil else { return .interrupted }
+        missionGrid.refresh()
+        guard let activeConnection else {
+            waitingForSessions = true
+            return .timedOut
+        }
+        waitingForSessions = false
+        let generation = activeConnection.refresh()
+        waitingForGeneration = generation
+        let receipt = PhoneSessionRefresh(generation: generation)
+        sessionRefresh = receipt
+        let result = await receipt.wait()
+        guard sessionRefresh === receipt else { return .interrupted }
+        sessionRefresh = nil
+        if result == .timedOut {
+            guard waitingForGeneration != nil else { return .updated }
+            waitingForSessions = true
+        }
+        return result
+    }
 
     private func recordTaskMutation() {
         if let activeConnection { feed.requireTaskRefresh(activeConnection.refresh()) }
