@@ -11,6 +11,7 @@ struct IOSSettingsView: View {
     let openReviewedSessions: () -> Void
     @State private var advancedExpanded = false
     @State private var confirmLeave = false
+    @State private var choosingType = false
     @State private var copiedDiagnostics = false
     @AppStorage(VaporHaptics.preferenceKey) private var hapticsEnabled = true
 
@@ -67,6 +68,19 @@ struct IOSSettingsView: View {
 
                     IOSGroup(title: "Appearance") {
                         VaporAppearancePicker().fixedSize(horizontal: false, vertical: true).padding(14)
+                        IOSRowDivider()
+                        // Keep edits and reminders on the same page. A second
+                        // controller over this scroll view exposed covered
+                        // controls to accessibility clients.
+                        VaporDisclosure("Text styles", detail: "Interface, reading, and code",
+                                        role: .description, expanded: $choosingType, stacked: true,
+                                        identifier: "ios.settings.typefaces") {
+                            VaporPhoneTypefaces()
+                                .frame(maxWidth: 650, alignment: .leading)
+                                .accessibilityAction(.escape) { choosingType = false }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
                     }
 
                     // spec[impl ui.surfaces.shared]
@@ -145,6 +159,8 @@ struct IOSSettingsView: View {
             .background(VaporTheme.panelBg)
         }
         .background(VaporTheme.panelBg)
+        .disabled(store.accountDeletion.phase != .idle)
+        .accessibilityHidden(store.accountDeletion.phase != .idle)
         .overlay {
             // Deleting the account takes over the pane, like Computers; Cancel returns here.
             if store.accountDeletion.phase != .idle {

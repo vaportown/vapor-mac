@@ -9,6 +9,28 @@ import XCTest
 
 @MainActor
 final class TypefaceSettingsTests: XCTestCase {
+    // spec[verify ui.design.site-and-app]
+    func testPhoneInterfaceAndReadingStartProportionalWithoutOverwritingCodeOrOtherChoices() throws {
+        let suite = "VaporPhoneTypefaces." + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let model = VaporAppearanceModel(defaults: defaults)
+        XCTAssertEqual(model.phoneFace(for: .ui), .plexSans)
+        XCTAssertEqual(model.phoneFace(for: .reading), .plexSans)
+        XCTAssertEqual(model.phoneFace(for: .code), .host)
+        XCTAssertEqual(model.interfaceFace, .host)
+        model.setTypeface(.plexMono, for: .ui)
+        model.setTypeface(.plexSerif, for: .reading)
+        let restored = VaporAppearanceModel(defaults: defaults)
+        XCTAssertEqual(restored.phoneFace(for: .ui), .plexMono)
+        XCTAssertEqual(restored.phoneFace(for: .reading), .plexSerif)
+        XCTAssertEqual(restored.phoneFace(for: .code), .host)
+        restored.setTypeface(.host, for: .ui)
+        XCTAssertEqual(restored.phoneFace(for: .ui), .plexSans)
+        XCTAssertEqual(restored.phoneFace(for: .reading), .plexSerif)
+        XCTAssertNil(defaults.string(forKey: VaporTextRole.ui.defaultsKey))
+    }
+
     // spec[verify ui.design.site-and-app] spec[verify ui.tokens.single-source]
     func testPreparingReadingTypeKeepsAChangeMadeDuringLaunch() async throws {
         let suite = "VaporTypefaceSettingsTests." + UUID().uuidString

@@ -128,3 +128,102 @@ public struct VaporAppearancePicker: View {
               green: Double((rgb >> 8) & 255) / 255, blue: Double(rgb & 255) / 255)
     }
 }
+
+#if os(iOS)
+/// A single open group keeps the other roles reachable at large text sizes.
+/// The active choice is stored by VaporAppearanceModel, just like the Mac.
+/// spec[impl ui.design.site-and-app] spec[impl ui.focus.touch]
+public struct VaporPhoneTypefaces: View {
+    private let model: VaporAppearanceModel
+    @State private var expanded: VaporTextRole? = .ui
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    public init(model: VaporAppearanceModel = .shared) { self.model = model }
+
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            ForEach(VaporTextRole.allCases, id: \.self) { role in
+                let face = model.phoneFace(for: role)
+                let selected = model.typography[keyPath: role.keyPath]
+                let title = switch role {
+                case .ui: "Interface"
+                case .reading: "Reading"
+                case .code: "Code"
+                }
+                let sample = switch role {
+                case .ui: "Sessions and settings"
+                case .reading: "Read prompts, replies, and instructions."
+                case .code: "swift test --filter Home"
+                }
+                let open = expanded == role
+                VStack(alignment: .leading, spacing: 0) {
+                    Button {
+                        withAnimation(VaporMotion.animation(VaporMotion.reveal, reduceMotion: reduceMotion)) {
+                            expanded = open ? nil : role
+                        }
+                    } label: {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text(title).font(VaporFont.bold(15))
+                                Text(verbatim: sample)
+                                    .font(face.font(size: 15, relativeTo: .body, inheriting: VaporFont.hostRegular(15)))
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .foregroundStyle(VaporTheme.inkMuted)
+                            }
+                            Spacer(minLength: 0)
+                            Image(systemName: open ? "chevron.up" : "chevron.down")
+                                .accessibilityHidden(true)
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(Text(title + " typeface"))
+                    .accessibilityValue(Text(name(selected) + (open ? ", expanded" : ", collapsed")))
+                    .accessibilityIdentifier("vapor.type.role." + role.rawValue)
+                    if open {
+                        ForEach(VaporTypeface.allCases, id: \.self) { item in
+                            VaporHairline()
+                            Button {
+                                model.setTypeface(item, for: role)
+                            } label: {
+                                HStack(spacing: 8) {
+                                    Text(name(item))
+                                        .font((item == .host ? role.phoneDefault : item)
+                                            .font(size: 15, relativeTo: .body, inheriting: VaporFont.hostRegular(15)))
+                                        .fixedSize(horizontal: false, vertical: true)
+                                    Spacer(minLength: 0)
+                                    if item == selected {
+                                        Image(systemName: "checkmark")
+                                            .foregroundStyle(VaporTheme.accent)
+                                            .accessibilityHidden(true)
+                                    }
+                                }
+                                .padding(.horizontal, 14)
+                                .padding(.vertical, 8)
+                                .frame(maxWidth: .infinity, minHeight: 48)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityAddTraits(item == selected ? .isSelected : [])
+                            .accessibilityIdentifier("vapor.type." + role.rawValue + "." + item.rawValue)
+                        }
+                    }
+                }
+                .foregroundStyle(VaporTheme.ink)
+                .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+        }
+    }
+
+    private func name(_ face: VaporTypeface) -> String {
+        switch face {
+        case .host: "Default"
+        case .plexSans: "Plex Sans"
+        case .plexSerif: "Plex Serif"
+        case .plexMono: "Plex Mono"
+        }
+    }
+}
+#endif

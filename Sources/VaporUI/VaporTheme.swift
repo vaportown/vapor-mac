@@ -44,7 +44,7 @@ public enum VaporFontRegistry {
 /// the space available to a view never changes its role.
 public enum VaporFont {
     public static func regular(_ size: CGFloat) -> Font {
-        VaporAppearanceModel.shared.typography.ui.font(size: size, relativeTo: .body, inheriting: hostRegular(size))
+        VaporAppearanceModel.shared.interfaceFace.font(size: size, relativeTo: .body, inheriting: hostRegular(size))
     }
 
     public static func reading(_ size: CGFloat) -> Font {
@@ -68,7 +68,7 @@ public enum VaporFont {
     }
 
     public static func bold(_ size: CGFloat) -> Font {
-        if let name = VaporAppearanceModel.shared.typography.ui.registeredPostScriptName {
+        if let name = VaporAppearanceModel.shared.interfaceFace.registeredPostScriptName {
             return .custom(name, size: size, relativeTo: .body).weight(.semibold)
         }
         if VaporFontRegistry.isBoldAvailable {
@@ -815,8 +815,7 @@ public struct VaporActionButtonStyle: ButtonStyle {
         // The iPhone uses the iOS design system's sizes (Sources/VaporIOS/IOSDesign.swift): 14pt bold
         // labels and 44pt touch targets, including around a 36pt compact label.
         #if os(iOS)
-        private static let font = VaporFont.bold(14)
-        private static let compactFont = VaporFont.bold(13)
+        private var font: Font { VaporFont.bold(compact ? 13 : 14) }
         private static let radius: CGFloat = 8
         private static let inset: CGFloat = 14
         private static let compactInset: CGFloat = 12
@@ -825,8 +824,7 @@ public struct VaporActionButtonStyle: ButtonStyle {
         private static let verticalInset: CGFloat = 0
         private static let compactVerticalInset: CGFloat = 0
         #else
-        private static let font = VaporFont.regular(11.5)
-        private static let compactFont = VaporFont.regular(11)
+        private var font: Font { VaporFont.regular(compact ? 11 : 11.5) }
         private static let radius: CGFloat = 5.5
         private static let inset: CGFloat = 10
         private static let compactInset: CGFloat = 8
@@ -838,7 +836,7 @@ public struct VaporActionButtonStyle: ButtonStyle {
 
         var body: some View {
             configuration.label
-                .font(compact ? Self.compactFont : Self.font)
+                .font(font)
                 .padding(.horizontal, compact ? Self.compactInset : Self.inset)
                 .padding(.vertical, compact ? Self.compactVerticalInset : Self.verticalInset)
                 .frame(minHeight: compact ? Self.compactMinHeight : Self.minHeight)

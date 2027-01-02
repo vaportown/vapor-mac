@@ -267,6 +267,67 @@ final class CompanionRecoveryTests: XCTestCase {
         return nil
     }
 
+    // spec[verify ui.design.site-and-app] spec[verify ui.focus.touch]
+    func testTextStylesKeepIndependentChoicesWhenSettingsReopens() {
+        launch("session-row-actions")
+        button("vapor.compact.tab.settings").tap()
+        func reveal(_ id: String) -> XCUIElement {
+            let choice = button(id)
+            let scroll = app.scrollViews.firstMatch
+            XCTAssertTrue(scroll.waitForExistence(timeout: 5))
+            // A role moves when the previous group folds. Reveal it in
+            // either direction and keep the whole target out of the tabs.
+            for _ in 0..<8 {
+                let frame = scroll.frame
+                if choice.isHittable && frame.insetBy(dx: -1, dy: 1).contains(choice.frame) { break }
+                let above = choice.frame.midY < frame.midY
+                let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: above ? 0.25 : 0.71))
+                let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: above ? 0.71 : 0.25))
+                start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
+            XCTAssertTrue(choice.wait(for: \.isHittable, toEqual: true, timeout: 6), id)
+            assertTapTarget(choice)
+            return choice
+        }
+        func choose(_ id: String) {
+            let choice = reveal("vapor.type." + id)
+            choice.tap()
+            XCTAssertTrue(choice.wait(for: \.isSelected, toEqual: true, timeout: 5), id)
+        }
+        let settings = "ios.settings.typefaces"
+        func closeStyles() {
+            reveal(settings).tap()
+            XCTAssertTrue(app.buttons["vapor.type.role.ui"].waitForNonExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["vapor.type.role.code"].exists)
+            XCTAssertTrue(app.buttons[settings].isHittable)
+        }
+        XCTAssertFalse(app.buttons["vapor.type.role.ui"].exists)
+        reveal(settings).tap()
+        XCTAssertTrue(app.buttons[settings].isHittable)
+        XCTAssertTrue(app.buttons["ios.settings.macs"].exists)
+        choose("ui.plexMono")
+        reveal("vapor.type.role.reading").tap()
+        XCTAssertTrue(app.buttons["vapor.type.ui.plexMono"].waitForNonExistence(timeout: 5))
+        choose("reading.plexSerif")
+        capture("ios-text-reading")
+        closeStyles()
+        let sessions = button("vapor.compact.tab.sessions")
+        sessions.tap()
+        XCTAssertTrue(sessions.wait(for: \.isSelected, toEqual: true, timeout: 6))
+        button("vapor.compact.tab.settings").tap()
+        reveal(settings).tap()
+        XCTAssertTrue(reveal("vapor.type.ui.plexMono").isSelected)
+        choose("ui.host")
+        reveal("vapor.type.role.reading").tap()
+        XCTAssertTrue(reveal("vapor.type.reading.plexSerif").isSelected)
+        choose("reading.host")
+        reveal("vapor.type.role.code").tap()
+        XCTAssertTrue(reveal("vapor.type.code.host").isSelected)
+        capture("ios-text-code")
+        closeStyles()
+        XCTAssertTrue(app.buttons["ios.settings.macs"].exists)
+    }
+
     // spec[verify ui.settings.current] spec[verify ui.settings.confirm] spec[verify app.notes.transcribe]
     func testMicrophoneSettingsAndRecordingAgreeBeforeAndAfterRevocation() {
         app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "microphone-return"
