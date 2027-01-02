@@ -1,6 +1,20 @@
 # Changelog
 
-All notable changes to Vapor for Mac are documented in this file.
+These notes cover Vapor for iPhone and iPad. Releases through 0.14.121 also cover the former Mac companion.
+
+For desktop releases, see the [Vapor changelog](https://github.com/vaportown/vapor/blob/main/CHANGELOG.md).
+
+## 0.14.122
+
+- Read session titles and prompts in your chosen reading font. At larger text sizes, titles wrap and timestamps move below the title.
+- See the main action on a solid background and a stronger outline when you press it. Turn on Increase Contrast for heavier outlines.
+- Keep the four tabs within reach when you turn your phone. Touch and hold a tab at accessibility sizes to magnify its label.
+- On iPad, open a session or mission beside the list. The narrower list gives you more room to read, and the same selection stays open when you rotate the screen.
+- Type commands and filenames with straight quotes and double hyphens. The keyboard toolbar waits for you to finish composing a word before sending.
+- For Vapor 0.8 sessions, tap **How to use Rex** before signing in or in Settings. If you already use Cloud Relay, sign in with the same vapor.town login on both devices.
+- [Get Vapor for Mac](https://vapor.town/docs/mac-app#switch) from the desktop download. Check the switching guide first if you use the menu bar companion or its Vapor Browser command.
+- If you use Cloud Relay or Nearby sessions on iPhone or iPad, keep your current setup. The desktop app uses Rex for remote access.
+- TestFlight builds now have separate iOS tags.
 
 ## 0.14.121
 

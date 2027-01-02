@@ -1,3 +1,0 @@
-- [Get Vapor for Mac](https://vapor.town/docs/mac-app#switch) from the desktop download. Check the switching guide first if you use the menu bar companion or its Vapor Browser command.
-- If you use Cloud Relay or Nearby sessions on iPhone or iPad, keep your current setup. The desktop app uses Rex for remote access.
-- TestFlight builds now have separate iOS tags.
