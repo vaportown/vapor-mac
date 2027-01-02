@@ -1574,11 +1574,7 @@ private struct IOSNewTaskSheet: View {
             ), presenting: pendingRepeat) { review in
                 Button("Check Sessions") {
                     guard stillCurrent(review) else { return }
-                    sheetActive = false
-                    endAttachmentVisit()
-                    // Auto may have landed on a different Mac, including one that has since disconnected.
-                    checkSessions(selectedHostId)
-                    onClose()
+                    inspectLaunch()
                 }
                 Button("Send again", role: .destructive) { reviewAndSend(review) }
                 Button("Cancel", role: .cancel) {}
@@ -1643,6 +1639,24 @@ private struct IOSNewTaskSheet: View {
         initializedHost = true
     }
 
+    private var canInspectLaunch: Bool {
+        sheetActive && scenePhase == .active && store.launchUnconfirmed &&
+            !sending && !voiceBusy && !attachmentLoading && !menus.isMenuOpen && !store.currentDraft.hasMarkedText
+    }
+
+    private func inspectLaunch() {
+        guard canInspectLaunch else { return }
+        guard store.currentDraft.flush() else {
+            showDispatchError("Draft recovery is unavailable on this device. Copy your prompt before leaving.")
+            return
+        }
+        sheetActive = false
+        endAttachmentVisit()
+        // Auto may have picked a different Mac, even one currently offline.
+        checkSessions(selectedHostId)
+        onClose()
+    }
+
     private func closeComposer() {
         sheetActive = false
         endAttachmentVisit()
@@ -1664,11 +1678,13 @@ private struct IOSNewTaskSheet: View {
 
     private var header: some View {
         IOSSheetHeader(title: "New session", cancelTitle: "Cancel", onCancel: closeComposer) {
-            let send = sendAction
-            let primary = VaporAction.primary([(.send, send.isEnabled)])
-            send.button(perform: dispatch)
+            let offer = sendOffer
+            let send = offer.label
+            let primary = VaporAction.primary([(send.action, send.isEnabled)])
+            send.button { dispatch(offer) }
+                .id(send.name)
                 .accessibilityIdentifier("ios.prompt.send")
-                .buttonStyle(.ios(primary == .send ? .primary : .secondary))
+                .buttonStyle(.ios(primary == send.action ? .primary : .secondary))
         }
         .focusable()
         .focused($headerFocused)
@@ -1799,7 +1815,7 @@ private struct IOSNewTaskSheet: View {
                 IOSPromptEditor(selection: selection, font: font, draft: store.currentDraft,
                                 requestFocus: $requestPromptFocus, dismissOverlay: dismissOverlay,
                                 didLeaveEditor: didLeaveEditor,
-                                beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement, sendAction: sendAction,
+                                beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement, offer: sendOffer,
                                 voiceAvailable: modelAvailable && (recording.mode == .hold || (!voiceBusy && microphoneAccess.mayStart)),
                                 onVoice: holdMicrophone, onDispatch: dispatch)
                     .id(ObjectIdentifier(store.currentDraft))
@@ -1874,6 +1890,17 @@ private struct IOSNewTaskSheet: View {
             .accessibilityIdentifier("ios.prompt.attach")
             .accessibilityHint(showsAttachments ? "Keeps the items you added." : "Choose a photo, file, or phone context to review.")
             .disabled(sending || attachmentLoading || (!showsAttachments && phoneContext != nil && store.currentDraft.body.capture != nil))
+            if store.launchUnconfirmed && !sending {
+                ViewThatFits(in: .horizontal) {
+                    Button("Check Sessions", action: inspectLaunch)
+                        .buttonStyle(.ios(.secondary))
+                        .fixedSize(horizontal: true, vertical: false)
+                    IOSIconButton(glyph: VaporSurfaceTab.sessions.glyph, label: "Check Sessions", action: inspectLaunch)
+                }
+                .disabled(!canInspectLaunch)
+                .accessibilityIdentifier("ios.prompt.checkSessions")
+                .accessibilityHint("Keeps the draft and opens Sessions without sending another copy.")
+            }
             Spacer(minLength: 0)
             IOSMediaPreviewButton()
                 .disabled(voiceBusy)
@@ -2208,14 +2235,14 @@ private struct IOSNewTaskSheet: View {
         return nil
     }
     private var canDispatch: Bool { sendDisabledReason == nil }
-    private var sendAction: VaporActionLabel {
-        let hint = store.launchUnconfirmed ? "Check Sessions or confirm sending another copy."
-            : needsReview ? "Review what you’ll share before sending." : nil
-        return .sendPrompt(disabledReason: sendDisabledReason, hint: hint)
+    private var sendOffer: IOSPromptOffer {
+        IOSPromptOffer(draft: store.currentDraft, sharing: needsReview, sending: sending,
+                       disabledReason: sendDisabledReason)
     }
 
-    private func dispatch() {
-        guard canDispatch, pendingRepeat == nil, pendingReview == nil else { return }
+    private func dispatch(_ offer: IOSPromptOffer) {
+        guard offer.accepts(store.currentDraft, sharing: needsReview),
+              canDispatch, pendingRepeat == nil, pendingReview == nil else { return }
         let review = Review(owner: store.currentDraft, scope: attachmentScope,
                             accountVisit: store.accountVisit, revision: store.currentDraft.revision,
                             host: destination, hostName: store.state.hostName(for: destination) ?? "Computer",

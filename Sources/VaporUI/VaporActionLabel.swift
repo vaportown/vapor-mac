@@ -43,6 +43,16 @@ public struct VaporActionLabel: Sendable {
         Self(.send, target: "prompt", hint: hint, shortcut: VaporShortcut.dispatch, disabledReason: disabledReason)
     }
 
+    /// The composer can lead to a review without launching a session.
+    /// Give the keyboard and the header the same next action and reason.
+    public static func promptAction(unconfirmed: Bool, sharing: Bool, disabledReason: String?) -> Self {
+        guard unconfirmed || sharing else { return .sendPrompt(disabledReason: disabledReason) }
+        let hint = unconfirmed ? "Check Sessions or confirm sending another copy."
+            : "Review what you’ll share before sending."
+        return Self(.review, target: unconfirmed ? "unconfirmed launch" : "shared content",
+                    hint: hint, shortcut: VaporShortcut.dispatch, disabledReason: disabledReason)
+    }
+
     @MainActor @ViewBuilder
     public func content(iconSize: CGFloat = 13) -> some View {
         if let glyph {

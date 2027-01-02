@@ -22,6 +22,36 @@ def booted(device, timeout=45):
                for group in json.loads(inventory.stdout)["devices"].values() for row in group)
 
 
+def removed_after_timeout(device, bundle, home, deadline):
+    # A slow simctl can leave us without the acknowledgement. Missing
+    # files alone cannot distinguish an uninstall from a lost simulator.
+    try:
+        os.lstat(home)
+    except FileNotFoundError:
+        pass
+    else:
+        return False
+
+    def remaining():
+        seconds = deadline - time.monotonic()
+        if seconds <= 0:
+            sys.exit("No time left to verify first launch cleanup.")
+        return seconds
+
+    if not booted(device, remaining()):
+        return False
+    apps = subprocess.run(["xcrun", "simctl", "listapps", device],
+                          capture_output=True, check=True, timeout=remaining())
+    # simctl returns an OpenStep plist. Require a populated inventory,
+    # including Settings, and check both keys and bundle identifiers.
+    listing = subprocess.run(["/usr/bin/plutil", "-convert", "json", "-o", "-", "-"],
+                             input=apps.stdout, capture_output=True, check=True, timeout=remaining())
+    rows = json.loads(listing.stdout)
+    return (isinstance(rows, dict) and "com.apple.Preferences" in rows and bundle not in rows
+            and all(isinstance(info, dict) and info.get("CFBundleIdentifier") == key
+                    for key, info in rows.items()) and time.monotonic() <= deadline)
+
+
 def confirm_first_launch(device, output, app, journey):
     # The combined run has already validated onboarding on this simulator.
     if journey == "ci":
@@ -39,6 +69,7 @@ def confirm_first_launch(device, output, app, journey):
     # The lookup alone can take almost two minutes on a new simulator, so
     # like the launch it may use all that's left.
     deadline = time.monotonic() + 240
+    finish_by = deadline + 120
 
     def budget(action, cap):
         available = min(cap, deadline - time.monotonic())
@@ -111,7 +142,15 @@ def confirm_first_launch(device, output, app, journey):
             sys.exit("The live app no longer matches the first launch checkpoint.")
         control("terminate", bundle)
     print(f"Signed-out screen ready in {elapsed}s. Removing the fixture.", flush=True)
-    control("uninstall", bundle)
+    try:
+        control("uninstall", bundle)
+    except subprocess.TimeoutExpired:
+        # Spend at most 30 unused setup seconds on a readback. No retry
+        # of the launch or uninstall and no extension of the 360s total.
+        if not removed_after_timeout(device, bundle, home, min(finish_by, time.monotonic() + 30)):
+            raise
+        record["firstUninstallAcknowledgementTimedOut"] = True
+        print("::warning::simctl uninstall timed out. Verified the app and container are gone.", flush=True)
     if timed_out:
         print("::warning::simctl launch timed out. Verified the timely signed-out checkpoint and terminated its app.", flush=True)
         record["firstLaunchAcknowledgementTimedOut"] = True

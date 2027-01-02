@@ -175,8 +175,8 @@ enum IOSPreview {
         let parent = IOSPromptEditor(
             selection: .init(), font: .preferredFont(forTextStyle: .body), draft: draft,
             requestFocus: .constant(false), dismissOverlay: { false }, didLeaveEditor: {},
-            sendAction: .sendPrompt(disabledReason: nil), voiceAvailable: true,
-            onVoice: { presses.append($0) }, onDispatch: { sends += 1 }
+            offer: IOSPromptOffer(draft: draft, sharing: false, disabledReason: nil), voiceAvailable: true,
+            onVoice: { presses.append($0) }, onDispatch: { _ in sends += 1 }
         )
         let handler = parent.makeCoordinator()
         let view = AccessoryProbe(frame: .zero, textContainer: nil)
@@ -220,12 +220,56 @@ enum IOSPreview {
         handler.dispatch.sendActions(for: .touchUpInside)
         return sends == 1 && presses == [true, false, true, false] && draft.body.text == "東京"
     }()
+
+    // Simulate an edit and a stale tap in the same actor turn. Neither
+    // UIKit nor the header has had an opportunity to replace Review yet.
+    // spec[verify compose.send.observed-revision]
+    private static let protectsRepeat: Bool = {
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let draft = CurrentPromptDraft(file: file)
+        draft.setDestination(host: "studio", project: "Sample")
+        draft.edit(text: "Ready")
+        let first = IOSPromptOffer(draft: draft, sharing: false, disabledReason: nil)
+        guard draft.prepareLaunch(revision: draft.revision, confirmedRepeat: false),
+              !first.accepts(draft, sharing: false) else { return false }
+        var taps = 0
+        @MainActor func render() -> IOSPromptEditor {
+            IOSPromptEditor(
+                selection: .init(), font: .preferredFont(forTextStyle: .body), draft: draft,
+                requestFocus: .constant(false), dismissOverlay: { false }, didLeaveEditor: {},
+                offer: IOSPromptOffer(draft: draft, sharing: false, disabledReason: nil), voiceAvailable: false,
+                onVoice: { _ in }, onDispatch: { _ in taps += 1 }
+            )
+        }
+        let review = render()
+        let handler = review.makeCoordinator()
+        let view = AccessoryProbe(frame: .zero, textContainer: nil)
+        view.text = draft.body.text
+        view.delegate = handler
+        handler.editor = view
+        view.simulatesFirstResponder = true
+        view.inputAccessoryView = handler.accessory()
+        let end = NSRange(location: view.textStorage.length, length: 0)
+        guard review.offer.label.action == .review, review.offer.accepts(draft, sharing: false),
+              handler.textView(view, shouldChangeTextIn: end, replacementText: "!") else { return false }
+        view.textStorage.replaceCharacters(in: end, with: "!")
+        handler.textViewDidChange(view)
+        handler.dispatch.sendActions(for: .touchUpInside)
+        guard draft.flush(), taps == 0, !draft.launchUnconfirmed, draft.body.text == "Ready!",
+              !review.offer.accepts(draft, sharing: false) else { return false }
+        handler.parent = render()
+        handler.syncDispatch()
+        handler.dispatch.sendActions(for: .touchUpInside)
+        return taps == 1 && handler.parent.offer.label.action == .send
+            && !handler.parent.offer.accepts(draft, sharing: true)
+    }()
     #endif
 
     static weak var focusedEditor: UITextView?
     static var keyboardVisible: Bool {
         #if targetEnvironment(simulator)
-        guard protectsComposition else { return false }
+        guard protectsComposition, protectsRepeat else { return false }
         #endif
         guard let editor = focusedEditor, editor.isFirstResponder,
               let row = editor.inputAccessoryView as? UIStackView, row.window != nil else { return false }
