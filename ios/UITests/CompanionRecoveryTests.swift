@@ -643,9 +643,9 @@ final class CompanionRecoveryTests: XCTestCase {
         app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "paused"
         launch("session-row-actions")
         let row = button("vapor.sessions.row.studio:studio-build")
-        XCTAssertTrue(app.staticTexts["UPDATES PAUSED"].waitForExistence(timeout: 8),
+        XCTAssertTrue(app.staticTexts["Updates paused"].waitForExistence(timeout: 8),
                       "The sessions list did not publish its paused state.")
-        XCTAssertFalse(app.staticTexts["NEEDS YOU"].exists)
+        XCTAssertFalse(app.staticTexts["Needs you"].exists)
         XCTAssertEqual(button("vapor.compact.tab.sessions").value as? String, "0 active sessions")
         XCTAssertFalse(row.label.contains("file change."))
         row.tap()

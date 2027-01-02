@@ -62,6 +62,10 @@ final class SessionRowActionTests: XCTestCase {
         guard ready(button("open")) else { return XCTFail("Missing Nearby sessions on the session list.") }
         button("open").tap()
         guard ready(button("practice")) else { return XCTFail("Missing the offline practice session.") }
+        let help = app.staticTexts["ios.nearby.updateHelp"]
+        XCTAssertTrue(help.waitForExistence(timeout: 5))
+        XCTAssertTrue(help.label.contains("Check for updates"))
+        XCTAssertTrue(help.label.contains("practice offline"))
         button("practice").tap()
         guard ready(field), button("respond").waitForExistence(timeout: 8) else {
             return XCTFail("Missing the practice composer.")

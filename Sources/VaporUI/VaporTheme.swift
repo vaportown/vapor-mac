@@ -237,6 +237,10 @@ public enum VaporTheme {
     /// Allow for scaling and pixel rounding so each target retains 44 points.
     public static let sheetTouch: CGFloat = 48
 
+    /// Leave a point for pixel rounding when a button follows wrapped text.
+    /// The painted label can stay compact inside the full touch area.
+    static let actionTouch: CGFloat = 45
+
     // MARK: - Surface Palette
     // The person's vapor.town palette (`VaporAppearanceModel`), named after the site's tokens.
     // Each color resolves to the palette's light or dark value when drawn.
@@ -391,7 +395,7 @@ public struct VaporHairline: View {
     }
 }
 
-// MARK: - Swiss-Grid Section Header (`10pt` uppercase tracked OpenMonoNerd-Regular)
+// MARK: - Section headings
 
 public struct VaporSectionHeader<Trailing: View>: View {
     public let title: String
@@ -416,10 +420,21 @@ public struct VaporSectionHeader<Trailing: View>: View {
                     .frame(width: 5, height: 5)
             }
 
+            #if os(iOS)
+            Text(verbatim: title)
+                .font(VaporFont.bold(12))
+                .foregroundStyle(VaporTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityHeading(.h2)
+            #else
             Text(title.uppercased())
                 .font(VaporFont.regular(10))
                 .tracking(0.8)
                 .foregroundStyle(VaporTheme.inkSubtle)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityHeading(.h2)
+            #endif
 
             Spacer(minLength: 4)
 
@@ -842,7 +857,7 @@ public struct VaporActionButtonStyle: ButtonStyle {
                 .frame(minHeight: compact ? Self.compactMinHeight : Self.minHeight)
                 .vaporButtonSurface(variant, radius: Self.radius, pressed: configuration.isPressed)
                 #if os(iOS)
-                .frame(minWidth: Self.minHeight, minHeight: Self.minHeight)
+                .frame(minWidth: VaporTheme.actionTouch, minHeight: VaporTheme.actionTouch)
                 .contentShape(Rectangle())
                 #else
                 .contentShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))

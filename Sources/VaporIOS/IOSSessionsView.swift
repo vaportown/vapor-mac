@@ -86,6 +86,7 @@ struct IOSSessionsView: View {
     @State private var requestPromptFocus = false
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.dynamicTypeSize) private var listTypeSize
+    @Namespace private var waitingRows
     @State private var sessionListVisit: UUID?
 
     @State private var scrollController = VaporScrollController()
@@ -987,6 +988,9 @@ struct IOSSessionsView: View {
                     let required = pageLimit(for: keyboardSelection, sections: sections)
                     let page = Array(sections.lazy.flatMap(\.rows).prefix(required))
                     let context = list.rowContexts(visibleSessions: page)
+                    let targets = store.sessionActivity.waitingTargets(
+                        managers: list.rows.compactMap(\.manager), sessions: page, context: context
+                    )
                     VaporSmoothScrollView(scrollToTopTrigger: listRevision, controller: scrollController,
                                           initialOffsetY: scrollController.verticalOffset) {
                         VStack(alignment: .leading, spacing: 8) {
@@ -1004,6 +1008,11 @@ struct IOSSessionsView: View {
                             // and activity card never spill out of a 44-point button.
                             .fixedSize(horizontal: false, vertical: true)
                             .environment(\.vaporProjectLabels, groups.projectLabels)
+                            .accessibilityRotor("Needs you") {
+                                ForEach(targets) { target in
+                                    AccessibilityRotorEntry(Text(verbatim: target.label), id: target.id, in: waitingRows)
+                                }
+                            }
                             .coordinateSpace(name: "iosSessionsDocument")
                             .backgroundPreferenceValue(SelectedSessionFrameKey.self) { frame in
                                 // A new request can reuse the same frame. The first
@@ -1353,6 +1362,7 @@ struct IOSSessionsView: View {
         .buttonStyle(.plain)
         .markdownRowActions()
         .accessibilityIdentifier("vapor.sessions.row." + task.hostIdentity)
+        .accessibilityRotorEntry(id: task.hostIdentity, in: waitingRows)
         .accessibilityAddTraits(cursor ? .isSelected : [])
     }
 

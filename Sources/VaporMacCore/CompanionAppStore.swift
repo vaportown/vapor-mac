@@ -147,6 +147,33 @@ public struct CompanionSessionActivity {
         return (sessions, needsYou)
     }
 
+    public struct WaitingTarget: Identifiable, Equatable, Sendable {
+        public let id: String
+        public let label: String
+    }
+
+    /// The rotor follows the actual document, including a Mission's manager.
+    /// Filter and page the list first. A stored or ambiguous row can still be
+    /// read in place, but it must never become a shortcut to a live request.
+    public func waitingTargets(managers: [TaskRecord], sessions: [TaskRecord],
+                               context: [String: String]) -> [WaitingTarget] {
+        guard let state else { return [] }
+        let rows = managers + sessions
+        var seen = Set<String>(), repeated = Set<String>()
+        for row in rows where !seen.insert(row.hostIdentity).inserted {
+            repeated.insert(row.hostIdentity)
+        }
+        return rows.compactMap { task in
+            guard task.state.isActive, TaskPresentation.section(for: task) == .needsYou,
+                  !repeated.contains(task.hostIdentity), isCurrent(task),
+                  state.selectedHostId == nil || SessionIdentity.same(state.selectedHostId, task.hostId) else {
+                return nil
+            }
+            let parts = [TaskPresentation.title(task), context[task.hostIdentity], state.hostName(for: task.hostId)]
+            return WaitingTarget(id: task.hostIdentity, label: parts.compactMap { $0 }.joined(separator: ", "))
+        }
+    }
+
     public struct Section: Identifiable {
         public let id: TaskSection?
         public let rows: [TaskRecord]
