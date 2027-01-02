@@ -303,8 +303,9 @@ final class CompanionRecoveryTests: XCTestCase {
         XCTAssertTrue(button("vapor.type.code.host").isSelected)
         capture("ios-text-code")
         button("Done").tap()
-        XCTAssertTrue(app.buttons[settings].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons[settings].wait(for: \.isHittable, toEqual: true, timeout: 6))
         XCTAssertTrue(app.buttons["ios.settings.macs"].exists)
+        XCTAssertFalse(app.buttons["vapor.type.role.code"].exists)
     }
 
     // spec[verify ui.settings.current] spec[verify ui.settings.confirm] spec[verify app.notes.transcribe]

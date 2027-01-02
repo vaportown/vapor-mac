@@ -12,14 +12,40 @@ struct IOSSettingsView: View {
     @State private var advancedExpanded = false
     @State private var confirmLeave = false
     @State private var choosingType = false
+    @State private var restoreTextFocus = false
+    @State private var settingsScroll = VaporScrollController()
     @AccessibilityFocusState private var textRowFocused: Bool
     @State private var copiedDiagnostics = false
     @AppStorage(VaporHaptics.preferenceKey) private var hapticsEnabled = true
 
     var body: some View {
+        // A hosted UIKit scroll view has its own accessibility tree. Detach
+        // the inactive page, retaining its offset across typeface changes.
+        if choosingType && store.accountDeletion.phase == .idle {
+            VStack(spacing: 0) {
+                IOSSheetHeader(title: "Text styles", cancelTitle: "Done", onCancel: closeTypefaces) {
+                    EmptyView()
+                }
+                VaporSmoothScrollView {
+                    VaporPhoneTypefaces().padding(IOSMetric.gutter)
+                }
+            }
+            .background(VaporTheme.panelBg)
+            .accessibilityAction(.escape) { closeTypefaces() }
+        } else {
+            settings
+        }
+    }
+
+    private func closeTypefaces() {
+        restoreTextFocus = true
+        choosingType = false
+    }
+
+    private var settings: some View {
         VStack(spacing: 0) {
             IOSHeader("Settings")
-            VaporSmoothScrollView {
+            VaporSmoothScrollView(controller: settingsScroll, initialOffsetY: settingsScroll.verticalOffset) {
                 VStack(alignment: .leading, spacing: 16) {
                     IOSGroup {
                         IOSActionRow(title: "Computers", chevron: true) { store.navigate(.tab(.hosts)) }
@@ -70,9 +96,18 @@ struct IOSSettingsView: View {
                     IOSGroup(title: "Appearance") {
                         VaporAppearancePicker().fixedSize(horizontal: false, vertical: true).padding(14)
                         IOSRowDivider()
-                        IOSActionRow(title: "Text styles", chevron: true) { choosingType = true }
-                            .accessibilityIdentifier("ios.settings.typefaces")
-                            .accessibilityFocused($textRowFocused)
+                        IOSActionRow(title: "Text styles", chevron: true) {
+                            textRowFocused = false
+                            choosingType = true
+                        }
+                        .accessibilityIdentifier("ios.settings.typefaces")
+                        .accessibilityFocused($textRowFocused)
+                        .onAppear {
+                            if restoreTextFocus {
+                                restoreTextFocus = false
+                                textRowFocused = true
+                            }
+                        }
                     }
 
                     // spec[impl ui.surfaces.shared]
@@ -149,27 +184,12 @@ struct IOSSettingsView: View {
                 .padding(IOSMetric.gutter)
             }
             // The scroll view owns a separate UIKit accessibility container.
-            .environment(\.vaporViewportConcealed, choosingType || store.accountDeletion.phase != .idle)
+            .environment(\.vaporViewportConcealed, store.accountDeletion.phase != .idle)
             .background(VaporTheme.panelBg)
         }
         .background(VaporTheme.panelBg)
-        .disabled(choosingType || store.accountDeletion.phase != .idle)
-        .accessibilityHidden(choosingType || store.accountDeletion.phase != .idle)
-        .overlay {
-            if choosingType {
-                VStack(spacing: 0) {
-                    IOSSheetHeader(title: "Text styles", cancelTitle: "Done", onCancel: { choosingType = false }) {
-                        EmptyView()
-                    }
-                    VaporSmoothScrollView {
-                        VaporPhoneTypefaces().padding(IOSMetric.gutter)
-                    }
-                }
-                .background(VaporTheme.panelBg)
-                .accessibilityAction(.escape) { choosingType = false }
-                .onDisappear { textRowFocused = true }
-            }
-        }
+        .disabled(store.accountDeletion.phase != .idle)
+        .accessibilityHidden(store.accountDeletion.phase != .idle)
         .overlay {
             // Deleting the account takes over the pane, like Computers; Cancel returns here.
             if store.accountDeletion.phase != .idle {
