@@ -66,7 +66,8 @@ targets.append(.target(name: "ClefHalfPrecision", path: "Vendor/ClefHalfPrecisio
 targets.append(.target(name: "ClefFlash", dependencies: ["ClefHalfPrecision"], path: "Vendor/ClefFlash", exclude: ["UPSTREAM"], resources: [.copy("LICENSE")]))
 products.append(.library(name: "VaporML", targets: ["VaporML"]))
 products.append(.library(name: "VaporUI", targets: ["VaporUI"]))
-products.append(.executable(name: "Vapor", targets: ["VaporApp"]))
+// Keep a test host for the shared Apple views and their existing replays.
+products.append(.executable(name: "VaporCompanionFixture", targets: ["VaporApp"]))
 targets.append(.target(name: "WhistleRuntime", path: "Vendor/WhistleRuntime", cSettings: [
     .headerSearchPath("generated"),
     .define("WASM_RT_USE_MMAP", to: "0"),

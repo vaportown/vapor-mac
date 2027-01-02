@@ -4425,7 +4425,7 @@ class CIScopeTests(unittest.TestCase):
                 "Resources/Builtins/browser-release.json",
                 "Resources/Vapor.entitlements",
                 "scripts/bundle-app.sh",
-                ".github/workflows/release.yml",
+                ".github/workflows/sign-vapor-desktop.yml",
             ):
                 cases.append(
                     (f"mac:{mac_only}", "pull_request", "files", {mac_only: "# changed\n"}, {"run_mac": "true", "run_ios": "false"})

@@ -14,7 +14,7 @@ if [[ -z "$binary" ]]; then
   source scripts/apple-toolchain.sh
   vapor_swift_test_build -c debug
   products="$(vapor_development_products --package-path "$ROOT_DIR" -c debug)"
-  binary="$products/Vapor"
+  binary="$products/VaporCompanionFixture"
 fi
 
 # Each replay gets a separate defaults/home directory. The debug journey uses a

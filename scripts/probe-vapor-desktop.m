@@ -10,7 +10,13 @@
 
 @implementation Probe
 - (void)updater:(SPUUpdater *)updater didFindValidUpdate:(SUAppcastItem *)item {
-    printf("%s %s\n", item.versionString.UTF8String, item.fileURL.absoluteString.UTF8String);
+    if (item.isInformationOnlyUpdate) {
+        if (item.fileURL != nil || item.infoURL == nil) exit(3);
+        printf("%s notice %s\n", item.versionString.UTF8String, item.infoURL.absoluteString.UTF8String);
+    } else {
+        if (item.fileURL == nil) exit(3);
+        printf("%s %s\n", item.versionString.UTF8String, item.fileURL.absoluteString.UTF8String);
+    }
     exit(0);
 }
 - (void)updater:(SPUUpdater *)updater didFinishUpdateCycleForUpdateCheck:(SPUUpdateCheck)check error:(NSError *)error {

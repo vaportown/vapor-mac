@@ -8,11 +8,12 @@ import os
 from pathlib import Path
 import plistlib
 import subprocess
+import sys
 import tempfile
 import threading
 
 
-def check(app, feed, build, expected_url):
+def check(app, feed, build, expected_url, *, companion=False):
     data = feed.read_bytes()
 
     class Appcast(BaseHTTPRequestHandler):
@@ -32,7 +33,14 @@ def check(app, feed, build, expected_url):
         contents = older / "Contents"
         (contents / "MacOS").mkdir(parents=True)
         info = plistlib.loads((app / "Contents/Info.plist").read_bytes())
-        info.update(CFBundleVersion="0", CFBundleShortVersionString="0.0.1",
+        if companion:
+            # Recreate only the old checker's identity, key and version, in a
+            # temporary bundle. The test fixture itself has no update channel.
+            if info["CFBundleIdentifier"] != "town.vapor.mac" or "SUFeedURL" in info:
+                raise ValueError("Expected the isolated companion fixture.")
+            info["SUPublicEDKey"] = "q3Sn8WkrC5wZWxnaTYiCt/EMw2ioJXjHJ+vm21jgf2Q="
+        info.update(CFBundleVersion="164" if companion else "0",
+                    CFBundleShortVersionString="0.14.121" if companion else "0.0.1",
                     SUFeedURL=f"http://127.0.0.1:{server.server_port}/appcast.xml",
                     SUEnableAutomaticChecks=False, SUAutomaticallyUpdate=False)
         (contents / "Info.plist").write_bytes(plistlib.dumps(info))
@@ -55,6 +63,13 @@ def check(app, feed, build, expected_url):
 if __name__ == "__main__":
     if os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted":
         raise SystemExit("Use the fresh qualification runner.")
+    if sys.argv[1:] == ["--companion"]:
+        check(Path(os.environ["RUNNER_TEMP"]) / "packaging/Vapor.app",
+              Path("Resources/DesktopSwitch/appcast.xml"), "165",
+              "notice https://vapor.town/docs/mac-app#switch", companion=True)
+        raise SystemExit(0)
+    if sys.argv[1:]:
+        raise SystemExit("Unexpected argument.")
     version, build = os.environ["DESKTOP_VERSION"], os.environ["VAPOR_MAC_BUILD"]
     url = f"https://github.com/vaportown/vapor/releases/download/desktop-v{version}-{build}/Vapor-{version}-macos.zip"
     check(Path("/Applications/Vapor.app"), Path("dist/appcast.xml"), build, url)
