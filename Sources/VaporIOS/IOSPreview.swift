@@ -228,7 +228,6 @@ enum IOSPreview {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: file) }
         let draft = CurrentPromptDraft(file: file)
-        defer { _ = draft.flush() }
         draft.setDestination(host: "studio", project: "Sample")
         draft.edit(text: "Ready")
         let first = IOSPromptOffer(draft: draft, sharing: false, disabledReason: nil)
@@ -257,7 +256,7 @@ enum IOSPreview {
         view.textStorage.replaceCharacters(in: end, with: "!")
         handler.textViewDidChange(view)
         handler.dispatch.sendActions(for: .touchUpInside)
-        guard taps == 0, !draft.launchUnconfirmed, draft.body.text == "Ready!",
+        guard draft.flush(), taps == 0, !draft.launchUnconfirmed, draft.body.text == "Ready!",
               !review.offer.accepts(draft, sharing: false) else { return false }
         handler.parent = render()
         handler.syncDispatch()
