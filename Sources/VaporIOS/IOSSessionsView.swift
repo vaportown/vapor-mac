@@ -1678,9 +1678,10 @@ private struct IOSNewTaskSheet: View {
 
     private var header: some View {
         IOSSheetHeader(title: "New session", cancelTitle: "Cancel", onCancel: closeComposer) {
-            let send = sendAction
+            let offer = sendOffer
+            let send = offer.label
             let primary = VaporAction.primary([(send.action, send.isEnabled)])
-            send.button(perform: dispatch)
+            send.button { dispatch(offer) }
                 .id(send.name)
                 .accessibilityIdentifier("ios.prompt.send")
                 .buttonStyle(.ios(primary == send.action ? .primary : .secondary))
@@ -1814,7 +1815,7 @@ private struct IOSNewTaskSheet: View {
                 IOSPromptEditor(selection: selection, font: font, draft: store.currentDraft,
                                 requestFocus: $requestPromptFocus, dismissOverlay: dismissOverlay,
                                 didLeaveEditor: didLeaveEditor,
-                                beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement, sendAction: sendAction,
+                                beforeReplacingDraft: store.currentDraft.checkpointBeforeReplacement, offer: sendOffer,
                                 voiceAvailable: modelAvailable && (recording.mode == .hold || (!voiceBusy && microphoneAccess.mayStart)),
                                 onVoice: holdMicrophone, onDispatch: dispatch)
                     .id(ObjectIdentifier(store.currentDraft))
@@ -1894,7 +1895,7 @@ private struct IOSNewTaskSheet: View {
                     Button("Check Sessions", action: inspectLaunch)
                         .buttonStyle(.ios(.secondary))
                         .fixedSize(horizontal: true, vertical: false)
-                    IOSIconButton(glyph: .tasks, label: "Check Sessions", action: inspectLaunch)
+                    IOSIconButton(glyph: VaporSurfaceTab.sessions.glyph, label: "Check Sessions", action: inspectLaunch)
                 }
                 .disabled(!canInspectLaunch)
                 .accessibilityIdentifier("ios.prompt.checkSessions")
@@ -2234,13 +2235,14 @@ private struct IOSNewTaskSheet: View {
         return nil
     }
     private var canDispatch: Bool { sendDisabledReason == nil }
-    private var sendAction: VaporActionLabel {
-        .promptAction(unconfirmed: store.launchUnconfirmed && !sending, sharing: needsReview,
-                      disabledReason: sendDisabledReason)
+    private var sendOffer: IOSPromptOffer {
+        IOSPromptOffer(draft: store.currentDraft, sharing: needsReview, sending: sending,
+                       disabledReason: sendDisabledReason)
     }
 
-    private func dispatch() {
-        guard canDispatch, pendingRepeat == nil, pendingReview == nil else { return }
+    private func dispatch(_ offer: IOSPromptOffer) {
+        guard offer.accepts(store.currentDraft, sharing: needsReview),
+              canDispatch, pendingRepeat == nil, pendingReview == nil else { return }
         let review = Review(owner: store.currentDraft, scope: attachmentScope,
                             accountVisit: store.accountVisit, revision: store.currentDraft.revision,
                             host: destination, hostName: store.state.hostName(for: destination) ?? "Computer",

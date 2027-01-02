@@ -6,6 +6,35 @@ import UIKit
 import VaporMacCore
 import VaporUI
 
+/// An edit can clear a warning synchronously, before SwiftUI replaces
+/// the header and keyboard. Keep each button tied to what it offered.
+@MainActor
+struct IOSPromptOffer {
+    let label: VaporActionLabel
+    private let owner: CurrentPromptDraft
+    private let revision: UInt64
+    private let unconfirmed: Bool
+    private let sharing: Bool
+
+    init(draft: CurrentPromptDraft, sharing: Bool, sending: Bool = false, disabledReason: String?) {
+        owner = draft
+        revision = draft.revision
+        unconfirmed = draft.launchUnconfirmed
+        self.sharing = sharing
+        label = .promptAction(unconfirmed: draft.launchUnconfirmed && !sending, sharing: sharing,
+                              disabledReason: disabledReason)
+    }
+
+    func accepts(_ draft: CurrentPromptDraft) -> Bool {
+        label.isEnabled && owner === draft && revision == draft.revision
+            && unconfirmed == draft.launchUnconfirmed
+    }
+
+    func accepts(_ draft: CurrentPromptDraft, sharing: Bool) -> Bool {
+        accepts(draft) && self.sharing == sharing
+    }
+}
+
 /// Gives the software keyboard the same draft and dispatch actions as the composer.
 struct IOSPromptEditor: UIViewRepresentable {
     @MainActor final class Selection { var range: NSRange? }
@@ -17,10 +46,11 @@ struct IOSPromptEditor: UIViewRepresentable {
     let didLeaveEditor: () -> Void
     private var text: String { draft.body.text }
     var beforeReplacingDraft: () -> Void = {}
-    let sendAction: VaporActionLabel
+    let offer: IOSPromptOffer
+    private var sendAction: VaporActionLabel { offer.label }
     let voiceAvailable: Bool
     let onVoice: (Bool) -> Void
-    let onDispatch: () -> Void
+    let onDispatch: (IOSPromptOffer) -> Void
 
     @MainActor
     final class Coordinator: NSObject, UITextViewDelegate {
@@ -200,9 +230,9 @@ struct IOSPromptEditor: UIViewRepresentable {
             return editor
         }
         @objc func send() {
-            guard let activeEditor, parent.sendAction.isEnabled,
+            guard let activeEditor, parent.offer.accepts(parent.draft),
                   SessionIdentity.same(activeEditor.text, parent.text) else { return }
-            parent.onDispatch()
+            parent.onDispatch(parent.offer)
         }
         @objc func beginVoice() {
             guard activeEditor != nil, parent.voiceAvailable, heldVoice == nil else { return }
