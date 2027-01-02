@@ -21,6 +21,36 @@ final class PhoneSessionTests: XCTestCase {
         return try JSONDecoder().decode(Session.Board.self, from: Data(value.utf8))
     }
 
+    // spec[verify session.live.phone]
+    func testAReplyBelongsToTheDestinationShownWhenItWasReviewed() throws {
+        let board = try fixture(idle: false, steer: true)
+        let start = try XCTUnwrap(board.sessions.first)
+        let bytes = try JSONEncoder().encode(start)
+        let fields = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+        func row(_ edits: [String: Any]) throws -> Session.Row {
+            let changed = fields.merging(edits) { _, value in value }
+            return try JSONDecoder().decode(Session.Row.self, from: JSONSerialization.data(withJSONObject: changed))
+        }
+        func target(_ edits: [String: Any]) throws -> Session.ReplyTarget? {
+            Session.ReplyTarget(row: try row(edits), offer: board.offer)
+        }
+        let a = try XCTUnwrap(target(["branch": "café"]))
+        let b = try XCTUnwrap(target(["branch": "b"]))
+        XCTAssertFalse(a.matches(b))
+        XCTAssertFalse(a.matches(try target(["branch": "cafe\u{301}"])))
+        XCTAssertFalse(b.matches(nil))
+        XCTAssertFalse(b.matches(try target([:])))
+        for field in ["id", "title", "client", "effort", "model"] {
+            XCTAssertFalse(b.matches(try target([field: "changed", "branch": "b"])), field)
+        }
+        XCTAssertNil(try target(["started": 8]))
+        XCTAssertNil(try target(["review": true]))
+        XCTAssertTrue(b.matches(try target(["branch": "b", "updated": 13, "status": "needs_you",
+                                            "summary": "More output"])))
+        let next = try fixture(idle: true)
+        XCTAssertFalse(b.matches(Session.ReplyTarget(row: b.row, offer: next.offer)))
+    }
+
     // spec[verify session.live.phone] spec[verify session.live.retry]
     @MainActor func testQueuedReviewBelongsToOneDraftAndReceipt() throws {
         let offer = try XCTUnwrap(fixture(idle: false, steer: true).offer)

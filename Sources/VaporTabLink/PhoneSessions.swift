@@ -12,6 +12,41 @@ public enum PhoneSessions {
         public let model, effort, branch: String?
         public let updated, started: UInt64
         public let review: Bool
+
+        /// A refresh can change the destination while preserving the turn.
+        /// Activity, timestamps and summaries do not retarget a reply.
+        public func sameDestination(as other: Self) -> Bool {
+            func same(_ a: String?, _ b: String?) -> Bool {
+                switch (a, b) {
+                case (.none, .none): true
+                case let (.some(x), .some(y)): x.utf8.elementsEqual(y.utf8)
+                default: false
+                }
+            }
+            return started == other.started && same(id, other.id)
+                && same(title, other.title) && same(client, other.client)
+                && same(model, other.model) && same(effort, other.effort)
+                && same(branch, other.branch)
+        }
+    }
+
+    // A local presentation only. The wire still carries the wrapper's offer.
+    public struct ReplyTarget: Sendable {
+        public let row: Row
+        public let offer: Offer
+
+        public init?(row: Row, offer: Offer?) {
+            guard !row.review, let offer,
+                  row.id.utf8.elementsEqual(offer.target.subject.task_id.utf8),
+                  row.started == offer.target.subject.created_at_secs else { return nil }
+            self.row = row
+            self.offer = offer
+        }
+
+        public func matches(_ current: Self?) -> Bool {
+            guard let current else { return false }
+            return offer == current.offer && row.sameDestination(as: current.row)
+        }
     }
 
     public struct Chapter: Codable, Equatable, Sendable {

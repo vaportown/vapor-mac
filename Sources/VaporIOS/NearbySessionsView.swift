@@ -34,7 +34,7 @@ private extension PhoneSessions.Row {
         }
     }
     var details: String {
-        [client, model?.capitalized, effort, branch].compactMap { $0 }.joined(separator: " · ")
+        [client, model, effort, branch].compactMap { $0 }.joined(separator: " · ")
     }
     var color: Color {
         if review || status == "needs_you" { return VaporTheme.warn }
@@ -243,7 +243,7 @@ private struct NearbyConversation: View {
     }
 
     private struct Proposal {
-        let offer: PhoneSessions.Offer
+        let target: PhoneSessions.ReplyTarget
         let timing: PhoneSessions.Timing
 
         var title: String {
@@ -273,7 +273,7 @@ private struct NearbyConversation: View {
 
     var body: some View {
         let presentation = reader.presentation
-        let replyOffer = reader.offer
+        let replyTarget = reader.replyTarget
         VaporSmoothScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if practice { Text("Practice session · No messages leave this device").foregroundStyle(.secondary) }
@@ -292,9 +292,9 @@ private struct NearbyConversation: View {
         .scrollDismissesKeyboard(.interactively)
         .refreshable { _ = await reader.refresh() }
         .toolbar {
-            if let offer = replyOffer, let timing = offer.timings.first, !reader.pending {
+            if let target = replyTarget, let timing = target.offer.timings.first, !reader.pending {
                 Button("Review reply", systemImage: "doc.text.magnifyingglass") {
-                    openReview(presentation, offer: offer, timing: timing)
+                    openReview(presentation, target: target, timing: timing)
                 }
                 .keyboardShortcut("r", modifiers: [.command, .shift])
                 .disabled(!reader.canSend)
@@ -329,12 +329,12 @@ private struct NearbyConversation: View {
         }
     }
 
-    private func openReview(_ seen: PhoneSessionReader.Presentation, offer: PhoneSessions.Offer,
+    private func openReview(_ seen: PhoneSessionReader.Presentation, target: PhoneSessions.ReplyTarget,
                             timing: PhoneSessions.Timing) {
         guard phase == .active, review == nil, reader.accepts(seen), reader.canSend,
-              offer == reader.offer, offer.timings.contains(timing) else { return }
+              target.matches(reader.replyTarget), target.offer.timings.contains(timing) else { return }
         focused = false
-        review = ReplyReview(seen: seen, proposal: Proposal(offer: offer, timing: timing))
+        review = ReplyReview(seen: seen, proposal: Proposal(target: target, timing: timing))
     }
 
     // A pushed page outlives its conversation's refresh task. Check that
@@ -348,11 +348,11 @@ private struct NearbyConversation: View {
             await reader.follow(id)
             return
         }
-        guard let shown = item.proposal?.offer, changedTurn != item.id else { return }
+        guard let shown = item.proposal?.target, changedTurn != item.id else { return }
         while !Task.isCancelled, phase == .active, review?.id == item.id {
             let current = await reader.refresh()
             guard !Task.isCancelled, phase == .active, review?.id == item.id else { return }
-            checkedTurn = current && shown == reader.offer && reader.accepts(item.seen) ? item.id : nil
+            checkedTurn = current && shown.matches(reader.replyTarget) && reader.accepts(item.seen) ? item.id : nil
             if current && checkedTurn == nil {
                 changedTurn = item.id
                 return
@@ -504,14 +504,15 @@ private struct NearbyConversation: View {
     // during review. A newer reply can never inherit this action.
     private func reviewPage(_ item: ReplyReview) -> some View {
         let seen = item.seen
+        let destination = item.proposal?.target.row ?? reader.row
         let stale = seen != reader.presentation || changedTurn == item.id
-            || (item.proposal != nil && item.proposal?.offer != reader.offer)
+            || item.proposal?.target.matches(reader.replyTarget) == false
         let value = item.proposal == nil ? seen.text : seen.text.trimmingCharacters(in: .whitespaces)
         return VaporSmoothScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text(verbatim: reader.original.title)
+                Text(verbatim: destination.title)
                     .font(VaporFont.bold(IOSHomeStyle.title)).accessibilityAddTraits(.isHeader)
-                Text(verbatim: reader.original.details)
+                Text(verbatim: destination.details)
                     .font(VaporFont.regular(IOSHomeStyle.label)).foregroundStyle(.secondary)
                 Text(verbatim: value).font(VaporFont.reading(17))
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
@@ -557,9 +558,9 @@ private struct NearbyConversation: View {
             if checkedTurn != item.id { ProgressView("Checking current turn") }
             Button(practice ? "Finish practice" : proposed.title) {
                 guard phase == .active, review?.id == item.id, checkedTurn == item.id,
-                      reader.canSend, proposed.offer == reader.offer, reader.accepts(seen) else { return }
+                      reader.canSend, proposed.target.matches(reader.replyTarget), reader.accepts(seen) else { return }
                 review = nil
-                Task { await reader.send(proposed.timing, offer: proposed.offer, seen: seen) }
+                Task { await reader.send(proposed.timing, to: proposed.target, seen: seen) }
             }
             .buttonStyle(.borderedProminent).controlSize(.large)
             .disabled(phase != .active || checkedTurn != item.id || !reader.canSend || !reader.accepts(seen))
@@ -585,22 +586,22 @@ private struct NearbyConversation: View {
     }
 
     @ViewBuilder private func sendControls(_ seen: PhoneSessionReader.Presentation) -> some View {
-        if let offer = reader.offer, let first = offer.timings.first {
-            if offer.timings.contains(.steer) {
+        if let target = reader.replyTarget, let first = target.offer.timings.first {
+            if target.offer.timings.contains(.steer) {
                 Button("Steer…") {
-                    openReview(seen, offer: offer, timing: .steer)
+                    openReview(seen, target: target, timing: .steer)
                 }
                 .buttonStyle(.bordered).controlSize(.large)
                 .accessibilityHint("Review how to change the current turn")
             }
             Button(practice ? "Practice" : first == .queue ? "Queue" : "Send") {
                 if practice {
-                    openReview(seen, offer: offer, timing: first)
+                    openReview(seen, target: target, timing: first)
                     return
                 }
                 guard phase == .active, review == nil else { return }
                 focused = false
-                Task { await reader.send(first, offer: offer, seen: seen) }
+                Task { await reader.send(first, to: target, seen: seen) }
             }
             .buttonStyle(.borderedProminent).controlSize(.large)
             .accessibilityHint(practice ? "Read this reply without sending it" :
