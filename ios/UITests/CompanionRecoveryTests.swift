@@ -267,6 +267,42 @@ final class CompanionRecoveryTests: XCTestCase {
         return nil
     }
 
+    // spec[verify ui.design.site-and-app] spec[verify ui.focus.touch]
+    func testTextStylesKeepIndependentChoicesWhenSettingsReopens() {
+        launch("session-row-actions")
+        button("vapor.compact.tab.settings").tap()
+        func reveal(_ id: String) -> XCUIElement {
+            let choice = button(id)
+            for _ in 0..<4 where !choice.isHittable { app.swipeUp(velocity: .slow) }
+            XCTAssertTrue(choice.wait(for: \.isHittable, toEqual: true, timeout: 6), id)
+            assertTapTarget(choice)
+            return choice
+        }
+        func choose(_ id: String) {
+            let choice = reveal("vapor.type." + id)
+            choice.tap()
+            XCTAssertTrue(choice.wait(for: \.isSelected, toEqual: true, timeout: 5), id)
+        }
+        let settings = "ios.settings.typefaces"
+        reveal(settings).tap()
+        choose("ui.plexMono")
+        reveal("vapor.type.role.reading").tap()
+        choose("reading.plexSerif")
+        capture("ios-text-reading")
+        button("Done").tap()
+        reveal(settings).tap()
+        XCTAssertTrue(button("vapor.type.ui.plexMono").isSelected)
+        choose("ui.host")
+        reveal("vapor.type.role.reading").tap()
+        XCTAssertTrue(button("vapor.type.reading.plexSerif").isSelected)
+        choose("reading.host")
+        reveal("vapor.type.role.code").tap()
+        XCTAssertTrue(button("vapor.type.code.host").isSelected)
+        capture("ios-text-code")
+        button("Done").tap()
+        XCTAssertTrue(app.buttons[settings].waitForExistence(timeout: 6))
+    }
+
     // spec[verify ui.settings.current] spec[verify ui.settings.confirm] spec[verify app.notes.transcribe]
     func testMicrophoneSettingsAndRecordingAgreeBeforeAndAfterRevocation() {
         app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "microphone-return"

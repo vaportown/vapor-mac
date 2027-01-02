@@ -1,0 +1,2 @@
+- Choose separate fonts for controls, reading, and code in Settings > Appearance > Text styles. The default for controls on iPhone and iPad now matches the proportional reading font.
+- Open session actions at larger text sizes. You can expand the sheet and scroll to the stop confirmation.

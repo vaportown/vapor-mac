@@ -1,4 +1,6 @@
 {
+  "replay.ios-text-reading": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/28/image", "value": "ios-microphone-revoked.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.ios-text-code": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/29/image", "value": "ios-text-reading.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
   "replay.ios-harness-settings-image": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/2/image", "value": "ios-harness-settings-wrong.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
   "replay.session-behind": {"path": "vlint.journeys.json", "pointer": "/journeys/read-session-chapters/steps/7/image", "value": "session-chapters-confirmed.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
   "replay.session-confirm-action": {"path": "vlint.journeys.json", "pointer": "/journeys/read-session-chapters/steps/8/action", "value": "Keep rereading just the old page.", "expect": ["journeys.replay"], "expectBroken": []},

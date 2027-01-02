@@ -951,6 +951,11 @@ class CIScopeTests(unittest.TestCase):
                 self.assertEqual([name + ".png" for name in microphone],
                                  [step["image"] for step in journeys["ios-access-and-hosts"]["steps"]
                                   if step["image"].startswith("ios-microphone-")])
+                styles = [name for name in dict(access)["CompanionRecoveryTests"] if name.startswith("ios-text-")]
+                self.assertEqual(styles, ["ios-text-reading", "ios-text-code"])
+                self.assertEqual([name + ".png" for name in styles],
+                                 [step["image"] for step in journeys["ios-access-and-hosts"]["steps"]
+                                  if step["image"].startswith("ios-text-")])
                 books = dict(access)["ForumInlinePanelTests/testSwipeFromThreadReturnsToForumThenOpenAppsFromSettings"]
                 self.assertIn("ios-apps-layout", books)
                 self.assertEqual([name + ".png" for name in books if name.startswith("ios-apps-")],
@@ -1470,7 +1475,8 @@ class CIScopeTests(unittest.TestCase):
         # Run image replacements separately to leave room for new journeys in
         # the shared JSON scan. Wording edits must reopen the review only.
         images = {name for name, edit in cases.items() if edit["pointer"].endswith("/image")}
-        self.assertEqual(len(images), 79)
+        self.assertEqual(len(images), 81)
+        self.assertTrue({"replay.ios-text-reading", "replay.ios-text-code"} <= images)
         self.assertIn("replay.ios-harness-settings-image", images)
         for width in (320, 560):
             self.assertTrue({f"replay.scene-steer-{width}", f"replay.scene-steered-{width}"} <= images)

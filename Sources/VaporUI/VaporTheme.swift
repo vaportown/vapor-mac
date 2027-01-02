@@ -44,7 +44,7 @@ public enum VaporFontRegistry {
 /// the space available to a view never changes its role.
 public enum VaporFont {
     public static func regular(_ size: CGFloat) -> Font {
-        VaporAppearanceModel.shared.typography.ui.font(size: size, relativeTo: .body, inheriting: hostRegular(size))
+        VaporAppearanceModel.shared.interfaceFace.font(size: size, relativeTo: .body, inheriting: hostRegular(size))
     }
 
     public static func reading(_ size: CGFloat) -> Font {
@@ -68,7 +68,7 @@ public enum VaporFont {
     }
 
     public static func bold(_ size: CGFloat) -> Font {
-        if let name = VaporAppearanceModel.shared.typography.ui.registeredPostScriptName {
+        if let name = VaporAppearanceModel.shared.interfaceFace.registeredPostScriptName {
             return .custom(name, size: size, relativeTo: .body).weight(.semibold)
         }
         if VaporFontRegistry.isBoldAvailable {

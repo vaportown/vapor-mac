@@ -625,6 +625,7 @@ journeys = {
         "ios-notifications-off", "ios-notifications-restored",
         "ios-microphone-off", "ios-microphone-allowed", "ios-microphone-blocked",
         "ios-microphone-ready", "ios-microphone-revoked",
+        "ios-text-reading", "ios-text-code",
         "ios-input-ready", "ios-input-queued", "ios-input-steered", "ios-input-cancelled", "ios-input-restored",
     )),
     "share": ("PromptShareTests", ("ios-share-extension", "ios-share-review", "ios-share-restored")),

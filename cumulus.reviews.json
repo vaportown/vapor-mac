@@ -80,8 +80,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2027-01-02",
-    "evidence": "On map blob dc92caec, vlint 0.9.3 listed 98 journeys and 48 replay commands. replay-home and replay-menu-bar select VaporCompanionFixture for local checks. They and replay-ios use VLINT_WALK_DIR. PadHomeTests names three iPad views and MissionGridTests adds the largest text size. The 84 phone and 30 document probes passed. vlint rejected a changed map version.",
-    "fingerprint": "560b644f55519f0272691252c07e580f34cd91629f0eb19ae8ef3424d422575e"
+    "evidence": "Reviewed the ordered ios-access-and-hosts map against CompanionRecoveryTests, the runner and CI assertions from 8fda130. Reading and Code follow the permission checkpoints. Altering either image reopened and broke the replay claim. The map still writes to the supplied output directory.",
+    "fingerprint": "de2d0da386bf468abfa5c6a231f3261b48d51a8f42a5cbd5898b8ea211a40f10"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -121,9 +121,9 @@
   },
   "review.scope": {
     "assessment": "supported",
-    "date": "2026-12-31",
-    "evidence": "On d3663faf with the session tab changes, the CI pin (Cumulus 0.16.0) passed 635 edit cases, 84 iPhone probes, and 30 document probes. The updated iPhone fixture checks the installed app images. The coverage check found no gaps.",
-    "fingerprint": "d076ac2198b50fecf48d33f00cfc3ea7f918ecb50326ea1813504e385bc3f2ef"
+    "date": "2027-01-02",
+    "evidence": "Compared the review commands at 8fda130 with scripts/check-cumulus.py and its fixture. The two new phone image edits run separately after all 640 standard cases. All 86 phone and 30 document probes matched their expected claims.",
+    "fingerprint": "f6cf59b135a6c0f5c620e4a6461ec3b48be721049103635d41b5dcae34070fd0"
   },
   "rex.requirements": {
     "assessment": "supported",

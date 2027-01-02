@@ -11,6 +11,8 @@ struct IOSSettingsView: View {
     let openReviewedSessions: () -> Void
     @State private var advancedExpanded = false
     @State private var confirmLeave = false
+    @State private var choosingType = false
+    @AccessibilityFocusState private var textRowFocused: Bool
     @State private var copiedDiagnostics = false
     @AppStorage(VaporHaptics.preferenceKey) private var hapticsEnabled = true
 
@@ -67,6 +69,10 @@ struct IOSSettingsView: View {
 
                     IOSGroup(title: "Appearance") {
                         VaporAppearancePicker().fixedSize(horizontal: false, vertical: true).padding(14)
+                        IOSRowDivider()
+                        IOSActionRow(title: "Text styles", chevron: true) { choosingType = true }
+                            .accessibilityIdentifier("ios.settings.typefaces")
+                            .accessibilityFocused($textRowFocused)
                     }
 
                     // spec[impl ui.surfaces.shared]
@@ -145,6 +151,23 @@ struct IOSSettingsView: View {
             .background(VaporTheme.panelBg)
         }
         .background(VaporTheme.panelBg)
+        .disabled(choosingType)
+        .accessibilityHidden(choosingType)
+        .overlay {
+            if choosingType {
+                VStack(spacing: 0) {
+                    IOSSheetHeader(title: "Text styles", cancelTitle: "Done", onCancel: { choosingType = false }) {
+                        EmptyView()
+                    }
+                    VaporSmoothScrollView {
+                        VaporPhoneTypefaces().padding(IOSMetric.gutter)
+                    }
+                }
+                .background(VaporTheme.panelBg)
+                .accessibilityAction(.escape) { choosingType = false }
+                .onDisappear { textRowFocused = true }
+            }
+        }
         .overlay {
             // Deleting the account takes over the pane, like Computers; Cancel returns here.
             if store.accountDeletion.phase != .idle {

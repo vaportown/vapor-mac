@@ -211,7 +211,7 @@ struct IOSSessionsView: View {
         .overlay { VaporMenuOverlayHost(coordinator: menus) }
         .sheet(item: $rowMenu, onDismiss: performArchiveAfterMenu) { target in
             rowActionSheet(target)
-                .presentationDetents([.height(240), .medium])
+                .presentationDetents(listTypeSize.isAccessibilitySize ? [.large] : [.height(240), .medium, .large])
                 .presentationDragIndicator(.visible)
         }
         .onChange(of: unavailableRowMenu) { _, target in
@@ -251,25 +251,38 @@ struct IOSSessionsView: View {
         .sheet(item: $restoreMenu) { entry in
             VStack(spacing: 0) {
                 IOSSheetHeader(title: "Session actions", cancelTitle: "Close", onCancel: { restoreMenu = nil }) { EmptyView() }
-                if archive.entries(in: store)[entry.id] == entry {
-                    IOSActionRow(title: "Unarchive") {
-                        restoreMenu = nil
-                        Task { await archive.restore(entry, in: store) }
+                VaporSmoothScrollView {
+                    if archive.entries(in: store)[entry.id] == entry {
+                        IOSActionRow(title: "Unarchive") {
+                            restoreMenu = nil
+                            Task { await archive.restore(entry, in: store) }
+                        }
                     }
                 }
-                Spacer()
-            }.presentationDetents([.height(180)]).presentationDragIndicator(.visible)
+            }
+            .presentationDetents(listTypeSize.isAccessibilitySize ? [.large] : [.height(180), .large])
+            .presentationDragIndicator(.visible)
+            .accessibilityAction(.escape) { restoreMenu = nil }
         }
         .sheet(item: Binding(get: { archive.stopOffer(in: store) }, set: { archive.stop = $0 })) { offer in
             VStack(spacing: 16) {
                 IOSSheetHeader(title: "Stop before archiving", cancelTitle: "Cancel", onCancel: { archive.stop = nil }) { EmptyView() }
-                Text("Stop this session, then archive it after it stops.").font(IOSType.reading)
-                VaporActionLabel(.stop, target: "session").button {
-                    archive.stop = nil
-                    Task { await archive.perform(offer.task, action: .stop, in: store, mode: offer.mode) }
-                }.buttonStyle(.ios(.destructive, fill: true)).padding(.horizontal, IOSMetric.gutter)
-                Spacer()
-            }.presentationDetents([.height(220)]).presentationDragIndicator(.visible)
+                VaporSmoothScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text("Stop this session, then archive it after it stops.").font(IOSType.reading)
+                            .fixedSize(horizontal: false, vertical: true)
+                        VaporActionLabel(.stop, target: "session").button {
+                            archive.stop = nil
+                            Task { await archive.perform(offer.task, action: .stop, in: store, mode: offer.mode) }
+                        }.buttonStyle(.ios(.destructive, fill: true))
+                    }
+                    .padding(.horizontal, IOSMetric.gutter)
+                    .padding(.bottom, IOSMetric.gutter)
+                }
+            }
+            .presentationDetents(listTypeSize.isAccessibilitySize ? [.large] : [.height(260), .large])
+            .presentationDragIndicator(.visible)
+            .accessibilityAction(.escape) { archive.stop = nil }
         }
         .alert("Session archive", isPresented: Binding(get: { archive.message != nil }, set: { if !$0 { archive.message = nil } })) {
             Button("OK") { archive.message = nil }

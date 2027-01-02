@@ -71,10 +71,27 @@ public final class VaporAppearanceModel: Observable, @unchecked Sendable {
         return face == .host ? .plexSans : face
     }
 
+    /// The default on a phone or tablet is proportional. Keep the stored
+    /// role intact so an explicit choice still wins and reset stays local.
+    // spec[impl ui.design.site-and-app]
+    var interfaceFace: VaporTypeface {
+        #if os(iOS)
+        return phoneFace(for: .ui)
+        #else
+        return typography.ui
+        #endif
+    }
+
+    func phoneFace(for role: VaporTextRole) -> VaporTypeface {
+        let selected = typography[keyPath: role.keyPath]
+        guard selected == .host else { return selected }
+        return role.phoneDefault
+    }
+
     /// Native editors need the same registered face for measurement,
     /// typing, restored drafts, and the placeholders drawn by the host.
     public var interfaceFontName: String {
-        typography.ui.registeredPostScriptName ?? VaporFontRegistry.regularPostScriptName
+        interfaceFace.registeredPostScriptName ?? VaporFontRegistry.regularPostScriptName
     }
 
     public var sourceFontName: String {
@@ -148,6 +165,13 @@ enum VaporTextRole: String, CaseIterable {
     case ui, reading, code
 
     var defaultsKey: String { "vapor.typography.v1.\(rawValue)" }
+
+    var phoneDefault: VaporTypeface {
+        switch self {
+        case .ui, .reading: .plexSans
+        case .code: .host
+        }
+    }
 
     var keyPath: WritableKeyPath<VaporTypography, VaporTypeface> {
         switch self {
