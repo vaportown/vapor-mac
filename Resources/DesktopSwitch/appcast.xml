@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Vapor</title>
+    <item>
+      <title>Switch to Vapor for Mac</title>
+      <sparkle:version>165</sparkle:version>
+      <sparkle:shortVersionString>for Mac</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+      <link>https://vapor.town/docs/mac-app#switch</link>
+      <description>If you rely on Cloud Relay or Nearby sessions on iPhone or iPad, keep your current app and service in place. The desktop app uses Rex for remote access. It requires Apple silicon and macOS 15 or later. Open the guide before switching. This notice leaves your current app in place.</description>
+    </item>
+  </channel>
+</rss>

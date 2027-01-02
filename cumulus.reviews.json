@@ -1,99 +1,105 @@
 {
   "apps.exchange": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "NativeAppsFlowTests used independent libraries. The shared design excluded the publisher item and the returned layout preserved the recipient name, item and favorite after reopening. Mac and iPhone review screens show the design before export. Each of the two exact expected results and its checkpoint line now trigger review when changed.",
-    "fingerprint": "a59b069d29bbc6de75b5794b5a589fb50bedf2e9a3b9e7e6f58de06a3fa019ae"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. The companion reference preserves the documented behavior. Moving the text leaves the feature and its evidence intact. Checked against the earlier review on 2026-12-18. NativeAppsFlowTests used independent libraries. The shared design excluded the publisher item and the returned layout preserved the recipient name, item and favorite after reopening. Mac and iPhone review screens show the design before export. Each of the two exact expected results and its checkpoint line now trigger review when changed.",
+    "fingerprint": "eb8af9ce3f164d31989c0edb9a40872714073eb1320702e1aee440d78960b495"
   },
   "apps.local": {
     "assessment": "supported",
-    "date": "2026-12-28",
-    "evidence": "Compared VaporIOSApp.swift 9e10becc with 4a0f4f7. Only the session alert preview adds a control. Traced Settings on Mac and iPhone and Open Apps before sign-in. In run 52238126903, the empty library offered New app and Open app. AppsJourney reopened both books grouped by tag. The wide Mac and iPhone previews showed Next and Read, and both editors showed Book and By tag.",
-    "fingerprint": "01e6a671730c00b5078fa69309150c00bf049aa22de5960056fb6db4016bd6ab"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. The companion reference preserves the documented behavior. Moving the text leaves the feature and its evidence intact. Checked against the earlier review on 2026-12-28. Compared VaporIOSApp.swift 9e10becc with 4a0f4f7. Only the session alert preview adds a control. Traced Settings on Mac and iPhone and Open Apps before sign-in. In run 52238126903, the empty library offered New app and Open app. AppsJourney reopened both books grouped by tag. The wide Mac and iPhone previews showed Next and Read, and both editors showed Book and By tag.",
+    "fingerprint": "189b3061fa2ec97ad1a8560f192f1de60c324e9275fdf6d6c6464ea6e0989ae0"
   },
   "apps.spaces": {
     "assessment": "supported",
-    "date": "2026-12-27",
-    "evidence": "Compared SpacesView, SpaceItems, SpaceReview, SpacesModel, SpaceService, and both test files with 17a39441. Only the license headers differ. The invitation and membership checks, reviewed copy before posting, and local view choice match the three README passages.",
-    "fingerprint": "d9aedf7a63a8b0d33a850f89fd199e2903a7ec32c7bcca403b02d4a6c9827aaa"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. The companion reference preserves the documented behavior. Moving the text leaves the feature and its evidence intact. Checked against the earlier review on 2026-12-27. Compared SpacesView, SpaceItems, SpaceReview, SpacesModel, SpaceService, and both test files with 17a39441. Only the license headers differ. The invitation and membership checks, reviewed copy before posting, and local view choice match the three README passages.",
+    "fingerprint": "4a6e5040eeffbcf10d579fa57ae267c1a83379d273383572291c98c59c86a1f1"
   },
   "browser.bundle": {
     "assessment": "supported",
-    "date": "2026-12-28",
-    "evidence": "Staged Vapor Browser 0.15.6 build 100 from commit 2cb35d4d and immutable asset 956511387. The stager verified the tag, checksums, Developer ID, notarization, and Gatekeeper. LocalBrowserDiscovery uses the same version. The release wrapper preserves the signature. An isolated copy matched the staged files, modes, and links. All 19 helper and staging tests passed.",
-    "fingerprint": "6642f4f9381b8bc6fbfb99d849a6b7ebc93b10ff75843a0ecabd8c7fd7a0ee17"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. Traced CI to release-bundle-app.sh and bundle-app.sh. They stage the pinned Browser, copy with ditto, skip helper signing for the admitted app, check codesign and compare the result with verify-embedded-browser.py. The 15 staging tests and four helper tests passed. This packaging is confined to the fixture.",
+    "fingerprint": "5a539c5072763e1fe62564a0ef59c09decaf74567bd91e455630900381fccda2"
   },
   "browser.shortcut": {
     "assessment": "supported",
-    "date": "2026-12-27",
-    "evidence": "Compared the browser shortcut path with b98a34e9 and the replay expectations for empty, stopped, missing, and selected tabs. AppDelegate, the main window key handler, and the View menu call openVaporBrowser. The new counter follows the existing showWindow reply. BrowserOpenTests checks one reported tab opening and zero for the failed RPC.",
-    "fingerprint": "79a7450404221e58dbda532e35bdec1a8e71ef0bfcec9f1b37e775499c7b580c"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. Checked Command-Shift-B from the panel and window through the openVaporBrowser handlers. The next method after menuOpenBrowser changed when the updates menu was retired. The browser handler and the companion shortcut text are unchanged.",
+    "fingerprint": "53ed4ef5afe1415c65827f7de7dd7885e9b3e16773523e5fa20bd975792eedee"
   },
   "chat.local": {
     "assessment": "supported",
-    "date": "2026-12-19",
-    "evidence": "Tested with Vapor SDK 27a0cb0c. OnDeviceChatTests verifies setup cancellation, an installed model with malformed replies, draft and history retention, then a clean retry without a download. Reviewed 30 captures from on-device-chat, on-device-folder and on-device-new-file, including both window widths and review, apply, conflict and undo. The four focused XCTest suites passed all 37 tests with synthetic inputs. SharedModelCacheTests covers artifact reuse. NativeToolTurnTests and VaporLocalAgentTests cover local tools and limits.",
-    "fingerprint": "120c799c1bbd83de740172e1dcbcad362ea5718ca498cdbf44f6a5f7852895dd"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. The companion reference preserves the documented behavior. Moving the text leaves the feature and its evidence intact. Checked against the earlier review on 2026-12-19. Tested with Vapor SDK 27a0cb0c. OnDeviceChatTests verifies setup cancellation, an installed model with malformed replies, draft and history retention, then a clean retry without a download. Reviewed 30 captures from on-device-chat, on-device-folder and on-device-new-file, including both window widths and review, apply, conflict and undo. The four focused XCTest suites passed all 37 tests with synthetic inputs. SharedModelCacheTests covers artifact reuse. NativeToolTurnTests and VaporLocalAgentTests cover local tools and limits.",
+    "fingerprint": "d991a4c39b08d39762333c728cc0c853c9a3ab8895311b062db4c9bffcd8c151"
+  },
+  "desktop.channel": {
+    "assessment": "supported",
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. Four distribution tests passed. The TestFlight workflow checks the ios-v tag, main ancestry and marketing version. The Mac signer checks out vaportown/vapor. The former product has no updater or URL handler. Its notice has a guide link and no enclosure.",
+    "fingerprint": "0523f130ff7e9596c6141e8b8e9f968d131aff7149e19962827866b8eb92159d"
   },
   "dispatch.diagram": {
     "assessment": "supported",
-    "date": "2026-12-27",
-    "evidence": "Both SVG themes have the same 60 labels. The README and rendered General settings agree with KeyChord, PanelShortcut, and the menu handlers. Command-O opens the window, Command-comma opens Settings, and Command-Return sends a prompt. I checked the Sparkle appcast URL, Rex verification and launch, and the four-pane default at 864030d0. The shortcut and Rex distribution tests passed. The updated sign-in row offers free relay access.",
-    "fingerprint": "7b47e569a3355161d5680b9425bda538383bad31379e38b641a8b0ef5d412881"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. Compared the historical diagram and text with the companion on e3bffae. The shortcut, dispatch, Rex and v0.7.81 paths are unchanged. The fixture no longer offers updates. Distribution tests check that removal. The archived diagram describes the installed companion.",
+    "fingerprint": "d6420d3a39fed8f20012f3cd09f3c1f1f9d417e0f19300abdd2c6e84dc4a2019"
   },
   "dispatch.recovery": {
     "assessment": "supported",
-    "date": "2026-12-27",
-    "evidence": "Compared PendingDispatchActions, PendingDispatchFile, and PendingDispatchStore with 17a39441. Only the license headers differ. The original request and host identify the saved launch. Check launch reads that receipt and leaves a separate send to the person.",
-    "fingerprint": "8fd47b34203f575c517f956e91bffbea10fa0c440ead001155be0ae9a2c91c5a"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. The companion reference preserves the documented behavior. Moving the text leaves the feature and its evidence intact. Both default host pins remain v0.7.81. Checked against the earlier review on 2026-12-27. Compared PendingDispatchActions, PendingDispatchFile, and PendingDispatchStore with 17a39441. Only the license headers differ. The original request and host identify the saved launch. Check launch reads that receipt and leaves a separate send to the person.",
+    "fingerprint": "4c832c986239f9dcc14fc536b1e899b296c608a909adb00e329ace738fbfed3b"
   },
   "fuel.paired": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "At 2840b2af the DaemonFeatures tests passed for stable versions, build metadata, and prereleases around Missions 0.7.0 and paired fuel 0.7.2. Compared that fallback with supportsCompletePoolWeights at vaportown/vaportown e4781aa6 and the pool and share handlers at vaportown/vapor 687bd542. The Mac Mission replay showed both commands. MissionRecoveryTests cleared weights on a failed read and recovered on retry. The iPhone preview uses the same poolUpdate scene. On 8ad075a9 the same 2 steps now have unique line anchors and exact result checks. Changing each result broke this claim.",
-    "fingerprint": "8c536c5d38f15d5c26a0805660be83546a1aab9bbeae60a0f7c3baef9c259069"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. The companion reference preserves the documented behavior. Moving the text leaves the feature and its evidence intact. Checked against the earlier review on 2026-12-18. At 2840b2af the DaemonFeatures tests passed for stable versions, build metadata, and prereleases around Missions 0.7.0 and paired fuel 0.7.2. Compared that fallback with supportsCompletePoolWeights at vaportown/vaportown e4781aa6 and the pool and share handlers at vaportown/vapor 687bd542. The Mac Mission replay showed both commands. MissionRecoveryTests cleared weights on a failed read and recovered on retry. The iPhone preview uses the same poolUpdate scene. On 8ad075a9 the same 2 steps now have unique line anchors and exact result checks. Changing each result broke this claim.",
+    "fingerprint": "5f9b19c3364c8fc8889eb0c8138bba16108d3d17fbe84052cde7006ed429b12b"
   },
   "host.install": {
     "assessment": "supported",
-    "date": "2026-12-20",
-    "evidence": "Ran all 20 installer cases with private homes, stub services and downloads for 0.7.81 plus four HostInstallation cases. Compared app-only, --with-vapor and --host-only. Both launch paths require a fresh install plus --start-new-host before starting a service. A partial or already managed installation cannot be claimed by a fresh install.",
-    "fingerprint": "4fd5e7009b6e83348002bf728bc26aab7dc5d9cc89929c8acb30d09f09446686"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. All 17 host tests passed. Old desktop requests and mixed flags return the switching guide before any install. Host installation requires --host-only. The only fresh start request is --start-new-host. Compared the guide with the parser and resulting commands.",
+    "fingerprint": "93ea582be2fec5d866911bcdd0293931d1c575616d744c80b9a409d0bf215277"
   },
   "host.release": {
     "assessment": "supported",
-    "date": "2026-12-20",
-    "evidence": "Swift discovery and the shell installer now agree on v0.7.81. Verified the signed updater manifest, four archive sizes, digests and source stamp 864030d0, then ran both Mac binaries and 13 exercises with the signed host. All 20 isolated installer and 11 feature cases passed. The pin serves fresh and managed installs. Existing hosts still report their own capabilities.",
-    "fingerprint": "ae5a83f9e292340282b85784a72d97c2d4b27f0716cdcc433ce4b3e61d98bb02"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. LocalDaemonDiscovery.pinnedRelease and VAPOR_PINNED_RELEASE both select v0.7.81. The host-only installer passes all 17 tests, including historical versions, refusal of mixed binaries and preservation of an existing current pair.",
+    "fingerprint": "6b7ad642927aef5e63044f49f450b3fe84207758c5e921d135714333d305401d"
   },
   "host.update": {
     "assessment": "supported",
-    "date": "2026-12-20",
-    "evidence": "Followed the managed endpoint and version checks in setup, PoolStore.installLocalDaemon, TerminalLauncher, LocalDaemonDiscovery and install.sh to the stopped-host v0.7.81 command. The fixtures reject loaded services, active processes and occupied ports, stage eligible older installs and leave current or newer pairs alone. Copying OpenCode commands changes none of them.",
-    "fingerprint": "08c8e1cd4a0c5365d4ac4ac9931964fa5a005400e71df73503f6578ed7e5e35d"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. Traced the bundled script and the iOS-tagged development fallback in LocalDaemonDiscovery. Both pass --host-only with v0.7.81. The 17 installer tests cover loaded services, current matching pairs and replacement of stopped hosts. The reference links to the local service steps.",
+    "fingerprint": "4f9dbc3e6ccc3c2da56cf2870b8c53f4fe029c5e675e2e082ff7ee544b80f6a6"
   },
   "journeys.replay": {
     "assessment": "supported",
-    "date": "2027-01-01",
-    "evidence": "For map blob 901429ec, vlint 0.9.3 printed 98 journeys with 715 image steps across 48 replay commands. The iPad run and the phone mission replay pass VLINT_WALK_DIR to the screenshot writer. MissionGridTests adds ios-mixed-reading after the seven original views. The 84 iPhone and 30 document probes passed. vlint rejected a changed map version.",
-    "fingerprint": "4fbbb72fabc37be6320fed4c72fc8d92a47475f4c3f0e116c1f7f17c473794f3"
+    "date": "2027-01-02",
+    "evidence": "On map blob dc92caec, vlint 0.9.3 listed 98 journeys and 48 replay commands. replay-home and replay-menu-bar select VaporCompanionFixture for local checks. They and replay-ios use VLINT_WALK_DIR. PadHomeTests names three iPad views and MissionGridTests adds the largest text size. The 84 phone and 30 document probes passed. vlint rejected a changed map version.",
+    "fingerprint": "560b644f55519f0272691252c07e580f34cd91629f0eb19ae8ef3424d422575e"
   },
   "mac.minimum": {
     "assessment": "supported",
-    "date": "2026-12-27",
-    "evidence": "The README opening specifies macOS 14+ and Apple silicon. Package.swift sets macOS v14 and the Mac bundle sets LSMinimumSystemVersion to 14.0. All 12 passages agree on the minimum. Removing the licensing label from the opening leaves the system requirement intact.",
-    "fingerprint": "0a3e9b0989094eeae22316389873a6b64a4d529009075b4a1aaa9c6c7bd847cd"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. The companion reference describes version 0.14.121. The fixture still declares 14.0 in its bundle and targets macOS 14 in Package.swift. The new desktop has a separate minimum of macOS 15.",
+    "fingerprint": "3135eb5d45d345903adac97053db2fe6dca88bac060e4a38feed530f991e0ba9"
   },
   "opencode.setup": {
     "assessment": "supported",
-    "date": "2026-12-20",
-    "evidence": "Signed CLI 0.7.81 and 0.7.82 help showed both explicit commands. Only the newer help offered both setup requests. The integrated b4ba98e4 run passed ten OpenCode terminal tests and one Rex setup test. All ten pinned walks passed, including onboarding-first-run with 25 checkpoints. Nine inspected frames use the same recovery code and tests as a49f7c0b. In the 320-point check, manual entry and retry showed each exact command. Switching away and back retired the folder before an old action could fire. The pending OpenRouter charge stayed separate from the Ollama request. An uncertain paid reply hid both copy and launch actions across General and Welcome. Acknowledgment led to a fresh folder review and an older CLI recovered to manual launch. Four requests used the selected source in order. The dispatch draft, login list and clipboard stayed unchanged during project review.",
-    "fingerprint": "4375cdc8a592402d046e05a347c2c0ee513dede91803cee7550bb1c7e8710e0d"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. The companion reference preserves the documented behavior. Moving the text leaves the feature and its evidence intact. Both default host pins remain v0.7.81. Checked against the earlier review on 2026-12-20. Signed CLI 0.7.81 and 0.7.82 help showed both explicit commands. Only the newer help offered both setup requests. The integrated b4ba98e4 run passed ten OpenCode terminal tests and one Rex setup test. All ten pinned walks passed, including onboarding-first-run with 25 checkpoints. Nine inspected frames use the same recovery code and tests as a49f7c0b. In the 320-point check, manual entry and retry showed each exact command. Switching away and back retired the folder before an old action could fire. The pending OpenRouter charge stayed separate from the Ollama request. An uncertain paid reply hid both copy and launch actions across General and Welcome. Acknowledgment led to a fresh folder review and an older CLI recovered to manual launch. Four requests used the selected source in order. The dispatch draft, login list and clipboard stayed unchanged during project review.",
+    "fingerprint": "87476afc42f1f8a9936bb60f528cfb0e819bb8c19a4f4d251537c5ebc0ce3850"
   },
   "panel.controls": {
     "assessment": "supported",
-    "date": "2026-12-27",
-    "evidence": "Checked PoolView.swift (added onEmptyClick on MenuHome VaporSmoothScrollView when neither an overlay menu nor inline add-harness form is open), DispatchBar.swift, and AppDelegate: panel layout, prompt controls, Open App button, offline recovery (Start Daemon and Retry), and shortcut handling are unchanged. Verified PanelShortcutTests (32), MainWindowKeysTests (13), and HomeComposerTests (4, including clicking empty space below MenuHome and SessionGridView).",
-    "fingerprint": "112ad40dd9769886f69433bd05299a7743050d60305da84710859158e6dcf2d6"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. The companion reference preserves the documented behavior. Moving the text leaves the feature and its evidence intact. Checked against the earlier review on 2026-12-27. Checked PoolView.swift (added onEmptyClick on MenuHome VaporSmoothScrollView when neither an overlay menu nor inline add-harness form is open), DispatchBar.swift, and AppDelegate: panel layout, prompt controls, Open App button, offline recovery (Start Daemon and Retry), and shortcut handling are unchanged. Verified PanelShortcutTests (32), MainWindowKeysTests (13), and HomeComposerTests (4, including clicking empty space below MenuHome and SessionGridView).",
+    "fingerprint": "1aa99a4b239f7e68defa23460b99eb99be1aeb83ba9bf55234183e1dcdad5348"
   },
   "reset.recovery": {
     "assessment": "supported",
@@ -103,15 +109,15 @@
   },
   "reset.request": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "Compared the Logins capture with ProviderLoginsSection and PoolStore on c5644dc3 with Intelligence. Check for reset requires 9,800 basis points without an offer. Claim reset appears with an offer. Both actions send the selected host and person mark. Reviewed submitted and restored notices. Request and host safety tests passed on synthetic inputs. The capture shows both estimates and all four tabs.",
-    "fingerprint": "997db06122e4815513e23688adce1213fd7b306b1d89cc14093631dfc8c3e49f"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. The companion reference preserves the documented behavior. Moving the text leaves the feature and its evidence intact. Checked against the earlier review on 2026-12-18. Compared the Logins capture with ProviderLoginsSection and PoolStore on c5644dc3 with Intelligence. Check for reset requires 9,800 basis points without an offer. Claim reset appears with an offer. Both actions send the selected host and person mark. Reviewed submitted and restored notices. Request and host safety tests passed on synthetic inputs. The capture shows both estimates and all four tabs.",
+    "fingerprint": "4a4e6d707dacb2e63d8a065a51474180ed1172e5717c59019bc891a9fe5aaac7"
   },
   "reset.sign-in": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "Replayed the Claude menu on c5644dc3 with Intelligence. Sign in to claude.ai appears after Claim reset. ProviderLoginsSection selects the Claude action on a local login with Browser. openBrowserSignIn verifies the host and login, then supplies the usage URL, daemon URL, and Return to agent prompt. The host safety tests passed with synthetic targets. No browser opened.",
-    "fingerprint": "9c47fa42e9e0ab6241bb87fd99dc0fed0e6ff3daf37ff8262f83633f90515c5a"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. The companion reference preserves the documented behavior. Moving the text leaves the feature and its evidence intact. Checked against the earlier review on 2026-12-18. Replayed the Claude menu on c5644dc3 with Intelligence. Sign in to claude.ai appears after Claim reset. ProviderLoginsSection selects the Claude action on a local login with Browser. openBrowserSignIn verifies the host and login, then supplies the usage URL, daemon URL, and Return to agent prompt. The host safety tests passed with synthetic targets. No browser opened.",
+    "fingerprint": "abc584a7f4144b86f6cdf1b9fd7420cd2b830c017bb292aa573cd6b7548a48cf"
   },
   "review.scope": {
     "assessment": "supported",
@@ -121,27 +127,27 @@
   },
   "rex.requirements": {
     "assessment": "supported",
-    "date": "2026-12-14",
-    "evidence": "At 974ea71 RexDistributionTests passed with the stable feed fixture for build 2275. The public arm64 appcast on 2026-12-14 also listed Rex 1.0.0 build 2275 with minimum 15.0 and arm64. The selector rejected macOS 14.7 and Intel. The setup checklist and the 18 RexSetup tests gate local dispatch on Rex. The v0.7.34 terminal commands do not require it. Followed installRex into RexInstaller. It passes the running system version and the compiled architecture to newestInstallable before downloading.",
-    "fingerprint": "d60086e938101affdde71362fd838f154f23dbdd8a81acfdc782c63f7da48c54"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. The companion reference preserves the documented behavior. Moving the text leaves the feature and its evidence intact. Checked against the earlier review on 2026-12-14. At 974ea71 RexDistributionTests passed with the stable feed fixture for build 2275. The public arm64 appcast on 2026-12-14 also listed Rex 1.0.0 build 2275 with minimum 15.0 and arm64. The selector rejected macOS 14.7 and Intel. The setup checklist and the 18 RexSetup tests gate local dispatch on Rex. The v0.7.34 terminal commands do not require it. Followed installRex into RexInstaller. It passes the running system version and the compiled architecture to newestInstallable before downloading.",
+    "fingerprint": "ce05586e701847e5594c1447d18b852715bb05847fcde4cb56274f59fdd13eda"
   },
   "rotation.handoff": {
     "assessment": "supported",
-    "date": "2026-12-20",
-    "evidence": "At 864030d0, swap.rs tests readiness of the replacement then checks the original pane, transcript watermark, input and latest refusal before committing. The optional Claude and Codex history readers select completed public turns. Antigravity requires current refusal evidence, including the terminal state and a matching, current error. The new commands enter a separate supervised OpenCode client. They neither join a rotation nor import its draft. The existing guard also excludes replacements at the same model limit. A complete terminal report cannot suppress Enter by racing the input classification.",
-    "fingerprint": "f86a83454cb3705454e554d1113e1b15f5ba74f3091c3e73a1075d1ad3f68b2c"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. The companion reference preserves the documented behavior. Moving the text leaves the feature and its evidence intact. Both default host pins remain v0.7.81. Checked against the earlier review on 2026-12-20. At 864030d0, swap.rs tests readiness of the replacement then checks the original pane, transcript watermark, input and latest refusal before committing. The optional Claude and Codex history readers select completed public turns. Antigravity requires current refusal evidence, including the terminal state and a matching, current error. The new commands enter a separate supervised OpenCode client. They neither join a rotation nor import its draft. The existing guard also excludes replacements at the same model limit. A complete terminal report cannot suppress Enter by racing the input classification.",
+    "fingerprint": "df21bb884d0f9b4af30a0ec8a77a5aa24eb2d2ff0d0f20c496a30b2e88b4f00b"
   },
   "session.archive": {
     "assessment": "supported",
-    "date": "2026-12-28",
-    "evidence": "Compared dfc7afe9 with the update to SessionHistory.swift. The ID set belongs to the loaded pages. Reload and a source change discard it, and a retry keeps the same cursor. ContinuousHistoryTests and SessionHistoryTests passed 13 cases on macOS. Checked the Stop offer, confirmed closure, and Unarchive in SessionArchive and SessionMarksStore against the pinned host at 1471ef7e. SessionGrid uses groups of 24. OlderSessions keeps the host filter, Show older after an empty result, and Retry on an interrupted read.",
-    "fingerprint": "ae21b0cb09a43e395bfe7c586c8df74805c58135755ab66dcac7961f843d4a43"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. The companion reference preserves the documented behavior. Moving the text leaves the feature and its evidence intact. Both default host pins remain v0.7.81. Checked against the earlier review on 2026-12-28. Compared dfc7afe9 with the update to SessionHistory.swift. The ID set belongs to the loaded pages. Reload and a source change discard it, and a retry keeps the same cursor. ContinuousHistoryTests and SessionHistoryTests passed 13 cases on macOS. Checked the Stop offer, confirmed closure, and Unarchive in SessionArchive and SessionMarksStore against the pinned host at 1471ef7e. SessionGrid uses groups of 24. OlderSessions keeps the host filter, Show older after an empty result, and Retry on an interrupted read.",
+    "fingerprint": "245a6e316e0e65848a879d5004959eb92fd3ee1479dc96c4af253a18f4bba0ba"
   },
   "session.prompts": {
     "assessment": "supported",
-    "date": "2026-12-18",
-    "evidence": "On 1af78e91, previous reads the last cleared writing or a copy of the submitted body. use checks document, revision and active editing state before recoverClearedDraft or restoreSubmittedDraft. Both paths still require a separate send. The recovery selector follows the same assignment inside writing. The core-only test package passed 51 draft, history, meeting and share tests, including relaunch and adjacent pruning budgets. Search, recent paging and the compact history control are unchanged. On 8ad075a9 the same 4 steps now have unique line anchors and exact result checks. Changing each result broke this claim.",
-    "fingerprint": "8e212f483dce5f29dd4bd1b918bcd57564f463f103965d0937c63204cb71845f"
+    "date": "2027-01-01",
+    "evidence": "Reviewed the channel change against e3bffae. The companion reference preserves the documented behavior. Moving the text leaves the feature and its evidence intact. Checked against the earlier review on 2026-12-18. On 1af78e91, previous reads the last cleared writing or a copy of the submitted body. use checks document, revision and active editing state before recoverClearedDraft or restoreSubmittedDraft. Both paths still require a separate send. The recovery selector follows the same assignment inside writing. The core-only test package passed 51 draft, history, meeting and share tests, including relaunch and adjacent pruning budgets. Search, recent paging and the compact history control are unchanged. On 8ad075a9 the same 4 steps now have unique line anchors and exact result checks. Changing each result broke this claim.",
+    "fingerprint": "5a70393c96ce3fa3d4ff7edf4371a2040c9e0ca24b66f1f429177541a5e3950b"
   },
   "share.draft": {
     "assessment": "supported",

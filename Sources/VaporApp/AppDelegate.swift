@@ -3,7 +3,6 @@
 
 import AppKit
 import Darwin
-import Sparkle
 import SwiftUI
 import VaporMacCore
 import VaporML
@@ -95,10 +94,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private var shownBadge: PoolBadgeState?
     private var dogfoodWindow: NSWindow?
     private var sigusr1Source: DispatchSourceSignal?
-    private var updaterController: SPUStandardUpdaterController?
     /// Holds an update's relaunch while a recording is open.
     private let updateGate = UpdateRecordingGate()
-    private var updaterDelegate: UpdaterDelegate?
     private let panelShortcut = PanelShortcutController.shared
     private var escapeKeyMonitor: Any?
     private var clickOutsideMonitor: Any?
@@ -140,6 +137,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     static func main() {
+        // Keep the shared controls and the offscreen replays testable without
+        // registering a second desktop app on a developer's Mac.
+        let environment = ProcessInfo.processInfo.environment
+        let fixture = isWindowMode || opensMainWindowAtLaunch
+            || environment["VAPOR_MAC_MENU_BAR_JOURNEY"] != nil
+            || environment["VAPOR_MAC_SPEECH_SERVICE_JOURNEY"] != nil
+            || snapshotOutputDirectory(from: CommandLine.arguments) != nil
+            || marketingOutputDirectory(from: CommandLine.arguments) != nil
+        guard fixture || CommandLine.arguments.dropFirst().elementsEqual(["--launch-check"]) else {
+            FileHandle.standardError.write(Data("Get Vapor for Mac at https://vapor.town/docs/mac-app\n".utf8))
+            Foundation.exit(64)
+        }
         if CommandLine.arguments.dropFirst().first == "--serve-local-agent" {
             guard CommandLine.arguments.count == 2 else { Foundation.exit(64) }
             OnDeviceHost.serveUntilIdle()
@@ -281,23 +290,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         NSApp.appearance = VaporAppearanceModel.shared.appearance
         VaporAppearanceModel.shared.prepareReadingFont()
         if NotificationManager.isBundledApp {
-            let delegate = UpdaterDelegate(store: store, gate: updateGate)
-            delegate.onInstall = { [weak self] in
-                NSApplication.shared.activate(ignoringOtherApps: true)
-                self?.updaterController?.checkForUpdates(nil)
-            }
-            updaterDelegate = delegate
-            updaterController = SPUStandardUpdaterController(
-                startingUpdater: true,
-                updaterDelegate: delegate,
-                userDriverDelegate: delegate
-            )
-            // Usage data and crash reports: nothing is sent until the panel's first-run
-            // notice has been shown, and only from the release-signed app.
-            TelemetryController.shared.configure(
-                app: .vaporMac, installMethod: .unknown, updateMethod: SparkleReceipt.consume(),
-                consentStore: TelemetryConsentFile(url: TelemetryConsentFile.defaultURL()),
-                cachesFolder: "town.vapor.mac")
             NotificationManager.shared.registerDelegateIfBundled()
         }
 
@@ -401,12 +393,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         updateGate.localChat = store.localChat
         store.onDictationHoldChange = { [weak self] holds in
             self?.updateGate.dictationActiveChanged(holds)
-        }
-        updaterDelegate?.onWillRelaunch = { [weak self] in
-            self?.keepAwake.prepareForRelaunch()
-        }
-        updaterDelegate?.onUpdateAborted = { [weak self] in
-            self?.keepAwake.cancelRelaunchHandoff()
         }
         updateGate.beforeRelaunch = { [weak self] in
             self?.store.keepDraftForRelaunch()
@@ -674,11 +660,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         let controller = mainWindowController ?? MainWindowController(
             store: store,
             managesActivationPolicy: !Self.isWindowMode,
-            canCheckForUpdates: { [weak self] in self?.updaterController != nil },
-            onCheckForUpdates: { [weak self] in
-                NSApplication.shared.activate(ignoringOtherApps: true)
-                self?.updaterController?.checkForUpdates(nil)
-            },
+            canCheckForUpdates: { false },
+            onCheckForUpdates: {},
             onQuit: { NSApplication.shared.terminate(nil) }
         )
         controller.onClosed = { [weak self] in
@@ -718,11 +701,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         Task { await store.openVaporBrowser() }
     }
 
-    @objc func menuCheckForUpdates(_ sender: Any?) {
-        NSApplication.shared.activate(ignoringOtherApps: true)
-        updaterController?.checkForUpdates(nil)
-    }
-
     /// Command-W closes whichever of the app's windows has the keyboard; the panel has no
     /// close button of its own for the system to press.
     @objc func menuCloseWindow(_ sender: Any?) {
@@ -750,8 +728,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
         case #selector(menuFocusFilter(_:)):
             // From the panel this would close it and raise the window behind it.
             return mainWindowController?.isKey == true
-        case #selector(menuCheckForUpdates(_:)):
-            return updaterController != nil
         default:
             return true
         }
@@ -948,8 +924,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     }
 
     private func showPanel(source: String, focusPrompt: Bool = false, anchor suppliedAnchor: PanelAnchor? = nil) {
-        // A menu bar app runs for days; the daily count is taken when the panel opens.
-        TelemetryController.shared.becameActive()
         panelPresentation?.cancel()
         guard let panel, let anchor = suppliedAnchor ?? panelAnchor() else {
             showMainWindow(pane: focusPrompt ? .newSession : nil)

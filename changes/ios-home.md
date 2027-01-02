@@ -1,5 +1,6 @@
 - Read session titles and prompts in your chosen reading font. At larger text sizes, titles wrap and timestamps move below the title.
 - See the main action on a solid background and a stronger outline when you press it. Turn on Increase Contrast for heavier outlines.
 - Keep the four tabs within reach when you turn your phone. Touch and hold a tab at accessibility sizes to magnify its label.
+- On iPad, open a session or mission beside the list. The narrower list gives you more room to read, and the same selection stays open when you rotate the screen.
 - Type commands and filenames with straight quotes and double hyphens. The keyboard toolbar waits for you to finish composing a word before sending.
 - For Vapor 0.8 sessions, tap **How to use Rex** before signing in or in Settings. If you already use Cloud Relay, sign in with the same vapor.town login on both devices.

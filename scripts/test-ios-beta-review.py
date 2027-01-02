@@ -17,6 +17,16 @@ Stop = review["Stop"]
 
 
 class ReviewTests(unittest.TestCase):
+    def test_new_ios_tags_and_previous_testflight_builds(self):
+        project = 'MARKETING_VERSION: "1.2.3"\nCURRENT_PROJECT_VERSION: "32"\n'
+        with patch("subprocess.run") as run, patch("subprocess.check_output", return_value=project):
+            for tag in ("ios-v1.2.3", "v1.2.3"):
+                self.assertEqual(review["release"](tag), ("1.2.3", "32"))
+                run.assert_called_with(["git", "merge-base", "--is-ancestor", "refs/tags/" + tag, "HEAD"], check=True)
+            for tag in ("ios-v1.2.4", "desktop-v1.2.3-2", "ios-v1.2", "ios-v1.2.3^", "main"):
+                with self.assertRaises(Stop):
+                    review["release"](tag)
+
     def setUp(self):
         self.build = dict(version="32", processingState="VALID", expired=False,
                           buildAudienceType="APP_STORE_ELIGIBLE")

@@ -1,9 +1,41 @@
 {
   "version": 1,
   "cases": {
-    "local.chat.copy": {
+    "desktop.ios-tag": {
+      "path": ".github/workflows/ios-testflight.yml",
+      "before": "^ios-v[0-9]",
+      "after": "^v[0-9]",
+      "expect": ["desktop.channel"]
+    },
+    "desktop.mac-source": {
+      "path": ".github/workflows/sign-vapor-desktop.yml",
+      "before": "repository: vaportown/vapor\n          ref: ${{ env.DESKTOP_SOURCE }}\n          fetch-depth: 0",
+      "after": "repository: vaportown/vapor-mac\n          ref: ${{ env.DESKTOP_SOURCE }}\n          fetch-depth: 0",
+      "expect": ["desktop.channel"]
+    },
+    "desktop.usage": {
       "kind": "document",
       "path": "README.md",
+      "before": "Uploads start on request.",
+      "after": "Uploads start on every push.",
+      "expect": ["desktop.channel"]
+    },
+    "desktop.fixture": {
+      "path": "Package.swift",
+      "before": "name: \"VaporCompanionFixture\"",
+      "after": "name: \"Vapor\"",
+      "expect": ["desktop.channel"]
+    },
+    "desktop.control": {
+      "kind": "document",
+      "path": "README.md",
+      "before": "Open **Sessions**",
+      "after": "Select **Sessions**",
+      "expect": []
+    },
+    "local.chat.copy": {
+      "kind": "document",
+      "path": "COMPANION.md",
       "before": "Wait for **Ready offline** before disconnecting.",
       "after": "Disconnect before the test finishes.",
       "expect": ["chat.local"]
@@ -119,14 +151,14 @@
     },
     "setup.prompt": {
       "kind": "document",
-      "path": "README.md",
-      "before": "Omit --with-vapor and --start-new-host.",
-      "after": "Include --with-vapor and --start-new-host.",
+      "path": "COMPANION.md",
+      "before": "Leave the app and host in place.",
+      "after": "Install the host now.",
       "expect": ["host.install"]
     },
     "setup.heading": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "### Ask your agent",
       "after": "### Give the request to your agent",
       "expect": []
@@ -177,7 +209,7 @@
       ]
     },
     "apps.start": {
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "Before signing in, tap **Open Apps**.",
       "after": "After signing in, tap **Open Apps**.",
       "expect": [
@@ -186,7 +218,7 @@
       "kind": "document"
     },
     "apps.contents": {
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "Books and favorites stay on each device.",
       "after": "Books and favorites travel with the file.",
       "expect": [
@@ -237,7 +269,7 @@
       "expect": ["apps.spaces"]
     },
     "apps.spaces-privacy": {
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "for current and future members.",
       "after": "for the original members.",
       "kind": "document",
@@ -334,21 +366,21 @@
     },
     "docs.archive-stop": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "and leaves the session visible",
       "after": "and hides the session",
       "expect": ["session.archive"]
     },
     "docs.archive-return": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "The process stays closed.",
       "after": "The process starts again.",
       "expect": ["session.archive"]
     },
     "docs.archive-neighbor": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "### Archive a session",
       "after": "### Archive one session",
       "expect": []
@@ -383,14 +415,14 @@
     },
     "docs.prompts.copy": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "This opens a draft.",
       "after": "This sends the prompt.",
       "expect": ["session.prompts"]
     },
     "docs.prompts.neighbor": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "### Find a session or reuse a prompt",
       "after": "### Find an earlier prompt",
       "expect": []
@@ -425,14 +457,14 @@
     },
     "docs.setup-order": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "With the service and Rex ready, look",
       "after": "With the service and Rex ready or missing, look",
       "expect": ["dispatch.diagram"]
     },
     "docs.setup-terminal": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "The quota meters and terminal sessions work without Rex.",
       "after": "Terminal sessions require Rex.",
       "expect": ["dispatch.diagram"]
@@ -453,7 +485,7 @@
     },
     "docs.login-actions": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "Choose <em>Find on this Mac</em> under <em>Set up</em>",
       "after": "Choose <em>Find nearby</em> under <em>Set up</em>",
       "expect": ["dispatch.diagram"]
@@ -467,7 +499,7 @@
     },
     "docs.setup-empty": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "If the list of harnesses is empty",
       "after": "If any harness is connected",
       "expect": ["dispatch.diagram"]
@@ -1034,91 +1066,91 @@
     },
     "shortcut.permission": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "global shortcut works without",
       "after": "global shortcut works only with",
       "expect": ["dispatch.diagram"]
     },
     "shortcut.neighbor": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "Do I need Rex to monitor",
       "after": "Do I need Rex to view",
       "expect": []
     },
     "shortcut.native": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "Your global shortcut works",
       "after": "The required global shortcut works",
       "expect": ["dispatch.diagram"]
     },
     "shortcut.headline": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "sessions from the menu bar,",
       "after": "sessions with Command-Shift-V,",
       "expect": ["dispatch.diagram"]
     },
     "shortcut.rank": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "using quota, time until reset, and session load",
       "after": "by enrollment order",
       "expect": ["dispatch.diagram"]
     },
     "shortcut.recovery": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "press `⌘↩` to send it",
       "after": "press `⌘Q` to send it",
       "expect": ["dispatch.diagram"]
     },
     "shortcut.multiline": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "Press `Return` for a new line or `⌘↩` to send.",
       "after": "Press `Return` to send.",
       "expect": ["dispatch.diagram"]
     },
     "shortcut.send": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "press <code>⌘↩</code>",
       "after": "press <code>⌘K</code>",
       "expect": ["dispatch.diagram"]
     },
     "shortcut.global": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "choose **Use ⌥Space**",
       "after": "choose **Use ⌘⇧H**",
       "expect": ["dispatch.diagram"]
     },
     "shortcut.remote": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "`⌘O` from the menu",
       "after": "`⌘T` from the menu",
       "expect": ["dispatch.diagram"]
     },
     "shortcut.open": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "Session window (`⌘O`",
       "after": "Session window (`⌘H`",
       "expect": ["dispatch.diagram"]
     },
     "mac.window-shortcut": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "at the foot of the menu (`⌘O`",
       "after": "at the foot of the menu (`⌘I`",
       "expect": ["dispatch.diagram", "panel.controls"]
     },
     "mac.faq-shortcut": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "Click Vapor in the menu bar to open the panel.",
       "after": "Press Command-Shift-V to open the panel.",
       "expect": ["dispatch.diagram"]
@@ -2206,8 +2238,8 @@
     },
     "host.without-flag": {
       "path": "scripts/install.sh",
-      "before": "WITH_VAPOR=0",
-      "after": "WITH_VAPOR=1",
+      "before": "--app-dir|--version|--with-vapor)",
+      "after": "--version|--with-vapor)",
       "expect": ["host.install"]
     },
     "host.daemon-install": {
@@ -2224,8 +2256,8 @@
     },
     "host.fresh-link": {
       "path": "scripts/install.sh",
-      "before": "if [ \"$WITH_VAPOR\" -eq 1 ];",
-      "after": "if [ \"$WITH_VAPOR\" -eq 0 ];",
+      "before": "if [ \"$HOST_ONLY\" -ne 1 ];",
+      "after": "if [ \"$HOST_ONLY\" -eq 1 ];",
       "expect": ["host.install"]
     },
     "host.disallow-running": {
@@ -2302,8 +2334,8 @@
     },
     "host.app-archive-only": {
       "path": "scripts/install.sh",
-      "before": "Vapor-${VERSION}-macos.zip",
-      "after": "Vapor-${VERSION}-darwin.zip",
+      "before": "To install or update only the local host on macOS, run",
+      "after": "Use this script for local host updates",
       "expect": []
     },
     "fuel.version": {
@@ -2399,9 +2431,9 @@
       "expect": []
     },
     "bundle.pin-source": {
-      "path": ".github/workflows/release.yml",
-      "before": "bundle_script: scripts/release-bundle-app.sh",
-      "after": "bundle_script: scripts/bundle-app.sh",
+      "path": ".github/workflows/ci.yml",
+      "before": "bash scripts/release-bundle-app.sh",
+      "after": "bash scripts/bundle-app.sh",
       "expect": ["browser.bundle"]
     },
     "bundle.staging": {
@@ -2472,8 +2504,8 @@
     },
     "host.trigger": {
       "path": "scripts/install.sh",
-      "before": "if [ \"$WITH_VAPOR\" -eq 1 ]; then\n  install_host",
-      "after": "if [ \"$WITH_VAPOR\" -eq 1 ]; then\n  :",
+      "before": "if [ \"$HOST_ONLY\" -ne 1 ]; then\n  usage >&2\n  exit 2",
+      "after": "if [ \"$HOST_ONLY\" -ne 1 ]; then\n  usage >&2\n  exit 0",
       "expect": ["host.install"]
     },
     "browser.start-service": {
@@ -2573,14 +2605,14 @@
     },
     "docs.minimum.hero": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "one window (macOS 14+, Apple silicon",
       "after": "one window (macOS 15+, Apple silicon",
       "expect": ["mac.minimum"]
     },
     "docs.minimum.rex": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "Rex needs macOS 15+",
       "after": "Rex needs macOS 16+",
       "expect": ["rex.requirements"]
@@ -2650,21 +2682,21 @@
     },
     "docs.browser.suite": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "bundled inside `Vapor.app` and available standalone",
       "after": "available only as a separate download",
       "expect": ["browser.bundle"]
     },
     "docs.browser.header": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "agent browser (`⌘⇧B`)",
       "after": "agent browser (`⌘⇧Y`)",
       "expect": ["browser.bundle", "browser.shortcut"]
     },
     "docs.browser.table": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "Press <code>⌘⇧B</code>",
       "after": "Press <code>⌘⇧Y</code>",
       "expect": ["browser.shortcut"]
@@ -2692,28 +2724,28 @@
     },
     "docs.host.release": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "request the same host release by default.",
       "after": "request different host releases by default.",
       "expect": ["dispatch.diagram", "dispatch.recovery", "host.install", "host.release", "host.update", "opencode.setup", "rotation.handoff", "session.archive"]
     },
     "docs.host.install-flags": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "Add `--start-new-host` to start the service after a fresh installation.",
       "after": "A fresh installation always starts the service.",
       "expect": ["host.install"]
     },
     "docs.host.install-command": {
       "kind": "document",
-      "path": "README.md",
-      "before": "| sh -s -- --with-vapor",
-      "after": "| sh",
+      "path": "COMPANION.md",
+      "before": "sh scripts/install.sh --host-only",
+      "after": "sh scripts/install.sh",
       "expect": ["host.install"]
     },
     "docs.host.update-service": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "then unload the service through the tool that started it",
       "after": "then leave the service running",
       "expect": ["host.update"]
@@ -2734,7 +2766,7 @@
     },
     "docs.rotation.suite": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "rotates sessions in place at a quota limit",
       "after": "starts a new session in another pane at a quota limit",
       "expect": ["rotation.handoff"]
@@ -2748,49 +2780,49 @@
     },
     "docs.rotation.pro": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "the Google AI Pro quota limit notice",
       "after": "any plan upgrade offer",
       "expect": ["rotation.handoff"]
     },
     "docs.rotation.antigravity": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "above an empty editor",
       "after": "anywhere in the output",
       "expect": ["rotation.handoff"]
     },
     "docs.rotation.scope": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "up to 20 recent public turns",
       "after": "every turn",
       "expect": ["rotation.handoff"]
     },
     "docs.rotation.resumed": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "If the original has resumed work, Vapor cancels the switch.",
       "after": "Vapor completes the switch even when the original resumes.",
       "expect": ["rotation.handoff"]
     },
     "docs.suite.neighbor": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "forecasts quota runway",
       "after": "estimates quota runway",
       "expect": []
     },
     "docs.fuel.missions": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "Connect your Mac or iPhone to a Vapor host running 0.7.0 or later.",
       "after": "Connect your Mac or iPhone to a Vapor host running 0.6.0 or later.",
       "expect": ["fuel.paired"]
     },
     "docs.fuel.stable": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "requires a stable Vapor host running 0.7.2 or later",
       "after": "works on prerelease hosts",
       "expect": ["fuel.paired"]
@@ -2818,7 +2850,7 @@
     },
     "docs.replay.command": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "vaportown-vlint-0.9.3.tgz vlint map --summary",
       "after": "vaportown-vlint-0.8.0.tgz vlint map --summary",
       "expect": ["journeys.replay"]
@@ -3127,8 +3159,8 @@
     },
     "diagram.updates": {
       "path": "Sources/VaporApp/AppDelegate.swift",
-      "before": "startingUpdater: true,",
-      "after": "startingUpdater: false,",
+      "before": "onCheckForUpdates: {},",
+      "after": "onCheckForUpdates: { startUpdates() },",
       "expect": ["dispatch.diagram"],
       "expectBroken": []
     },
@@ -3148,21 +3180,21 @@
     },
     "docs.diagram.dark": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "srcset=\"docs/vapor-mac-dark.svg\"",
       "after": "srcset=\"docs/vapor-mac-light.svg\"",
       "expect": ["dispatch.diagram"]
     },
     "docs.diagram.alt": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "You can also run a session in your own terminal.",
       "after": "Every session needs Rex.",
       "expect": ["dispatch.diagram"]
     },
     "docs.browser.reset": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "then choose **Return to agent**.",
       "after": "then close the window.",
       "expect": ["reset.sign-in"]
@@ -3176,14 +3208,14 @@
     },
     "docs.reset.action": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "ask the host to redeem an offer.",
       "after": "show a preview without redeeming an offer.",
       "expect": ["reset.request"]
     },
     "docs.reset.notice": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "when the host reports that it submitted the request.",
       "after": "only after the usage meter changes.",
       "expect": ["reset.request"]
@@ -3323,21 +3355,21 @@
     },
     "docs.minimum.terminal": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "**From Terminal on macOS 14",
       "after": "**From Terminal on macOS 15",
       "expect": ["mac.minimum"]
     },
     "docs.rex.menu": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "**From the menu bar on macOS 15",
       "after": "**From the menu bar on macOS 14",
       "expect": ["rex.requirements"]
     },
     "docs.rex.faq": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "(macOS 15+) is used",
       "after": "(macOS 14+) is used",
       "expect": ["dispatch.diagram", "rex.requirements"]
@@ -3400,7 +3432,7 @@
     },
     "docs.reset.image": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "Manage offers sign-in, Pause routing, and Remove login for a Claude login.",
       "after": "Manage offers only one action for a Claude login.",
       "expect": ["reset.request"]
@@ -3490,7 +3522,7 @@
       "expectBroken": ["session.archive"]
     },
     "archive.older.retry": {
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "If the connection drops, choose **Retry**.",
       "after": "If the connection drops, start a new search.",
       "kind": "document",
@@ -3504,7 +3536,7 @@
       "expectBroken": ["session.archive"]
     },
     "archive.older.preview": {
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "it has no **Unarchive** action",
       "after": "it has an **Unarchive** action",
       "kind": "document",
@@ -3785,14 +3817,14 @@
     },
     "docs.launch.receipt": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "without starting another session",
       "after": "by starting another session",
       "expect": ["dispatch.recovery"]
     },
     "docs.launch.retry": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "A second session can spend fuel again.",
       "after": "A second session cannot spend fuel again.",
       "expect": ["dispatch.recovery"]
@@ -3974,7 +4006,7 @@
     },
     "docs.launch.host": {
       "kind": "document",
-      "path": "README.md",
+      "path": "COMPANION.md",
       "before": "choose **Check launch** on the Mac that sent it",
       "after": "choose **Check launch** on any Mac",
       "expect": ["dispatch.recovery"]

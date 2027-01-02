@@ -52,7 +52,7 @@ VAPOR_BROWSER_URL="http://127.0.0.1:$BROWSER_PORT" \
 VAPOR_MAC_LOG_PATH="$OUT_DIR/vapor-mac.jsonl" \
 VAPOR_MAC_STATE_PATH="$OUT_DIR/vapor-mac-state.json" \
 VAPOR_MAC_MARKS_PATH="$OUT_DIR/session-marks.json" \
-  "$PRODUCT_DIR/Vapor" >"$OUT_DIR/app.log" 2>&1 &
+  "$PRODUCT_DIR/VaporCompanionFixture" >"$OUT_DIR/app.log" 2>&1 &
 APP_PID=$!
 
 for _ in $(seq 1 60); do

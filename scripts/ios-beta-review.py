@@ -27,13 +27,13 @@ def require(ok, message):
 
 
 def release(tag):
-    require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", tag), "Use a release tag such as v0.14.115.")
+    require(re.fullmatch(r"(?:ios-)?v[0-9]+\.[0-9]+\.[0-9]+", tag), "Use the uploaded build’s tag, such as ios-v0.14.122.")
     ref = "refs/tags/" + tag
     subprocess.run(["git", "merge-base", "--is-ancestor", ref, "HEAD"], check=True)
     project = subprocess.check_output(["git", "show", ref + ":ios/project.yml"], text=True)
     versions = re.findall(r'^ *MARKETING_VERSION: "([0-9.]+)" *$', project, re.M)
     builds = re.findall(r'^ *CURRENT_PROJECT_VERSION: "([0-9]+)" *$', project, re.M)
-    require(versions == [tag[1:]] and len(builds) == 1, "Check the tag and the iPhone project version.")
+    require(versions == [tag.removeprefix("ios-")[1:]] and len(builds) == 1, "Check the tag and the iPhone project version.")
     return versions[0], builds[0]
 
 

@@ -461,9 +461,9 @@ ENVIRONMENT_NAMES = {
 MAC_PLIST_KEYS = {
     "ATSApplicationFontsPath", "CFBundleDevelopmentRegion", "CFBundleDisplayName", "CFBundleExecutable", "CFBundleIconFile",
     "CFBundleIdentifier", "CFBundleInfoDictionaryVersion", "CFBundleName", "CFBundlePackageType", "CFBundleShortVersionString",
-    "CFBundleTypeRole", "CFBundleURLName", "CFBundleURLSchemes", "CFBundleURLTypes", "CFBundleVersion", "LSMinimumSystemVersion",
+    "CFBundleVersion", "LSMinimumSystemVersion",
     "LSUIElement", "NSAppleEventsUsageDescription", "NSHighResolutionCapable", "NSHumanReadableCopyright", "NSMicrophoneUsageDescription",
-    "SUEnableAutomaticChecks", "SUFeedURL", "SUPublicEDKey", "VaporOfficialBuild", "VaporTerminalDictationProtocol",
+    "VaporTerminalDictationProtocol",
     "VaporTerminalMeetingProtocol", "VaporAgentsProtocolVersion", "VaporPDFRendererHashes", "NSBonjourServices", "NSLocalNetworkUsageDescription",
 }
 PHONE_PLIST_KEYS = {
@@ -707,7 +707,7 @@ def scan_plists(root=ROOT):
     bundle = (root / "scripts/bundle-app.sh").read_text(encoding="utf-8")
     compare(problems, "Mac Info.plist keys", set(re.findall(r"<key>(\w+)</key>", bundle)), MAC_PLIST_KEYS)
     template = bundle[bundle.index("<plist "):bundle.index("</plist>") + len("</plist>")]
-    mac = plistlib.loads(template.replace("${OFFICIAL_BUILD_KEY}", "").encode())
+    mac = plistlib.loads(template.encode())
     if mac.get("NSBonjourServices") != ["_vapor-reads._tcp", "_vapor-edit._tcp", "_vapor-phone._tcp"]:
         problems.append("Mac discovery: expected only the sharing, Mission schedule, and phone services")
     phone = plistlib.loads((root / "ios/Info.plist").read_bytes())

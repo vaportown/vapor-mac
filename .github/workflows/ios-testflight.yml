@@ -1,14 +1,14 @@
 name: iOS TestFlight
-# Uploads Vapor for iOS to TestFlight. On demand only, from main, naming a release tag that main contains: the build is
-# that tag's MARKETING_VERSION and CURRENT_PROJECT_VERSION in ios/project.yml, so the iPhone build matches the Mac
-# release. The App Store Connect team key (Admin role, for cloud signing) lives in the main-only `ios-testflight`
+# Upload an iOS tag reachable from main. Its version and build come from ios/project.yml.
+# Mac downloads and automatic updates have their own signing workflow and repository.
+# The App Store Connect team key (Admin role, for cloud signing) lives in the main-only `ios-testflight`
 # environment (scripts/ios-testflight-configure.sh); it signs in the cloud, so no certificate or profile is stored here.
 # The key is on disk only inside the steps that call Apple, never while third-party code builds.
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag to upload, such as v0.14.3
+        description: iOS tag to upload, such as ios-v0.14.122
         required: true
         type: string
       expected_certificate_serial:
@@ -46,7 +46,7 @@ jobs:
       - name: Check out the release tag
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Name a release tag such as v0.14.3."; exit 1; }
+          [[ "$TAG" =~ ^ios-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::Name an iOS tag such as ios-v0.14.122."; exit 1; }
           git rev-parse --verify --quiet "refs/tags/$TAG" >/dev/null || { echo "::error::No tag $TAG."; exit 1; }
           git merge-base --is-ancestor "refs/tags/$TAG" "$GITHUB_SHA" || { echo "::error::$TAG is not on main."; exit 1; }
           # Apply the upload requirement from main even when building an older tag.
@@ -64,7 +64,7 @@ jobs:
           marketing=$(sed -n 's/^ *MARKETING_VERSION: "\(.*\)"/\1/p' ios/project.yml | head -1)
           build=$(sed -n 's/^ *CURRENT_PROJECT_VERSION: "\(.*\)"/\1/p' ios/project.yml | head -1)
           [[ -n "$marketing" && -n "$build" ]] || { echo "::error::ios/project.yml has no version"; exit 1; }
-          [[ "v$marketing" == "$TAG" ]] || { echo "::error::$TAG holds version $marketing."; exit 1; }
+          [[ "ios-v$marketing" == "$TAG" ]] || { echo "::error::$TAG holds version $marketing."; exit 1; }
           echo "marketing=$marketing" >> "$GITHUB_OUTPUT"
           echo "build=$build" >> "$GITHUB_OUTPUT"
           echo "Uploading Vapor for iOS $marketing ($build)"
