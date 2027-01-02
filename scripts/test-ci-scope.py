@@ -3652,6 +3652,8 @@ class CIScopeTests(unittest.TestCase):
         for case in ("ready", "cold", "slow-setup", "slow-lookup", "lookup-hang", "cold-launch", "launch-timeout", "exhausted",
                      "combined", "wrong-device", "stale", "late", "crash", "wrong-screen", "signed-in",
                      "network", "keychain", "push", "failed", "removal-error", "removal-timeout",
+                     "cleanup-complete", "cleanup-link", "cleanup-timeout", "cleanup-stopped",
+                     "cleanup-empty", "cleanup-present", "cleanup-alias", "cleanup-malformed", "cleanup-expired",
                      "explicit-error", "timeout-ready", "timeout-early", "timeout-late", "timeout-network",
                      "timeout-missing-pid", "timeout-unbooted", "timeout-device", "timeout-container",
                      "timeout-exited", "timeout-other-app", "timeout-replaced", "timeout-terminate",
@@ -3664,8 +3666,10 @@ class CIScopeTests(unittest.TestCase):
                 runner = output / "runner.json"
                 runner.write_text(json.dumps({"ownedSimulator": "other" if case == "wrong-device" else "phone",
                                               "previewBuild": "Debug"}))
-                checkpoint = output / "Documents/preview-checkpoint.json"
-                checkpoint.parent.mkdir()
+                checking = case.startswith("cleanup-")
+                home = output / "app" if checking else output
+                checkpoint = home / "Documents/preview-checkpoint.json"
+                checkpoint.parent.mkdir(parents=True)
                 if case in ("stale", "combined"):
                     checkpoint.write_text("{}")
                 actions = []
@@ -3686,6 +3690,36 @@ class CIScopeTests(unittest.TestCase):
                     nonlocal elapsed
                     self.assertTrue(options["check"])
                     self.assertGreater(options["timeout"], 0)
+                    if checking and "uninstall" in actions:
+                        self.assertLessEqual(options["timeout"], 152 - elapsed)
+                        if args[:3] == ["xcrun", "simctl", "list"]:
+                            self.assertEqual(args[3:], ["devices", "-j"])
+                            actions.append("list")
+                            elapsed += 2
+                            row = {"udid": "phone", "state": "Booted", "isAvailable": case != "cleanup-stopped"}
+                            return subprocess.CompletedProcess(args, 0, stdout=json.dumps({"devices": {"iOS": [row]}}))
+                        if args[:3] == ["xcrun", "simctl", "listapps"]:
+                            self.assertEqual(args[3:], ["phone"])
+                            actions.append("listapps")
+                            if case == "cleanup-timeout":
+                                raise subprocess.TimeoutExpired(args, options["timeout"])
+                            elapsed += 5
+                            return subprocess.CompletedProcess(args, 0, stdout=b"inventory")
+                        self.assertEqual(args, ["/usr/bin/plutil", "-convert", "json", "-o", "-", "-"])
+                        self.assertEqual(options["input"], b"inventory")
+                        actions.append("plutil")
+                        settings = "com.apple.Preferences"
+                        target = "town.vapor.ios"
+                        rows = {settings: {"CFBundleIdentifier": settings}}
+                        if case == "cleanup-empty":
+                            rows.clear()
+                        if case in ("cleanup-present", "cleanup-alias"):
+                            rows[target if case == "cleanup-present" else "other"] = {"CFBundleIdentifier": target}
+                        if case == "cleanup-malformed":
+                            rows[settings] = None
+                        if case == "cleanup-expired":
+                            elapsed += 24
+                        return subprocess.CompletedProcess(args, 0, stdout=json.dumps(rows).encode())
                     if timed_out and "launch" in actions:
                         self.assertLessEqual(options["timeout"], 360 - elapsed)
                         if args[0] == "/bin/ps":
@@ -3713,8 +3747,8 @@ class CIScopeTests(unittest.TestCase):
                         if args[2] == "get_app_container":
                             actions.append(args[5])
                             elapsed += 5
-                            home = folder + ("/changed" if case == "timeout-container" else "")
-                            value = f"{folder}/Vapor.app" if args[5] == "app" else home
+                            data = folder + ("/changed" if case == "timeout-container" else "")
+                            value = f"{folder}/Vapor.app" if args[5] == "app" else data
                             return subprocess.CompletedProcess(args, 0, stdout=value)
                         if args[2] == "terminate":
                             actions.append("terminate")
@@ -3741,7 +3775,12 @@ class CIScopeTests(unittest.TestCase):
                         self.assertEqual(args[4:], ["town.vapor.ios"])
                         if case in ("removal-error", "timeout-uninstall"):
                             raise subprocess.CalledProcessError(1, args)
-                        if case == "removal-timeout":
+                        if checking:
+                            elapsed += options["timeout"]
+                            home.rename(output / "removed")
+                            if case == "cleanup-link":
+                                home.symlink_to(output / "missing")
+                        if checking or case == "removal-timeout":
                             raise subprocess.TimeoutExpired(args, options["timeout"])
                     if args[2] == "launch":
                         if case == "launch-timeout":
@@ -3769,7 +3808,7 @@ class CIScopeTests(unittest.TestCase):
                                 stamp = now + offset * 1_000_000_000
                                 os.utime(checkpoint, ns=(stamp, stamp))
                                 raise subprocess.TimeoutExpired(args, options["timeout"])
-                    return subprocess.CompletedProcess(args, 0, stdout=folder)
+                    return subprocess.CompletedProcess(args, 0, stdout=str(home))
 
                 with patch("subprocess.run", run), patch("builtins.print") as log, patch("time.time_ns", return_value=now), \
                         patch("time.sleep", side_effect=wait), \
@@ -3794,6 +3833,18 @@ class CIScopeTests(unittest.TestCase):
                             self.assertNotIn("firstLaunchSeconds", json.loads(runner.read_text()))
                         self.assertEqual(actions, ["install", "get_app_container", "launch", "list",
                                                    "data", "app", "ps", "terminate", "uninstall"])
+                    elif checking:
+                        if case == "cleanup-complete":
+                            launch("phone", output, "Vapor.app", "host-access")
+                            self.assertIs(json.loads(runner.read_text())["firstUninstallAcknowledgementTimedOut"], True)
+                            self.assertIn("::warning::", str(log.call_args_list))
+                        else:
+                            with self.assertRaises(subprocess.TimeoutExpired):
+                                launch("phone", output, "Vapor.app", "host-access")
+                            self.assertNotIn("firstLaunchSeconds", json.loads(runner.read_text()))
+                        verification = ["list", "listapps", "plutil"]
+                        count = {"cleanup-link": 0, "cleanup-stopped": 1, "cleanup-timeout": 2}.get(case, 3)
+                        self.assertEqual(actions, ["install", "get_app_container", "launch", "uninstall", *verification[:count]])
                     elif case in ("removal-error", "removal-timeout"):
                         failure = subprocess.TimeoutExpired if case == "removal-timeout" else subprocess.CalledProcessError
                         with self.assertRaises(failure):
