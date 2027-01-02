@@ -86,7 +86,7 @@ struct IOSSessionsView: View {
     @State private var requestPromptFocus = false
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.dynamicTypeSize) private var listTypeSize
-    @State private var refreshingSessions = false
+    @State private var sessionListVisit: UUID?
 
     @State private var scrollController = VaporScrollController()
     @State private var revealKeyboardSelection = false
@@ -840,9 +840,8 @@ struct IOSSessionsView: View {
     }
 
     // spec[impl session.grid.layout]
-    @ViewBuilder private func sessionSections(_ sections: [CompanionSessionActivity.Section], columns: Int, limit: Int) -> some View {
-        let page = Array(sections.lazy.flatMap(\.rows).prefix(limit))
-        let context = SessionBrowser.rowContexts(page)
+    @ViewBuilder private func sessionSections(_ sections: [CompanionSessionActivity.Section], columns: Int, limit: Int,
+                                             context: [String: String]) -> some View {
         ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
             let remaining = limit - sections.prefix(index).reduce(0) { $0 + $1.rows.count }
             if remaining > 0 {
@@ -872,7 +871,7 @@ struct IOSSessionsView: View {
     }
 
     // spec[impl list.one] spec[impl mission.grid.section] spec[impl ui.stats.compact]
-    @ViewBuilder private func missionSection(_ rows: [CompanionMissionGrid.Row]) -> some View {
+    @ViewBuilder private func missionSection(_ rows: [CompanionMissionGrid.Row], context: [String: String]) -> some View {
         let grid = store.missionGrid
         if !rows.isEmpty || grid.failed || grid.hasMore {
             VaporSectionHeader("Missions")
@@ -892,7 +891,9 @@ struct IOSSessionsView: View {
                         }
                     }
                     if let manager = row.manager {
-                        taskRow(manager, owner: row.id).padding(.leading, 16)
+                        let section = store.sessionActivity.isCurrent(manager) ? TaskPresentation.section(for: manager) : nil
+                        let style = rowStyle(for: manager, section: sectionStyle(section), context: context[manager.hostIdentity])
+                        taskRow(manager, owner: row.id, layout: style).padding(.leading, 16)
                     }
                 }
             }
@@ -984,13 +985,15 @@ struct IOSSessionsView: View {
                     // A notification can open detail before this viewport exists.
                     // A working session can also move below the fold while read.
                     let required = pageLimit(for: keyboardSelection, sections: sections)
+                    let page = Array(sections.lazy.flatMap(\.rows).prefix(required))
+                    let context = list.rowContexts(visibleSessions: page)
                     VaporSmoothScrollView(scrollToTopTrigger: listRevision, controller: scrollController,
                                           initialOffsetY: scrollController.verticalOffset) {
                         VStack(alignment: .leading, spacing: 8) {
-                            missionSection(list.rows)
+                            missionSection(list.rows, context: context)
                             // Measure the selected page on the first layout after Back.
                             // Waiting for onChange can clamp the reveal to the previous page.
-                            sessionSections(sections, columns: columns, limit: required)
+                            sessionSections(sections, columns: columns, limit: required, context: context)
                             if sections.isEmpty && !showsMissions {
                                 Text("No matches. Try a project name or a few words from a prompt.")
                                     .font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted)
@@ -1026,12 +1029,17 @@ struct IOSSessionsView: View {
             .focusable()
             .focused($listFocused)
             .onAppear {
+                // The iPad sidebar stays mounted beside Logins, Settings and Forum.
+                if sessionListVisit == nil { sessionListVisit = UUID() }
                 if !searching && store.selectedTab == .tasks && !showNewTaskSheet {
                     listFocused = true
                     revealKeyboardSelection = keyboardSelection != nil
                 }
             }
-            .onDisappear { store.endSessionRefresh() }
+            .onDisappear {
+                sessionListVisit = nil
+                store.endSessionRefresh()
+            }
             .onChange(of: visibleColumns(width: width)) { _, _ in preferredColumn = nil }
             .onKeyPress { key in handleListKey(key, width: width) }
         }
@@ -1349,14 +1357,12 @@ struct IOSSessionsView: View {
     }
 
     private func refreshSessions() async {
-        guard !refreshingSessions, !Task.isCancelled, scenePhase == .active, store.isSignedIn,
-              !store.isPreview, store.selectedTab == .tasks else { return }
-        refreshingSessions = true
-        defer { refreshingSessions = false }
+        guard let list = sessionListVisit, !Task.isCancelled, scenePhase == .active, store.isSignedIn,
+              !store.isPreview else { return }
         let visit = store.accountVisit
         let result = await store.refreshSessionList()
         guard !Task.isCancelled, scenePhase == .active, store.accountVisit == visit,
-              store.selectedTab == .tasks else { return }
+              sessionListVisit == list else { return }
         switch result {
         case .updated: AccessibilityNotification.Announcement("Sessions updated.").post()
         case .timedOut: AccessibilityNotification.Announcement("Waiting for a fresh session list.").post()

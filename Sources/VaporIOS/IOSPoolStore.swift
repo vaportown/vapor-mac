@@ -115,7 +115,6 @@ final class IOSPoolStore {
         didSet {
             if sessionSelection.reader != nil { sessionSelection.reader = nil }
             if selectedTab != .tasks {
-                endSessionRefresh()
                 chapterAccess?.revoke()
                 sessionSelection.cancelPending()
             }
@@ -1023,7 +1022,7 @@ final class IOSPoolStore {
     /// The Mission grid already watches its own ticket, including cancellation.
     /// Only a fresh resource accepted by this SurfaceFeed ends the list refresh.
     func refreshSessionList() async -> PhoneSessionRefresh.Outcome {
-        guard !Task.isCancelled, sceneActive, isSignedIn, !isPreview, selectedTab == .tasks,
+        guard !Task.isCancelled, sceneActive, isSignedIn, !isPreview,
               !updateRequired, !state.subscriptionRequired, sessionRefresh == nil else { return .interrupted }
         missionGrid.refresh()
         guard let activeConnection else {

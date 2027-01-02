@@ -61,6 +61,12 @@ import XCTest
             XCTAssertTrue(SessionIdentity.same(row.id.host, row.manager?.hostId))
             XCTAssertTrue(grid.contains(row.id))
         }
+        // All three rows have the same title, folder and session ID.
+        // Managers appear beside ordinary rows and share the same list of names.
+        let labels = list.rowContexts(visibleSessions: list.sessions)
+        XCTAssertEqual(Set(labels.keys), Set(tasks.map(\.hostIdentity)))
+        XCTAssertEqual(Set(labels.values).count, 3)
+        XCTAssertEqual(Set(list.rowContexts(visibleSessions: []).values).count, 2)
         XCTAssertEqual(Set(list.cursors).count, 4)
         XCTAssertEqual(list.cursors.first, .mission(try XCTUnwrap(list.rows.first).id))
         let snapshot = try XCTUnwrap(list.rows.first { SessionIdentity.same($0.id.host, a) })
