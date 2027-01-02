@@ -122,14 +122,15 @@ private enum ReplyFiles {
         } catch { storageFailed = true; return false }
     }
 
-    func refresh() async {
-        guard !fetching, !sending else { return }
+    @discardableResult
+    func refresh() async -> Bool {
+        guard !fetching, !sending, !Task.isCancelled else { return false }
         guard let phone else {
             if board == nil {
                 board = NearbyExample.board
                 readAt = editor.deliveryRevision
             }
-            return
+            return true
         }
         fetching = true
         let revision = editor.deliveryRevision
@@ -137,12 +138,14 @@ private enum ReplyFiles {
         do {
             guard case let .board(value) = try await phone.request(.snapshot(session: original.id)),
                   value.matches(host: host, row: original) else { throw Session.Failure.invalid }
-            guard !Task.isCancelled, !sending, revision == editor.deliveryRevision else { return }
+            guard !Task.isCancelled, !sending, revision == editor.deliveryRevision else { return false }
             if value != board { board = value }
             readAt = revision
             offline = false
+            return true
         } catch {
-            if !Task.isCancelled { offline = true }
+            if !Task.isCancelled, revision == editor.deliveryRevision { offline = true }
+            return false
         }
     }
 

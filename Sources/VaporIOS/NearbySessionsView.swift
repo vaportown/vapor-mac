@@ -231,6 +231,8 @@ private struct NearbyConversation: View {
     @State private var reader: PhoneSessionReader
     @State private var copied: UUID?
     @State private var review: ReplyReview?
+    @State private var checkedTurn: UUID?
+    @State private var changedTurn: UUID?
     private struct ReplyReview: Hashable {
         static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
         func hash(into hasher: inout Hasher) { hasher.combine(id) }
@@ -265,9 +267,9 @@ private struct NearbyConversation: View {
             .padding(18)
         }
         .scrollDismissesKeyboard(.interactively)
-        .refreshable { await reader.refresh() }
+        .refreshable { _ = await reader.refresh() }
         .toolbar {
-            Button("Refresh", systemImage: "arrow.clockwise") { Task { await reader.refresh() } }
+            Button("Refresh", systemImage: "arrow.clockwise") { Task { _ = await reader.refresh() } }
                 .keyboardShortcut("r", modifiers: .command)
         }
         .sensoryFeedback(.success, trigger: reader.delivery) { before, after in
@@ -290,11 +292,33 @@ private struct NearbyConversation: View {
         .onDisappear { reader.stopVoice() }
         .navigationDestination(item: $review) { item in
             reviewPage(item)
-                .task(id: phase) {
-                    guard phase == .active else { return }
-                    await reader.refresh()
-                    if let id = item.seen.key?.request_id { await reader.follow(id) }
-                }
+                .task(id: phase) { await followReview(item) }
+                .onDisappear { if checkedTurn == item.id { checkedTurn = nil } }
+        }
+    }
+
+    // A pushed page outlives its conversation's refresh task. Check that
+    // exact turn again when the page opens or returns to the foreground.
+    // Only read the snapshot here. Steering always requires a separate tap.
+    private func followReview(_ item: ReplyReview) async {
+        guard review?.id == item.id else { return }
+        checkedTurn = nil
+        guard phase == .active else { return }
+        if let id = item.seen.key?.request_id {
+            await reader.follow(id)
+            return
+        }
+        guard let shown = item.steering, changedTurn != item.id else { return }
+        while !Task.isCancelled, phase == .active, review?.id == item.id {
+            let current = await reader.refresh()
+            guard !Task.isCancelled, phase == .active, review?.id == item.id else { return }
+            checkedTurn = current && shown == reader.offer && reader.accepts(item.seen) ? item.id : nil
+            if current && checkedTurn == nil {
+                changedTurn = item.id
+                return
+            }
+            do { try await Task.sleep(for: .seconds(current || reader.offline ? 4 : 1)) }
+            catch { return }
         }
     }
 
@@ -440,7 +464,8 @@ private struct NearbyConversation: View {
     // during review. A newer reply can never inherit this action.
     private func reviewPage(_ item: ReplyReview) -> some View {
         let seen = item.seen
-        let stale = seen != reader.presentation || (item.steering != nil && item.steering != reader.offer)
+        let stale = seen != reader.presentation || changedTurn == item.id
+            || (item.steering != nil && item.steering != reader.offer)
         let value = item.steering == nil ? seen.text : seen.text.trimmingCharacters(in: .whitespaces)
         return VaporSmoothScrollView {
             VStack(alignment: .leading, spacing: 16) {
@@ -457,8 +482,10 @@ private struct NearbyConversation: View {
                         .frame(minHeight: IOSHomeStyle.promptLine)
                 }
                 Divider()
-                if stale {
-                    Text("This reply or its delivery changed. Close this view to check the conversation.")
+                if item.steering != nil && reader.offline && changedTurn != item.id {
+                    Text("Mac unavailable. Waiting to check the current turn.").foregroundStyle(VaporTheme.warn)
+                } else if stale {
+                    Text("The conversation or delivery changed. Go back to review the reply again.")
                 } else {
                     if reader.storageFailed {
                         Text("Vapor couldn’t save the change. Your draft is still here.").foregroundStyle(VaporTheme.warn)
@@ -476,13 +503,14 @@ private struct NearbyConversation: View {
         let seen = item.seen
         if let offer = item.steering {
             Text("Steer changes the current turn. Go back to keep writing or queue this for the next turn.")
+            if checkedTurn != item.id { ProgressView("Checking current turn") }
             Button("Steer current turn") {
-                guard review?.id == item.id else { return }
+                guard phase == .active, checkedTurn == item.id, review?.id == item.id else { return }
                 review = nil
                 Task { await reader.send(.steer, offer: offer, seen: seen) }
             }
             .buttonStyle(.borderedProminent).controlSize(.large)
-            .disabled(!reader.canSend || !reader.accepts(seen))
+            .disabled(phase != .active || checkedTurn != item.id || !reader.canSend || !reader.accepts(seen))
         } else if seen.delivery == .queued || seen.delivery == .waiting {
             Text("If the session hasn’t taken this reply yet, canceling keeps your draft for editing.")
             Button("Cancel queued reply", role: .destructive) {
