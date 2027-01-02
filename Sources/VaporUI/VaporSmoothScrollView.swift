@@ -17,7 +17,7 @@ private struct VaporViewportConcealedKey: EnvironmentKey {
 extension EnvironmentValues {
     /// A list that stays mounted behind the item a person opened from it.
     /// `accessibilityHidden` does not reach rows that the iPhone scroll view hosts in UIKit.
-    var vaporViewportConcealed: Bool {
+    public var vaporViewportConcealed: Bool {
         get { self[VaporViewportConcealedKey.self] }
         set { self[VaporViewportConcealedKey.self] = newValue }
     }

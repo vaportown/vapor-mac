@@ -148,11 +148,13 @@ struct IOSSettingsView: View {
                 }
                 .padding(IOSMetric.gutter)
             }
+            // The scroll view owns a separate UIKit accessibility container.
+            .environment(\.vaporViewportConcealed, choosingType || store.accountDeletion.phase != .idle)
             .background(VaporTheme.panelBg)
         }
         .background(VaporTheme.panelBg)
-        .disabled(choosingType)
-        .accessibilityHidden(choosingType)
+        .disabled(choosingType || store.accountDeletion.phase != .idle)
+        .accessibilityHidden(choosingType || store.accountDeletion.phase != .idle)
         .overlay {
             if choosingType {
                 VStack(spacing: 0) {

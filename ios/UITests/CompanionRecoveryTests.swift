@@ -285,6 +285,9 @@ final class CompanionRecoveryTests: XCTestCase {
         }
         let settings = "ios.settings.typefaces"
         reveal(settings).tap()
+        XCTAssertTrue(button("vapor.type.role.ui").isHittable)
+        XCTAssertTrue(app.buttons[settings].waitForNonExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["ios.settings.macs"].exists)
         choose("ui.plexMono")
         reveal("vapor.type.role.reading").tap()
         choose("reading.plexSerif")
@@ -301,6 +304,7 @@ final class CompanionRecoveryTests: XCTestCase {
         capture("ios-text-code")
         button("Done").tap()
         XCTAssertTrue(app.buttons[settings].waitForExistence(timeout: 6))
+        XCTAssertTrue(app.buttons["ios.settings.macs"].exists)
     }
 
     // spec[verify ui.settings.current] spec[verify ui.settings.confirm] spec[verify app.notes.transcribe]
