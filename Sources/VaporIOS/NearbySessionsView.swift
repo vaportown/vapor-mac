@@ -181,6 +181,9 @@ private struct NearbySessionsView: View {
                     }
                     .frame(minHeight: 44)
                     .accessibilityIdentifier("ios.nearby.practice")
+                    Text("Missing Nearby Sessions? Check for updates in Vapor on your Mac. You can practice offline without a Mac.")
+                        .font(IOSType.caption)
+                        .accessibilityIdentifier("ios.nearby.updateHelp")
                     Divider()
                     Text(CompanionStorePolicy.desktopHelp)
                     IOSDesktopHelp()

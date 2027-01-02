@@ -31,6 +31,13 @@ final class PadHomeTests: XCTestCase {
             let sidebar = app.scrollViews.containing(.button, identifier: list.identifier).firstMatch
             XCTAssertTrue(sidebar.exists)
             let viewport = sidebar.frame
+            for title in ["Missions", "Working"] {
+                let heading = sidebar.staticTexts[title].firstMatch
+                XCTAssertTrue(heading.exists, "Missing sidebar heading \(title)")
+                XCTAssertGreaterThanOrEqual(heading.frame.height, 11)
+                XCTAssertGreaterThanOrEqual(heading.frame.minX, viewport.minX)
+                XCTAssertLessThanOrEqual(heading.frame.maxX, viewport.maxX)
+            }
             XCTAssertGreaterThanOrEqual(viewport.width, list.frame.width)
             XCTAssertLessThanOrEqual(viewport.maxX - bounds.minX, bounds.width * 0.46)
             XCTAssertLessThan(viewport.maxX, reader.frame.minX)

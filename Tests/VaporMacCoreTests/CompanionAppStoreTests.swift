@@ -10,8 +10,8 @@ import FoundationNetworking
 final class CompanionAppStoreTests: XCTestCase {
     // spec[verify approval-request.left-needs-you]
     func testOnlyCurrentSessionRequestsReachTheBadgeAndNeedsYouSection() {
-        func row(_ host: String, _ state: TaskState = .waiting) -> TaskRecord {
-            TaskRecord(id: "same", prompt: "", title: "", provider: .codex, cwd: "",
+        func row(_ host: String, _ state: TaskState = .waiting, id: String = "same") -> TaskRecord {
+            TaskRecord(id: id, prompt: "", title: "", provider: .codex, cwd: "",
                        project: "fixture", rexSession: "", state: state, headline: "",
                        createdAtSecs: 1, updatedAtSecs: 2, hostId: host,
                        attention: .init(kind: .permission, message: "Allow?", sinceSecs: 2))
@@ -21,6 +21,8 @@ final class CompanionAppStoreTests: XCTestCase {
         let offline = HostSummary(hostId: "air", name: "Air", online: false, lastSeenSecs: 1,
                                   projectCount: 1, activeTasks: 1)
         let live = row("studio"), saved = row("air"), done = row("retired", .exited)
+        let manager = row("studio", id: "manager")
+        let finished = row("studio", .exited, id: "finished")
         var state = PoolState(connection: .connected(hasInitialSnapshot: true), tasks: [saved, live, done],
                               hosts: [online, offline])
         var groups = TaskGroups()
@@ -32,12 +34,21 @@ final class CompanionAppStoreTests: XCTestCase {
         let sections = mixed.sections(groups)
         XCTAssertEqual(sections.map(\.id), [.needsYou, nil, .done])
         XCTAssertEqual(sections.map(\.rows), [[live], [saved], [done]])
+        let targets = mixed.waitingTargets(managers: [manager], sessions: [saved, live, done, finished],
+                                           context: [live.hostIdentity: "one folder"])
+        XCTAssertEqual(targets.map(\.id), [manager.hostIdentity, live.hostIdentity])
+        XCTAssertEqual(targets.last?.label, "\(TaskPresentation.title(live)), one folder, Studio")
+        XCTAssertTrue(mixed.waitingTargets(managers: [], sessions: [saved], context: [:]).isEmpty)
+        XCTAssertTrue(mixed.waitingTargets(managers: [live], sessions: [live], context: [:]).isEmpty)
         state.selectedHostId = "air"
-        XCTAssertEqual(CompanionSessionActivity(state, hasSessionList: true).counts.needsYou, 0)
+        let filtered = CompanionSessionActivity(state, hasSessionList: true)
+        XCTAssertEqual(filtered.counts.needsYou, 0)
+        XCTAssertTrue(filtered.waitingTargets(managers: [manager], sessions: [live], context: [:]).isEmpty)
         state.selectedHostId = nil
         func expectPaused(_ activity: CompanionSessionActivity) {
             XCTAssertEqual(activity.counts.sessions, 0)
             XCTAssertEqual(activity.counts.needsYou, 0)
+            XCTAssertTrue(activity.waitingTargets(managers: [manager], sessions: [live, saved], context: [:]).isEmpty)
             XCTAssertEqual(activity.sections(groups).map(\.rows), [[saved, live], [done]])
             XCTAssertEqual(activity.sections(groups).first?.title, "Updates paused")
         }

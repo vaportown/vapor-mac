@@ -391,7 +391,7 @@ public struct VaporHairline: View {
     }
 }
 
-// MARK: - Swiss-Grid Section Header (`10pt` uppercase tracked OpenMonoNerd-Regular)
+// MARK: - Section headings
 
 public struct VaporSectionHeader<Trailing: View>: View {
     public let title: String
@@ -416,10 +416,21 @@ public struct VaporSectionHeader<Trailing: View>: View {
                     .frame(width: 5, height: 5)
             }
 
+            #if os(iOS)
+            Text(verbatim: title)
+                .font(VaporFont.bold(12))
+                .foregroundStyle(VaporTheme.inkMuted)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityHeading(.h2)
+            #else
             Text(title.uppercased())
                 .font(VaporFont.regular(10))
                 .tracking(0.8)
                 .foregroundStyle(VaporTheme.inkSubtle)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityHeading(.h2)
+            #endif
 
             Spacer(minLength: 4)
 

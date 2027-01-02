@@ -7,12 +7,11 @@ import VaporUI
 
 // MARK: - Vapor iOS design system
 //
-// One rule: the iPhone app draws its own chrome from Vapor tokens. It never uses system navigation bars,
-// toolbars, `.searchable`, bordered/glass button styles or system-font controls, because iOS 26 renders all
-// of those as Liquid Glass, which fights Vapor’s flat controls.
+// Use shared tokens for Home and the system interfaces for editing, selection,
+// dictation, sharing and accessibility. Keep type and touch sizes scalable.
 //
 //  - Surface:  flat `panelBg`; groups sit on `fieldBg` with a 0.5pt `rule` stroke. No blur, shadow or glass.
-//  - Type:     OpenMono for headings, controls, and metadata. Plex Sans for messages and explanations.
+//  - Type:     Interface and reading faces follow the shared preferences. Reserve fixed pitch for code.
 //  - Layout:   16pt gutters, 44pt minimum touch targets, 8pt radius for controls, 10pt for groups.
 //  - Color:    ink for primary text, accent only for the one primary action and selection, err for destructive.
 //  - Buttons:  primary (solid accent), secondary (field fill + rule), ghost (text only), destructive (outlined).
