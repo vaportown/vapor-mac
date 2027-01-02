@@ -328,11 +328,16 @@ final class SessionRowActionTests: XCTestCase {
             assertTapTarget(menu)
         }
         capture("ios-list-start")
+        let tabs = app.buttons["vapor.compact.tab.sessions"]
+        XCTAssertTrue(tabs.exists)
+        // A hittable row may still extend under the tabs. Start with a
+        // fully exposed row so a necessary reveal is not counted as drift.
         for _ in 0..<8 {
-            if last.exists && last.isHittable { break }
+            if last.exists && last.isHittable && last.frame.maxY <= tabs.frame.minY { break }
             app.swipeUp()
         }
         XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 5), "Scrolling never revealed the closed session.")
+        XCTAssertLessThanOrEqual(last.frame.maxY, tabs.frame.minY, "The last session is behind the tabs.")
         let position = last.frame.midY
         capture("ios-list-end")
         for swipe in [false, true] {
@@ -349,6 +354,7 @@ final class SessionRowActionTests: XCTestCase {
             }
             XCTAssertTrue(last.wait(for: \.isHittable, toEqual: true, timeout: 5), "\(action) did not restore the closed session.")
             XCTAssertEqual(last.frame.midY, position, accuracy: 2, "\(action) moved the row.")
+            XCTAssertLessThanOrEqual(last.frame.maxY, tabs.frame.minY, "\(action) put the session behind the tabs.")
             XCTAssertFalse(first.isHittable, "\(action) revealed the first page.")
             capture(swipe ? "ios-list-swipe" : "ios-list-back")
         }
