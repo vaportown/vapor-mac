@@ -451,8 +451,17 @@ final class PromptDraftRecoveryTests: XCTestCase {
         let failure = send(in: app, expecting: "Launch unconfirmed. Check Sessions before sending again.",
                            capture: "ios-send-unconfirmed")
         let prompt = app.textViews["vapor.compose.prompt"]
+        let header = app.buttons["ios.prompt.send"]
+        let keyboard = app.buttons["ios.prompt.keyboardAction"]
+        XCTAssertTrue(header.wait(for: \.label, toEqual: "Review unconfirmed launch", timeout: 5))
+        XCTAssertTrue(keyboard.wait(for: \.label, toEqual: "Review unconfirmed launch", timeout: 5))
+        XCTAssertTrue(app.buttons["ios.prompt.checkSessions"].isHittable)
+        assertTapTarget(keyboard)
         prompt.typeText("2")
         XCTAssertTrue(failure.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(header.wait(for: \.label, toEqual: "Send prompt", timeout: 5))
+        XCTAssertTrue(keyboard.wait(for: \.label, toEqual: "Send prompt", timeout: 5))
+        XCTAssertFalse(app.buttons["ios.prompt.checkSessions"].exists)
         XCTAssertEqual(prompt.value as? String, "sample2")
         tapSend(in: app)
         XCTAssertTrue(app.buttons["vapor.sessions.row.studio:confirmed-repeat"].waitForExistence(timeout: 8))
@@ -524,6 +533,16 @@ final class PromptDraftRecoveryTests: XCTestCase {
         XCTAssertFalse(confirmed.exists)
         open.tap()
         XCTAssertTrue(warning.waitForExistence(timeout: 5), "Check Sessions lost the unconfirmed launch warning.")
+        XCTAssertEqual(prompt.value as? String, "sample")
+        let inspect = app.buttons["ios.prompt.checkSessions"]
+        XCTAssertTrue(inspect.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        assertTapTarget(inspect)
+        tapSheetTarget(inspect, in: app, "Check Sessions")
+        XCTAssertTrue(open.waitForExistence(timeout: 5))
+        XCTAssertTrue(laptop.waitForExistence(timeout: 5))
+        XCTAssertFalse(confirmed.exists)
+        open.tap()
+        XCTAssertTrue(warning.waitForExistence(timeout: 5))
         XCTAssertEqual(prompt.value as? String, "sample")
         tapSend(in: app)
         let repeatButton = alert.buttons["Send again"]

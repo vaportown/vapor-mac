@@ -228,6 +228,22 @@ struct IOSPromptEditor: UIViewRepresentable {
             editor.scrollRangeToVisible(editor.selectedRange)
         }
 
+        func syncDispatch() {
+            let action = parent.sendAction
+            // If Review turns back into Send while a finger is down,
+            // lifting it must not launch the newly edited prompt.
+            if dispatch.isTracking && dispatch.accessibilityLabel != action.name {
+                dispatch.cancelTracking(with: nil)
+            }
+            if dispatch.title(for: .normal) != action.action.style.label {
+                dispatch.setTitle(action.action.style.label, for: .normal)
+            }
+            dispatch.accessibilityLabel = action.name
+            dispatch.accessibilityHint = action.hint
+            dispatch.toolTip = action.tooltip
+            dispatch.isEnabled = action.isEnabled
+        }
+
         func accessory() -> UIView {
             let row = UIStackView()
             row.frame = CGRect(x: 0, y: 0, width: 320, height: IOSMetric.touch)
@@ -266,6 +282,10 @@ struct IOSPromptEditor: UIViewRepresentable {
                 button.addTarget(self, action: handler, for: button === voice ? .touchDown : .touchUpInside)
                 row.addArrangedSubview(button)
             }
+            dispatch.accessibilityIdentifier = "ios.prompt.keyboardAction"
+            dispatch.titleLabel?.adjustsFontSizeToFitWidth = true
+            dispatch.titleLabel?.minimumScaleFactor = 0.82
+            syncDispatch()
             voice.addTarget(self, action: #selector(endVoice), for: [.touchUpInside, .touchUpOutside, .touchDragExit, .touchCancel])
             return row
         }
@@ -276,7 +296,7 @@ struct IOSPromptEditor: UIViewRepresentable {
         override var keyCommands: [UIKeyCommand]? {
             // UIKit can build the command list during the responder handoff.
             // Recheck focus and composition at dispatch, including for cached commands.
-            guard isEditable, markedTextRange == nil, delegate is Coordinator else { return super.keyCommands }
+            guard isEditable, markedTextRange == nil, let coordinator = delegate as? Coordinator else { return super.keyCommands }
             let undo = UIKeyCommand(input: "z", modifierFlags: .command, action: #selector(replayEdit(_:)))
             let redo = UIKeyCommand(input: "z", modifierFlags: [.command, .shift], action: #selector(replayEdit(_:)))
             undo.discoverabilityTitle = "Undo edit"
@@ -290,7 +310,7 @@ struct IOSPromptEditor: UIViewRepresentable {
             select.discoverabilityTitle = "Select all"
             select.wantsPriorityOverSystemBehavior = true
             let send = UIKeyCommand(input: "\r", modifierFlags: .command, action: #selector(sendPrompt(_:)))
-            send.discoverabilityTitle = "Send prompt"
+            send.discoverabilityTitle = coordinator.parent.sendAction.name
             return [escape, select, send, undo, redo] + (super.keyCommands ?? [])
         }
 
@@ -300,8 +320,9 @@ struct IOSPromptEditor: UIViewRepresentable {
 
         override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
             switch action {
-            case #selector(leavePrompt(_:)), #selector(selectPrompt(_:)),
-                 #selector(sendPrompt(_:)), #selector(replayEdit(_:)):
+            case #selector(sendPrompt(_:)):
+                return canHandleCommand && (delegate as? Coordinator)?.parent.sendAction.isEnabled == true
+            case #selector(leavePrompt(_:)), #selector(selectPrompt(_:)), #selector(replayEdit(_:)):
                 return canHandleCommand
             default:
                 return super.canPerformAction(action, withSender: sender)
@@ -346,7 +367,9 @@ struct IOSPromptEditor: UIViewRepresentable {
 
         @objc private func sendPrompt(_ command: UIKeyCommand) {
             guard canHandleCommand else { return }
-            (delegate as? Coordinator)?.send()
+            guard let coordinator = delegate as? Coordinator,
+                  command.discoverabilityTitle == coordinator.parent.sendAction.name else { return }
+            coordinator.send()
         }
 
         @objc private func replayEdit(_ command: UIKeyCommand) {
@@ -404,8 +427,7 @@ struct IOSPromptEditor: UIViewRepresentable {
         // UIKit and the surrounding SwiftUI editor use the same Dynamic Type
         // size. Avoid restyling an unfinished input-method composition.
         if editor.markedTextRange == nil, editor.font != font { editor.font = font }
-        context.coordinator.dispatch.isEnabled = sendAction.isEnabled
-        context.coordinator.dispatch.accessibilityHint = sendAction.hint
+        context.coordinator.syncDispatch()
         context.coordinator.voice.isEnabled = voiceAvailable
         context.coordinator.updateText(in: editor)
         context.coordinator.shimmer.update(draft.transcriptChange, in: editor)

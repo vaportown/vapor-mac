@@ -1,0 +1,2 @@
+- Check Sessions from an unconfirmed launch without sending another copy. Vapor keeps the draft so you can return to it.
+- The keyboard, Command+Return menu and prompt header say Review before you repeat a launch or share an attachment.

@@ -23,6 +23,24 @@ final class VaporActionLabelTests: XCTestCase {
         }
     }
 
+    // spec[verify ui.button.effect] spec[verify compose.send.observed-revision]
+    func testTheComposerNamesTheNextStepAndKeepsTheShortcut() {
+        for uncertain in [true, false] {
+            for shares in [true, false] {
+                let label = VaporActionLabel.promptAction(unconfirmed: uncertain, sharing: shares, disabledReason: nil)
+                XCTAssertEqual(label.action, uncertain || shares ? .review : .send)
+                XCTAssertEqual(label.text, uncertain || shares ? "Review" : "Send")
+                XCTAssertEqual(label.name, uncertain ? "Review unconfirmed launch" : shares ? "Review shared content" : "Send prompt")
+                XCTAssertTrue(label.hint.contains(VaporShortcut.dispatch.spoken))
+                XCTAssertTrue(label.isEnabled)
+                let blocked = VaporActionLabel.promptAction(unconfirmed: uncertain, sharing: shares, disabledReason: "Finish typing.")
+                XCTAssertFalse(blocked.isEnabled)
+                XCTAssertEqual(blocked.name, label.name)
+                XCTAssertEqual(blocked.hint, "Finish typing.")
+            }
+        }
+    }
+
     func testMissingIconKeepsTheVisibleAction() {
         let fallback = VaporActionLabel(.attach, at: .compactToolbar, glyphAvailable: false)
         XCTAssertNil(fallback.glyph)
