@@ -154,25 +154,29 @@ struct IOSSettingsView: View {
             .background(VaporTheme.panelBg)
         }
         .background(VaporTheme.panelBg)
-        // Retain unfinished forms, the current scroll position, and place
-        // lookups while the foreground pane owns input and VoiceOver.
-        .vaporCovered(choosingType || store.accountDeletion.phase != .idle)
-        .overlay {
-            if choosingType && store.accountDeletion.phase == .idle {
-                VStack(spacing: 0) {
-                    IOSSheetHeader(title: "Text styles", cancelTitle: "Done", onCancel: { choosingType = false }) {
-                        EmptyView()
-                    }
-                    VaporSmoothScrollView {
-                        VaporPhoneTypefaces().padding(IOSMetric.gutter)
-                            .frame(maxWidth: 650, alignment: .leading)
-                    }
+        // Give the chooser its own iOS presentation and accessibility
+        // scope. Settings keeps its scroll position and unfinished forms.
+        .fullScreenCover(isPresented: $choosingType, onDismiss: {
+            if store.accountDeletion.phase == .idle { textRowFocused = true }
+        }) {
+            VStack(spacing: 0) {
+                IOSSheetHeader(title: "Text styles", cancelTitle: "Done", onCancel: { choosingType = false }) {
+                    EmptyView()
                 }
-                .background(VaporTheme.panelBg)
-                .accessibilityAction(.escape) { choosingType = false }
-                .onDisappear { if !choosingType { textRowFocused = true } }
+                VaporSmoothScrollView {
+                    VaporPhoneTypefaces().padding(IOSMetric.gutter)
+                        .frame(maxWidth: 650, alignment: .leading)
+                        .frame(maxWidth: .infinity)
+                }
             }
+            .background(VaporTheme.panelBg)
+            .accessibilityAction(.escape) { choosingType = false }
         }
+        .onChange(of: store.accountDeletion.phase != .idle) { _, deleting in
+            if deleting { choosingType = false }
+        }
+        .disabled(store.accountDeletion.phase != .idle)
+        .accessibilityHidden(store.accountDeletion.phase != .idle)
         .overlay {
             // Deleting the account takes over the pane, like Computers; Cancel returns here.
             if store.accountDeletion.phase != .idle {

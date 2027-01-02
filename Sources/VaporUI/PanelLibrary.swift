@@ -324,7 +324,12 @@ struct LibraryViewport<Rows: View, Detail: View>: View {
     var body: some View {
         ZStack(alignment: .topLeading) {
             if !reading || hasRows {
-                rows().vaporCovered(reading)
+                rows()
+                    .opacity(reading ? 0 : 1)
+                    .disabled(reading)
+                    .allowsHitTesting(!reading)
+                    .accessibilityHidden(reading)
+                    .environment(\.vaporViewportConcealed, reading)
             }
             if reading { detail() }
         }
