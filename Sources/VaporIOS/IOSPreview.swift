@@ -166,6 +166,10 @@ enum IOSPreview {
         override var markedTextRange: UITextRange? { simulatedMarkedRange }
     }
 
+    private final class SentOffers {
+        var keys: [IOSPromptOffer.Key] = []
+    }
+
     private static let sampleAccount = UUID()
     private static let sampleVisit = UUID()
     private static func sampleTarget(ultra: Bool = false) -> CompanionSendTarget {
@@ -243,7 +247,7 @@ enum IOSPreview {
                                    destinationLabel: "Studio", disabledReason: nil)
         guard draft.prepareLaunch(revision: draft.revision, confirmedRepeat: false),
               !first.accepts(draft, sharing: false, target: target) else { return false }
-        var taps = 0
+        let sent = SentOffers()
         @MainActor func render(ultra: Bool = false) -> IOSPromptEditor {
             IOSPromptEditor(
                 selection: .init(), font: .preferredFont(forTextStyle: .body), draft: draft,
@@ -251,7 +255,7 @@ enum IOSPreview {
                 offer: IOSPromptOffer(draft: draft, sharing: false, target: sampleTarget(ultra: ultra),
                                       destinationLabel: ultra ? "Studio, Ultra" : "Studio", disabledReason: nil),
                 voiceAvailable: false,
-                onVoice: { _ in }, onDispatch: { _ in taps += 1 }
+                onVoice: { _ in }, onDispatch: { sent.keys.append($0.key) }
             )
         }
         let review = render()
@@ -268,14 +272,14 @@ enum IOSPreview {
         view.textStorage.replaceCharacters(in: end, with: "!")
         handler.textViewDidChange(view)
         handler.dispatch.sendActions(for: .touchUpInside)
-        guard draft.flush(), taps == 0, !draft.launchUnconfirmed, draft.body.text == "Ready!",
+        guard draft.flush(), sent.keys.isEmpty, !draft.launchUnconfirmed, draft.body.text == "Ready!",
               !review.offer.accepts(draft, sharing: false, target: target) else { return false }
         handler.parent = render()
         handler.syncDispatch()
         handler.dispatch.sendActions(for: .touchUpInside)
         let seen = handler.parent.offer
         let command = handler.sendCommandID
-        guard taps == 1, seen.label.action == .send, seen.accepts(draft, sharing: false, target: target),
+        guard sent.keys == [seen.key], seen.label.action == .send, seen.accepts(draft, sharing: false, target: target),
               !seen.accepts(draft, sharing: true, target: target) else { return false }
         handler.parent = render()
         handler.syncDispatch()
@@ -286,8 +290,9 @@ enum IOSPreview {
         handler.syncDispatch()
         // Deliver the old command through the same responder. A fresh
         // Command-Return still works even though both actions say Send.
-        guard UIApplication.shared.sendAction(action, to: view, from: cached, for: nil), taps == 1,
-              view.invokeCommand(input: "\r", modifiers: .command), taps == 2 else { return false }
+        guard UIApplication.shared.sendAction(action, to: view, from: cached, for: nil), sent.keys == [seen.key],
+              view.invokeCommand(input: "\r", modifiers: .command),
+              sent.keys == [seen.key, handler.parent.offer.key] else { return false }
         return !seen.accepts(draft, sharing: false, target: sampleTarget(ultra: true))
             && handler.parent.offer.label.name == seen.label.name && handler.parent.offer.key != seen.key
             && handler.sendCommandID != command && handler.dispatch.accessibilityValue == "Studio, Ultra"
