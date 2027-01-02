@@ -73,6 +73,7 @@ struct IOSSessionsView: View {
 
     @State private var query = ""
     @State private var status = IOSSessionStatus.all
+    @State private var choosingStatus = false
     @State private var visibleSessions = SessionGrid.recentPage
     @State private var visibleArchives = SessionGrid.recentPage
     @State private var listRevision = 0
@@ -203,7 +204,11 @@ struct IOSSessionsView: View {
         }
         .onChange(of: Data(query.utf8)) { resetList() }
         .onChange(of: status) { resetList() }
+        .onChange(of: searching) { _, active in
+            if active { choosingStatus = false }
+        }
         .onChange(of: ForumConnection(mode: store.client.mode, hostId: store.state.selectedHostId)) {
+            choosingStatus = false
             status = .all
             resetList()
             visibleArchives = SessionGrid.recentPage
@@ -223,10 +228,12 @@ struct IOSSessionsView: View {
             if let target, rowMenu == target { rowMenu = nil }
         }
         .onChange(of: store.selectedTab) { _, _ in
+            choosingStatus = false
             rowMenu = nil
             requestPromptFocus = false
         }
         .onChange(of: store.accountVisit) { _, _ in
+            choosingStatus = false
             status = .all
             resetCursor()
         }
@@ -839,7 +846,7 @@ struct IOSSessionsView: View {
             }
             // Give the keyboard's clear and submit controls the full line.
             if !searching {
-                IOSSessionStatusControl(choice: $status, counts: result.counts)
+                IOSSessionStatusControl(choice: status, presented: $choosingStatus)
                     .fixedSize(horizontal: !listTypeSize.isAccessibilitySize, vertical: true)
                     .frame(maxWidth: listTypeSize.isAccessibilitySize ? max(IOSMetric.touch, (width - IOSMetric.gutter * 2 - 8) * 0.45) : nil,
                            alignment: .trailing)
@@ -847,7 +854,7 @@ struct IOSSessionsView: View {
         }
         .padding(.horizontal, IOSMetric.gutter)
         .padding(.vertical, 8)
-        if status != .all {
+        if status != .all && !choosingStatus {
             Button { status = .all } label: {
                 HStack(spacing: 6) {
                     Text(status.label).font(IOSType.bodyBold).fixedSize(horizontal: false, vertical: true)
@@ -979,7 +986,7 @@ struct IOSSessionsView: View {
                 }
             }
             NearbySessionsButton(store: store)
-            if status != .all || !tasks.isEmpty || showsMissions || !query.isEmpty {
+            if choosingStatus || status != .all || !tasks.isEmpty || showsMissions || !query.isEmpty {
                 sessionSearch(result, hasMissions: showsMissions, width: width)
             }
             if let pendingShareScope, pendingShareScope == store.currentDraft.shareDestination {
@@ -1017,7 +1024,11 @@ struct IOSSessionsView: View {
                     VaporHairline(subtle: true)
                 }
 
-                if let placeholder {
+                if choosingStatus {
+                    IOSSessionStatusOptions(choice: $status, counts: result.counts) {
+                        choosingStatus = false
+                    }
+                } else if let placeholder {
                     IOSListPlaceholder(store: store, state: placeholder, startSession: startNewSession,
                                        openArchive: { choose(.reader(.archive)) },
                                        refreshSessions: { await refreshSessions() })
@@ -1078,8 +1089,13 @@ struct IOSSessionsView: View {
                     }
                 }
             }
-            .focusable()
+            .focusable(!choosingStatus)
             .focused($listFocused)
+            .onChange(of: choosingStatus) { _, open in
+                if !open && !searching && store.selectedTab == .tasks && !showNewTaskSheet {
+                    listFocused = true
+                }
+            }
             .onAppear {
                 // The iPad sidebar stays mounted beside Logins, Settings and Forum.
                 if sessionListVisit == nil { sessionListVisit = UUID() }
@@ -1089,6 +1105,7 @@ struct IOSSessionsView: View {
                 }
             }
             .onDisappear {
+                choosingStatus = false
                 sessionListVisit = nil
                 store.endSessionRefresh()
             }
@@ -1150,7 +1167,7 @@ struct IOSSessionsView: View {
 
     // spec[impl ui.focus.navigation]
     private func handleListKey(_ key: KeyPress, width: CGFloat) -> KeyPress.Result {
-        guard rowMenu == nil, restoreMenu == nil else { return .ignored }
+        guard !choosingStatus, rowMenu == nil, restoreMenu == nil else { return .ignored }
         if menus.isMenuOpen { return menus.handleHardwareKey(key.key, modifiers: key.modifiers) ? .handled : .ignored }
         // The search field owns editing, including text selection and marked text.
         guard listFocused, !searching else { return .ignored }

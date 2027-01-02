@@ -92,7 +92,9 @@ final class ComposerHistoryTests: XCTestCase {
     func testFilteringTheListKeepsTheSearchAndReturnsToItsResults() {
         continueAfterFailure = false
         let app = XCUIApplication()
+        // Give this interactive preview one actionable request.
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "session-filter"
         app.launch()
         let filter = app.buttons["ios.sessions.filter"]
         let clear = app.buttons["ios.sessions.filter.clear"]
@@ -105,8 +107,11 @@ final class ComposerHistoryTests: XCTestCase {
         let needsYou = app.buttons["ios.sessions.filter.needsYou"]
         let all = app.buttons["ios.sessions.filter.all"]
         XCTAssertNotNil(assertSheetTarget(all, "All sessions"))
+        XCTAssertTrue(all.isSelected)
+        XCTAssertFalse(working.exists)
         XCTAssertNotNil(assertSheetTarget(app.buttons["ios.sessions.filter.working"], "Working"))
         XCTAssertNotNil(assertSheetTarget(needsYou, "Needs you"))
+        XCTAssertEqual(needsYou.value as? String, "1 session")
         capture("ios-session-filter", in: app)
         tapSheetTarget(needsYou, in: app, "Needs you")
         XCTAssertTrue(clear.wait(for: \.isHittable, toEqual: true, timeout: 6))

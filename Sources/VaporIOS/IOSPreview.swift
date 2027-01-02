@@ -426,7 +426,8 @@ enum IOSPreview {
     }
 
     static func workspace(_ scenario: IOSPreviewScenario) -> PoolState {
-        let question = scenario == .tasks || scenario == .pool || scenario == .sessionDetail || scenario == .accessRetry
+        let filterPreview = scenario == .sessionRowActions && ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "session-filter"
+        let question = scenario == .tasks || scenario == .pool || scenario == .sessionDetail || scenario == .accessRetry || filterPreview
         let laptop = scenario == .accessRetry || scenario == .offlineMac ? "Linux PC" : "MacBook"
         let scrolled = scenario == .sessionRowActions && ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "scrolled"
         let sameTitle = scenario == .sessionRowActions && ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "session-list"

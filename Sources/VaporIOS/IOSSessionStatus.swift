@@ -81,74 +81,51 @@ struct IOSSessionResults {
 }
 
 struct IOSSessionStatusControl: View {
-    @Binding var choice: IOSSessionStatus
-    let counts: [IOSSessionStatus: Int]
-    @State private var presented = false
+    let choice: IOSSessionStatus
+    @Binding var presented: Bool
     @Environment(\.dynamicTypeSize) private var size
 
     var body: some View {
         Button {
-            presented = true
+            presented.toggle()
         } label: {
             HStack(spacing: 4) {
-                Text("Filter").font(IOSType.body).fixedSize(horizontal: false, vertical: true)
+                Text(presented ? "Close" : "Filter").font(IOSType.body).fixedSize(horizontal: false, vertical: true)
                 if !size.isAccessibilitySize {
-                    VaporGlyphIcon(glyph: .chevronDown, size: 19).accessibilityHidden(true)
+                    VaporGlyphIcon(glyph: presented ? .close : .chevronDown, size: 19).accessibilityHidden(true)
                 }
             }
-            .foregroundStyle(choice == .all ? VaporTheme.ink : VaporTheme.accent)
+            .foregroundStyle(choice == .all && !presented ? VaporTheme.ink : VaporTheme.accent)
             .iosTouchTarget(minHeight: VaporTheme.actionTouch)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Filter sessions")
+        .accessibilityLabel(presented ? "Close session filters" : "Filter sessions")
         .accessibilityValue(choice.label)
         .accessibilityIdentifier("ios.sessions.filter")
-        .sheet(isPresented: $presented) {
-            VStack(spacing: 0) {
-                IOSSheetHeader(title: "Filter sessions", cancelTitle: "Close", onCancel: close,
-                               minimumTouch: IOSMetric.sheetTouch) { EmptyView() }
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(IOSSessionStatus.choices, id: \.self) { item in
-                            if item == .all || item == choice || counts[item, default: 0] > 0 {
-                                option(item)
-                            }
-                        }
-                    }
-                }
+    }
+}
+
+/// Reuse the action list's scroll, arrow keys, Escape and focus handling.
+/// Keep the choices inside the current column, including in iPad split view.
+struct IOSSessionStatusOptions: View {
+    @Binding var choice: IOSSessionStatus
+    let counts: [IOSSessionStatus: Int]
+    let close: () -> Void
+
+    private var items: [VaporMenuItem] {
+        IOSSessionStatus.choices.compactMap { item in
+            let count = counts[item, default: 0]
+            guard item == .all || item == choice || count > 0 else { return nil }
+            let value = count == 1 ? "1 session" : "\(count.formatted()) sessions"
+            return VaporMenuItem(id: item.identifier, title: item.label, detail: value,
+                                 isSelected: choice == item, accessibilityId: "ios.sessions.filter." + item.identifier) {
+                choice = item
+                close()
             }
-            .padding(.top, 10)
-            .background(VaporTheme.panelBg)
-            .accessibilityAction(.escape, close)
-            .presentationDetents(size.isAccessibilitySize ? [.large] : [.medium, .large])
-            .presentationDragIndicator(.visible)
         }
     }
 
-    private func close() { presented = false }
-
-    private func option(_ item: IOSSessionStatus) -> some View {
-        let count = counts[item, default: 0]
-        return Button {
-            choice = item
-            close()
-        } label: {
-            HStack(spacing: 10) {
-                Text(item.label).font(IOSType.body).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                Text(count.formatted()).font(IOSType.meta).foregroundStyle(VaporTheme.inkMuted)
-                VaporGlyphIcon(glyph: .check, size: 22)
-                    .foregroundStyle(VaporTheme.accent)
-                    .opacity(choice == item ? 1 : 0).accessibilityHidden(true)
-            }
-            .foregroundStyle(VaporTheme.ink)
-            .padding(.horizontal, IOSMetric.gutter)
-            .iosTouchTarget(minHeight: IOSMetric.sheetTouch)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(item.label)
-        .accessibilityValue(count == 1 ? "1 session" : "\(count) sessions")
-        .accessibilityAddTraits(choice == item ? .isSelected : [])
-        .accessibilityIdentifier("ios.sessions.filter." + item.identifier)
+    var body: some View {
+        IOSActionList(items: items, close: close)
     }
 }
