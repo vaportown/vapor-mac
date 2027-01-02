@@ -27,6 +27,15 @@ public typealias VaporPageMargin = VaporViewport.VaporPageMargin
 typealias VaporScrollThumb = VaporViewport.VaporScrollThumb
 
 public extension View {
+    /// Keep local form state and scrolling while the foreground pane owns input.
+    func vaporCovered(_ covered: Bool) -> some View {
+        opacity(covered ? 0 : 1)
+            .disabled(covered)
+            .allowsHitTesting(!covered)
+            .accessibilityHidden(covered)
+            .transformEnvironment(\.vaporViewportConcealed) { $0 = $0 || covered }
+    }
+
     func vaporPageMargin(_ margin: VaporPageMargin = .regular) -> some View {
         padding(.horizontal, margin.rawValue)
     }
@@ -268,6 +277,8 @@ private struct VaporScrollDocument<Content: View>: View {
             // Copy the window's inputs. Replacing the child controller's
             // environment makes disabled buttons report as enabled.
             .disabled(!environment.isEnabled)
+            .accessibilityHidden(environment.vaporViewportConcealed)
+            .environment(\.vaporViewportConcealed, environment.vaporViewportConcealed)
             .font(environment.font)
             .foregroundStyle(VaporTheme.ink)
             .tint(VaporTheme.accent)
@@ -616,6 +627,7 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
         hostingView.backgroundColor = .clear
         hostingView.translatesAutoresizingMaskIntoConstraints = true
         addSubview(hostingView)
+        concealDocument(environment.vaporViewportConcealed)
 
         indicatorThumbLayer.cornerRadius = 2
         indicatorThumbLayer.cornerCurve = .continuous
@@ -635,9 +647,17 @@ private final class VaporIOSHostingScrollView<Content: View>: UIScrollView, UISc
         fatalError("init(coder:) has not been implemented")
     }
 
+    private func concealDocument(_ covered: Bool) {
+        // The hosting view has its own accessibility container, separate
+        // from the scroll view. Keep it attached so local edits survive.
+        accessibilityElementsHidden = covered
+        hostingView.accessibilityElementsHidden = covered
+        hostingView.isHidden = covered
+    }
+
     func update(rootView: Content, scrollToTopTrigger: Int, environment: EnvironmentValues) {
         hostingController.rootView = VaporScrollDocument(content: rootView, relay: heightRelay, environment: environment)
-        accessibilityElementsHidden = environment.vaporViewportConcealed
+        concealDocument(environment.vaporViewportConcealed)
         let contrast = environment.colorSchemeContrast == .increased
         let ink = UIColor(VaporTheme.ink).withAlphaComponent(contrast ? 0.8 : 0.42)
         indicatorThumbLayer.backgroundColor = ink.resolvedColor(with: traitCollection).cgColor
@@ -1052,7 +1072,6 @@ public struct VaporSmoothScrollView<Content: View>: UIViewRepresentable {
         let root = content()
         let scrollView = VaporIOSHostingScrollView(rootView: root, environment: context.environment)
         scrollView.initialOffsetY = initialOffsetY
-        scrollView.accessibilityElementsHidden = context.environment.vaporViewportConcealed
         scrollView.motion = controller
         scrollView.acceptsEmptyClick = context.environment.isEnabled
         scrollView.onEmptyClick = onEmptyClick
