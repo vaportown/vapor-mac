@@ -10,28 +10,39 @@ import VaporUI
 /// the header and keyboard. Keep each button tied to what it offered.
 @MainActor
 struct IOSPromptOffer {
-    let label: VaporActionLabel
-    private let owner: CurrentPromptDraft
-    private let revision: UInt64
-    private let unconfirmed: Bool
-    private let sharing: Bool
+    struct Key: Hashable {
+        let draft: ObjectIdentifier
+        let revision: UInt64
+        let unconfirmed: Bool
+        let sharing: Bool
+        let target: CompanionSendTarget
+        let action: String
+        let enabled: Bool
+    }
 
-    init(draft: CurrentPromptDraft, sharing: Bool, sending: Bool = false, disabledReason: String?) {
+    let label: VaporActionLabel
+    let key: Key
+    let destinationLabel: String
+    private let owner: CurrentPromptDraft
+
+    init(draft: CurrentPromptDraft, sharing: Bool, target: CompanionSendTarget,
+         destinationLabel: String, sending: Bool = false, disabledReason: String?) {
         owner = draft
-        revision = draft.revision
-        unconfirmed = draft.launchUnconfirmed
-        self.sharing = sharing
-        label = .promptAction(unconfirmed: draft.launchUnconfirmed && !sending, sharing: sharing,
-                              disabledReason: disabledReason)
+        self.destinationLabel = destinationLabel
+        let action = VaporActionLabel.promptAction(unconfirmed: draft.launchUnconfirmed && !sending,
+                                                   sharing: sharing, disabledReason: disabledReason)
+        label = action
+        key = Key(draft: ObjectIdentifier(draft), revision: draft.revision, unconfirmed: draft.launchUnconfirmed,
+                  sharing: sharing, target: target, action: action.name, enabled: action.isEnabled)
     }
 
     func accepts(_ draft: CurrentPromptDraft) -> Bool {
-        label.isEnabled && owner === draft && revision == draft.revision
-            && unconfirmed == draft.launchUnconfirmed
+        label.isEnabled && owner === draft && key.revision == draft.revision
+            && key.unconfirmed == draft.launchUnconfirmed
     }
 
-    func accepts(_ draft: CurrentPromptDraft, sharing: Bool) -> Bool {
-        accepts(draft) && self.sharing == sharing
+    func accepts(_ draft: CurrentPromptDraft, sharing: Bool, target: CompanionSendTarget) -> Bool {
+        accepts(draft) && key.sharing == sharing && key.target == target
     }
 }
 
@@ -63,6 +74,8 @@ struct IOSPromptEditor: UIViewRepresentable {
         private var isInstalling = false
         let dispatch = UIButton(type: .system)
         let voice = UIButton(type: .system)
+        private var displayedKey: IOSPromptOffer.Key?
+        private(set) var sendCommandID = UUID().uuidString
         private var heldVoice: ((Bool) -> Void)?
 
         init(_ parent: IOSPromptEditor) { self.parent = parent }
@@ -260,15 +273,25 @@ struct IOSPromptEditor: UIViewRepresentable {
 
         func syncDispatch() {
             let action = parent.sendAction
-            // If Review turns back into Send while a finger is down,
-            // lifting it must not launch the newly edited prompt.
-            if dispatch.isTracking && dispatch.accessibilityLabel != action.name {
-                dispatch.cancelTracking(with: nil)
+            let key = parent.offer.key
+            // A model or destination change can leave the label saying Send.
+            // Cancel the held tap. Refresh cached physical shortcuts on a change
+            // of intent, while keeping them usable across ordinary keystrokes.
+            if let previous = displayedKey, previous != key {
+                if dispatch.isTracking { dispatch.cancelTracking(with: nil) }
+                if previous.target != key.target || previous.draft != key.draft
+                    || previous.action != key.action || previous.sharing != key.sharing
+                    || previous.unconfirmed != key.unconfirmed {
+                    sendCommandID = UUID().uuidString
+                    UIMenuSystem.main.setNeedsRebuild()
+                }
             }
+            displayedKey = key
             if dispatch.title(for: .normal) != action.action.style.label {
                 dispatch.setTitle(action.action.style.label, for: .normal)
             }
             dispatch.accessibilityLabel = action.name
+            dispatch.accessibilityValue = parent.offer.destinationLabel
             dispatch.accessibilityHint = action.hint
             dispatch.toolTip = action.tooltip
             dispatch.isEnabled = action.isEnabled
@@ -339,8 +362,9 @@ struct IOSPromptEditor: UIViewRepresentable {
             let select = UIKeyCommand(input: "a", modifierFlags: .command, action: #selector(selectPrompt(_:)))
             select.discoverabilityTitle = "Select all"
             select.wantsPriorityOverSystemBehavior = true
-            let send = UIKeyCommand(input: "\r", modifierFlags: .command, action: #selector(sendPrompt(_:)))
-            send.discoverabilityTitle = coordinator.parent.sendAction.name
+            let send = UIKeyCommand(title: coordinator.parent.sendAction.name, action: #selector(sendPrompt(_:)),
+                                    input: "\r", modifierFlags: .command, propertyList: coordinator.sendCommandID,
+                                    discoverabilityTitle: coordinator.parent.sendAction.name)
             return [escape, select, send, undo, redo] + (super.keyCommands ?? [])
         }
 
@@ -398,6 +422,7 @@ struct IOSPromptEditor: UIViewRepresentable {
         @objc private func sendPrompt(_ command: UIKeyCommand) {
             guard canHandleCommand else { return }
             guard let coordinator = delegate as? Coordinator,
+                  command.propertyList as? String == coordinator.sendCommandID,
                   command.discoverabilityTitle == coordinator.parent.sendAction.name else { return }
             coordinator.send()
         }

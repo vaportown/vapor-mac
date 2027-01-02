@@ -70,3 +70,36 @@ extension SessionModelPreference {
         return nil
     }
 }
+
+/// What Send offered before the next relay refresh or model change. A refresh
+/// can reorder rows or change load and last-seen times without changing a choice.
+/// An automatic send, however, is for the exact set of eligible computers.
+/// spec[impl compose.send.observed-revision]
+public struct CompanionSendTarget: Hashable, Sendable {
+    private struct Computer: Hashable, Sendable {
+        let id: Data
+        let name: Data
+    }
+
+    private let account: UUID
+    private let visit: UUID
+    private let host: Data?
+    private let project: Data?
+    private let model: SessionModelPreference
+    private let computers: Set<Computer>
+    private let hasContext: Bool
+
+    public init(account: UUID, visit: UUID, host: String?, project: String?,
+                model: SessionModelPreference, hosts: [HostSummary], hasContext: Bool) {
+        self.account = account
+        self.visit = visit
+        self.host = host.map { Data($0.utf8) }
+        self.project = project.map { Data($0.utf8) }
+        self.model = model
+        self.hasContext = hasContext
+        computers = Set(hosts.compactMap { item in
+            guard item.online, host == nil || SessionIdentity.same(host, item.hostId) else { return nil }
+            return Computer(id: Data(item.hostId.utf8), name: Data(item.name.utf8))
+        })
+    }
+}
