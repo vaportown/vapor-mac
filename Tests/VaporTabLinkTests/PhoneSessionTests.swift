@@ -21,6 +21,75 @@ final class PhoneSessionTests: XCTestCase {
         return try JSONDecoder().decode(Session.Board.self, from: Data(value.utf8))
     }
 
+    // spec[verify session.live.phone] spec[verify session.live.retry]
+    @MainActor func testQueuedReviewBelongsToOneDraftAndReceipt() throws {
+        let offer = try XCTUnwrap(fixture(idle: false, steer: true).offer)
+        let first = try XCTUnwrap(Session.Input(offer: offer, timing: .queue, text: "Same words"))
+        let next = try XCTUnwrap(Session.Input(offer: offer, timing: .queue, text: first.text))
+        let editor = Session.Editor()
+        func receive(_ input: Session.Input, _ phase: String) throws {
+            let value = #"{"request_id":"\#(input.request_id)","phase":"\#(phase)"}"#
+            editor.receive(try JSONDecoder().decode(Session.Receipt.self, from: Data(value.utf8)), for: input.key)
+        }
+
+        editor.draft.text = first.text
+        let old = editor.presentation
+        editor.draft.text += " changed"
+        editor.draft.text = first.text
+        XCTAssertFalse(editor.accepts(old))
+        let current = editor.presentation
+        XCTAssertTrue(editor.accepts(current))
+        XCTAssertFalse(Session.Editor().accepts(current))
+        editor.begin(first)
+        XCTAssertFalse(editor.accepts(current))
+        XCTAssertNil(editor.pendingKey(editor.presentation, cancel: true))
+        try receive(first, "queued")
+        let review = editor.presentation
+        XCTAssertEqual(editor.pendingKey(review, cancel: true), first.key)
+        editor.sending = true
+        XCTAssertNil(editor.pendingKey(review, cancel: true))
+        editor.sending = false
+        editor.receive(nil, for: first.key)
+        try receive(first, "queued")
+        XCTAssertEqual(editor.pendingKey(review, cancel: true), first.key)
+        try receive(first, "outcome_unknown")
+        XCTAssertNil(editor.pendingKey(review, cancel: true))
+        XCTAssertNil(editor.pendingKey(editor.presentation, cancel: true))
+        try receive(first, "cancelled")
+        editor.begin(next)
+        try receive(next, "queued")
+        XCTAssertNil(editor.pendingKey(review, cancel: true))
+        XCTAssertNil(editor.pendingKey(review, cancel: false))
+        XCTAssertEqual(editor.pendingKey(editor.presentation, cancel: true), next.key)
+    }
+
+    // spec[verify session.live.retry]
+    @MainActor func testDiscardKeepsTheLastUnconfirmedDraftIfWritingFails() throws {
+        let editor = Session.Editor()
+        let input = try XCTUnwrap(Session.Input(offer: XCTUnwrap(fixture(idle: true).offer),
+                                                 timing: .reply, text: "Keep these words"))
+        editor.draft.text = input.text
+        editor.begin(input)
+        let sending = editor.presentation
+        for _ in 0...ReplyChecks.seconds.count { editor.receive(nil, for: input.key) }
+        let review = editor.presentation
+        XCTAssertEqual(review.delivery, .unconfirmed)
+        XCTAssertFalse(editor.discard(sending) { _ in XCTFail(); return true })
+        XCTAssertFalse(editor.discard(review) { _ in false })
+        XCTAssertEqual(editor.presentation, review)
+        XCTAssertEqual(editor.draft.key, input.key)
+        XCTAssertEqual(editor.draft.text, input.text)
+        XCTAssertTrue(editor.discard(review) { fresh in
+            XCTAssertNil(fresh.key)
+            XCTAssertTrue(fresh.text.isEmpty)
+            return true
+        })
+        XCTAssertEqual(editor.delivery, .idle)
+        editor.draft.text = "New reply"
+        XCTAssertFalse(editor.discard(review) { _ in XCTFail(); return true })
+        XCTAssertEqual(editor.draft.text, "New reply")
+    }
+
     // spec[verify session.live.phone]
     func testDetailKeepsLongAnswerAndSessionIdentity() throws {
         let board = try fixture(idle: true, answer: String(repeating: "文", count: 180000))

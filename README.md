@@ -2,7 +2,9 @@
 
 Use Vapor on your phone to read a session, reply to a question, or send a draft to a connected computer. Open **Sessions** to pick up your work. Check the computer and project before sending.
 
-**For Vapor 0.8 on your computer**, [open your Vapor pane in Rex](https://vapor.town/docs#remote). Signing in here shows sessions from computers already connected to Cloud Relay. If you use Cloud Relay or Nearby sessions, keep your current setup until you’ve checked how you’ll reach your computer.
+For a Mac on the same network, open **Nearby sessions**. If your Mac has **Vapor > Nearby Sessions**, choose **Pair a device**. Scan the code, compare the numbers on both screens, and allow access only if they match. Use **Stop sharing** on the Mac to end access.
+
+You can also [open your Vapor pane in Rex](https://vapor.town/docs#remote). Signing in here shows sessions from computers already connected to Cloud Relay.
 
 [Get Vapor for Mac](https://vapor.town/#install) · [Switch from the menu bar companion](https://vapor.town/docs/mac-app#switch) · [Desktop source](https://github.com/vaportown/vapor)
 

@@ -66,7 +66,10 @@ private enum ReplyFiles {
     private(set) var readyForSpeech = NativeSpeechBackend.isAvailable()
     private(set) var downloading = false
     var voiceBusy: Bool { recording || finishing || permission != nil }
+    typealias Presentation = Session.Editor.Presentation
     var delivery: Session.Editor.Delivery { editor.delivery }
+    var presentation: Presentation { editor.presentation }
+    func accepts(_ seen: Presentation) -> Bool { !voiceBusy && editor.accepts(seen) }
     var pendingID: String? { editor.nextCheck == nil ? nil : draft.key?.request_id }
     var pending: Bool { draft.key != nil }
     var queued: Bool { draft.phase == .queued }
@@ -109,11 +112,11 @@ private enum ReplyFiles {
         } catch { storageFailed = true }
     }
 
-    @discardableResult private func save() -> Bool {
+    @discardableResult private func save(_ value: Session.Editor.Draft? = nil) -> Bool {
         guard phone != nil else { return true }
         guard let file else { storageFailed = true; return false }
         do {
-            try JSONEncoder().encode(draft).write(to: file, options: [.atomic, .completeFileProtection])
+            try JSONEncoder().encode(value ?? draft).write(to: file, options: [.atomic, .completeFileProtection])
             storageFailed = false
             return true
         } catch { storageFailed = true; return false }
@@ -145,9 +148,9 @@ private enum ReplyFiles {
 
     /// The button captures the offer whose label the person saw. Never
     /// reinterpret an idle Reply as Queue, or a correction as a later turn.
-    func send(_ timing: Session.Timing, seen: Session.Offer) async {
-        guard canSend, offer == seen, let input = Session.Input(
-            offer: seen, timing: timing, text: text.trimmingCharacters(in: .whitespaces)
+    func send(_ timing: Session.Timing, offer shown: Session.Offer, seen: Presentation) async {
+        guard accepts(seen), canSend, offer == shown, let input = Session.Input(
+            offer: shown, timing: timing, text: seen.text.trimmingCharacters(in: .whitespaces)
         ) else { return }
         guard phone != nil else {
             notice = "Practice reply reviewed. Nothing was sent."
@@ -165,12 +168,12 @@ private enum ReplyFiles {
         while pendingID == id, let delay = editor.nextCheck {
             do { try await Task.sleep(for: delay) } catch { return }
             guard !Task.isCancelled, pendingID == id else { return }
-            await check(cancel: false)
+            await check(cancel: false, seen: presentation)
         }
     }
 
-    func check(cancel: Bool) async {
-        guard !sending, let key = draft.key, !cancel || queued else { return }
+    func check(cancel: Bool, seen: Presentation) async {
+        guard let key = editor.pendingKey(seen, cancel: cancel) else { return }
         await submit(cancel ? .cancel(key) : .status(key), key: key)
         if !pending { await refresh() }
     }
@@ -200,11 +203,8 @@ private enum ReplyFiles {
         if before.phase != draft.phase || before.key != draft.key { save() }
     }
 
-    func discardUnconfirmed() {
-        guard delivery == .unconfirmed, !sending else { return }
-        draft = .init()
-        notice = "Draft discarded. This does not cancel a submitted reply."
-        save()
+    func discardUnconfirmed(_ seen: Presentation) -> Bool {
+        editor.discard(seen) { save($0) }
     }
 
     func installSpeech() async {

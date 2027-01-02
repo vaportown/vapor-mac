@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: MIT
 
 import SwiftUI
+import UIKit
 import VaporMacCore
 import VaporML
 import VaporTabLink
@@ -74,7 +75,7 @@ private struct NearbySessionsView: View {
                             phone = try PhoneSessions.Phone(code: value)
                             waiting = true
                             issue = ""
-                        } catch { issue = "Scan the code under Sessions on iPhone in Mac settings." }
+                        } catch { issue = "Scan the code from Nearby Sessions on your Mac." }
                     }, unavailable: {
                         scanner = false
                         issue = "Allow camera access in Settings to scan the Mac code."
@@ -114,7 +115,11 @@ private struct NearbySessionsView: View {
                         }.padding(.horizontal, 18)
                     }
                     .searchable(text: $query, prompt: "Find sessions, branches, or clients")
-                    .toolbar { Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } } }
+                    .refreshable { await refresh() }
+                    .toolbar {
+                        Button("Refresh", systemImage: "arrow.clockwise") { Task { await refresh() } }
+                            .keyboardShortcut("r", modifiers: .command)
+                    }
                 }
             }
             .navigationTitle("Nearby sessions")
@@ -152,13 +157,14 @@ private struct NearbySessionsView: View {
                 Image(systemName: "laptopcomputer.and.iphone").font(.largeTitle).foregroundStyle(VaporTheme.accent)
                 if let phone {
                     Text("Confirm this code on your Mac").font(VaporFont.bold(22))
-                    Text(phone.number).font(VaporFont.bold(30)).tracking(3)
-                    Text("In Vapor settings, choose Allow this iPhone only if both codes match.")
+                    Text(phone.number).speechSpellsOutCharacters().font(VaporFont.bold(30)).tracking(3)
+                        .monospacedDigit().privacySensitive()
+                    Text("On your Mac, allow access only if both codes match.")
                     ProgressView("Waiting for your Mac")
                 } else {
-                    Text("Reply from your iPhone").font(VaporFont.bold(24))
-                    Text("With the earlier menu bar companion on your Mac, open Settings. Under Sessions on iPhone, choose Pair iPhone.")
-                    Text("Keep both devices on the same network. You can read and reply to all open sessions for up to eight hours. End access in Mac settings.")
+                    Text("Reply from this device").font(VaporFont.bold(IOSHomeStyle.title)).accessibilityAddTraits(.isHeader)
+                    Text("On your Mac, choose Vapor > Nearby Sessions, then Pair a device. In the earlier menu bar app, open Settings > Sessions on iPhone.")
+                    Text("Keep both devices on the same network. You can read and reply to every open session for up to eight hours. To end access, stop sharing on your Mac.")
                     Button {
                         guard DataScannerViewController.isSupported else {
                             issue = "This device can’t scan the code. You can try the practice session."
@@ -166,7 +172,7 @@ private struct NearbySessionsView: View {
                         }
                         scanner = true
                     } label: {
-                        Label("Scan Mac code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity, minHeight: 38)
+                        Label("Scan Mac code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity, minHeight: IOSHomeStyle.promptLine)
                     }
                     .buttonStyle(.borderedProminent)
                     Button("Try a practice session") {
@@ -223,7 +229,16 @@ private struct NearbyConversation: View {
     let practice: Bool
     @Environment(\.scenePhase) private var phase
     @State private var reader: PhoneSessionReader
-    @State private var discard = false
+    @State private var copied: UUID?
+    @State private var review: ReplyReview?
+    private struct ReplyReview: Hashable {
+        static func == (lhs: Self, rhs: Self) -> Bool { lhs.id == rhs.id }
+        func hash(into hasher: inout Hasher) { hasher.combine(id) }
+
+        let id = UUID()
+        let seen: PhoneSessions.Editor.Presentation
+        let steering: PhoneSessions.Offer?
+    }
     @State private var showEarlier = false
     @FocusState private var focused: Bool
 
@@ -237,8 +252,8 @@ private struct NearbyConversation: View {
         VaporSmoothScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if practice { Text("Practice session · No messages leave this device").foregroundStyle(.secondary) }
-                Text(reader.row.title).font(VaporFont.bold(21))
-                Text(reader.row.details).font(VaporFont.regular(14)).foregroundStyle(.secondary)
+                Text(reader.row.title).font(VaporFont.bold(IOSHomeStyle.title)).accessibilityAddTraits(.isHeader)
+                Text(reader.row.details).font(VaporFont.regular(IOSHomeStyle.label)).foregroundStyle(.secondary)
                 if let board = reader.board {
                     conversation(board)
                 } else if !reader.offline {
@@ -250,7 +265,14 @@ private struct NearbyConversation: View {
             .padding(18)
         }
         .scrollDismissesKeyboard(.interactively)
-        .toolbar { Button("Refresh", systemImage: "arrow.clockwise") { Task { await reader.refresh() } } }
+        .refreshable { await reader.refresh() }
+        .toolbar {
+            Button("Refresh", systemImage: "arrow.clockwise") { Task { await reader.refresh() } }
+                .keyboardShortcut("r", modifiers: .command)
+        }
+        .sensoryFeedback(.success, trigger: reader.delivery) { before, after in
+            before != .submitted && after == .submitted
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) { composer }
         .navigationTitle(reader.row.label)
         .navigationBarTitleDisplayMode(.inline)
@@ -266,8 +288,13 @@ private struct NearbyConversation: View {
             if phase == .active, let id = reader.pendingID { await reader.follow(id) }
         }
         .onDisappear { reader.stopVoice() }
-        .confirmationDialog("Discard this draft? Any reply already sent may reach the session.", isPresented: $discard) {
-            Button("Discard draft", role: .destructive) { reader.discardUnconfirmed() }
+        .navigationDestination(item: $review) { item in
+            reviewPage(item)
+                .task(id: phase) {
+                    guard phase == .active else { return }
+                    await reader.refresh()
+                    if let id = item.seen.key?.request_id { await reader.follow(id) }
+                }
         }
     }
 
@@ -316,7 +343,7 @@ private struct NearbyConversation: View {
         VStack(alignment: .leading, spacing: 10) {
             Divider()
             HStack {
-                Text(title).font(VaporFont.bold(15))
+                Text(title).font(VaporFont.bold(IOSHomeStyle.reading)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 if moment.at > 0 && !practice {
                     Text(Date(timeIntervalSince1970: Double(moment.at)), style: .time)
@@ -333,7 +360,8 @@ private struct NearbyConversation: View {
 
     private var composer: some View {
         @Bindable var model = reader
-        return VStack(alignment: .leading, spacing: 7) {
+        let seen = reader.presentation
+        return VStack(alignment: .leading, spacing: IOSHomeStyle.compactGap) {
             Divider()
             if reader.offline {
                 Text("Mac unavailable. Showing the last conversation.").foregroundStyle(VaporTheme.warn)
@@ -349,16 +377,11 @@ private struct NearbyConversation: View {
                 Text(reader.preview.isEmpty ? "Listening…" : reader.preview).lineLimit(2)
             } else if reader.finishing { ProgressView("Finishing dictation") }
             if reader.pending {
-                Text(reader.text).lineLimit(3).textSelection(.enabled)
-                HStack {
-                    Button("Check delivery") { Task { await reader.check(cancel: false) } }
-                    Spacer()
-                    if reader.queued {
-                        Button("Cancel queued reply") { Task { await reader.check(cancel: true) } }
-                    } else if reader.delivery == .unconfirmed {
-                        Button("Discard draft", role: .destructive) { discard = true }
-                    }
-                }.disabled(reader.sending).frame(minHeight: 44)
+                Text(verbatim: seen.text).lineLimit(2).textSelection(.enabled)
+                ViewThatFits(in: .horizontal) {
+                    HStack { pendingControls(seen) }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 0) { pendingControls(seen) }
+                }
             } else {
                 TextField("Reply to \(reader.row.client)", text: $model.text, axis: .vertical)
                     .focused($focused).lineLimit(1...5).font(VaporFont.reading(17))
@@ -368,19 +391,18 @@ private struct NearbyConversation: View {
                     Text("Use one line up to 500 bytes. Omit @ and commands starting with /, !, #, or Vapor:.")
                         .foregroundStyle(VaporTheme.warn)
                 }
-                HStack(spacing: 12) {
-                    microphone
-                    Text("\(reader.text.utf8.count)/500").foregroundStyle(.secondary).monospacedDigit()
-                    Spacer()
-                    if let offer = reader.offer {
-                        ForEach(offer.timings, id: \.self) { timing in
-                            Button(practice ? "Practice" : (timing == .steer ? "Steer" : timing == .queue ? "Queue" : "Send")) {
-                                focused = false
-                                Task { await reader.send(timing, seen: offer) }
-                            }.buttonStyle(.borderedProminent).disabled(!reader.canSend)
-                        }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        editingTools
+                        sendControls(seen).disabled(!reader.canSend)
+                    }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .trailing, spacing: IOSHomeStyle.compactGap) {
+                        HStack { editingTools }
+                        ViewThatFits(in: .horizontal) {
+                            HStack { sendControls(seen) }.fixedSize(horizontal: true, vertical: false)
+                            VStack(alignment: .trailing) { sendControls(seen) }
+                        }.disabled(!reader.canSend)
                     }
-                    if focused { Button("Done") { focused = false } }
                 }
             }
         }
@@ -398,6 +420,110 @@ private struct NearbyConversation: View {
         }
     }
 
+    @ViewBuilder private func pendingControls(_ seen: PhoneSessionReader.Presentation) -> some View {
+        Button {
+            review = ReplyReview(seen: seen, steering: nil)
+        } label: {
+            Text("Review reply").frame(minHeight: IOSHomeStyle.promptLine)
+        }
+        .accessibilityHint("Read the full text and see delivery options")
+        .accessibilityIdentifier("ios.nearby.review")
+        Button {
+            Task { await reader.check(cancel: false, seen: seen) }
+        } label: {
+            Text("Check delivery").frame(minHeight: IOSHomeStyle.promptLine)
+        }
+        .disabled(reader.sending)
+    }
+
+    // The snapshot captured on tap remains readable if a receipt changes
+    // during review. A newer reply can never inherit this action.
+    private func reviewPage(_ item: ReplyReview) -> some View {
+        let seen = item.seen
+        let stale = seen != reader.presentation || (item.steering != nil && item.steering != reader.offer)
+        let value = item.steering == nil ? seen.text : seen.text.trimmingCharacters(in: .whitespaces)
+        return VaporSmoothScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                Text(verbatim: reader.original.title)
+                    .font(VaporFont.bold(IOSHomeStyle.title)).accessibilityAddTraits(.isHeader)
+                Text(verbatim: value).font(VaporFont.reading(17))
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("ios.nearby.review.text")
+                Button {
+                    UIPasteboard.general.setObjects([value as NSString], localOnly: true, expirationDate: nil)
+                    copied = item.id
+                } label: {
+                    Label(copied == item.id ? "Copied" : "Copy reply", systemImage: "doc.on.doc")
+                        .frame(minHeight: IOSHomeStyle.promptLine)
+                }
+                Divider()
+                if stale {
+                    Text("This reply or its delivery changed. Close this view to check the conversation.")
+                } else {
+                    if reader.storageFailed {
+                        Text("Vapor couldn’t save the change. Your draft is still here.").foregroundStyle(VaporTheme.warn)
+                    }
+                    reviewAction(item)
+                }
+            }
+            .frame(maxWidth: 680, alignment: .leading).padding(20)
+        }
+        .navigationTitle(item.steering == nil ? "Review reply" : "Review steering")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    @ViewBuilder private func reviewAction(_ item: ReplyReview) -> some View {
+        let seen = item.seen
+        if let offer = item.steering {
+            Text("Steer changes the current turn. Go back to keep writing or queue this for the next turn.")
+            Button("Steer current turn") {
+                guard review?.id == item.id else { return }
+                review = nil
+                Task { await reader.send(.steer, offer: offer, seen: seen) }
+            }
+            .buttonStyle(.borderedProminent).controlSize(.large)
+            .disabled(!reader.canSend || !reader.accepts(seen))
+        } else if seen.delivery == .queued || seen.delivery == .waiting {
+            Text("If the session hasn’t taken this reply yet, canceling keeps your draft for editing.")
+            Button("Cancel queued reply", role: .destructive) {
+                guard review?.id == item.id else { return }
+                review = nil
+                Task { await reader.check(cancel: true, seen: seen) }
+            }
+            .buttonStyle(.bordered).controlSize(.large).disabled(!reader.accepts(seen))
+        } else if seen.delivery == .unconfirmed {
+            Text("Discard removes this draft from this device. A reply already sent can still reach the session.")
+            Button("Discard draft", role: .destructive) {
+                guard review?.id == item.id else { return }
+                if reader.discardUnconfirmed(seen) { review = nil }
+            }
+            .buttonStyle(.bordered).controlSize(.large).disabled(!reader.accepts(seen))
+        } else {
+            deliveryStatus
+        }
+    }
+
+    @ViewBuilder private func sendControls(_ seen: PhoneSessionReader.Presentation) -> some View {
+        if let offer = reader.offer, let first = offer.timings.first {
+            if offer.timings.contains(.steer) {
+                Button("Steer…") {
+                    guard reader.accepts(seen), offer == reader.offer else { return }
+                    focused = false
+                    review = ReplyReview(seen: seen, steering: offer)
+                }
+                .buttonStyle(.bordered).controlSize(.large)
+                .accessibilityHint("Review how to change the current turn")
+            }
+            Button(practice ? "Practice" : first == .queue ? "Queue" : "Send") {
+                guard review == nil else { return }
+                focused = false
+                Task { await reader.send(first, offer: offer, seen: seen) }
+            }
+            .buttonStyle(.borderedProminent).controlSize(.large)
+            .accessibilityHint(first == .queue ? "For the next turn" : "Reply to this session")
+        }
+    }
+
     @ViewBuilder private var deliveryStatus: some View {
         switch reader.delivery {
         case .idle: EmptyView()
@@ -409,6 +535,19 @@ private struct NearbyConversation: View {
         case .unconfirmed:
             Label("Delivery unconfirmed. Check the conversation before sending again.",
                   systemImage: "exclamationmark.triangle").foregroundStyle(VaporTheme.warn)
+        }
+    }
+
+    @ViewBuilder private var editingTools: some View {
+        microphone
+        Text("\(reader.text.utf8.count)/500").foregroundStyle(.secondary).monospacedDigit()
+            .accessibilityLabel("\(reader.text.utf8.count) of 500 bytes")
+        Spacer(minLength: 0)
+        if focused {
+            Button { focused = false } label: {
+                Image(systemName: "keyboard.chevron.compact.down").frame(width: 44, height: 44)
+            }
+            .accessibilityLabel("Hide keyboard")
         }
     }
 

@@ -201,7 +201,48 @@ extension PhoneSessions {
 
         private static var active: [Data: Weak] = [:]
         public var draft = Draft() {
-            didSet { confirmed = false }
+            didSet {
+                confirmed = false
+                if oldValue.key != draft.key || oldValue.phase != draft.phase || oldValue.timing != draft.timing
+                    || !oldValue.text.utf8.elementsEqual(draft.text.utf8) {
+                    draftRevision = UUID()
+                }
+            }
+        }
+
+        // One editor can have several visible readers. Bind an action to
+        // the exact draft and receipt the reader showed. A repeated status
+        // check for an unchanged queue must leave its review usable.
+        private var draftRevision = UUID()
+        public struct Presentation: Equatable {
+            fileprivate let revision: UUID
+            public let key: Key?
+            public let text: String
+            public let delivery: Delivery
+        }
+
+        public var presentation: Presentation {
+            Presentation(revision: draftRevision, key: draft.key, text: draft.text, delivery: delivery)
+        }
+
+        public func accepts(_ seen: Presentation) -> Bool {
+            !sending && !finishing && presentation == seen
+        }
+
+        public func pendingKey(_ seen: Presentation, cancel: Bool) -> Key? {
+            guard accepts(seen), !cancel || (draft.phase == .queued && draft.timing != .steer) else { return nil }
+            return seen.key
+        }
+
+        // spec[impl session.live.retry]
+        @discardableResult
+        public func discard(_ seen: Presentation, save: (Draft) -> Bool) -> Bool {
+            guard accepts(seen), seen.delivery == .unconfirmed, seen.key != nil else { return false }
+            let cleared = Draft()
+            guard save(cleared) else { return false }
+            draft = cleared
+            notice = "Draft discarded. This does not cancel a submitted reply."
+            return true
         }
         private var confirmed = false
         private var checks = 0
