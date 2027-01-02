@@ -25,17 +25,7 @@ enum IOSMetric {
     static let groupRadius: CGFloat = 10
     static let headerHeight: CGFloat = 52
 
-    // The bundled font paints a plus 0.6 em wide. The fallback image uses
-    // its frame in points, so both sizes produce an 18 pt mark on a 44 pt button.
-    static func iconSize(_ glyph: VaporGlyph) -> CGFloat {
-        guard VaporFontRegistry.isRegularAvailable else { return 18 }
-        switch glyph {
-        case .mic: return 22
-        case .chevronDown, .chevronRight: return 24
-        case .play: return 26
-        default: return 30
-        }
-    }
+    static func iconSize(_ glyph: VaporGlyph) -> CGFloat { VaporMobileIcon.iconSize(glyph) }
 }
 
 enum IOSType {
@@ -97,58 +87,15 @@ extension ButtonStyle where Self == IOSButtonStyle {
     }
 }
 
-/// A flat 44x44 icon target. No capsule, no glass: the glyph is the control.
-/// spec[impl ui.button.icon]
 struct IOSIconButton: View {
     let glyph: VaporGlyph
     let label: String
     var tint: Color = VaporTheme.ink
     let action: () -> Void
 
-    @Environment(VaporOverlayCoordinator.self) private var tooltips: VaporOverlayCoordinator?
-    @State private var tipID = UUID().uuidString
-    @State private var held = false
-    @State private var hovered = false
-
     var body: some View {
-        let button = Button {
-            held = false
-            action()
-        } label: {
-            VaporGlyphIcon(glyph: glyph, size: IOSMetric.iconSize(glyph))
-                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-                .foregroundStyle(tint)
-                .frame(width: IOSMetric.touch, height: IOSMetric.touch)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        if let tooltips {
-            button
-                .highPriorityGesture(LongPressGesture(minimumDuration: 0.45).onEnded { _ in held = true })
-                .onHover { hovered = $0 }
-                .vaporHoverCard(id: tipID, coordinator: tooltips, isPresented: held || hovered) {
-                    Text(label)
-                        .font(IOSType.meta)
-                        .foregroundStyle(VaporTheme.ink)
-                        .padding(.horizontal, 10).padding(.vertical, 6)
-                        .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
-                        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(VaporTheme.rule))
-                        .accessibilityIdentifier("vapor.icon.tooltip")
-                }
-                .task(id: held) {
-                    guard held else { return }
-                    do { try await Task.sleep(for: .seconds(2)) } catch { return }
-                    held = false
-                }
-        } else {
-            button.accessibilityShowsLargeContentViewer {
-                VStack {
-                    VaporGlyphIcon(glyph: glyph, size: 36)
-                    Text(label)
-                }
-            }
-        }
+        VaporMobileIcon(glyph: glyph, label: label, tint: tint, caption: IOSType.meta,
+                        side: IOSMetric.touch, action: action)
     }
 }
 
@@ -294,68 +241,18 @@ struct IOSSheetHeader<Action: View>: View {
     }
 }
 
-/// Flat search field in Vapor type. Replaces `.searchable`.
 struct IOSSearchField: View {
     let prompt: String
     @Binding var text: String
     var focus: FocusState<Bool>.Binding
     var scope = "ios.sessions"
     let onFinish: () -> Void
-    @State private var composing = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            VaporGlyphIcon(glyph: .search, size: 13).foregroundStyle(VaporTheme.inkSubtle).accessibilityHidden(true)
-                .padding(.trailing, 8)
-            TextField("", text: $text, prompt: Text(prompt).foregroundStyle(VaporTheme.inkSubtle))
-                .font(IOSType.body)
-                .foregroundStyle(VaporTheme.ink)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .submitLabel(.search)
-                .accessibilityLabel(prompt)
-                .accessibilityAddTraits(.isSearchField)
-                .focused(focus)
-                .onSubmit(onFinish)
-                .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidChangeNotification)) { event in
-                    guard focus.wrappedValue, let field = event.object as? UITextField, field.isFirstResponder else { return }
-                    composing = field.markedTextRange != nil
-                }
-                .onChange(of: focus.wrappedValue) { _, _ in composing = false }
-                .onKeyPress(.escape, phases: .down) { key in
-                    guard focus.wrappedValue, !composing, key.modifiers.isEmpty else { return .ignored }
-                    onFinish()
-                    return .handled
-                }
-                .accessibilityAction(.escape, onFinish)
-                .iosTouchTarget()
-                .onTapGesture { focus.wrappedValue = true }
-                .accessibilityIdentifier(scope + ".search")
-            if !text.isEmpty {
-                IOSIconButton(glyph: .close, label: "Clear search", tint: VaporTheme.inkMuted) { text = "" }
-                    .accessibilityIdentifier(scope + ".clear")
-            }
-            if focus.wrappedValue {
-                IOSIconButton(glyph: .chevronDown, label: "Show results", action: onFinish)
-                    .accessibilityHint("Hide the keyboard and keep the search.")
-                    .accessibilityIdentifier(scope + ".results")
-            }
-        }
-        .padding(.leading, 12)
-        .padding(.trailing, text.isEmpty && !focus.wrappedValue ? 12 : 0)
-        .frame(minHeight: IOSMetric.touch)
-        .background {
-            RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous)
-                .fill(VaporTheme.fieldBg)
-                .contentShape(RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous))
-                .onTapGesture { focus.wrappedValue = true }
-                .accessibilityHidden(true)
-        }
-        .overlay(RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous)
-            .strokeBorder(focus.wrappedValue ? VaporTheme.focusRing : VaporTheme.rule, lineWidth: 0.75)
-            .allowsHitTesting(false))
-        .padding(.horizontal, IOSMetric.gutter)
-        .padding(.vertical, 8)
+        VaporMobileSearch(prompt: prompt, text: $text, focus: focus, scope: scope,
+                          font: IOSType.body, caption: IOSType.meta, onFinish: onFinish)
+            .padding(.horizontal, IOSMetric.gutter)
+            .padding(.vertical, 8)
     }
 }
 

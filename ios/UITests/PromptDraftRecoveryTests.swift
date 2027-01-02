@@ -303,6 +303,25 @@ final class PromptDraftRecoveryTests: XCTestCase {
         let saved = notes.element(boundBy: 1).identifier
         XCTAssertNotEqual(saved, notes.element(boundBy: 0).identifier)
         captureNote("ios-notes-pinned") { notes.count == 2 && notes.element(boundBy: 1).identifier == saved }
+        // The list is a separate search from the save destination. Submitting
+        // its Return key keeps the query and never submits the covered prompt.
+        checkField("vapor.notes.list.search", label: "Find a note by title")
+        let findNote = app.descendants(matching: .any).matching(identifier: "vapor.notes.list.search").firstMatch
+        XCTAssertTrue(findNote.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        let keyboard = app.keyboards.firstMatch
+        findNote.tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 6))
+        findNote.typeText("later\n")
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 6))
+        XCTAssertEqual(findNote.value as? String, "later")
+        XCTAssertTrue(app.buttons[saved].waitForNonExistence(timeout: 5))
+        XCTAssertEqual(notes.count, 1)
+        XCTAssertFalse(app.buttons["vapor.notes.back"].exists)
+        tap("vapor.notes.list.clear")
+        XCTAssertTrue(app.buttons[saved].waitForExistence(timeout: 6))
+        XCTAssertEqual(notes.count, 2)
+        XCTAssertFalse(app.buttons["vapor.notes.list.clear"].exists)
+        XCTAssertFalse(keyboard.exists)
         tapSheetTarget(app.buttons["Back"], in: app, "Leave Notes")
         let compose = app.buttons["New session"]
         XCTAssertTrue(compose.waitForExistence(timeout: 6))
@@ -328,6 +347,7 @@ final class PromptDraftRecoveryTests: XCTestCase {
             XCTAssertTrue(notes.element(boundBy: 1).waitForExistence(timeout: 6))
             XCTAssertEqual(notes.count, 2)
             XCTAssertFalse(app.buttons["vapor.notes.back"].exists)
+            checkField("vapor.notes.list.search", label: "Find a note by title")
             tapSheetTarget(app.buttons[saved], in: app, "Open the saved meeting from All notes")
             XCTAssertTrue(app.staticTexts[full].waitForExistence(timeout: 6))
             XCTAssertEqual(duration.value as? String, "1:02:30")
