@@ -262,6 +262,18 @@ final class SessionRowActionTests: XCTestCase {
         XCTAssertTrue(first.wait(for: \.isHittable, toEqual: true, timeout: 8))
         let last = app.buttons["vapor.sessions.row.studio:studio-closed"]
         XCTAssertFalse(last.exists, "The closed session loaded before reaching the first page boundary.")
+        // Two rows in different sections share their title. VoiceOver
+        // needs the same distinguishing suffix on each actions button.
+        for (id, folder) in [("studio-build", "mobile/vapor"), ("studio-review", "services/vapor")] {
+            let row = app.buttons["vapor.sessions.row.studio:" + id]
+            let menu = app.buttons["ios.sessions.actions.studio:" + id]
+            XCTAssertTrue(row.waitForExistence(timeout: 6))
+            XCTAssertTrue(menu.waitForExistence(timeout: 6))
+            XCTAssertEqual(menu.value as? String, "Review build, " + folder)
+            XCTAssertTrue(row.label.contains(folder), row.label)
+            assertTapTarget(row)
+            assertTapTarget(menu)
+        }
         capture("ios-list-start")
         for _ in 0..<8 {
             if last.exists && last.isHittable { break }

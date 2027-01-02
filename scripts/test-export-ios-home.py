@@ -10,7 +10,7 @@ export = runpy.run_path(str(Path(__file__).with_name("export-ios-home.py")))["ex
 
 
 class HomeExportTests(unittest.TestCase):
-    def project(self, *, change=None, reading=(6, 3), version=1):
+    def project(self, *, change=None, reading=(6, 3), version=1, cue=None):
         # Use different breakpoints from the shipped layout to catch
         # accidental hard-coding. CI also checks the real pinned library.
         seen = set()
@@ -28,7 +28,19 @@ class HomeExportTests(unittest.TestCase):
         def panes(wide):
             return (version << 24) | ((0xa0 | reading[wide]) << 8)
 
-        result = export(SimpleNamespace(vapor_style_v1=style, vapor_panes_v1=panes))
+        inputs = set()
+
+        def row(previous, section, flags):
+            if cue:
+                return cue(previous, section, flags)
+            if previous > 6 or not 1 <= section <= 6 or flags > 15:
+                return 255
+            inputs.add((previous, section, flags))
+            return (section + flags + previous) % 16
+
+        result = export(SimpleNamespace(vapor_style_v1=style, vapor_panes_v1=panes, vapor_row_v1=row))
+        if not cue:
+            self.assertEqual(inputs, {(a, b, f) for a in range(7) for b in range(1, 7) for f in range(16)})
         self.assertEqual(seen, {(w, compact) for w in range(4097) for compact in (True, False)})
         return result
 
@@ -54,6 +66,28 @@ class HomeExportTests(unittest.TestCase):
             with self.subTest(slot=slot, width=width, compact=compact, value=value):
                 with self.assertRaises(ValueError):
                     self.project(change=mutate)
+
+    def test_rebuilds_each_session_row_from_the_shared_flags(self):
+        import ast
+        source = self.project()
+
+        def matrix(name):
+            data = source.split(f"static let {name}: ", 1)[1].split(" = ", 1)[1].split("\n    ]", 1)[0]
+            return ast.literal_eval(data + "]")
+
+        groups, patterns = matrix("groups"), matrix("patterns")
+        self.assertEqual(len(groups), 7)
+        self.assertEqual(len(patterns), 12)
+        for before, slots in enumerate(groups):
+            self.assertEqual(len(slots), 6)
+            for current, group in enumerate(slots, start=1):
+                expected = [(before + current + flags) % 16 for flags in range(16)]
+                self.assertEqual(patterns[group], expected)
+
+    def test_refuses_new_sections_and_unknown_row_cues(self):
+        for result in (16, 128, 255, 0):
+            with self.subTest(result=result), self.assertRaisesRegex(ValueError, "row"):
+                self.project(cue=lambda *_: result)
 
     def test_refuses_missing_back_navigation_and_reversed_layouts(self):
         for narrow, wide, version in [(2, 3, 1), (6, 6, 1), (3, 6, 1), (6, 3, 2)]:

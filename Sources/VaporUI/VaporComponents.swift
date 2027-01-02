@@ -179,9 +179,9 @@ public struct VaporReadingStyle: Sendable {
         self.largeText = largeText
     }
 
-    @MainActor func heading(_ source: String) -> some View {
+    @MainActor func heading(_ source: String, emphasized: Bool = false) -> some View {
         VaporMarkdownPreview(source, size: title, role: .prose)
-            .fontWeight(.semibold)
+            .fontWeight(emphasized ? .bold : .semibold)
             .foregroundStyle(VaporTheme.ink)
             .lineLimit(largeText ? 3 : 2)
             .fixedSize(horizontal: false, vertical: true)
@@ -200,6 +200,21 @@ public extension EnvironmentValues {
 }
 
 public struct VaporTaskRowContent: View {
+    /// Visual hints from the host's Home projection. These do not
+    /// replace the task used by actions or affect row selection.
+    public struct Layout: Sendable {
+        public let context: String?
+        public let emphasized: Bool
+        public let excerptLines: Int
+
+        public init(context: String?, emphasized: Bool, excerptLines: Int) {
+            self.context = context
+            self.emphasized = emphasized
+            self.excerptLines = excerptLines
+        }
+    }
+
+    private let layout: Layout?
     @Environment(\.vaporReadingStyle) private var reading
     public let task: TaskRecord
     private let clock: @MainActor () -> UInt64
@@ -236,6 +251,7 @@ public struct VaporTaskRowContent: View {
         hostName: String? = nil,
         hideTimestamp: Bool = false,
         activityIsCurrent: Bool = true,
+        layout: Layout? = nil,
         compact: Bool = false,
         modelDescriptor: TaskModelDescriptor? = nil,
         showProject: Bool = false,
@@ -247,6 +263,7 @@ public struct VaporTaskRowContent: View {
         self.hostName = hostName
         self.hideTimestamp = hideTimestamp
         self.activityIsCurrent = activityIsCurrent
+        self.layout = layout
         self.compact = compact
         self.modelDescriptor = modelDescriptor
         self.showProject = showProject
@@ -279,7 +296,7 @@ public struct VaporTaskRowContent: View {
                 VStack(alignment: .leading, spacing: 2) {
                     VaporSessionSlot(.sessionRowTitle, task: task) {
                         if let reading {
-                            reading.heading(display.titleSource)
+                            reading.heading(display.titleSource, emphasized: layout?.emphasized == true)
                         } else {
                             VaporMarkdownPreview(display.titleSource, size: compact ? 12 : 13.5, role: compact ? .title : .heading)
                                 .foregroundStyle(VaporTheme.ink)
@@ -287,8 +304,19 @@ public struct VaporTaskRowContent: View {
                                 .truncationMode(.tail)
                         }
                     }
+                    if let context = layout?.context {
+                        Text(verbatim: context)
+                            .font(VaporFont.regular(reading?.detail ?? 12))
+                            .foregroundStyle(VaporTheme.secondaryInk)
+                            .lineLimit(large ? nil : 2)
+                            .truncationMode(.middle)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                     VaporSessionSlot(.sessionRowMeta, task: task) {
-                        HStack(spacing: 6) {
+                        let badges = large
+                            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+                            : AnyLayout(HStackLayout(spacing: 6))
+                        badges {
                             if let modelDescriptor {
                                 VaporModelTierBadge(descriptor: modelDescriptor, provider: task.provider)
                             }
@@ -297,10 +325,10 @@ public struct VaporTaskRowContent: View {
                             }
                             if let location = SessionFacts.rowLocation(task, showingProject: showProject) {
                                 Text(verbatim: location)
-                                    .font(VaporFont.regular(compact ? 11 : 12))
+                                    .font(VaporFont.regular(reading?.detail ?? (compact ? 11 : 12)))
                                     .foregroundStyle(VaporTheme.inkMuted)
-                                    .lineLimit(1)
-                                    .truncationMode(.tail)
+                                    .lineLimit(large ? nil : 1)
+                                    .truncationMode(.middle)
                             }
 
                             if let hostName, !hostName.isEmpty {
@@ -340,7 +368,7 @@ public struct VaporTaskRowContent: View {
                             }
                         }
                             .foregroundStyle(VaporTheme.ink.opacity(0.88))
-                            .lineLimit(large ? 4 : 2)
+                            .lineLimit(large ? 4 : (layout?.excerptLines ?? 2))
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }

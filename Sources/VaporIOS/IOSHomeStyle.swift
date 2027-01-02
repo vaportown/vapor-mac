@@ -23,6 +23,42 @@ enum IOSHomeStyle {
         return nil
     }
 
+    /// Section codes and row flags from vapor_row_v1. A paused list
+    /// has no live section and cannot inherit a previous alert.
+    enum Section: Int { case needsYou = 1, working, idle, done, landing, closed }
+
+    struct Row {
+        fileprivate let mask: UInt8
+        var beginsGroup: Bool { mask & 1 != 0 }
+        var emphasized: Bool { mask & 2 != 0 }
+        var secondLine: Bool { mask & 4 != 0 }
+        var thirdLine: Bool { mask & 8 != 0 }
+    }
+
+    private static let groups: [[Int]] = [
+        [0, 1, 1, 1, 1, 1],
+        [0, 2, 2, 2, 2, 2],
+        [3, 1, 2, 2, 2, 2],
+        [3, 2, 1, 2, 2, 2],
+        [3, 2, 2, 1, 2, 2],
+        [3, 2, 2, 2, 1, 2],
+        [3, 2, 2, 2, 2, 1],
+    ]
+    private static let patterns: [[UInt8]] = [
+        [2, 2, 6, 6, 6, 6, 14, 14, 6, 6, 6, 6, 6, 6, 14, 14],
+        [0, 0, 4, 4, 4, 4, 12, 12, 4, 4, 4, 4, 4, 4, 12, 12],
+        [1, 0, 5, 4, 5, 4, 13, 12, 5, 4, 5, 4, 5, 4, 13, 12],
+        [3, 2, 7, 6, 7, 6, 15, 14, 7, 6, 7, 6, 7, 6, 15, 14],
+    ]
+
+    static func row(before: Section?, section: Section, searching: Bool, context: Bool,
+                    excerpt: Bool, relaxed: Bool) -> Row {
+        let group = groups[before?.rawValue ?? 0][section.rawValue - 1]
+        let line = (searching ? 1 : 0) + (context ? 2 : 0)
+        let facts = line + (excerpt ? 4 : 0) + (relaxed ? 8 : 0)
+        return Row(mask: patterns[group][facts])
+    }
+
     enum Reader { case besideList, replaceList }
 
     static func reader(wide: Bool) -> Reader {

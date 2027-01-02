@@ -1,0 +1,3 @@
+- Tell sessions with the same title apart by folder or session ID. Larger accessibility text switches the session grid to one column.
+- Pull down in Sessions or press Command+R with the list focused to check for new work. VoiceOver announces when the session list updates.
+- Cancel a location check or go to iOS Settings if a reminder needs location access.

@@ -86,6 +86,7 @@ struct IOSSessionsView: View {
     @State private var requestPromptFocus = false
     @Environment(\.layoutDirection) private var layoutDirection
     @Environment(\.dynamicTypeSize) private var listTypeSize
+    @State private var refreshingSessions = false
 
     @State private var scrollController = VaporScrollController()
     @State private var revealKeyboardSelection = false
@@ -130,7 +131,7 @@ struct IOSSessionsView: View {
 
     // spec[impl session.archive.list]
     private func archivedSessions(width: CGFloat) -> some View {
-        let columns = Self.gridColumns(width: width)
+        let columns = visibleColumns(width: width)
         let entries = filteredArchive
         let records = CompanionArchivedSession.records(for: entries, among: store.state.filteredTasks)
         return VStack(spacing: 0) {
@@ -814,14 +815,50 @@ struct IOSSessionsView: View {
         listRevision &+= 1
     }
 
+    private func sectionStyle(_ id: TaskSection?) -> IOSHomeStyle.Section? {
+        switch id {
+        case .needsYou: .needsYou
+        case .working: .working
+        case .ready: .idle
+        case .done: .done
+        case nil: nil
+        }
+    }
+
+    private func rowStyle(for task: TaskRecord, section: IOSHomeStyle.Section?,
+                          context: String?) -> VaporTaskRowContent.Layout {
+        let excerpt = section != nil && (task.needsYou || !task.headline.isEmpty)
+        let style = section.map {
+            IOSHomeStyle.row(before: $0, section: $0, searching: !query.isEmpty, context: context != nil,
+                             excerpt: excerpt, relaxed: listTypeSize.isAccessibilitySize)
+        }
+        return VaporTaskRowContent.Layout(
+            context: context,
+            emphasized: style?.emphasized == true,
+            excerptLines: style?.thirdLine == true ? 3 : (style?.secondLine == true ? 2 : 1)
+        )
+    }
+
     // spec[impl session.grid.layout]
     @ViewBuilder private func sessionSections(_ sections: [CompanionSessionActivity.Section], columns: Int, limit: Int) -> some View {
+        let page = Array(sections.lazy.flatMap(\.rows).prefix(limit))
+        let context = SessionBrowser.rowContexts(page)
         ForEach(Array(sections.enumerated()), id: \.element.id) { index, section in
             let remaining = limit - sections.prefix(index).reduce(0) { $0 + $1.rows.count }
             if remaining > 0 {
+                let current = sectionStyle(section.id)
+                let previous = index == 0 ? nil : sectionStyle(sections[index - 1].id)
+                let split = current.map {
+                    IOSHomeStyle.row(before: previous, section: $0, searching: !query.isEmpty,
+                                     context: false, excerpt: false, relaxed: listTypeSize.isAccessibilitySize).beginsGroup
+                }
                 VaporSectionHeader(section.title)
+                    .padding(.top, split == true ? IOSHomeStyle.compactGap : 0)
                 sessionCells(columns: columns) {
-                    ForEach(section.rows.prefix(remaining), id: \.hostIdentity) { task in taskRow(task, card: columns > 1) }
+                    ForEach(section.rows.prefix(remaining), id: \.hostIdentity) { task in
+                        let style = rowStyle(for: task, section: current, context: context[task.hostIdentity])
+                        taskRow(task, card: columns > 1, layout: style)
+                    }
                 }
             }
         }
@@ -905,6 +942,13 @@ struct IOSSessionsView: View {
                 Button("Review shared item", action: startNewSession).buttonStyle(.ios(.secondary))
             }
             VStack(spacing: 0) {
+                if store.waitingForSessions {
+                    Text("Waiting for a fresh session list.")
+                        .font(IOSType.micro).foregroundStyle(VaporTheme.inkMuted)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, IOSMetric.gutter).padding(.bottom, 4)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
                 if let confirmed = store.cachedSessionsAt {
                     Text("Last saved " + Date(timeIntervalSince1970: TimeInterval(confirmed)).formatted(date: .abbreviated, time: .shortened))
                         .font(IOSType.micro).foregroundStyle(VaporTheme.inkMuted)
@@ -931,11 +975,12 @@ struct IOSSessionsView: View {
 
                 if let placeholder {
                     IOSListPlaceholder(store: store, state: placeholder, startSession: startNewSession,
-                                       openArchive: { choose(.reader(.archive)) })
+                                       openArchive: { choose(.reader(.archive)) },
+                                       refreshSessions: { await refreshSessions() })
                 } else {
                     let groups = VaporAppCoreBridge.shared.sessionGroups(tasks, query: query, width: Float(width))
                     let sections = store.sessionActivity.sections(groups)
-                    let columns = Self.gridColumns(width: width)
+                    let columns = visibleColumns(width: width)
                     // A notification can open detail before this viewport exists.
                     // A working session can also move below the fold while read.
                     let required = pageLimit(for: keyboardSelection, sections: sections)
@@ -968,6 +1013,7 @@ struct IOSSessionsView: View {
                                 }
                             }
                     }
+                    .refreshable { await refreshSessions() }
                     // The wide sidebar stays mounted when switching hosts.
                     // React to an unmet page even if both targets need page two.
                     .onChange(of: required > visibleSessions ? required : nil, initial: true) { _, limit in
@@ -985,7 +1031,8 @@ struct IOSSessionsView: View {
                     revealKeyboardSelection = keyboardSelection != nil
                 }
             }
-            .onChange(of: Self.gridColumns(width: width)) { _, _ in preferredColumn = nil }
+            .onDisappear { store.endSessionRefresh() }
+            .onChange(of: visibleColumns(width: width)) { _, _ in preferredColumn = nil }
             .onKeyPress { key in handleListKey(key, width: width) }
         }
         .background(VaporTheme.panelBg)
@@ -999,6 +1046,11 @@ struct IOSSessionsView: View {
                 if mission == nil { await store.readMissionGrid(ticket) }
             }
         }
+    }
+
+    /// Hardware navigation, paging, and drawing use one column count.
+    private func visibleColumns(width: CGFloat) -> Int {
+        listTypeSize.isAccessibilitySize ? 1 : Self.gridColumns(width: width)
     }
 
     /// Cards across the width once the list is wider than a phone, sized like the Mac grid's.
@@ -1043,6 +1095,10 @@ struct IOSSessionsView: View {
         if menus.isMenuOpen { return menus.handleHardwareKey(key.key, modifiers: key.modifiers) ? .handled : .ignored }
         // The search field owns editing, including text selection and marked text.
         guard listFocused, !searching else { return .ignored }
+        if key.modifiers == .command, key.characters.lowercased() == "r" {
+            Task { await refreshSessions() }
+            return .handled
+        }
         let code: UInt16
         switch key.key {
         case .leftArrow: code = MainWindowKeys.leftArrow
@@ -1060,7 +1116,7 @@ struct IOSSessionsView: View {
         let first = list.cursors.first ?? rows.first.map { Cursor.session($0.hostIdentity) }
         let (selected, selectedMission, context) = list.keyboardSelection(keyboardSelection ?? first, in: rows)
         let target = selected.map { SessionTarget($0, mode: store.client.mode, owner: list.owner(of: $0)) }
-        let columns = Self.gridColumns(width: width)
+        let columns = visibleColumns(width: width)
         func move(_ direction: SpatialNavigation.Direction) {
             // Each section begins on a new line, even after an incomplete row.
             let lines = list.cursors.map { [$0] } + sections.flatMap { section in
@@ -1215,13 +1271,14 @@ struct IOSSessionsView: View {
     }
 
     // spec[impl ui.focus.touch]
-    private func taskRow(_ task: TaskRecord, card: Bool = false, owner: CompanionMissionGrid.Key? = nil) -> some View {
+    private func taskRow(_ task: TaskRecord, card: Bool = false, owner: CompanionMissionGrid.Key? = nil,
+                         layout: VaporTaskRowContent.Layout? = nil) -> some View {
         let open = store.sessionSelection.detail?.matches(task) == true && store.selectedTab == .tasks
         let cursor = keyboardSelection == .session(task.hostIdentity)
         let highlighted = cursor || (card && open)
         let target = SessionTarget(task, mode: store.client.mode, owner: owner)
         let actions = menuItems(task, target: target)
-        let session = sessionButton(task, target: target, card: card, cursor: cursor)
+        let session = sessionButton(task, target: target, card: card, cursor: cursor, layout: layout)
         return HStack(alignment: .top, spacing: 0) {
             if actions.isEmpty {
                 session
@@ -1233,7 +1290,8 @@ struct IOSSessionsView: View {
                     showRowMenu(target)
                 }
                 .accessibilityIdentifier("ios.sessions.actions." + task.hostIdentity)
-                .accessibilityValue(Text(verbatim: SessionDisplay(task).title))
+                .accessibilityValue(Text(verbatim: [TaskPresentation.title(task), layout?.context]
+                    .compactMap { $0 }.joined(separator: ", ")))
             }
         }
         .background {
@@ -1263,7 +1321,8 @@ struct IOSSessionsView: View {
         }
     }
 
-    private func sessionButton(_ task: TaskRecord, target: SessionTarget, card: Bool, cursor: Bool) -> some View {
+    private func sessionButton(_ task: TaskRecord, target: SessionTarget, card: Bool, cursor: Bool,
+                               layout: VaporTaskRowContent.Layout?) -> some View {
         Button {
             guard rowMenu == nil else { return }
             choose(.session(task, target))
@@ -1273,6 +1332,7 @@ struct IOSSessionsView: View {
                 clock: { [store] in store.nowSecs },
                 hostName: store.state.showsSessionHost ? store.state.hostName(for: task.hostId) : nil,
                 activityIsCurrent: store.sessionActivity.isCurrent(task),
+                layout: layout,
                 showProject: true, projectSlot: projectSlot(task.project),
                 onAction: { perform($0, target: target) }
             )
@@ -1286,6 +1346,22 @@ struct IOSSessionsView: View {
         .markdownRowActions()
         .accessibilityIdentifier("vapor.sessions.row." + task.hostIdentity)
         .accessibilityAddTraits(cursor ? .isSelected : [])
+    }
+
+    private func refreshSessions() async {
+        guard !refreshingSessions, !Task.isCancelled, scenePhase == .active, store.isSignedIn,
+              !store.isPreview, store.selectedTab == .tasks else { return }
+        refreshingSessions = true
+        defer { refreshingSessions = false }
+        let visit = store.accountVisit
+        let result = await store.refreshSessionList()
+        guard !Task.isCancelled, scenePhase == .active, store.accountVisit == visit,
+              store.selectedTab == .tasks else { return }
+        switch result {
+        case .updated: AccessibilityNotification.Announcement("Sessions updated.").post()
+        case .timedOut: AccessibilityNotification.Announcement("Waiting for a fresh session list.").post()
+        case .interrupted: break
+        }
     }
 
     private var connectionPill: some View {
@@ -1323,6 +1399,9 @@ struct IOSSessionsView: View {
         .padding(.horizontal, 6)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Connection: \(label)")
+        .accessibilityAction(named: "Refresh sessions") {
+            Task { await refreshSessions() }
+        }
     }
 }
 

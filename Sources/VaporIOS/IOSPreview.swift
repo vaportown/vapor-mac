@@ -352,18 +352,20 @@ enum IOSPreview {
         let question = scenario == .tasks || scenario == .pool || scenario == .sessionDetail || scenario == .accessRetry
         let laptop = scenario == .accessRetry || scenario == .offlineMac ? "Linux PC" : "MacBook"
         let scrolled = scenario == .sessionRowActions && ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "scrolled"
+        let sameTitle = scenario == .sessionRowActions && ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] == "session-list"
         return PoolState(
             connection: .connected(hasInitialSnapshot: true),
             accounts: [account(host: "studio"), account(host: "laptop")],
             tasks: [
-                task(id: "studio-review", host: "studio", title: "Review relay changes", state: scenario == .sessionArchive ? .idle : .waiting,
+                task(id: "studio-review", host: "studio", title: sameTitle ? "Review build" : "Review relay changes",
+                     state: scenario == .sessionArchive ? .idle : .waiting,
                      headline: "Should I test a reconnect after a timeout?",
                      prompt: scenario == .sessionDetail ? "Check whether reconnecting can send a relay request twice." : nil,
-                     question: question),
-                task(id: "studio-build", host: "studio", title: "Build iOS companion", state: .working,
+                     question: question, folder: sameTitle ? "/home/dev/services/vapor" : nil),
+                task(id: "studio-build", host: "studio", title: sameTitle ? "Review build" : "Build iOS companion", state: .working,
                      headline: "Running commands",
                      prompt: scrolled ? String(repeating: "Compare both test runs and list the changes.\n\n", count: 40) : nil,
-                     terminal: scenario == .terminalDetail),
+                     terminal: scenario == .terminalDetail, folder: sameTitle ? "/home/dev/mobile/vapor" : nil),
                 task(id: "laptop-docs", host: "laptop", title: "Update documentation", state: .idle, headline: "Ready"),
             ] + (scenario == .sessionRowActions ? laterSessions : []),
             projects: [
@@ -1194,7 +1196,8 @@ enum IOSPreview {
     }
 
     private static func task(id: String, host: String, title: String, state: TaskState, headline: String,
-                             prompt: String? = nil, question: Bool = false, terminal: Bool = false) -> TaskRecord {
+                             prompt: String? = nil, question: Bool = false, terminal: Bool = false,
+                             folder: String? = nil) -> TaskRecord {
         let sessionBound = id == "studio-build" &&
             ["handoff", "turn-image", "turn-reply", "session-apps", "kept-session"]
                 .contains(ProcessInfo.processInfo.environment["VAPOR_IOS_ACTIVITY_UPDATES"] ?? "")
@@ -1203,7 +1206,7 @@ enum IOSPreview {
         #else
         let sessionPID: UInt32? = nil
         #endif
-        return TaskRecord(id: id, prompt: prompt ?? title, title: title, provider: .codex, cwd: "/home/dev/src/vapor", project: "vapor",
+        return TaskRecord(id: id, prompt: prompt ?? title, title: title, provider: .codex, cwd: folder ?? "/home/dev/src/vapor", project: "vapor",
             rexSession: terminal ? "" : "vapor", rexWindow: terminal ? nil : "review",
             accountId: sessionBound ? "codex:work" : nil, sessionId: sessionBound ? "build-wrapper" : nil,
             pid: sessionPID, state: state, headline: headline,

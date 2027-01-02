@@ -477,6 +477,7 @@ struct IOSListPlaceholder: View {
     let state: CompanionListPlaceholder
     var startSession: (() -> Void)?
     var openArchive: (() -> Void)?
+    var refreshSessions: (@MainActor @Sendable () async -> Void)?
 
     var body: some View {
         VaporSmoothScrollView {
@@ -484,6 +485,7 @@ struct IOSListPlaceholder: View {
         }
         .refreshable {
             if state == .accessRequired { await store.recheckAccess() }
+            else if let refreshSessions { await refreshSessions() }
             else { store.refreshAll() }
         }
     }
@@ -517,7 +519,10 @@ struct IOSListPlaceholder: View {
                     if canSwitch && store.state.hosts.count == 1 {
                         Button("Show all computers") { store.selectHost(nil) }.buttonStyle(.ios(.primary))
                     } else if !canSwitch {
-                        VaporActionLabel(.refresh).button { store.refreshAll() }.buttonStyle(.ios(.secondary))
+                        VaporActionLabel(.refresh).button {
+                            if let refreshSessions { Task { await refreshSessions() } }
+                            else { store.refreshAll() }
+                        }.buttonStyle(.ios(.secondary))
                     }
                 }
                 .accessibilityIdentifier("ios.macs.offline")

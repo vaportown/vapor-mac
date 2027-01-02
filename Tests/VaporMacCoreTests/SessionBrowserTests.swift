@@ -42,6 +42,40 @@ final class SessionBrowserTests: XCTestCase {
         )
     }
 
+    func testRepeatedTitlesKeepTheShortestFolderContextInAnyOrder() {
+        let a = task("one", title: "Review", project: "café/tools/")
+        let b = task("two", title: "Review", project: "play/tools")
+        let c = task("three", title: "Review", project: "play/art")
+        let d = task("four", title: "Separate", project: "play/art")
+        let expected = [a.hostIdentity: "café/tools", b.hostIdentity: "play/tools", c.hostIdentity: "art"]
+        XCTAssertEqual(SessionBrowser.rowContexts([a, b, c, d]), expected)
+        XCTAssertEqual(SessionBrowser.rowContexts([c, a, d, b]), expected)
+        XCTAssertTrue(SessionBrowser.rowContexts([a, d]).isEmpty)
+        let e = task("five", title: "Review", project: "older/play/tools")
+        XCTAssertEqual(SessionBrowser.rowContexts([e, b])[e.hostIdentity], "older/play/tools")
+    }
+
+    func testRecoveredMissionChatsKeepTheVisibleSuffix() {
+        let a = task("m-01234567-chat", title: "Review", project: "notes")
+        let b = task("m-01234567-chat-2", title: "Review", project: "notes")
+        let labels = SessionBrowser.rowContexts([a, b])
+        XCTAssertTrue(labels[a.hostIdentity]?.hasSuffix(a.id) == true)
+        XCTAssertTrue(labels[b.hostIdentity]?.hasSuffix(b.id) == true)
+        XCTAssertEqual(labels, SessionBrowser.rowContexts([b, a]))
+    }
+
+    func testIdenticalFoldersAndRepeatedIDsKeepSeparateVoiceOverNames() {
+        var a = task("same-key-one", title: "Review", project: "client")
+        var b = a
+        let c = task("same-key-two", title: "Review", project: "client")
+        a.hostId = "computer-one"
+        b.hostId = "computer-two"
+        let labels = SessionBrowser.rowContexts([a, b, c])
+        XCTAssertEqual(Set(labels.values).count, 3)
+        XCTAssertTrue(labels.values.allSatisfy { $0.contains("client") && !$0.contains("computer-") })
+        XCTAssertEqual(labels, SessionBrowser.rowContexts([b, c, a]))
+    }
+
     func testDetailOnlyRepeatsAHeadingWhenTheActualPromptDiffers() {
         let named = task("named", title: "Review relay", prompt: "Review relay")
         let fallback = task("fallback", prompt: "Run the tests")

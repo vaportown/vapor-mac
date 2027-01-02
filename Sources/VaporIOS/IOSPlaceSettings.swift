@@ -16,7 +16,12 @@ final class IOSPlaceMonitor: NSObject, @preconcurrency CLLocationManagerDelegate
     private let center = UNUserNotificationCenter.current()
     private let key = "vapor.place.reminders"
     private var manager: CLLocationManager?
+    @ObservationIgnored private var deadline: Task<Void, Never>?
     private var pending: UUID?
+    private var saving: UUID?
+    var finding: Bool { pending != nil }
+    var busy: Bool { finding || saving != nil }
+    private(set) var needsSettings = false
     private var arrival = true
     private var requesting = false
     private(set) var status: String?
@@ -39,9 +44,14 @@ final class IOSPlaceMonitor: NSObject, @preconcurrency CLLocationManagerDelegate
     }
 
     func remove(_ id: UUID) {
-        if pending == id { cancel() }
+        if pending == id { interrupt() }
         guard let reminder = rules[id.uuidString] else { return }
+        if saving == reminder.identifier { saving = nil }
         rules[id.uuidString] = nil
+        if !busy {
+            needsSettings = false
+            status = "Reminder removed."
+        }
         save()
         unschedule(reminder.identifier.uuidString)
     }
@@ -54,20 +64,30 @@ final class IOSPlaceMonitor: NSObject, @preconcurrency CLLocationManagerDelegate
     func reset() {
         cancel()
         for id in rules.keys.compactMap(UUID.init(uuidString:)) { remove(id) }
+        needsSettings = false
         status = nil
         commandResult = nil
     }
 
-    func cancel() {
+    func interrupt() {
+        guard finding else { return }
+        cancel()
+        status = "Location check cancelled. No reminder was added."
+    }
+
+    private func cancel() {
+        deadline?.cancel()
+        deadline = nil
         manager?.delegate = nil
+        manager?.stopUpdatingLocation()
         manager = nil
         pending = nil
         requesting = false
     }
 
     func start(_ id: UUID, arrival: Bool) {
-        cancel()
-        guard rules[id.uuidString] == nil else { return }
+        guard !busy, rules[id.uuidString] == nil else { return }
+        needsSettings = false
         pending = id
         self.arrival = arrival
         status = "Finding your location…"
@@ -79,14 +99,23 @@ final class IOSPlaceMonitor: NSObject, @preconcurrency CLLocationManagerDelegate
     }
 
     func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
-        guard manager === self.manager, !requesting, manager.authorizationStatus != .notDetermined else { return }
+        guard manager === self.manager, manager.authorizationStatus != .notDetermined else { return }
         guard [.authorizedAlways, .authorizedWhenInUse].contains(manager.authorizationStatus),
               manager.accuracyAuthorization == .fullAccuracy else {
+            needsSettings = true
             status = "Allow precise location while using Vapor in iOS Settings to set a reminder."
             cancel()
             return
         }
+        guard !requesting else { return }
         requesting = true
+        // Let the person take as much time as they need in the permission sheet.
+        deadline = Task { [weak self, weak manager] in
+            do { try await Task.sleep(for: .seconds(30)) } catch { return }
+            guard let self, let manager, manager === self.manager else { return }
+            self.status = "Location check timed out. Try again outdoors."
+            self.cancel()
+        }
         manager.desiredAccuracy = kCLLocationAccuracyNearestTenMeters
         manager.requestLocation()
     }
@@ -98,13 +127,16 @@ final class IOSPlaceMonitor: NSObject, @preconcurrency CLLocationManagerDelegate
     }
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        guard manager === self.manager, let id = pending else { return }
-        guard let location = locations.last, (0...100).contains(location.horizontalAccuracy),
-              abs(location.timestamp.timeIntervalSinceNow) <= 30 else {
+        guard manager === self.manager, requesting, let id = pending else { return }
+        guard let location = locations.last, CLLocationCoordinate2DIsValid(location.coordinate),
+              PhoneInterruption.acceptsLocation(accuracy: location.horizontalAccuracy,
+                                                measured: location.timestamp, now: Date()) else {
             status = "No recent fix within 100 metres. Try again outdoors."
             cancel()
             return
         }
+        manager.delegate = nil
+        manager.stopUpdatingLocation()
         let entering = arrival
         let identifier = UUID()
         let region = CLCircularRegion(center: location.coordinate, radius: 200, identifier: identifier.uuidString)
@@ -116,11 +148,13 @@ final class IOSPlaceMonitor: NSObject, @preconcurrency CLLocationManagerDelegate
             let settings = await center.notificationSettings()
             guard manager === self.manager else { return }
             guard settings.authorizationStatus == .authorized else {
+                needsSettings = true
                 status = "Allow notifications in iOS Settings to receive reminders."
                 cancel()
                 return
             }
             guard let grant = IOSMissionAutomations.shared.available.first(where: { $0.id == id }) else {
+                status = "This action is no longer available. Check Mission actions."
                 cancel()
                 return
             }
@@ -132,11 +166,17 @@ final class IOSPlaceMonitor: NSObject, @preconcurrency CLLocationManagerDelegate
             let request = UNNotificationRequest(identifier: identifier.uuidString, content: content, trigger: trigger)
             rules[id.uuidString] = Reminder(identifier: identifier, arrival: entering)
             save()
+            saving = identifier
+            status = "Saving reminder…"
             cancel()
             do {
                 try await center.add(request)
-                if rules[id.uuidString]?.identifier != identifier { unschedule(identifier.uuidString) }
-                else { status = "Reminder saved on this phone." }
+                guard rules[id.uuidString]?.identifier == identifier else {
+                    unschedule(identifier.uuidString)
+                    return
+                }
+                saving = nil
+                status = "Reminder saved on this phone."
             } catch {
                 guard rules[id.uuidString]?.identifier == identifier else { return }
                 remove(id)
@@ -161,6 +201,8 @@ final class IOSPlaceMonitor: NSObject, @preconcurrency CLLocationManagerDelegate
 }
 
 struct IOSPlaceSettings: View {
+    @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
     private let places = IOSPlaceMonitor.shared
     @State private var selected: UUID?
     var body: some View {
@@ -177,12 +219,20 @@ struct IOSPlaceSettings: View {
                         }
                     } else {
                         IOSActionRow(title: grant.label, detail: "Set reminder") { selected = grant.id }
+                            .disabled(places.busy)
                     }
                 }
                 if !places.rules.isEmpty {
                     IOSActionRow(title: "Remove all place reminders", tint: VaporTheme.err) { places.reset() }
                 }
                 if let status = places.status { Text(status).font(IOSType.caption).padding(14) }
+                if places.finding {
+                    IOSActionRow(title: "Cancel location check") { places.interrupt() }
+                } else if places.needsSettings {
+                    IOSActionRow(title: "Open iOS Settings", chevron: true) {
+                        if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+                    }
+                }
             }
             .confirmationDialog("Set a reminder here?", isPresented: Binding(get: { selected != nil },
                 set: { if !$0 { selected = nil } }), presenting: selected) { id in
@@ -190,7 +240,13 @@ struct IOSPlaceSettings: View {
                 Button("When I leave") { places.start(id, arrival: false) }
             }
             .onAppear { places.reconcile() }
-            .onDisappear { places.cancel() }
+            .onDisappear { places.interrupt() }
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .background { places.interrupt() }
+            }
+            .onChange(of: places.status) { _, message in
+                if scenePhase == .active, let message { AccessibilityNotification.Announcement(message).post() }
+            }
         }
     }
 }

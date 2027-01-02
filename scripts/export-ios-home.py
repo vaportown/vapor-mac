@@ -16,7 +16,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parents[1]
 OUTPUT = HERE / "Sources/VaporIOS/IOSHomeStyle.swift"
-TREE = "e41a46ca141fee535edb4e4963f52e2119c0169b"
+TREE = "ab2c19dd878146c2e612db0f214b5a6b6b6f2c09"
 
 
 def export(policy):
@@ -26,6 +26,29 @@ def export(policy):
     panes = policy.vapor_panes_v1
     panes.argtypes = (c.c_uint8,)
     panes.restype = c.c_uint32
+    row = policy.vapor_row_v1
+    row.argtypes = (c.c_uint8, c.c_uint8, c.c_uint8)
+    row.restype = c.c_uint8
+
+    # Preserve the entire domain, including section transitions that
+    # iOS rarely encounters. Deduplicate equal patterns only after running
+    # all 672 cases. Never invent flags the view cannot render.
+    patterns, indexes = [], []
+    for before in range(7):
+        slots = []
+        for current in range(1, 7):
+            cues = tuple(row(before, current, facts) for facts in range(16))
+            if any(mask not in range(16) for mask in cues):
+                raise ValueError("Review the session row flags.")
+            if cues not in patterns:
+                patterns.append(cues)
+            slots.append(patterns.index(cues))
+        indexes.append(slots)
+    if any(row(*args) != 255 for args in ((7, 1, 0), (0, 0, 0), (0, 7, 0), (0, 1, 16))):
+        raise ValueError("Review the session row domain.")
+
+    def table(rows):
+        return "\n".join("        [" + ", ".join(map(str, group)) + "]," for group in rows)
 
     def measure(width, compact=True):
         # The system applies Dynamic Type and Bold Text to the base roles.
@@ -96,6 +119,33 @@ enum IOSHomeStyle {{
     static func sidebar(width: CGFloat) -> CGFloat? {{
 {widths}
         return nil
+    }}
+
+    /// Section codes and row flags from vapor_row_v1. A paused list
+    /// has no live section and cannot inherit a previous alert.
+    enum Section: Int {{ case needsYou = 1, working, idle, done, landing, closed }}
+
+    struct Row {{
+        fileprivate let mask: UInt8
+        var beginsGroup: Bool {{ mask & 1 != 0 }}
+        var emphasized: Bool {{ mask & 2 != 0 }}
+        var secondLine: Bool {{ mask & 4 != 0 }}
+        var thirdLine: Bool {{ mask & 8 != 0 }}
+    }}
+
+    private static let groups: [[Int]] = [
+{table(indexes)}
+    ]
+    private static let patterns: [[UInt8]] = [
+{table(patterns)}
+    ]
+
+    static func row(before: Section?, section: Section, searching: Bool, context: Bool,
+                    excerpt: Bool, relaxed: Bool) -> Row {{
+        let group = groups[before?.rawValue ?? 0][section.rawValue - 1]
+        let line = (searching ? 1 : 0) + (context ? 2 : 0)
+        let facts = line + (excerpt ? 4 : 0) + (relaxed ? 8 : 0)
+        return Row(mask: patterns[group][facts])
     }}
 
     enum Reader {{ case besideList, replaceList }}
