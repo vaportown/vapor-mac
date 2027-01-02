@@ -196,6 +196,49 @@ final class ComposerHistoryTests: XCTestCase {
         }
     }
 
+    private func checkExpansion(_ app: XCUIApplication, prompt: XCUIElement, text: String) {
+        let send = app.buttons["ios.prompt.send"]
+        let accessory = app.buttons["ios.prompt.keyboardAction"]
+        let keyboard = app.keyboards.firstMatch
+        let hide = app.buttons["Hide keyboard"]
+        let tabs = app.buttons["vapor.compact.tab.sessions"]
+        let expand = app.buttons["vapor.prompt.expand"]
+        let beforeHeight = prompt.frame.height
+        let destination = send.value as? String
+        tapSheetTarget(expand, in: app, "Expand prompt")
+        XCTAssertTrue(expand.wait(for: \.label, toEqual: "Collapse prompt", timeout: 5))
+        XCTAssertTrue(tabs.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(waitForToolbarButton(prompt, in: app, timeout: 5))
+        XCTAssertGreaterThan(prompt.frame.height, beforeHeight)
+        XCTAssertTrue(keyboard.exists && hide.isHittable)
+        XCTAssertEqual(prompt.value as? String, text)
+        XCTAssertEqual(send.value as? String, destination)
+        XCTAssertEqual(accessory.value as? String, destination)
+        let computer = app.staticTexts["ios.prompt.expandedComputer"]
+        XCTAssertTrue(computer.waitForExistence(timeout: 5))
+        XCTAssertEqual(computer.value as? String, "Mac Studio")
+        XCTAssertLessThanOrEqual(computer.frame.maxY, send.frame.minY + 1)
+        XCTAssertLessThanOrEqual(send.frame.maxY, prompt.frame.minY + 1)
+        // The accessory sits above the keys and can cover a control even
+        // when that control's center is still hittable.
+        let hold = app.buttons["vapor.prompt.hold"]
+        assertTapTarget(hold)
+        XCTAssertTrue(hold.isHittable)
+        XCTAssertLessThanOrEqual(hold.frame.maxY, hide.frame.minY + 1)
+        XCTAssertLessThanOrEqual(hold.frame.maxY, keyboard.frame.minY + 1)
+        assertTapTarget(expand)
+        capture("ios-prompt-expanded", in: app)
+        tapSheetTarget(expand, in: app, "Collapse prompt")
+        XCTAssertTrue(tabs.waitForExistence(timeout: 5))
+        XCTAssertTrue(expand.wait(for: \.label, toEqual: "Expand prompt", timeout: 5))
+        XCTAssertTrue(waitForToolbarButton(prompt, in: app, timeout: 5))
+        XCTAssertEqual(prompt.frame.height, beforeHeight, accuracy: 1)
+        XCTAssertTrue(keyboard.exists && hide.isHittable)
+        XCTAssertEqual(prompt.value as? String, text)
+        XCTAssertEqual(send.value as? String, destination)
+        XCTAssertFalse(computer.exists)
+    }
+
     private func leavePrompt(compact: Bool, nativeBurst: Bool = false) {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -274,6 +317,7 @@ final class ComposerHistoryTests: XCTestCase {
             XCTAssertTrue(accessory.exists)
             XCTAssertEqual(accessory.value as? String, send.value as? String)
             XCTAssertTrue((send.value as? String)?.contains("Mac Studio") == true)
+            if !nativeBurst { checkExpansion(app, prompt: prompt, text: text) }
         }
         // The software keyboard simulator can log typeKey without delivering a
         // key press. The accessory dispatches the editor's registered Escape
@@ -325,6 +369,63 @@ final class ComposerHistoryTests: XCTestCase {
         let offset = CGVector(dx: (frame.midX - bounds.minX) / bounds.width,
                               dy: (frame.midY - bounds.minY) / bounds.height)
         window.coordinate(withNormalizedOffset: offset).tap()
+    }
+
+    // spec[verify ui.focus.navigation] spec[verify compose.draft.recover]
+    func testExpansionLeavesHistoryClosedWithCollapseAndBack() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launch()
+        tapNewSession(in: app)
+        let editor = app.textViews["vapor.compose.prompt"]
+        let tabs = app.buttons["vapor.compact.tab.sessions"]
+        let keyboard = app.keyboards.firstMatch
+        let history = app.buttons["ios.prompt.history"]
+        let search = app.textFields["vapor.composer.history.search"]
+        let expand = app.buttons["vapor.prompt.expand"]
+        XCTAssertTrue(editor.wait(for: \.isHittable, toEqual: true, timeout: 8))
+        editor.tap()
+        let text = "Keep this draft"
+        enterText(text, in: editor)
+        let hide = app.buttons["Hide keyboard"]
+        XCTAssertTrue(hide.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        hide.tap()
+        XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+
+        for useBack in [false, true] {
+            openHistory(in: app)
+            assertVisible(search, in: app)
+            reveal(expand, in: app)
+            tapSheetTarget(expand, in: app, "Expand over previous history")
+            XCTAssertTrue(tabs.waitForNonExistence(timeout: 5))
+            XCTAssertFalse(search.exists)
+            XCTAssertTrue(editor.wait(for: \.isHittable, toEqual: true, timeout: 5))
+            if useBack {
+                // The accessory invokes the editor's registered Escape command.
+                // A simulator with a software keyboard can acknowledge typeKey
+                // without delivering it. Back uses the header's Escape action.
+                tapSheetTarget(editor, in: app, "Expanded prompt", briefPress: true)
+                XCTAssertTrue(keyboard.waitForExistence(timeout: 5))
+                XCTAssertTrue(waitForToolbarButton(hide, in: app, timeout: 5))
+                hide.tap()
+                XCTAssertTrue(hide.waitForNonExistence(timeout: 5))
+                XCTAssertTrue(keyboard.waitForNonExistence(timeout: 5))
+                XCTAssertFalse(tabs.exists)
+                XCTAssertFalse(search.exists)
+                XCTAssertEqual(editor.value as? String, text)
+                let back = app.buttons["Back"]
+                tapSheetTarget(back, in: app, "Back to regular prompt", titleBand: true)
+            } else {
+                tapSheetTarget(expand, in: app, "Collapse prompt")
+            }
+            XCTAssertTrue(tabs.waitForExistence(timeout: 5))
+            XCTAssertTrue(expand.wait(for: \.label, toEqual: "Expand prompt", timeout: 5))
+            XCTAssertEqual(history.value as? String, "Collapsed")
+            XCTAssertFalse(search.exists)
+            XCTAssertTrue(waitForToolbarButton(editor, in: app, timeout: 5))
+            XCTAssertEqual(editor.value as? String, text)
+        }
     }
 
     func testSearchingPastPromptsPreservesTheNewDraft() {

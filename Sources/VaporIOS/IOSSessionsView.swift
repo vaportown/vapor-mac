@@ -1492,7 +1492,11 @@ private struct IOSNewTaskSheet: View {
         nonmutating set { store.currentDraft.edit(text: newValue) }
     }
     @State private var dictation = RealtimeDictationEngine()
-    @State private var expanded = false
+    // Only the visible section may handle Escape or ask to scroll.
+    private enum WritingMode { case regular, history, expanded }
+    @State private var writingMode: WritingMode = .regular
+    private var expanded: Bool { writingMode == .expanded }
+    private var showsHistory: Bool { writingMode == .history }
     @State private var selection = IOSPromptEditor.Selection()
     @State private var recordingDraft: CurrentPromptDraft?
     @State private var meetingCapture: MeetingRecording?
@@ -1519,7 +1523,6 @@ private struct IOSNewTaskSheet: View {
     private var selectedProject: String? { store.currentDraft.body.destination?.project }
     @State private var sending = false
     @State private var dispatchError: String?
-    @State private var showsHistory = false
     @State private var returnToTop = 0
     @State private var historyScroll = VaporScrollController()
     @State private var historyFrames = VaporHistoryFrame.defaultValue
@@ -1577,6 +1580,7 @@ private struct IOSNewTaskSheet: View {
 
     var body: some View {
         composer
+            .preference(key: IOSExpandedWriting.self, value: expanded && returnToList == nil)
             .overlay { VaporMenuOverlayHost(coordinator: menus) }
             .coordinateSpace(name: "vaporPanel")
             .alert("Send this prompt again?", isPresented: Binding(
@@ -1682,12 +1686,16 @@ private struct IOSNewTaskSheet: View {
     private func didLeaveEditor() {
         guard sheetActive else { return }
         store.currentDraft.flush()
-        if let returnToList { returnToList() }
+        // On iPad an expanded editor still owns Back after the
+        // keyboard leaves. Give the list focus only in the regular view.
+        if let returnToList, !expanded { returnToList() }
         else { headerFocused = true }
     }
 
     private var header: some View {
-        IOSSheetHeader(title: "New session", cancelTitle: "Cancel", onCancel: closeComposer) {
+        IOSSheetHeader(title: "New session", cancelTitle: expanded ? "Back" : "Cancel",
+                       onCancel: expanded ? leaveExpanded : closeComposer,
+                       destination: expanded && typeSize.isAccessibilitySize ? computerName : nil) {
             let offer = sendOffer
             let send = offer.label
             let primary = VaporAction.primary([(send.action, send.isEnabled)])
@@ -1708,12 +1716,24 @@ private struct IOSNewTaskSheet: View {
             } else {
                 guard !voiceBusy, !attachmentLoading, !sending else { return .ignored }
                 if showsAttachments { endAttachmentVisit() }
-                else if showsHistory { showsHistory = false }
-                else if expanded { expanded = false }
+                else if showsHistory { writingMode = .regular }
+                else if expanded { leaveExpanded() }
                 else { closeComposer() }
             }
             return .handled
         }
+    }
+
+    // A delayed Back from the larger editor cannot dismiss the composer.
+    private func leaveExpanded() {
+        guard sheetActive, expanded else { return }
+        if showsAttachments { endAttachmentVisit() }
+        else { setExpanded(false) }
+    }
+
+    private func setExpanded(_ expand: Bool) {
+        writingMode = expand ? .expanded : .regular
+        returnToTop += 1
     }
 
     private var promptDocument: some View {
@@ -1745,10 +1765,7 @@ private struct IOSNewTaskSheet: View {
         .onChange(of: phoneContext) { dispatchError = nil }
         .onChange(of: store.currentDraft.editorState.documentID) { _, _ in
             clearPhoneContext()
-            if showsHistory {
-                showsHistory = false
-                returnToTop += 1
-            }
+            if showsHistory || expanded { setExpanded(false) }
         }
         .onChange(of: attachmentScope.host) { _, _ in clearPhoneContext() }
         .onChange(of: selectedHostId.map(SessionIdentity.component)) { _, _ in
@@ -1806,10 +1823,10 @@ private struct IOSNewTaskSheet: View {
         })
     }
 
-    // The keyboard and persistent tabs share the lower edge. Reclaim only
-    // surrounding space, preserving the text size, line count and tap targets.
+    // Let a short keyboard viewport keep its spacing as the editor
+    // expands. The same UITextView keeps the selection and native undo.
     private func tightEditor(in height: CGFloat) -> Bool {
-        !expanded && typeSize.isAccessibilitySize && height < 400
+        typeSize.isAccessibilitySize && height < 400
     }
 
     private func promptHeight(in height: CGFloat) -> CGFloat {
@@ -1827,7 +1844,8 @@ private struct IOSNewTaskSheet: View {
         // UITextView has eight points of padding above and below its text.
         let lines = ceil(font.lineHeight * (sendFailure == nil ? 3 : 2)) + 16
         let baseline = typeSize.isAccessibilitySize ? IOSHomeStyle.relaxedPromptLine : IOSHomeStyle.promptLine
-        let minimum = max(baseline, lines) + liveInset
+        let extraLine = expanded && typeSize.isAccessibilitySize ? ceil(font.lineHeight) : 0
+        let minimum = max(baseline, lines) + liveInset + extraLine
         let tight = tightEditor(in: height)
         let gap: CGFloat = tight ? IOSHomeStyle.compactGap : 10
         return VaporFormGroup(verticalInset: tight ? IOSHomeStyle.compactGap : 12, spacing: gap) {
@@ -1937,10 +1955,13 @@ private struct IOSNewTaskSheet: View {
             }
             IOSMediaPreviewButton()
                 .disabled(voiceBusy)
-            Button(expanded ? "Collapse" : "Expand") { expanded.toggle() }
-                .buttonStyle(.ios(.secondary))
-                .accessibilityLabel(expanded ? "Collapse prompt" : "Expand prompt")
-                .accessibilityIdentifier("vapor.prompt.expand")
+            Button(expanded ? "Collapse" : "Expand") {
+                setExpanded(!expanded)
+            }
+            .buttonStyle(.ios(.secondary))
+            .accessibilityLabel(expanded ? "Collapse prompt" : "Expand prompt")
+            .accessibilityHint(expanded ? "Shows the destination and recent prompts." : "Gives this draft more room.")
+            .accessibilityIdentifier("vapor.prompt.expand")
         }
     }
 
@@ -2028,7 +2049,7 @@ private struct IOSNewTaskSheet: View {
             let ready = modelAvailable && prompt.isEmpty && !voiceBusy && !dictation.isRecording
             IOSPreview.writeCheckpoint(store, voiceComposerReady: ready)
         } else if store.isPreview, IOSPreviewScenario.current == .transcriptDocument {
-            expanded = true
+            writingMode = .expanded
             await IOSPreview.prepareDocument(in: store.currentDraft)
             let segments = store.currentDraft.transcripts
             let summarized = segments.count == 2 && segments.last?.action == .summarize
@@ -2113,7 +2134,7 @@ private struct IOSNewTaskSheet: View {
     // Keep the search field in view on a short screen. Scrolling through results
     // or receiving a new page does not ask for another reveal.
     private func revealHistory(_ control: VaporHistoryFrame.Control, in height: CGFloat) {
-        guard sheetActive, showsHistory, !expanded, height > 0, let frame = historyFrames[control], !frame.isEmpty else { return }
+        guard sheetActive, showsHistory, height > 0, let frame = historyFrames[control], !frame.isEmpty else { return }
         let top = frame.minY - IOSMetric.gutter
         historyScroll.reveal(top: top, bottom: min(top + height, frame.maxY + IOSMetric.gutter))
     }
@@ -2121,7 +2142,7 @@ private struct IOSNewTaskSheet: View {
     // spec[impl compose.draft.recover]
     @ViewBuilder private var recentPrompts: some View {
         Button {
-            showsHistory.toggle()
+            writingMode = showsHistory ? .regular : .history
         } label: {
             HStack {
                 Text("Recent prompts").font(IOSType.body)
@@ -2140,7 +2161,7 @@ private struct IOSNewTaskSheet: View {
             let owner = store.currentDraft
             let scope = attachmentScope
             VaporDraftHistory(draft: owner, canEdit: {
-                sheetActive && showsHistory && !expanded && !sending && !attachmentLoading && !voiceBusy
+                sheetActive && showsHistory && !sending && !attachmentLoading && !voiceBusy
                     && owner === store.currentDraft && scope == attachmentScope
             })
             let canBrowse = store.isSignedIn && !store.state.subscriptionRequired

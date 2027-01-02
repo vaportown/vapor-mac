@@ -665,7 +665,7 @@ root = Path(__file__).resolve().parent.parent
 phone, output = sys.argv[1], Path(sys.argv[2])
 journey = sys.argv[3] if len(sys.argv) > 3 else "share"
 journeys = {
-    "writing": ("ComposerHistoryTests", ("ios-recent-search", "ios-recent-preview", "ios-attach-hint", "ios-session-actions", "ios-prompt-unfocused", "ios-prompt-large-text")),
+    "writing": ("ComposerHistoryTests", ("ios-recent-search", "ios-recent-preview", "ios-attach-hint", "ios-session-actions", "ios-prompt-unfocused", "ios-prompt-large-text", "ios-prompt-expanded")),
     "access": ("CompanionRecoveryTests", (
         *ACCESS_RECOVERY_FRAMES, "ios-saved-macs", "ios-pool-owners",
         "ios-notifications-off", "ios-notifications-restored",

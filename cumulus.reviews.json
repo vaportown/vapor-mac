@@ -7,9 +7,9 @@
   },
   "apps.local": {
     "assessment": "supported",
-    "date": "2027-01-01",
-    "evidence": "Reviewed the channel change against e3bffae. The companion reference preserves the documented behavior. Moving the text leaves the feature and its evidence intact. Checked against the earlier review on 2026-12-28. Compared VaporIOSApp.swift 9e10becc with 4a0f4f7. Only the session alert preview adds a control. Traced Settings on Mac and iPhone and Open Apps before sign-in. In run 52238126903, the empty library offered New app and Open app. AppsJourney reopened both books grouped by tag. The wide Mac and iPhone previews showed Next and Read, and both editors showed Book and By tag.",
-    "fingerprint": "189b3061fa2ec97ad1a8560f192f1de60c324e9275fdf6d6c6464ea6e0989ae0"
+    "date": "2027-01-02",
+    "evidence": "Compared VaporIOSApp.swift with 7343323 and traced IOSSettingsView, OnboardingSignInView and NativeAppsPage. Only an expanded compact session editor covers the tabs. Unsigned access, Settings and the local library model keep their existing routes. Verified the prior iPhone captures of New app, Open app, Reading list and Apps on this device from the same base tree.",
+    "fingerprint": "b257e6f5ef5218109dc800f7b7e89c6c1927b62b9a8e7aa3e232ea8f4bab59f9"
   },
   "apps.spaces": {
     "assessment": "supported",
@@ -80,8 +80,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2027-01-02",
-    "evidence": "Traced the two nearby reply images from SessionRowActionTests through the session-actions runner to the directory supplied by vlint. The 115 CI selection tests verified the order. Changing either image in memory broke the claim.",
-    "fingerprint": "7fc1e08d212f784801d5dc499983d2a57f020c68b1c4fa2bc63d23035abca85f"
+    "evidence": "Traced ios-prompt-expanded from ComposerHistoryTests through the writing replay to the checkpoint after ios-prompt-large-text. The pinned vlint 0.9.3 map lists 99 journeys and all 13 images for ios-prompt-history. It rejected map version 2. A missing action, an extra step and a changed image each broke this claim in a Cumulus probe. Changing the expected behavior reopened review. An unrelated note left it alone.",
+    "fingerprint": "60ed3a02cd7bb0a1f085bb84f1095a41edd782a4f6ed9d9e76d1d6c71c777778"
   },
   "mac.minimum": {
     "assessment": "supported",

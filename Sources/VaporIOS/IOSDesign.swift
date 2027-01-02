@@ -221,29 +221,26 @@ struct IOSSheetHeader<Action: View>: View {
     let cancelTitle: String
     let onCancel: () -> Void
     var minimumTouch: CGFloat = IOSMetric.touch
+    var destination: String? = nil
     @ViewBuilder var action: () -> Action
 
     var body: some View {
         VStack(spacing: 0) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
-                    cancel
-                    Spacer(minLength: 0)
-                    heading
-                    Spacer(minLength: 0)
-                    action()
-                }
-                // Keep both actions above the editor when Larger Text leaves no
-                // room for a title between them.
-                VStack(spacing: 2) {
-                    heading
-                    HStack(spacing: 6) {
-                        cancel
-                        Spacer(minLength: 0)
-                        action()
+            Group {
+                if destination != nil {
+                    stacked
+                } else {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) {
+                            cancel
+                            Spacer(minLength: 0)
+                            heading
+                            Spacer(minLength: 0)
+                            action()
+                        }
+                        stacked
                     }
                 }
-                .padding(.top, 6)
             }
             .padding(.horizontal, 8)
             .frame(minHeight: IOSMetric.headerHeight)
@@ -252,13 +249,39 @@ struct IOSSheetHeader<Action: View>: View {
         .background(VaporTheme.panelBg)
     }
 
+    // Keep both actions above the editor when Larger Text leaves no
+    // room for a title between them. A destination gets the full width.
+    private var stacked: some View {
+        VStack(spacing: 2) {
+            heading
+            HStack(spacing: 6) {
+                cancel
+                Spacer(minLength: 0)
+                action()
+            }
+        }
+        .padding(.top, 6)
+    }
+
     private var heading: some View {
-        Text(title)
-            .font(IOSType.headline)
-            .foregroundStyle(VaporTheme.ink)
-            .multilineTextAlignment(.center)
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityAddTraits(.isHeader)
+        Group {
+            if let destination {
+                Text(verbatim: destination)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
+                    .accessibilityLabel(Text(title + ", computer"))
+                    .accessibilityValue(Text(verbatim: destination))
+                    .accessibilityIdentifier("ios.prompt.expandedComputer")
+                    .privacySensitive()
+            } else {
+                Text(title)
+            }
+        }
+        .font(IOSType.headline)
+        .foregroundStyle(VaporTheme.ink)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityAddTraits(.isHeader)
     }
 
     @ViewBuilder private var cancel: some View {
