@@ -43,6 +43,58 @@ final class SessionRowActionTests: XCTestCase {
         }
     }
 
+    // spec[verify session.live.phone] spec[verify session.timeline.composer]
+    func testReviewAPracticeReplyAndKeepTheDraftOnReturn() {
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launch()
+        func button(_ key: String) -> XCUIElement { app.buttons["ios.nearby." + key] }
+        func ready(_ control: XCUIElement) -> Bool {
+            control.wait(for: \.isHittable, toEqual: true, timeout: 12)
+                && control.wait(for: \.isEnabled, toEqual: true, timeout: 6)
+        }
+        let field = app.descendants(matching: .any).matching(identifier: "ios.nearby.reply").firstMatch
+        let preview = app.staticTexts["ios.nearby.review.text"]
+        let accept = button("confirm")
+        let back = button("return")
+        let reply = "Keep the short version first."
+        guard ready(button("open")) else { return XCTFail("Missing Nearby sessions on the session list.") }
+        button("open").tap()
+        guard ready(button("practice")) else { return XCTFail("Missing the offline practice session.") }
+        button("practice").tap()
+        guard ready(field), button("respond").waitForExistence(timeout: 8) else {
+            return XCTFail("Missing the practice composer.")
+        }
+        XCTAssertFalse(button("respond").isEnabled)
+        field.tap()
+        field.typeText(reply)
+        guard waitForPromptValue(reply, in: field), ready(button("preview")) else {
+            return XCTFail("The keyboard draft never reached Review reply.")
+        }
+        button("preview").tap()
+        guard ready(accept), ready(back), preview.exists, preview.label == reply,
+              accept.label == "Finish practice" else { return XCTFail("Review must show this draft without sending.") }
+        assertTapTarget(accept)
+        assertTapTarget(back)
+        checkpoint("ios-reply-preview", in: app) {
+            accept.isHittable && back.isHittable && preview.label == reply && (!field.exists || !field.isHittable)
+        }
+        back.tap()
+        guard ready(field), waitForPromptValue(reply, in: field), ready(button("respond")) else {
+            return XCTFail("Return lost the draft.")
+        }
+        checkpoint("ios-reply-edit", in: app) {
+            field.value as? String == reply && !accept.exists && button("respond").label == "Practice"
+        }
+        button("respond").tap()
+        guard ready(accept), preview.label == reply else { return XCTFail("The practice button skipped review.") }
+        accept.tap()
+        let receipt = app.staticTexts["Practice reply reviewed. Nothing was sent."]
+        XCTAssertTrue(receipt.waitForExistence(timeout: 10))
+        XCTAssertTrue(waitForPromptValue(reply, in: field))
+        XCTAssertFalse(accept.exists)
+    }
+
     // spec[verify notification.needs-you.declared] spec[verify notification.answer.seen-version]
     // spec[verify session.live.phone]
     func testCheckQuestionReceiptAfterLostDeliveryResponse() {

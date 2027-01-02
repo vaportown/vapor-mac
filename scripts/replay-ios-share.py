@@ -780,6 +780,8 @@ if journey in ("ci", "access", "session-layout"):
         ("ios-layout-review", "ios-layout-changed", "ios-layout-pins", "ios-layout-guide", "ios-layout-kept"),
     ))
 if journey in ("ci", "access", "session-actions"):
+    selected.append(("SessionRowActionTests/testReviewAPracticeReplyAndKeepTheDraftOnReturn",
+                     ("ios-reply-preview", "ios-reply-edit")))
     # Leave room for the PDF and image replays in the media job.
     selected.append(("SessionRowActionTests/testReadOneOriginalReplyFoldAndRecoverAfterWithdrawal",
                      ("ios-turn-reply-confirm", "ios-turn-reply-open", "ios-turn-reply-end", "ios-turn-reply-folded",

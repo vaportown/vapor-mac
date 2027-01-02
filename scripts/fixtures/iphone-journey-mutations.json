@@ -84,5 +84,11 @@
   "replay.reply-withdrawn": {"path": "vlint.journeys.json", "pointer": "/journeys/read-changing-reply/steps/2/image", "value": "reply-chapter.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
   "replay.reply-start": {"path": "vlint.journeys.json", "pointer": "/journeys/read-changing-reply/steps/3/image", "value": "reply-withdrawn.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
   "replay.reply-brief": {"path": "vlint.journeys.json", "pointer": "/journeys/read-changing-reply/steps/4/image", "value": "reply-start.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
-  "replay.reply-opening": {"path": "vlint.journeys.json", "pointer": "/journeys/read-changing-reply/steps/5/image", "value": "reply-brief.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]}
+  "replay.reply-opening": {"path": "vlint.journeys.json", "pointer": "/journeys/read-changing-reply/steps/5/image", "value": "reply-brief.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.ios-forum-return": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/14/image", "value": "ios-forum-later.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.ios-apps-return": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/20/image", "value": "ios-apps-later.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.ios-apps-layout": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-access-and-hosts/steps/17/image", "value": "ios-apps-library.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.nearby-preview": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-reply-practice/steps/0/image", "value": "ios-reply-edit.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.nearby-edit": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-reply-practice/steps/1/image", "value": "ios-reply-preview.png", "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]},
+  "replay.nearby-run": {"path": "vlint.journeys.json", "pointer": "/journeys/ios-reply-practice/run", "value": ["scripts/replay-ios.sh", "session-media"], "expect": ["journeys.replay"], "expectBroken": ["journeys.replay"]}
 }

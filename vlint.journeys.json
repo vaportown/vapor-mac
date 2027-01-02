@@ -1597,6 +1597,16 @@
       "run": ["scripts/replay-ios.sh", "session-media"],
       "sources": ["Sources/VaporIOS/IOSSharedTurn.swift", "Sources/VaporIOS/IOSChapterHistory.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporIOS/Tab/IOSTabScanner.swift", "Sources/VaporUI/NearbyTurn.swift", "Sources/VaporTabLink/NearbyHistory.swift", "Tests/VaporAppTests/NearbyTurnImageTests.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
     },
+    "ios-reply-practice": {
+      "title": "Read a nearby reply before sending",
+      "start": "Use the offline session list on a dedicated iPhone simulator.",
+      "steps": [
+        {"action": "Open Nearby sessions, try a practice session, type a reply and tap Review reply in the toolbar.", "expect": "The full reply appears with its session, client, Copy reply, Finish practice and Keep editing. No message leaves this device.", "image": "ios-reply-preview.png"},
+        {"action": "Tap Keep editing.", "expect": "The same words are in the composer. Tap Practice to review again, then finish. The draft remains beside a notice that nothing was sent.", "image": "ios-reply-edit.png"}
+      ],
+      "run": ["scripts/replay-ios.sh", "session-actions"],
+      "sources": ["Sources/VaporIOS/NearbySessionsView.swift", "Sources/VaporIOS/PhoneSessionReader.swift", "Sources/VaporTabLink/PhoneSessions.swift", "ios/UITests/SessionRowActionTests.swift", "scripts/replay-ios-share.py"]
+    },
     "ios-turn-reply": {
       "title": "Read one original reply and recover when the Mac stops sharing",
       "start": "Open Build iOS companion on the synthetic Mac Studio in the dedicated simulator.",

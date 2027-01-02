@@ -239,7 +239,28 @@ private struct NearbyConversation: View {
 
         let id = UUID()
         let seen: PhoneSessions.Editor.Presentation
-        let steering: PhoneSessions.Offer?
+        let proposal: Proposal?
+    }
+
+    private struct Proposal {
+        let offer: PhoneSessions.Offer
+        let timing: PhoneSessions.Timing
+
+        var title: String {
+            switch timing {
+            case .reply: "Send reply"
+            case .queue: "Queue reply"
+            case .steer: "Steer current turn"
+            }
+        }
+
+        var explanation: String {
+            switch timing {
+            case .reply: "This reply starts the next turn in this session."
+            case .queue: "The session will take this reply after the current turn."
+            case .steer: "Steer changes the current turn. Go back to keep writing or queue this for the next turn."
+            }
+        }
     }
     @State private var showEarlier = false
     @FocusState private var focused: Bool
@@ -251,6 +272,8 @@ private struct NearbyConversation: View {
     }
 
     var body: some View {
+        let presentation = reader.presentation
+        let replyOffer = reader.offer
         VaporSmoothScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 if practice { Text("Practice session · No messages leave this device").foregroundStyle(.secondary) }
@@ -269,6 +292,15 @@ private struct NearbyConversation: View {
         .scrollDismissesKeyboard(.interactively)
         .refreshable { _ = await reader.refresh() }
         .toolbar {
+            if let offer = replyOffer, let timing = offer.timings.first, !reader.pending {
+                Button("Review reply", systemImage: "doc.text.magnifyingglass") {
+                    openReview(presentation, offer: offer, timing: timing)
+                }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(!reader.canSend)
+                .accessibilityHint("Read the reply and where it will go before sending")
+                .accessibilityIdentifier("ios.nearby.preview")
+            }
             Button("Refresh", systemImage: "arrow.clockwise") { Task { _ = await reader.refresh() } }
                 .keyboardShortcut("r", modifiers: .command)
         }
@@ -297,9 +329,17 @@ private struct NearbyConversation: View {
         }
     }
 
+    private func openReview(_ seen: PhoneSessionReader.Presentation, offer: PhoneSessions.Offer,
+                            timing: PhoneSessions.Timing) {
+        guard phase == .active, review == nil, reader.accepts(seen), reader.canSend,
+              offer == reader.offer, offer.timings.contains(timing) else { return }
+        focused = false
+        review = ReplyReview(seen: seen, proposal: Proposal(offer: offer, timing: timing))
+    }
+
     // A pushed page outlives its conversation's refresh task. Check that
     // exact turn again when the page opens or returns to the foreground.
-    // Only read the snapshot here. Steering always requires a separate tap.
+    // Only read the snapshot here. Sending always requires a separate tap.
     private func followReview(_ item: ReplyReview) async {
         guard review?.id == item.id else { return }
         checkedTurn = nil
@@ -308,7 +348,7 @@ private struct NearbyConversation: View {
             await reader.follow(id)
             return
         }
-        guard let shown = item.steering, changedTurn != item.id else { return }
+        guard let shown = item.proposal?.offer, changedTurn != item.id else { return }
         while !Task.isCancelled, phase == .active, review?.id == item.id {
             let current = await reader.refresh()
             guard !Task.isCancelled, phase == .active, review?.id == item.id else { return }
@@ -446,7 +486,7 @@ private struct NearbyConversation: View {
 
     @ViewBuilder private func pendingControls(_ seen: PhoneSessionReader.Presentation) -> some View {
         Button {
-            review = ReplyReview(seen: seen, steering: nil)
+            review = ReplyReview(seen: seen, proposal: nil)
         } label: {
             Text("Review reply").frame(minHeight: IOSHomeStyle.promptLine)
         }
@@ -465,12 +505,14 @@ private struct NearbyConversation: View {
     private func reviewPage(_ item: ReplyReview) -> some View {
         let seen = item.seen
         let stale = seen != reader.presentation || changedTurn == item.id
-            || (item.steering != nil && item.steering != reader.offer)
-        let value = item.steering == nil ? seen.text : seen.text.trimmingCharacters(in: .whitespaces)
+            || (item.proposal != nil && item.proposal?.offer != reader.offer)
+        let value = item.proposal == nil ? seen.text : seen.text.trimmingCharacters(in: .whitespaces)
         return VaporSmoothScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 Text(verbatim: reader.original.title)
                     .font(VaporFont.bold(IOSHomeStyle.title)).accessibilityAddTraits(.isHeader)
+                Text(verbatim: reader.original.details)
+                    .font(VaporFont.regular(IOSHomeStyle.label)).foregroundStyle(.secondary)
                 Text(verbatim: value).font(VaporFont.reading(17))
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("ios.nearby.review.text")
@@ -482,7 +524,7 @@ private struct NearbyConversation: View {
                         .frame(minHeight: IOSHomeStyle.promptLine)
                 }
                 Divider()
-                if item.steering != nil && reader.offline && changedTurn != item.id {
+                if item.proposal != nil && reader.offline && changedTurn != item.id {
                     Text("Mac unavailable. Waiting to check the current turn.").foregroundStyle(VaporTheme.warn)
                 } else if stale {
                     Text("The conversation or delivery changed. Go back to review the reply again.")
@@ -492,25 +534,36 @@ private struct NearbyConversation: View {
                     }
                     reviewAction(item)
                 }
+                Button {
+                    guard review?.id == item.id else { return }
+                    review = nil
+                } label: {
+                    Text(seen.key == nil ? "Keep editing" : "Back to session")
+                        .frame(minWidth: 44, minHeight: IOSHomeStyle.promptLine).contentShape(Rectangle())
+                }
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("ios.nearby.return")
             }
             .frame(maxWidth: 680, alignment: .leading).padding(20)
         }
-        .navigationTitle(item.steering == nil ? "Review reply" : "Review steering")
+        .navigationTitle(item.proposal?.timing == .steer ? "Review steering" : "Review reply")
         .navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder private func reviewAction(_ item: ReplyReview) -> some View {
         let seen = item.seen
-        if let offer = item.steering {
-            Text("Steer changes the current turn. Go back to keep writing or queue this for the next turn.")
+        if let proposed = item.proposal {
+            Text(practice ? "Practice only. Your reply stays on this device." : proposed.explanation)
             if checkedTurn != item.id { ProgressView("Checking current turn") }
-            Button("Steer current turn") {
-                guard phase == .active, checkedTurn == item.id, review?.id == item.id else { return }
+            Button(practice ? "Finish practice" : proposed.title) {
+                guard phase == .active, review?.id == item.id, checkedTurn == item.id,
+                      reader.canSend, proposed.offer == reader.offer, reader.accepts(seen) else { return }
                 review = nil
-                Task { await reader.send(.steer, offer: offer, seen: seen) }
+                Task { await reader.send(proposed.timing, offer: proposed.offer, seen: seen) }
             }
             .buttonStyle(.borderedProminent).controlSize(.large)
             .disabled(phase != .active || checkedTurn != item.id || !reader.canSend || !reader.accepts(seen))
+            .accessibilityIdentifier("ios.nearby.confirm")
         } else if seen.delivery == .queued || seen.delivery == .waiting {
             Text("If the session hasn’t taken this reply yet, canceling keeps your draft for editing.")
             Button("Cancel queued reply", role: .destructive) {
@@ -535,20 +588,24 @@ private struct NearbyConversation: View {
         if let offer = reader.offer, let first = offer.timings.first {
             if offer.timings.contains(.steer) {
                 Button("Steer…") {
-                    guard reader.accepts(seen), offer == reader.offer else { return }
-                    focused = false
-                    review = ReplyReview(seen: seen, steering: offer)
+                    openReview(seen, offer: offer, timing: .steer)
                 }
                 .buttonStyle(.bordered).controlSize(.large)
                 .accessibilityHint("Review how to change the current turn")
             }
             Button(practice ? "Practice" : first == .queue ? "Queue" : "Send") {
-                guard review == nil else { return }
+                if practice {
+                    openReview(seen, offer: offer, timing: first)
+                    return
+                }
+                guard phase == .active, review == nil else { return }
                 focused = false
                 Task { await reader.send(first, offer: offer, seen: seen) }
             }
             .buttonStyle(.borderedProminent).controlSize(.large)
-            .accessibilityHint(first == .queue ? "For the next turn" : "Reply to this session")
+            .accessibilityHint(practice ? "Read this reply without sending it" :
+                                first == .queue ? "For the next turn" : "Reply to this session")
+            .accessibilityIdentifier("ios.nearby.respond")
         }
     }
 

@@ -1045,6 +1045,7 @@ class CIScopeTests(unittest.TestCase):
                     ("ios-nearby-file", "testNearbyFilePreviewReplacesTextWithPNGAndDisconnects", "session-media"),
                     ("ios-nearby-reading", "testReadOneSharedPDFAndClearItOnDisconnect", "session-media"),
                     ("ios-turn-image", "testConfirmOneTurnImageAndScanAgainAfterWithdrawalOrDamage", "session-media"),
+                    ("ios-reply-practice", "testReviewAPracticeReplyAndKeepTheDraftOnReturn", "session-actions"),
                     ("ios-turn-reply", "testReadOneOriginalReplyFoldAndRecoverAfterWithdrawal", "session-actions"),
                 ]:
                     self.assertEqual(journeys[journey]["run"], ["scripts/replay-ios.sh", shard])
@@ -1490,7 +1491,10 @@ class CIScopeTests(unittest.TestCase):
         # Run image replacements separately to leave room for new journeys in
         # the shared JSON scan. Wording edits must reopen the review only.
         images = {name for name, edit in cases.items() if edit["pointer"].endswith("/image")}
-        self.assertEqual(len(images), 81)
+        self.assertEqual(len(images), 86)
+        self.assertTrue({"replay.nearby-preview", "replay.nearby-edit", "replay.ios-apps-layout",
+                         "replay.ios-forum-return", "replay.ios-apps-return"} <= images)
+        self.assertEqual(cases["replay.nearby-run"]["pointer"], "/journeys/ios-reply-practice/run")
         self.assertTrue({"replay.ios-text-reading", "replay.ios-text-code"} <= images)
         self.assertIn("replay.ios-harness-settings-image", images)
         for width in (320, 560):
@@ -1502,11 +1506,11 @@ class CIScopeTests(unittest.TestCase):
         self.assertEqual(cases.keys() - images, {
             "replay.ios-large-prompt", "replay.ios-summary-gap",
             "replay.session-summary-cutoff-expect", "replay.scene-summary-gap-action",
-            "replay.session-confirm-action",
+            "replay.session-confirm-action", "replay.nearby-run",
         })
         for edit in cases.values():
             self.assertEqual(edit["expect"], ["journeys.replay"])
-            self.assertEqual(edit["expectBroken"], edit["expect"] if edit["pointer"].endswith("/image") else [])
+            self.assertEqual(edit["expectBroken"], edit["expect"] if edit["pointer"].endswith(("/image", "/run")) else [])
         documents = json.loads(script["DOCUMENT_CASES"].read_bytes())
         self.assertEqual(len(documents), 30)
         for step in ("manual", "local", "paid", "folder", "charge", "requested", "uncertain", "check", "upgrade"):
@@ -1549,11 +1553,11 @@ class CIScopeTests(unittest.TestCase):
                 }))
             self.assertTrue(options["check"])
             self.assertEqual(args[:4], ["cumulus", "probe", "vlint.journeys.json", "--pointer"])
-            image = args[4].endswith("/image")
+            exact = args[4].endswith(("/image", "/run"))
             expected = ["journeys.replay"]
             return subprocess.CompletedProcess(args, 0, json.dumps({
                 "path": args[2], "source": expected, "affected": expected,
-                "broken": expected if image and not omit_failure else [],
+                "broken": expected if exact and not omit_failure else [],
             }))
 
         with patch("subprocess.run", side_effect=probe):
