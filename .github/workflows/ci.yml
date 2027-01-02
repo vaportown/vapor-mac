@@ -153,6 +153,7 @@ jobs:
             Package.resolved
             scripts/apple-toolchain.sh
             scripts/check-ios.sh
+            scripts/export-ios-home.py
             scripts/check-ios-sdk.py
             scripts/check-apple-sqlite.py
             scripts/replay-ios.sh
@@ -353,6 +354,31 @@ jobs:
             bash scripts/check-ios.sh Release device
           fi
 
+      - name: Check for changes to shared Home layout
+        id: home
+        run: |
+          if ! git diff --quiet --no-renames HEAD^1 HEAD -- .github/workflows/ci.yml scripts/export-ios-home.py Sources/VaporIOS/IOSHomeStyle.swift; then
+            echo "verify=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Get the matching Blood policy and compiler pin
+        if: steps.home.outputs.verify == 'true'
+        uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
+        with:
+          repository: vaportown/vapor
+          ref: ee41947802b3c807c9046e9c21ba7502503afeef
+          path: desktop-policy
+          persist-credentials: false
+
+      - name: Prepare the desktop toolchain in the job's temporary directory
+        if: steps.home.outputs.verify == 'true'
+        working-directory: desktop-policy
+        run: bash scripts/setup-blood.sh
+
+      - name: Verify iOS layout against the desktop rules
+        if: steps.home.outputs.verify == 'true'
+        run: python3 -IB scripts/export-ios-home.py desktop-policy --check
+
       - name: Save compiled iOS dependencies
         if: github.ref == 'refs/heads/main' && steps.cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5.1.0
@@ -372,7 +398,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-layout, session-actions, share, share-text]
+        journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-layout, session-actions, share, share-text, ipad-home]
     steps:
       - uses: actions/checkout@9c091bb21b7c1c1d1991bb908d89e4e9dddfe3e0 # v7.0.0
         with:
@@ -389,14 +415,14 @@ jobs:
           mkdir -p dist/ios-Debug/Build
           tar -C dist/ios-Debug/Build -xf "$RUNNER_TEMP/ios-simulator-products.tar"
 
-      - name: Replay iPhone ${{ matrix.journey }} journey on a disposable simulator
+      - name: Replay iOS ${{ matrix.journey }} journey on a disposable simulator
         env:
           VAPOR_IOS_PREBUILT: "1"
           VAPOR_IOS_SIMULATOR_SDK: ${{ needs.ios-compile.outputs.simulator_sdk }}
           VLINT_WALK_DIR: ${{ runner.temp }}/${{ matrix.journey == 'preview' && 'ios-preview' || format('ios-preview-{0}', matrix.journey) }}
         run: bash scripts/replay-ios.sh "${{ matrix.journey }}"
 
-      - name: Save iPhone ${{ matrix.journey }} checkpoints
+      - name: Save iOS ${{ matrix.journey }} checkpoints
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:

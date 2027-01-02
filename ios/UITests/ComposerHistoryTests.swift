@@ -71,13 +71,30 @@ final class ComposerHistoryTests: XCTestCase {
         history.tap()
     }
 
+    // spec[verify ui.focus.touch] spec[verify ui.focus.navigation]
+    func testLargerTextKeepsTabsNamedAndReachable() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        let sessions = app.buttons["vapor.compact.tab.sessions"]
+        XCTAssertTrue(sessions.wait(for: \.isSelected, toEqual: true, timeout: 10))
+        assertCompactTabs(in: app)
+        let settings = app.buttons["vapor.compact.tab.settings"]
+        settings.tap()
+        XCTAssertTrue(settings.wait(for: \.isSelected, toEqual: true, timeout: 5))
+        sessions.tap()
+        XCTAssertTrue(sessions.wait(for: \.isSelected, toEqual: true, timeout: 5))
+    }
+
     // spec[verify ui.focus.navigation] spec[verify ui.focus.touch]
     func testSessionSearchAndVisibleActionsKeepTheFilter() {
         continueAfterFailure = false
         let app = XCUIApplication()
         app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
         app.launch()
-        let search = app.textFields["ios.sessions.search"]
+        let search = app.descendants(matching: .any).matching(identifier: "ios.sessions.search").firstMatch
         XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 10))
         // UIKit can report only the text's frame. Exercise the hit area
         // above the text and inside the 44-point control directly.

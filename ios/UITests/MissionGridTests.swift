@@ -33,8 +33,8 @@ final class MissionGridTests: XCTestCase {
             let settled = try await rotateWindow(app.windows.firstMatch, landscape: wide, seconds: 20) {
                 wide ? (notes.exists && paused.exists && notes.frame.maxX < paused.frame.minX) : !notes.exists
             }
-            if settled { return }
-            XCTFail("Mission detail did not settle in the expected layout.")
+            guard settled else { return XCTFail("Mission detail did not settle in the expected layout.") }
+            assertCompactTabs(in: app)
         }
 
         for row in [notes, publish, build, other] {
@@ -120,5 +120,29 @@ final class MissionGridTests: XCTestCase {
         XCTAssertEqual(current.label, "Current turn")
         XCTAssertFalse(paused.exists)
         capture("ios-mixed-session-detail")
+    }
+
+    // spec[verify mission.grid.section] spec[verify ui.stats.compact]
+    func testReadMissionFuelAtAccessibilitySizes() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "mixed-grid"
+        app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        app.launch()
+        let notes = app.buttons["vapor.grid.mission.studio.notes"]
+        XCTAssertTrue(notes.wait(for: \.isHittable, toEqual: true, timeout: 12))
+        let spoken = notes.label + " " + (notes.value as? String ?? "")
+        for phrase in ["Review release notes", "12 fuel available", "Daily 20"] {
+            XCTAssertTrue(spoken.contains(phrase), spoken)
+        }
+        // At the largest size the result, status and fuel need more than a fixed grid cell.
+        XCTAssertGreaterThan(notes.frame.height, 120)
+        assertTapTarget(notes)
+        assertCompactTabs(in: app)
+        let image = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        image.name = "ios-mixed-reading"
+        image.lifetime = .keepAlways
+        add(image)
     }
 }

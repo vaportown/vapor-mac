@@ -637,7 +637,9 @@ draft_recovery = (
      "ios-notes-recovered", "ios-notes-interrupted", "ios-notes-opened", "ios-notes-pinned",
      "ios-notes-removed", "ios-notes-auto"),
 )
-if journey == "composer-history":
+if journey == "ipad-home":
+    selected = [("PadHomeTests", ("ios-pad-portrait", "ios-pad-landscape", "ios-pad-reader"))]
+elif journey == "composer-history":
     selected = [journeys["writing"]]
 elif journey == "draft-recovery":
     selected = [draft_recovery]
@@ -671,7 +673,7 @@ if journey in ("ci", "writing", "composer-history"):
     selected.append(("MissionQuestionTests", ("ios-mission-check", "ios-mission-pending", "ios-mission-found", "ios-mission-open", "ios-mission-choices")))
     selected.append(("MissionGridTests", (
         "ios-mixed-sessions", "ios-mixed-paused", "ios-mixed-original", "ios-mixed-wide", "ios-mixed-withdrawal",
-        "ios-mixed-recovered", "ios-mixed-session-detail",
+        "ios-mixed-recovered", "ios-mixed-session-detail", "ios-mixed-reading",
     )))
 # The dedicated runner replays all of access. CI uses fresh simulators
 # for host settings, media, session reviews, and navigation. Keep the full
@@ -826,7 +828,7 @@ def validate_attachment(path, name):
             print(f"::warning::Frame validation stalled for {name}. Checking the same attachment again.", flush=True)
         else:
             if check.returncode:
-                sys.exit(f"Blank or invalid iPhone screenshot for {name} (exit {check.returncode})")
+                sys.exit(f"Blank or invalid iOS screenshot for {name} (exit {check.returncode})")
             return
 
 

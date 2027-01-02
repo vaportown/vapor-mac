@@ -1636,6 +1636,17 @@
       "run": ["scripts/replay-ios.sh", "host-access"],
       "sources": ["Sources/VaporIOS/IOSForumPage.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporMacCore/ForumThreadPages.swift", "Sources/VaporMacCore/VaporAppCoreBridge.swift", "Sources/VaporMacCore/ForumSketch.swift", "Sources/VaporUI/VaporForumWorkspaceView.swift", "Sources/VaporUI/VaporSlotRenderer.swift", "Sources/VaporUI/ForumThreadReader.swift", "Sources/VaporUI/VaporMarkdown.swift", "Sources/VaporUI/ForumSketchView.swift", "Tests/VaporMacCoreTests/ForumThreadPageTests.swift", "ios/UITests/ForumInlinePanelTests.swift", "scripts/replay-ios-share.py"]
     },
+    "ipad-home": {
+      "title": "Keep the reader open when you turn an iPad",
+      "start": "An iPad in portrait shows Sessions for a simulated Mac Studio. Its Missions and sessions are read-only.",
+      "steps": [
+        {"action": "Tap Review release notes in Sessions.", "expect": "The list stays on the left. The paused Mission opens on the right.", "image": "ios-pad-portrait.png"},
+        {"action": "Turn the iPad to landscape.", "expect": "The same Mission stays open beside the list. All four tabs remain reachable.", "image": "ios-pad-landscape.png"},
+        {"action": "Tap Build iOS companion and return to portrait.", "expect": "The current turn replaces the Mission. The session stays selected and the list remains visible.", "image": "ios-pad-reader.png"}
+      ],
+      "run": ["scripts/replay-ios.sh", "ipad-home"],
+      "sources": ["Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSHomeStyle.swift", "Sources/VaporIOS/IOSDesign.swift", "Sources/VaporIOS/IOSPreview.swift", "ios/UITests/PadHomeTests.swift", "ios/UITests/TapTarget.swift", "ios/UITests/Rotation.swift", "scripts/replay-ios-share.py"]
+    },
     "ios-mission-grid": {
       "title": "Open a Mission or its session on iPhone",
       "start": "Sessions on iPhone shows two Missions on the selected Mac Studio. The synthetic host accepts reads only.",
@@ -1646,7 +1657,8 @@
         {"action": "Tap Collapse result and rotate the phone to landscape.", "expect": "The list appears on the left and the same paused Mission remains open on the right.", "image": "ios-mixed-wide.png"},
         {"action": "Return to portrait, swipe back from the leading edge and tap Ship the build as the Mac withdraws it.", "expect": "The phone reports that the Mission is unavailable and offers Reload Mission. No session opens in its place.", "image": "ios-mixed-withdrawal.png"},
         {"action": "Tap Back.", "expect": "Review release notes stays visible. Ship the build is gone and Build iOS companion returns to the ordinary sessions.", "image": "ios-mixed-recovered.png"},
-        {"action": "Tap Build iOS companion.", "expect": "The session opens at its current turn.", "image": "ios-mixed-session-detail.png"}
+        {"action": "Tap Build iOS companion.", "expect": "The session opens at its current turn.", "image": "ios-mixed-session-detail.png"},
+        {"action": "Reopen Sessions at the largest accessibility text size.", "expect": "The first Mission grows to fit the result, status and fuel. The four tabs stay reachable.", "image": "ios-mixed-reading.png"}
       ],
       "run": ["scripts/replay-ios.sh", "composer-history"],
       "sources": ["Sources/VaporIOS/IOSSessionsView.swift", "Sources/VaporIOS/IOSPoolStore.swift", "Sources/VaporIOS/IOSPreview.swift", "Sources/VaporMacCore/CompanionMissionGrid.swift", "Sources/VaporUI/VaporMissionCell.swift", "Sources/VaporUI/VaporMissionWorkspace.swift", "Tests/VaporMacCoreTests/CompanionMissionGridTests.swift", "ios/UITests/MissionGridTests.swift", "scripts/replay-ios-share.py"]
@@ -1790,7 +1802,7 @@
       "steps": [
         {"action": "Open the companion before signing in.", "expect": "Open Apps is available before sign-in. The setup note for sessions, sign-in button, and reminder to use the same sign-in fit above the bottom edge.", "image": "01-ios-onboarding.png"},
         {"action": "Show work on the selected Mac Studio with another host offline.", "expect": "One Studio session needs a reply. The other shows Running commands. The offline Mac remains available in the picker.", "image": "02-ios-multi-host-tasks.png"},
-        {"action": "Sign in with no computers connected.", "expect": "Sessions explains how to connect a Mac or Linux computer with the same vapor.town sign-in.", "image": "02a-ios-no-macs.png"},
+        {"action": "Sign in with no computers connected.", "expect": "Sessions shows how to use Rex for Vapor 0.8 and explains which login to check on a computer already using Cloud Relay.", "image": "02a-ios-no-macs.png"},
         {"action": "Choose Linux PC while it is offline and Mac Studio is online.", "expect": "Sessions asks you to choose an online computer and keeps Linux PC selected until you switch.", "image": "02b-ios-offline-mac.png"},
         {"action": "Choose an online Mac with no sessions.", "expect": "A single New session action appears next to an explanation of how to follow work.", "image": "02c-ios-empty-sessions.png"},
         {"action": "Open the Mac Studio session from a notification.", "expect": "The question, prompt, selected Mac, Rex session, and Back action fit the compact detail page.", "image": "07-ios-session-detail.png"},

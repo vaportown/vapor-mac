@@ -367,9 +367,15 @@ public enum CompanionStorePolicy {
     public static let noAccessMessage = "Cloud Relay access is unavailable. Check access or sign in again."
     public static let signInFooter = "Use the same vapor.town account on both devices."
 
-    /// Cloud Relay can show work from a Mac or Linux computer.
+    /// The 0.8 desktop shares a running pane through Rex. Signing in here
+    /// only finds computers that already connect to Cloud Relay.
+    public static let desktopHelp = "For Vapor 0.8 on your Mac or Linux computer, open the same session in Rex."
+    public static let relayHelp = "Already using Cloud Relay? Sign in to follow those sessions and get quota alerts."
+    public static let remoteGuide = URL(string: "https://vapor.town/docs#remote")!
+
     public static let noMacsTitle = "No computers connected yet"
-    public static let noMacsMessage = "Install Vapor on your Mac or Linux computer from vapor.town. Use the same Vapor login on both devices to see your sessions."
+    public static let noMacsMessage = "If you use Cloud Relay, check that you use the same Vapor login on both devices. " + desktopHelp
+    public static let offlineMessage = "Check that the computer running Cloud Relay is awake, then refresh. " + desktopHelp
 
     public static func deviceSignInURL(_ url: URL) -> URL {
         guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }

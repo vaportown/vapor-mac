@@ -14,6 +14,7 @@ public struct VaporMissionCell: View {
     let needsYou: Bool
     let managerStatus: String?
     let manager: (task: TaskRecord, display: SessionDisplay)?
+    @Environment(\.vaporReadingStyle) private var reading
     let openSession: (() -> Void)?
     let open: () -> Void
 
@@ -35,11 +36,17 @@ public struct VaporMissionCell: View {
     }
 
     public var body: some View {
+        let detail = VaporFont.regular(reading?.detail ?? 11)
+        let lines: Int? = reading?.largeText == true ? nil : 1
         Button(action: open) {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 6) {
                     VaporEntityAvatar(.mission, id: mission.id, size: 18)
-                    VaporMarkdownPreview(mission.brief.title, size: 13, role: .heading).lineLimit(1)
+                    if let reading {
+                        reading.heading(mission.brief.title)
+                    } else {
+                        VaporMarkdownPreview(mission.brief.title, size: 13, role: .heading).lineLimit(1)
+                    }
                     if pinned {
                         VaporGlyphIcon(glyph: .pin, size: 10).foregroundStyle(VaporTheme.inkSubtle).accessibilityLabel("Pinned")
                     }
@@ -48,10 +55,10 @@ public struct VaporMissionCell: View {
                 .padding(.trailing, openSession == nil ? 0 : 62)
                 Text([status, mission.brief.project, host]
                     .compactMap { $0 }.joined(separator: " · "))
-                    .font(VaporFont.regular(11)).foregroundStyle(needsYou ? VaporTheme.warn : VaporTheme.inkMuted).lineLimit(1)
+                    .font(detail).foregroundStyle(needsYou ? VaporTheme.warn : VaporTheme.inkMuted).lineLimit(lines)
                 if density == .standard || density == .large {
                     if let managerModel {
-                        Text(managerModel).font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
+                        Text(managerModel).font(detail).foregroundStyle(VaporTheme.inkMuted).lineLimit(lines)
                     }
                     summary.lineLimit(density == .large ? 5 : 2).privacySensitive()
                     Spacer(minLength: 0)
@@ -60,18 +67,21 @@ public struct VaporMissionCell: View {
                     HStack(spacing: 5) {
                         MissionFuelMeter(mission: mission)
                         Text(MissionWorkspaceModel.fuelBalance(mission.balanceMicrofuel) + " · Daily " + MissionFuel.format(mission.brief.dailyMicrofuel))
-                            .font(VaporFont.regular(11)).foregroundStyle(VaporTheme.inkMuted).lineLimit(1)
+                            .font(detail).foregroundStyle(VaporTheme.inkMuted).lineLimit(lines)
                     }
                 }
             }
             .padding(7)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            // The Mac grid positions fixed cells. A phone or tablet list
+            // needs room for wrapped titles, fuel, and larger text.
+            .frame(maxWidth: .infinity, minHeight: density.cellHeight,
+                   maxHeight: reading == nil ? density.cellHeight : nil, alignment: .topLeading)
+            .fixedSize(horizontal: false, vertical: reading != nil)
             .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 6))
             .overlay { RoundedRectangle(cornerRadius: 6).strokeBorder(selected ? VaporTheme.accent : VaporTheme.ruleSubtle) }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .frame(height: density.cellHeight)
         .accessibilityElement(children: .combine)
         .markdownRowActions()
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -108,9 +118,9 @@ public struct VaporMissionCell: View {
         } else if let manager, let text = manager.display.status {
             manager.display.rowText(text, task: manager.task)
         } else if let summary = mission.lastSummary {
-            VaporSummaryPreview(text: summary, size: 11)
+            VaporSummaryPreview(text: summary, size: reading?.body ?? 11)
         } else if let result = mission.lastResult, !result.isEmpty {
-            VaporMarkdownPreview(result, size: 11, prefix: MissionResult.folds(result) ? SessionChapters.excerptPrefix : "")
+            VaporMarkdownPreview(result, size: reading?.body ?? 11, prefix: MissionResult.folds(result) ? SessionChapters.excerptPrefix : "")
         }
     }
 

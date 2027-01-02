@@ -1271,7 +1271,7 @@ final class SessionRowActionTests: XCTestCase {
         }
         capture("ios-links-page")
         tap("find")
-        let search = app.textFields["ios.links.search"]
+        let search = app.descendants(matching: .any).matching(identifier: "ios.links.search").firstMatch
         let keyboard = app.keyboards.firstMatch
         XCTAssertTrue(search.wait(for: \.isHittable, toEqual: true, timeout: 6))
         search.tap()

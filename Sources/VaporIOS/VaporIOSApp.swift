@@ -81,11 +81,15 @@ private struct IOSOwnerWindow: View {
     @State private var localApps = NativeAppsModel()
     @State private var showLocalApps = false
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var acceptsInput: Bool {
         #if DEBUG && targetEnvironment(simulator)
         if store.isPreview, let scenario = IOSPreviewScenario.current {
             if let mission = scenario.missionScene { return mission.acceptsInput }
+            if scenario == .onboarding {
+                return ProcessInfo.processInfo.environment["VAPOR_IOS_TEST_DESKTOP_HELP"] == "1"
+            }
             return [.sessionRowActions, .sessionAlert, .compactPrompt, .sessionArchive, .forumInlinePanel, .forumDocuments, .forumWorkflow,
                     .transcriptDocument, .accessRetry, .savedMacs].contains(scenario)
         }
@@ -101,6 +105,11 @@ private struct IOSOwnerWindow: View {
                 unsignedPage
             } else {
                 mainTabView
+                    .environment(\.vaporReadingStyle, VaporReadingStyle(
+                        headingSize: IOSHomeStyle.title, title: IOSHomeStyle.reading,
+                        body: IOSHomeStyle.label, detail: IOSHomeStyle.detail,
+                        largeText: typeSize.isAccessibilitySize
+                    ))
             }
         }
         .modifier(IOSWindowTooltips())

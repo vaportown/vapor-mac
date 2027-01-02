@@ -8,6 +8,24 @@ func assertTapTarget(_ element: XCUIElement, file: StaticString = #filePath, lin
     assertTapSize(element.frame.size, element.identifier, file: file, line: line)
 }
 
+/// Keep each destination named and reachable at large text sizes and after rotation.
+// spec[verify ui.focus.touch] spec[verify ui.focus.navigation]
+@MainActor
+func assertCompactTabs(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+    let bounds = app.windows.firstMatch.frame.insetBy(dx: -0.5, dy: -0.5)
+    var frames = [CGRect]()
+    for (key, name) in [("sessions", "Sessions"), ("pool", "Logins"), ("forum", "Forum"), ("settings", "Settings")] {
+        let button = app.buttons["vapor.compact.tab." + key]
+        XCTAssertTrue(button.wait(for: \.isHittable, toEqual: true, timeout: 5), name, file: file, line: line)
+        XCTAssertEqual(button.label, name, file: file, line: line)
+        let frame = button.frame
+        assertTapSize(frame.size, name, file: file, line: line)
+        XCTAssertTrue(bounds.contains(frame), name, file: file, line: line)
+        XCTAssertFalse(frames.contains { $0.intersection(frame).width > 0.5 }, name, file: file, line: line)
+        frames.append(frame)
+    }
+}
+
 /// XCTest subtracts screen coordinates. A 44-point side can read as 43.99999999999997.
 @MainActor
 private func assertTapSize(_ size: CGSize, _ name: @autoclosure () -> String, file: StaticString, line: UInt) {

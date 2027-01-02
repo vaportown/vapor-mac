@@ -43,8 +43,10 @@ final class SubmittedPromptTests: XCTestCase {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         var copied: String?
-        func reader(_ text: String, title: Bool = false, conversation: Bool = false) -> some View {
+        func reader(_ text: String, title: Bool = false, conversation: Bool = false,
+                    reading: VaporReadingStyle? = nil) -> some View {
             VaporSubmittedPrompt(text, isTitle: title, inConversation: conversation) { copied = $0 }
+                .environment(\.vaporReadingStyle, reading)
                 .frame(width: width).environment(\.accessibilityEnabled, true)
         }
         let prompt = "    let title = **exact**\n\n- First **item**\n- Second \u{65}\u{301}  \n"
@@ -114,6 +116,24 @@ final class SubmittedPromptTests: XCTestCase {
         host.rootView = reader("**e\u{301}**", title: true)
         XCTAssertTrue(values().contains { $0.utf8.elementsEqual("e\u{301}".utf8) })
         XCTAssertLessThanOrEqual(host.fittingSize.width, width + 1)
+
+        // An authored title follows the same type preference as the row.
+        // The original and copy actions must still use the input bytes.
+        let authored = "Make the **cafe\u{301}** sign"
+        func style(_ size: CGFloat) -> VaporReadingStyle {
+            .init(headingSize: 21, title: size, body: 14, detail: 12, largeText: size > 20)
+        }
+        host.rootView = reader(authored, title: true, reading: style(15))
+        XCTAssertFalse(values().isEmpty)
+        let compactHeight = host.fittingSize.height
+        host.rootView = reader(authored, title: true, reading: style(30))
+        XCTAssertFalse(values().isEmpty)
+        XCTAssertGreaterThan(host.fittingSize.height, compactHeight)
+        XCTAssertLessThanOrEqual(host.fittingSize.width, width + 1)
+        try press("vapor.prompt.original")
+        XCTAssertTrue(values().contains { $0.utf8.elementsEqual(authored.utf8) })
+        try press("vapor.main.detail.copyPrompt")
+        XCTAssertTrue(try XCTUnwrap(copied).utf8.elementsEqual(authored.utf8))
 
         let queued = "## Waiting for formatting\n\n" + String(repeating: "Large prompt. ", count: 320)
         host.rootView = reader(queued)

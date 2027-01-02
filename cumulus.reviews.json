@@ -79,9 +79,9 @@
   },
   "journeys.replay": {
     "assessment": "supported",
-    "date": "2027-01-01",
-    "evidence": "Reviewed the channel change against e3bffae. Compared the vlint map with replay-home.sh and replay-menu-bar.sh. The scripts select VaporCompanionFixture for local runs. CI passes the bundled executable. Both keep the supplied output directory. The 84 iPhone and 30 document probes passed. No journey or expected image changed.",
-    "fingerprint": "5430dc14285791666eefd49f2f85595699cd682fe98ea9b305a0b9169447bb41"
+    "date": "2027-01-02",
+    "evidence": "On map blob dc92caec, vlint 0.9.3 listed 98 journeys and 48 replay commands. replay-home and replay-menu-bar select VaporCompanionFixture for local checks. They and replay-ios use VLINT_WALK_DIR. PadHomeTests names three iPad views and MissionGridTests adds the largest text size. The 84 phone and 30 document probes passed. vlint rejected a changed map version.",
+    "fingerprint": "560b644f55519f0272691252c07e580f34cd91629f0eb19ae8ef3424d422575e"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -151,9 +151,9 @@
   },
   "share.draft": {
     "assessment": "supported",
-    "date": "2026-12-27",
-    "evidence": "Compared the extension, review, inbox, transfer, and two test files with 17a39441. Only the license headers differ. The extension stages a link and Add to draft writes it before acknowledging it. PromptShareTests checks one copy after relaunch. The failed write and interrupted transfer cases in PromptShareInboxTests are intact.",
-    "fingerprint": "d9466707445da65936fdb1e472b52d41418239564c3fa8f262ee3cc9fc3bb835"
+    "date": "2027-01-01",
+    "evidence": "On 0854fea5 both iPhone share runs and the CurrentPromptDraftStorage and PromptShareInbox suites passed. PromptShareTests checks the staged link, Add to draft and one copy after relaunch. The new iPad dispatch keeps the same three phone checkpoints and extension, review and inbox code.",
+    "fingerprint": "519c2f6d7204dbc71d3ccb47e61c414a5fb120a5aa8791125384bf1981982159"
   },
   "shortcut.notation": {
     "assessment": "supported",

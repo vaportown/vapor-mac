@@ -4384,8 +4384,8 @@
     },
     "share.ci-select": {
       "path": ".github/workflows/ci.yml",
-      "before": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-layout, session-actions, share, share-text]",
-      "after": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-layout, session-actions, share-text]",
+      "before": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-layout, session-actions, share, share-text, ipad-home]",
+      "after": "journey: [preview, composer-history, draft-recovery, host-access, session-media, session-details, session-layout, session-actions, share-text, ipad-home]",
       "expect": ["share.draft"],
       "expectBroken": ["share.draft"]
     },
@@ -4398,8 +4398,8 @@
     },
     "share.ci-select-text": {
       "path": ".github/workflows/ci.yml",
-      "before": "session-details, session-layout, session-actions, share, share-text]",
-      "after": "session-details, session-layout, session-actions, share]",
+      "before": "session-details, session-layout, session-actions, share, share-text, ipad-home]",
+      "after": "session-details, session-layout, session-actions, share, ipad-home]",
       "expect": ["share.draft"],
       "expectBroken": ["share.draft"]
     },

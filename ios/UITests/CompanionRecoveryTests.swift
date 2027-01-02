@@ -744,6 +744,36 @@ final class CompanionRecoveryTests: XCTestCase {
     }
 
     // spec[verify ui.empty.next-action]
+    func testDesktopInstructionsWorkBeforeSignIn() {
+        app.launchEnvironment["VAPOR_IOS_TEST_DESKTOP_HELP"] = "1"
+        launch("onboarding")
+        let setup = app.staticTexts["ios.onboarding.setup"]
+        XCTAssertTrue(setup.waitForExistence(timeout: 12))
+        XCTAssertTrue(setup.label.contains("Rex"))
+        let apps = button("ios.onboarding.apps")
+        XCTAssertTrue(apps.isHittable)
+        checkDesktopInstructions()
+        XCTAssertTrue(setup.exists)
+        XCTAssertTrue(apps.isHittable)
+        XCTAssertTrue(button("ios.onboarding.signIn").isEnabled)
+        XCTAssertFalse(app.buttons["vapor.compact.tab.sessions"].exists)
+    }
+
+    private func checkDesktopInstructions() {
+        // Open only the local steps. Do not open a browser or contact a server.
+        let help = button("ios.desktop.help")
+        XCTAssertEqual(help.label, "How to use Rex")
+        assertTapTarget(help)
+        help.tap()
+        let guide = app.descendants(matching: .any)["ios.desktop.guide"]
+        XCTAssertTrue(guide.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(app.staticTexts["Continue a Vapor session"].exists)
+        assertTapTarget(guide)
+        button("ios.desktop.done").tap()
+        XCTAssertTrue(help.wait(for: \.isHittable, toEqual: true, timeout: 5))
+    }
+
+    // spec[verify ui.empty.next-action]
     func testAccessRetryThenSwitchMacAndChooseADifferentDestinationForTheDraft() {
         launch("access-retry")
         XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10), "Access recovery did not reach the foreground.")
@@ -809,6 +839,9 @@ final class CompanionRecoveryTests: XCTestCase {
         capture("ios-harness-settings") {
             relayAccess.value as? String == "Available" && !self.app.buttons["ios.settings.refresh"].exists
         }
+
+        checkDesktopInstructions()
+        XCTAssertEqual(relayAccess.value as? String, "Available")
 
         let computers = button("ios.settings.macs")
         XCTAssertEqual(computers.label, "Computers")

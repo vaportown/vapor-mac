@@ -151,6 +151,7 @@ struct MissionPageView: View {
     @State private var departure: MissionWorkspaceModel.Departure?
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.phoneMissionAccess) private var phoneAccess
+    @Environment(\.vaporReadingStyle) private var reading
     #if os(macOS)
     @Environment(\.vaporQuoteRecovery) private var quoteRecovery
     @Environment(\.missionConversation) private var conversation
@@ -411,7 +412,11 @@ struct MissionPageView: View {
                     HStack(spacing: 8) {
                         VaporEntityAvatar(.mission, id: mission.id, size: 18)
                         VStack(alignment: .leading, spacing: 4) {
-                            VaporMarkdownPreview(mission.brief.title, size: 15, role: .heading)
+                            if let reading {
+                                reading.heading(mission.brief.title)
+                            } else {
+                                VaporMarkdownPreview(mission.brief.title, size: 15, role: .heading)
+                            }
                             Text(mission.brief.project + " · " + MissionWorkspaceModel.state(mission)).foregroundStyle(VaporTheme.inkMuted)
                         }
                     }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
@@ -442,7 +447,8 @@ struct MissionPageView: View {
         HStack(alignment: .top, spacing: 9) {
             VaporEntityAvatar(.mission, id: m.id, size: 20).padding(.top, 2)
             VStack(alignment: .leading, spacing: 4) {
-                VaporMarkdown(m.brief.title, size: 18, isTitle: true)
+                VaporMarkdown(m.brief.title, size: reading?.headingSize ?? 18, isTitle: reading == nil)
+                    .fontWeight(reading == nil ? nil : .semibold)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                     .textSelection(.enabled)

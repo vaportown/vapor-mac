@@ -162,7 +162,45 @@ private struct SessionRowTimestamp: View {
     }
 }
 
+/// Authored text shares a reading face across session and mission rows.
+/// Keep literal output, controls and metadata in their own type roles.
+public struct VaporReadingStyle: Sendable {
+    let headingSize: CGFloat
+    let title: CGFloat
+    let body: CGFloat
+    let detail: CGFloat
+    let largeText: Bool
+
+    public init(headingSize: CGFloat, title: CGFloat, body: CGFloat, detail: CGFloat, largeText: Bool) {
+        self.headingSize = headingSize
+        self.title = title
+        self.body = body
+        self.detail = detail
+        self.largeText = largeText
+    }
+
+    @MainActor func heading(_ source: String) -> some View {
+        VaporMarkdownPreview(source, size: title, role: .prose)
+            .fontWeight(.semibold)
+            .foregroundStyle(VaporTheme.ink)
+            .lineLimit(largeText ? 3 : 2)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+private struct VaporReadingStyleKey: EnvironmentKey {
+    static let defaultValue: VaporReadingStyle? = nil
+}
+
+public extension EnvironmentValues {
+    var vaporReadingStyle: VaporReadingStyle? {
+        get { self[VaporReadingStyleKey.self] }
+        set { self[VaporReadingStyleKey.self] = newValue }
+    }
+}
+
 public struct VaporTaskRowContent: View {
+    @Environment(\.vaporReadingStyle) private var reading
     public let task: TaskRecord
     private let clock: @MainActor () -> UInt64
     public var nowSecs: UInt64 { clock() }
@@ -216,8 +254,17 @@ public struct VaporTaskRowContent: View {
         self.onAction = onAction
     }
 
+    private var timestamp: some View {
+        SessionRowTimestamp(updatedAt: task.updatedAtSecs, clock: clock)
+            .font(VaporFont.regular(compact ? 11.5 : 12))
+            .monospacedDigit()
+            .foregroundStyle(VaporTheme.inkMuted)
+            .opacity(hideTimestamp ? 0 : 1)
+    }
+
     public var body: some View {
         let display = SessionDisplay(task)
+        let large = reading?.largeText == true
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: compact ? 8 : 10) {
                 if activityIsCurrent {
@@ -231,10 +278,14 @@ public struct VaporTaskRowContent: View {
 
                 VStack(alignment: .leading, spacing: 2) {
                     VaporSessionSlot(.sessionRowTitle, task: task) {
-                        VaporMarkdownPreview(display.titleSource, size: compact ? 12 : 13.5, role: compact ? .title : .heading)
-                            .foregroundStyle(VaporTheme.ink)
-                            .lineLimit(1)
-                            .truncationMode(.tail)
+                        if let reading {
+                            reading.heading(display.titleSource)
+                        } else {
+                            VaporMarkdownPreview(display.titleSource, size: compact ? 12 : 13.5, role: compact ? .title : .heading)
+                                .foregroundStyle(VaporTheme.ink)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
                     }
                     VaporSessionSlot(.sessionRowMeta, task: task) {
                         HStack(spacing: 6) {
@@ -263,13 +314,10 @@ public struct VaporTaskRowContent: View {
                 if activityIsCurrent {
                     VaporSessionSlot(.sessionRowBadges, task: task)
                     VaporSessionSlot(.sessionRowTrailingActions, task: task, onAction: onAction)
-                    SessionRowTimestamp(updatedAt: task.updatedAtSecs, clock: clock)
-                        .font(VaporFont.regular(compact ? 11.5 : 12))
-                        .monospacedDigit()
-                        .foregroundStyle(VaporTheme.inkMuted)
-                        .opacity(hideTimestamp ? 0 : 1)
+                    if !large { timestamp }
                 }
             }
+            if large && activityIsCurrent && !hideTimestamp { timestamp }
 
             if let callout = callout(for: display) {
                 VStack(alignment: .leading, spacing: 3) {
@@ -287,12 +335,12 @@ public struct VaporTaskRowContent: View {
                             if task.state != .waiting, TaskPresentation.landingStatus(task) == callout.body {
                                 Text(verbatim: callout.body).font(VaporFont.regular(compact ? 11.5 : 12))
                             } else {
-                                display.rowText(callout.body, task: task, size: compact ? 11.5 : 12,
+                                display.rowText(callout.body, task: task, size: reading?.body ?? (compact ? 11.5 : 12),
                                                 ink: VaporTheme.ink.opacity(0.88), labelQuestion: false)
                             }
                         }
                             .foregroundStyle(VaporTheme.ink.opacity(0.88))
-                            .lineLimit(2)
+                            .lineLimit(large ? 4 : 2)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }

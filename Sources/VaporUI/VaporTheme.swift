@@ -719,13 +719,79 @@ public struct VaporToolButtonStyle: ButtonStyle {
     }
 }
 
-// MARK: - Restrained Action Button Styles (Thin OpenMono Regular, vapor.town Industrial Aesthetic)
+// MARK: - Action buttons
 
 public enum VaporButtonVariant: Sendable {
     case destructive
     case secondary
     case inverted
     case accent
+    case ghost
+}
+
+/// Keep the label and fill together. Tinting a surface with its own label
+/// color can make small text hard to read, especially while pressing.
+struct VaporButtonAppearance {
+    let label, fill, outline: Color
+    let width: CGFloat
+
+    init(_ variant: VaporButtonVariant, colors: VaporThemeColors, enabled: Bool,
+         pressed: Bool, hovered: Bool, increasedContrast: Bool) {
+        guard enabled else {
+            label = colors.inactiveInk
+            fill = colors.callout
+            outline = colors.ink.opacity(0.06)
+            width = 0.75
+            return
+        }
+        let edge: CGFloat = increasedContrast ? 1.5 : 0.75
+        let emphasis: CGFloat = pressed ? 2 : (hovered ? 1 : 0)
+        switch variant {
+        case .accent, .inverted:
+            label = variant == .accent ? colors.accentInk : colors.panel
+            fill = variant == .accent ? colors.accent : colors.ink
+            outline = label
+            width = (increasedContrast ? 1 : 0) + emphasis
+        case .destructive:
+            label = colors.err
+            fill = colors.field
+            outline = colors.err
+            width = edge + emphasis
+        case .secondary, .ghost:
+            label = colors.ink
+            let plain = variant == .ghost
+            fill = pressed ? colors.selection : (hovered ? colors.rowHover : (plain ? .clear : colors.field))
+            outline = increasedContrast || hovered || pressed ? colors.secondaryInk : colors.ink.opacity(0.18)
+            width = plain && !hovered && !pressed ? 0 : edge + emphasis
+        }
+    }
+}
+
+private struct VaporButtonSurface: ViewModifier {
+    let variant: VaporButtonVariant
+    let radius: CGFloat
+    let pressed: Bool
+    @Environment(\.isEnabled) private var enabled
+    @Environment(\.colorSchemeContrast) private var contrast
+    @State private var hovered = false
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let paint = VaporButtonAppearance(variant, colors: VaporAppearanceModel.shared.colors,
+                                          enabled: enabled, pressed: pressed, hovered: hovered,
+                                          increasedContrast: contrast == .increased)
+        content
+            .foregroundStyle(paint.label)
+            .background(shape.fill(paint.fill))
+            .overlay(shape.strokeBorder(paint.outline, lineWidth: paint.width))
+            .onHover { hovered = $0 }
+    }
+}
+
+public extension View {
+    func vaporButtonSurface(_ variant: VaporButtonVariant, radius: CGFloat, pressed: Bool) -> some View {
+        modifier(VaporButtonSurface(variant: variant, radius: radius, pressed: pressed))
+    }
 }
 
 public struct VaporActionButtonStyle: ButtonStyle {
@@ -745,8 +811,6 @@ public struct VaporActionButtonStyle: ButtonStyle {
         let configuration: Configuration
         let variant: VaporButtonVariant
         let compact: Bool
-        @State private var isHovered = false
-        @Environment(\.isEnabled) private var isEnabled
 
         // The iPhone uses the iOS design system's sizes (Sources/VaporIOS/IOSDesign.swift): 14pt bold
         // labels and 44pt touch targets, including around a 36pt compact label.
@@ -773,74 +837,18 @@ public struct VaporActionButtonStyle: ButtonStyle {
         #endif
 
         var body: some View {
-            let shape = RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
             configuration.label
                 .font(compact ? Self.compactFont : Self.font)
-                .foregroundStyle(foregroundColor)
                 .padding(.horizontal, compact ? Self.compactInset : Self.inset)
                 .padding(.vertical, compact ? Self.compactVerticalInset : Self.verticalInset)
                 .frame(minHeight: compact ? Self.compactMinHeight : Self.minHeight)
-                .background(shape.fill(backgroundColor))
-                .overlay(shape.strokeBorder(borderColor, lineWidth: 0.75))
+                .vaporButtonSurface(variant, radius: Self.radius, pressed: configuration.isPressed)
                 #if os(iOS)
                 .frame(minWidth: Self.minHeight, minHeight: Self.minHeight)
                 .contentShape(Rectangle())
                 #else
-                .contentShape(shape)
+                .contentShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
                 #endif
-                .onHover { hovering in
-                    isHovered = hovering
-                }
-        }
-
-        private var foregroundColor: Color {
-            guard isEnabled else { return VaporTheme.inactiveInk }
-            switch variant {
-            case .inverted:
-                return VaporTheme.panelBg
-            case .accent:
-                return isHovered ? VaporTheme.ink : VaporTheme.accent
-            case .secondary:
-                return isHovered ? VaporTheme.ink : VaporTheme.ink.opacity(0.86)
-            case .destructive:
-                return VaporTheme.err
-            }
-        }
-
-        private var backgroundColor: Color {
-            guard isEnabled else { return VaporTheme.calloutBg }
-            switch variant {
-            case .inverted:
-                if configuration.isPressed { return VaporTheme.ink.opacity(0.80) }
-                if isHovered { return VaporTheme.ink.opacity(0.92) }
-                return VaporTheme.ink
-            case .accent:
-                if configuration.isPressed { return VaporTheme.accent.opacity(0.28) }
-                if isHovered { return VaporTheme.accent.opacity(0.22) }
-                return VaporTheme.accent.opacity(0.13)
-            case .secondary:
-                if configuration.isPressed { return VaporTheme.pressFill }
-                if isHovered { return VaporTheme.rowHover }
-                return VaporTheme.fieldBg
-            case .destructive:
-                if configuration.isPressed { return VaporTheme.err.opacity(0.22) }
-                if isHovered { return VaporTheme.err.opacity(0.16) }
-                return VaporTheme.err.opacity(0.10)
-            }
-        }
-
-        private var borderColor: Color {
-            guard isEnabled else { return VaporTheme.ruleSubtle }
-            switch variant {
-            case .inverted:
-                return .clear
-            case .accent:
-                return VaporTheme.accent.opacity(isHovered ? 0.65 : 0.42)
-            case .secondary:
-                return isHovered ? VaporTheme.focusRing : VaporTheme.rule
-            case .destructive:
-                return VaporTheme.err.opacity(0.32)
-            }
         }
     }
 }

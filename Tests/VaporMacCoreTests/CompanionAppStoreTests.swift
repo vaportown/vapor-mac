@@ -101,6 +101,20 @@ final class CompanionAppStoreTests: XCTestCase {
     }
 
     // spec[verify ui.empty.next-action]
+    func testDesktopHelpSeparatesRexFromExistingCloudRelaySignIn() {
+        let policy = CompanionStorePolicy.self
+        for text in [policy.desktopHelp, policy.noMacsMessage, policy.offlineMessage] {
+            XCTAssertTrue(text.contains("Vapor 0.8"))
+            XCTAssertTrue(text.contains("Rex"))
+            XCTAssertFalse(text.contains("Install Vapor"))
+        }
+        XCTAssertTrue(policy.relayHelp.contains("Cloud Relay"))
+        XCTAssertTrue(policy.noMacsMessage.contains("Cloud Relay"))
+        XCTAssertTrue(policy.offlineMessage.contains("Cloud Relay"))
+        XCTAssertEqual(policy.remoteGuide.absoluteString, "https://vapor.town/docs#remote")
+    }
+
+    // spec[verify ui.empty.next-action]
     func testEmptyListsWaitForAccessAndAFullSnapshotBeforeOnboarding() {
         XCTAssertEqual(CompanionStorePolicy.noMacsTitle, "No computers connected yet")
         XCTAssertTrue(CompanionStorePolicy.noMacsMessage.contains("Mac or Linux computer"))
@@ -556,6 +570,7 @@ final class CompanionAppStoreTests: XCTestCase {
 
     func testNeutralCopyNamesNoPriceOrPurchase() {
         for text in [CompanionStorePolicy.noAccessMessage, CompanionStorePolicy.signInFooter,
+                     CompanionStorePolicy.relayHelp, CompanionStorePolicy.noMacsMessage, CompanionStorePolicy.offlineMessage,
                      VaporClientError.subscriptionRequired.localizedDescription] {
             for banned in ["$", "/mo", "price", "upgrade", "buy", "subscribe", "pricing", "Pro"] {
                 XCTAssertFalse(text.localizedCaseInsensitiveContains(banned), "\(text) contains \(banned)")

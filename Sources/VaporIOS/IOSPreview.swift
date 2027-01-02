@@ -156,12 +156,86 @@ struct IOSAppsPreview: View {
 /// Real-view visual fixtures. Release builds do not contain this launcher or its fixture data.
 @MainActor
 enum IOSPreview {
+    #if targetEnvironment(simulator)
+    // Control UIKit's two asynchronous transitions without changing the
+    // device's input language, starting a recording or touching a real draft.
+    private final class AccessoryProbe: UITextView {
+        var simulatesFirstResponder = false
+        var simulatedMarkedRange: UITextRange?
+        override var isFirstResponder: Bool { simulatesFirstResponder }
+        override var markedTextRange: UITextRange? { simulatedMarkedRange }
+    }
+
+    // spec[verify ui.focus.prompt]
+    private static let protectsComposition: Bool = {
+        let draft = CurrentPromptDraft()
+        draft.edit(text: "東京")
+        var sends = 0
+        var presses = [Bool]()
+        let parent = IOSPromptEditor(
+            selection: .init(), font: .preferredFont(forTextStyle: .body), draft: draft,
+            requestFocus: .constant(false), dismissOverlay: { false }, didLeaveEditor: {},
+            sendAction: .sendPrompt(disabledReason: nil), voiceAvailable: true,
+            onVoice: { presses.append($0) }, onDispatch: { sends += 1 }
+        )
+        let handler = parent.makeCoordinator()
+        let view = AccessoryProbe(frame: .zero, textContainer: nil)
+        view.text = draft.body.text
+        view.delegate = handler
+        handler.editor = view
+        let toolbar = handler.accessory()
+        guard handler.dispatch.isDescendant(of: toolbar), handler.voice.isDescendant(of: toolbar) else { return false }
+
+        @MainActor func tap() {
+            handler.dispatch.sendActions(for: .touchUpInside)
+            handler.voice.sendActions(for: .touchDown)
+            handler.voice.sendActions(for: .touchUpInside)
+        }
+        view.simulatesFirstResponder = true
+        guard let range = view.textRange(from: view.beginningOfDocument, to: view.endOfDocument),
+              !range.isEmpty else { return false }
+        view.simulatedMarkedRange = range
+        tap()
+        view.simulatedMarkedRange = nil
+        draft.compositionChanged(handler.composition, active: true)
+        tap()
+        draft.compositionChanged(handler.composition, active: false)
+        view.simulatesFirstResponder = false
+        tap()
+        view.simulatesFirstResponder = true
+        view.delegate = nil
+        tap()
+        view.text = "Earlier draft"
+        view.delegate = handler
+        handler.dispatch.sendActions(for: .touchUpInside)
+        view.delegate = nil
+        view.text = draft.body.text
+        view.delegate = handler
+        guard sends == 0, presses.isEmpty else { return false }
+        tap()
+        handler.voice.sendActions(for: .touchDown)
+        view.simulatesFirstResponder = false
+        handler.textViewDidEndEditing(view)
+        handler.voice.sendActions(for: .touchCancel)
+        handler.dispatch.sendActions(for: .touchUpInside)
+        return sends == 1 && presses == [true, false, true, false] && draft.body.text == "東京"
+    }()
+    #endif
+
     static weak var focusedEditor: UITextView?
     static var keyboardVisible: Bool {
+        #if targetEnvironment(simulator)
+        guard protectsComposition else { return false }
+        #endif
         guard let editor = focusedEditor, editor.isFirstResponder,
               let row = editor.inputAccessoryView as? UIStackView, row.window != nil else { return false }
         let tools = row.arrangedSubviews.compactMap { $0 as? UIButton }
-        guard tools.count == 7 else { return false }
+        guard tools.count == 7, editor.isEditable, editor.isSelectable,
+              editor.smartDashesType == .no, editor.smartQuotesType == .no, editor.smartInsertDeleteType == .no,
+              tools.prefix(6).allSatisfy({ $0.image(for: .normal) != nil }),
+              let font = editor.font else { return false }
+        if let name = VaporAppearanceModel.shared.readingFontName, let expected = UIFont(name: name, size: font.pointSize),
+           font.fontName != expected.fontName { return false }
         let labels = tools.compactMap(\.accessibilityLabel)
         return labels == ["Hide keyboard", "Undo edit", "Redo edit", "Move up one line", "Move down one line", "Hold to dictate", "Send prompt"]
             && tools[5].isEnabled && !tools[6].isEnabled

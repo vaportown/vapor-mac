@@ -15,7 +15,7 @@ import VaporUI
 //  - Type:     OpenMono for headings, controls, and metadata. Plex Sans for messages and explanations.
 //  - Layout:   16pt gutters, 44pt minimum touch targets, 8pt radius for controls, 10pt for groups.
 //  - Color:    ink for primary text, accent only for the one primary action and selection, err for destructive.
-//  - Buttons:  primary (accent tint), secondary (field fill + rule), ghost (text only), destructive.
+//  - Buttons:  primary (solid accent), secondary (field fill + rule), ghost (text only), destructive (outlined).
 //  - Chrome:   IOSHeader on screens, IOSSheetHeader on full-pane flows, IOSTabBar at the bottom.
 
 enum IOSMetric {
@@ -40,13 +40,14 @@ enum IOSMetric {
 }
 
 enum IOSType {
-    static var title: Font { VaporFont.bold(20) }
-    static var headline: Font { VaporFont.bold(15) }
-    static var body: Font { VaporFont.regular(14) }
-    static var reading: Font { VaporFont.reading(14) }
-    static var caption: Font { VaporFont.reading(12.5) }
-    static var bodyBold: Font { VaporFont.bold(14) }
-    static var meta: Font { VaporFont.regular(12.5) }
+    static var title: Font { VaporFont.bold(IOSHomeStyle.title) }
+    static var headline: Font { VaporFont.bold(IOSHomeStyle.reading) }
+    static var body: Font { VaporFont.regular(IOSHomeStyle.label) }
+    static var reading: Font { VaporFont.reading(IOSHomeStyle.reading) }
+    static var code: Font { VaporFont.code(IOSHomeStyle.code) }
+    static var caption: Font { VaporFont.reading(IOSHomeStyle.detail) }
+    static var bodyBold: Font { VaporFont.bold(IOSHomeStyle.label) }
+    static var meta: Font { VaporFont.regular(IOSHomeStyle.detail) }
     static var micro: Font { VaporFont.regular(11.5) }
 }
 
@@ -60,7 +61,18 @@ extension View {
 
 // MARK: Buttons
 
-enum IOSButtonVariant { case primary, secondary, ghost, destructive }
+enum IOSButtonVariant {
+    case primary, secondary, ghost, destructive
+
+    var surface: VaporButtonVariant {
+        switch self {
+        case .primary: .accent
+        case .secondary: .secondary
+        case .ghost: .ghost
+        case .destructive: .destructive
+        }
+    }
+}
 
 struct IOSButtonStyle: ButtonStyle {
     var variant: IOSButtonVariant = .secondary
@@ -68,45 +80,15 @@ struct IOSButtonStyle: ButtonStyle {
     var compact = false
     var fill = false
     var minimumTouch: CGFloat = IOSMetric.touch
-    @Environment(\.isEnabled) private var isEnabled
 
     func makeBody(configuration: Configuration) -> some View {
-        let shape = RoundedRectangle(cornerRadius: IOSMetric.controlRadius, style: .continuous)
         configuration.label
             .font(variant == .ghost ? IOSType.body : IOSType.bodyBold)
-            .foregroundStyle(isEnabled ? foreground : VaporTheme.inactiveInk)
             .padding(.horizontal, variant == .ghost ? 8 : 14)
             .frame(minHeight: compact ? 36 : IOSMetric.touch)
             .frame(maxWidth: fill ? .infinity : nil)
-            .background(shape.fill(isEnabled ? background(configuration.isPressed) : VaporTheme.calloutBg))
-            .overlay(shape.strokeBorder(isEnabled ? stroke : VaporTheme.ruleSubtle, lineWidth: 0.75))
+            .vaporButtonSurface(variant.surface, radius: IOSMetric.controlRadius, pressed: configuration.isPressed)
             .iosTouchTarget(minHeight: minimumTouch, minWidth: minimumTouch)
-    }
-
-    private var foreground: Color {
-        switch variant {
-        case .primary: VaporTheme.accent
-        case .secondary, .ghost: VaporTheme.ink
-        case .destructive: VaporTheme.err
-        }
-    }
-
-    private func background(_ pressed: Bool) -> Color {
-        switch variant {
-        case .primary: VaporTheme.accent.opacity(pressed ? 0.28 : 0.14)
-        case .secondary: pressed ? VaporTheme.pressFill : VaporTheme.fieldBg
-        case .ghost: pressed ? VaporTheme.hoverFill : .clear
-        case .destructive: VaporTheme.err.opacity(pressed ? 0.22 : 0.10)
-        }
-    }
-
-    private var stroke: Color {
-        switch variant {
-        case .primary: VaporTheme.accent.opacity(0.40)
-        case .secondary: VaporTheme.rule
-        case .ghost: .clear
-        case .destructive: VaporTheme.err.opacity(0.32)
-        }
     }
 }
 
@@ -135,6 +117,7 @@ struct IOSIconButton: View {
             action()
         } label: {
             VaporGlyphIcon(glyph: glyph, size: IOSMetric.iconSize(glyph))
+                .dynamicTypeSize(...DynamicTypeSize.xxLarge)
                 .foregroundStyle(tint)
                 .frame(width: IOSMetric.touch, height: IOSMetric.touch)
                 .contentShape(Rectangle())
@@ -160,7 +143,12 @@ struct IOSIconButton: View {
                     held = false
                 }
         } else {
-            button
+            button.accessibilityShowsLargeContentViewer {
+                VStack {
+                    VaporGlyphIcon(glyph: glyph, size: 36)
+                    Text(label)
+                }
+            }
         }
     }
 }
@@ -304,6 +292,7 @@ struct IOSSearchField: View {
                 .autocorrectionDisabled()
                 .submitLabel(.search)
                 .accessibilityLabel(prompt)
+                .accessibilityAddTraits(.isSearchField)
                 .focused(focus)
                 .onSubmit(onFinish)
                 .onReceive(NotificationCenter.default.publisher(for: UITextField.textDidChangeNotification)) { event in
@@ -514,20 +503,26 @@ struct IOSListPlaceholder: View {
                 VaporActionLabel(.reconnect).button { store.reconnect() }.buttonStyle(.ios(.primary))
             }
         case .unpaired:
-            VaporStatusCard(title: CompanionStorePolicy.noMacsTitle, message: CompanionStorePolicy.noMacsMessage)
-                .accessibilityIdentifier("ios.sessions.noMacs")
-        case .offline(let canSwitch):
-            VaporStatusCard(
-                title: canSwitch ? "Selected computer unavailable" : "No computers online",
-                message: canSwitch ? "Choose an online computer to continue." : "Start Vapor on your computer, then refresh here."
-            ) {
-                if canSwitch && store.state.hosts.count == 1 {
-                    Button("Show all computers") { store.selectHost(nil) }.buttonStyle(.ios(.primary))
-                } else if !canSwitch {
-                    VaporActionLabel(.refresh).button { store.refreshAll() }.buttonStyle(.ios(.secondary))
-                }
+            VStack(spacing: 12) {
+                VaporStatusCard(title: CompanionStorePolicy.noMacsTitle, message: CompanionStorePolicy.noMacsMessage)
+                    .accessibilityIdentifier("ios.sessions.noMacs")
+                IOSDesktopHelp()
             }
-            .accessibilityIdentifier("ios.macs.offline")
+        case .offline(let canSwitch):
+            VStack(spacing: 12) {
+                VaporStatusCard(
+                    title: canSwitch ? "Selected computer unavailable" : "No computers online",
+                    message: canSwitch ? "Choose an online computer to continue." : CompanionStorePolicy.offlineMessage
+                ) {
+                    if canSwitch && store.state.hosts.count == 1 {
+                        Button("Show all computers") { store.selectHost(nil) }.buttonStyle(.ios(.primary))
+                    } else if !canSwitch {
+                        VaporActionLabel(.refresh).button { store.refreshAll() }.buttonStyle(.ios(.secondary))
+                    }
+                }
+                .accessibilityIdentifier("ios.macs.offline")
+                if !canSwitch { IOSDesktopHelp() }
+            }
         case .archived:
             VaporStatusCard(title: "No open sessions", message: "Archived sessions stay available to read or restore.") {
                 if let openArchive { Button("Archived sessions", action: openArchive).buttonStyle(.ios(.secondary)) }
@@ -551,6 +546,12 @@ struct IOSTabBar: View {
     let sessions: Int
     let needsYou: Int
     let select: (VaporSurfaceTab) -> Void
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    private var landscape: Bool { verticalSizeClass == .compact }
+    private var tabLayout: AnyLayout {
+        landscape ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 2))
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -558,10 +559,11 @@ struct IOSTabBar: View {
             HStack(spacing: 0) {
                 ForEach(Self.destinations, id: \.self) { tab in tabButton(tab) }
             }
-            .frame(height: 50)
+            .frame(height: landscape ? IOSMetric.touch : 50)
         }
         .background(VaporTheme.footerBg.ignoresSafeArea(edges: .bottom))
         .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isTabBar)
         .accessibilityIdentifier("vapor.compact.modeBar")
     }
 
@@ -572,7 +574,7 @@ struct IOSTabBar: View {
             select(tab)
             VaporHaptics.selectionChanged(from: selected, to: tab)
         } label: {
-            VStack(spacing: 2) {
+            tabLayout {
                 // Keep the icon and label centered as the count gains digits.
                 VaporGlyphIcon(glyph: tab.glyph, size: VaporFontRegistry.isRegularAvailable ? 26 : 20)
                     .frame(width: 24, height: 24)
@@ -591,6 +593,9 @@ struct IOSTabBar: View {
                     }
                 Text(tab.title).font(VaporFont.regular(11)).lineLimit(1)
             }
+            // Bound only the persistent tab strip. A long press magnifies
+            // its label while the rest of the screen follows Dynamic Type.
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)
             .foregroundStyle(isSelected ? VaporTheme.ink : VaporTheme.inkMuted)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay(alignment: .top) {
@@ -600,6 +605,13 @@ struct IOSTabBar: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .accessibilityShowsLargeContentViewer {
+            VStack {
+                VaporGlyphIcon(glyph: tab.glyph, size: 36)
+                Text(tab.title)
+                if badge.text != nil { Text(badge.description) }
+            }
+        }
         .accessibilityLabel(tab.title)
         .accessibilityValue(badge.description)
         .accessibilityIdentifier("vapor.compact.tab.\(tab.rawValue)")
