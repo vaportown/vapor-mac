@@ -1,0 +1,2 @@
+- In Nearby sessions, choose Review reply to read or copy the full text before canceling a queued reply or discarding an unconfirmed draft. Steer shows the message before changing the current turn.
+- Pull down to refresh a nearby conversation or use Command+R on a keyboard.

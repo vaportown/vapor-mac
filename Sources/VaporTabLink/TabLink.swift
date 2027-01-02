@@ -6,11 +6,6 @@ import CryptoKit
 import Foundation
 import ImageIO
 
-/// A failed exchange ends that attempt. The caller must discard outstanding input.
-public enum TabLinkError: Error, Sendable {
-    case invalid, unauthorized, expired, unavailable
-}
-
 /// Pairing binds all four Cloud Relay identifiers. Host names compare byte for byte,
 /// even if Unicode considers two spellings equivalent.
 public struct TabContext: Codable, Equatable, Sendable {

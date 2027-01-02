@@ -280,7 +280,9 @@ class CIScopeTests(unittest.TestCase):
                    "Simulator device failed to terminate town.vapor.ios.\nfound nothing to terminate\n")
         cases = ("gone", "finishing", "primary", "second", "still-running", "first-error", "other-error", "mismatched-error",
                  "dead-before", "wrong-pid", "wrong-scenario", "wrong-saved", "moved", "new-owner",
-                 "offline", "duplicate", "other-container", "lookup-error", "expired", "pid-reused")
+                 "offline", "duplicate", "other-container", "lookup-error", "expired", "pid-reused",
+                 "twice-gone", "twice-running", "twice-moved", "twice-new-owner", "twice-reused",
+                 "twice-offline", "twice-expired", "twice-other-container")
         for case in cases:
             with self.subTest(case=case), tempfile.TemporaryDirectory() as folder:
                 receipt = Path(folder, "runner.json")
@@ -316,13 +318,24 @@ class CIScopeTests(unittest.TestCase):
                         if case == "moved":
                             source.rename(source.with_suffix(".old"))
                             source.write_bytes(saved.read_bytes())
-                        live[0] = case in ("finishing", "second", "still-running", "other-error", "mismatched-error")
+                        live[0] = case.startswith("twice-") or case in (
+                            "finishing", "second", "still-running", "other-error", "mismatched-error")
                         clock[0] += timeout
                         raise subprocess.TimeoutExpired(command, timeout)
                     self.assertLessEqual(clock[0] + timeout, 100)
                     if command == stop:
                         self.assertEqual(len(calls), 2)
                         self.assertTrue(live[0])
+                        if case.startswith("twice-"):
+                            self.assertEqual(timeout, 45)
+                            clock[0] += timeout
+                            live[0] = case == "twice-running"
+                            if case == "twice-moved":
+                                source.rename(source.with_suffix(".old"))
+                                source.write_bytes(saved.read_bytes())
+                            if case == "twice-new-owner":
+                                receipt.write_text("{}")
+                            raise subprocess.TimeoutExpired(command, timeout)
                         clock[0] += 29
                         if case == "second":
                             return subprocess.CompletedProcess(command, 0)
@@ -330,17 +343,18 @@ class CIScopeTests(unittest.TestCase):
                         raise subprocess.CalledProcessError(1 if case == "other-error" else 3, command,
                                                             stderr="unknown" if case == "mismatched-error" else missing)
                     if command == inventory:
-                        row = dict(udid=device, state="Booted", isAvailable=case != "offline")
+                        row = dict(udid=device, state="Booted", isAvailable=case not in ("offline", "twice-offline"))
                         rows = [row, row] if case == "duplicate" else [row]
                         clock[0] += 5
                         return subprocess.CompletedProcess(command, 0, stdout=json.dumps(dict(devices={"iOS": rows})))
                     self.assertEqual(command, lookup)
                     if case == "lookup-error":
                         raise subprocess.TimeoutExpired(command, timeout, output=str(home))
-                    if case == "expired":
+                    if case in ("expired", "twice-expired"):
                         clock[0] = 101
-                    live[0] = case == "pid-reused"
-                    return subprocess.CompletedProcess(command, 0, stdout=str(home.parent if case == "other-container" else home))
+                    live[0] = case in ("pid-reused", "twice-reused")
+                    container = home.parent if case in ("other-container", "twice-other-container") else home
+                    return subprocess.CompletedProcess(command, 0, stdout=str(container))
 
                 args = ["-", str(receipt), "30", *stop[2:], str(source), "apps-empty:ios-apps-empty"]
                 with patch("sys.argv", args), patch("os.kill", probe), patch("subprocess.run", run), \
@@ -348,9 +362,10 @@ class CIScopeTests(unittest.TestCase):
                     if case in ("primary", "second"):
                         exec(script, {})
                         self.assertEqual(calls, [stop] * (2 if case == "second" else 1))
-                    elif case in ("gone", "finishing"):
+                    elif case in ("gone", "finishing", "twice-gone"):
                         exec(script, {})
-                        self.assertEqual(calls, [stop] * (2 if case == "finishing" else 1) + [inventory, lookup])
+                        self.assertEqual(calls, [stop] * (1 if case == "gone" else 2) + [inventory, lookup])
+                        self.assertLessEqual(clock[0], 100)
                     else:
                         with self.assertRaises((SystemExit, subprocess.SubprocessError)):
                             exec(script, {})
@@ -3649,7 +3664,8 @@ class CIScopeTests(unittest.TestCase):
         script = ROOT / "scripts/replay-ios-share.py"
         text = script.read_text()
         plan = compile(text[:text.index("with tempfile.TemporaryDirectory()")], str(script), "exec")
-        for case in ("ready", "cold", "slow-setup", "slow-lookup", "lookup-hang", "cold-launch", "launch-timeout", "exhausted",
+        for case in ("ready", "cold", "slow-setup", "slow-lookup", "lookup-hang", "cold-launch",
+                     "slow-install", "install-hang", "install-exhausted", "launch-timeout", "exhausted",
                      "combined", "wrong-device", "stale", "late", "crash", "wrong-screen", "signed-in",
                      "network", "keychain", "push", "failed", "removal-error", "removal-timeout",
                      "cleanup-complete", "cleanup-link", "cleanup-timeout", "cleanup-stopped",
@@ -3678,6 +3694,7 @@ class CIScopeTests(unittest.TestCase):
                 now = 1_800_000_000_000_000_000
                 # Simulate a cold install or container lookup without spending wall time.
                 durations = {"cold": (32, 78, 2), "slow-setup": (108, 108, 23), "slow-lookup": (30, 150, 59),
+                             "slow-install": (175, 42, 22), "install-exhausted": (240, 0, 0),
                              "exhausted": (119, 119, 3), "cold-launch": (25, 12, 155),
                              "launch-timeout": (25, 12, 204)}
                 install, lookup, launch_time = (25, 12, 203) if timed_out else durations.get(case, (0, 0, 2))
@@ -3758,11 +3775,11 @@ class CIScopeTests(unittest.TestCase):
                             return subprocess.CompletedProcess(args, 0)
                     self.assertEqual(args[:2], ["xcrun", "simctl"])
                     self.assertEqual(args[3], "phone")
-                    if args[2] not in ("launch", "get_app_container"):
+                    if args[2] not in ("install", "launch", "get_app_container"):
                         self.assertLessEqual(options["timeout"], 120)
                     if args[2] != "uninstall":
                         self.assertLessEqual(options["timeout"], 240 - elapsed)
-                    if case == "lookup-hang" and args[2] == "get_app_container":
+                    if (case, args[2]) in (("lookup-hang", "get_app_container"), ("install-hang", "install")):
                         actions.append(args[2])
                         elapsed += options["timeout"]
                         raise subprocess.TimeoutExpired(args, options["timeout"])
@@ -3818,7 +3835,7 @@ class CIScopeTests(unittest.TestCase):
                         launch("phone", output, "Vapor.app", "ci")
                         self.assertEqual(actions, [])
                         self.assertTrue(checkpoint.exists())
-                    elif case in ("ready", "cold", "slow-setup", "slow-lookup", "cold-launch"):
+                    elif case in ("ready", "cold", "slow-setup", "slow-lookup", "cold-launch", "slow-install"):
                         launch("phone", output, "Vapor.app", "host-access")
                         self.assertEqual(actions, ["install", "get_app_container", "launch", "uninstall"])
                         self.assertEqual(json.loads(runner.read_text())["firstLaunchSeconds"], launch_time)
@@ -3854,7 +3871,7 @@ class CIScopeTests(unittest.TestCase):
                     else:
                         failure = {name: subprocess.CalledProcessError for name in
                                    ("crash", "explicit-error", "timeout-exited", "timeout-terminate")}
-                        failure["launch-timeout"] = failure["lookup-hang"] = subprocess.TimeoutExpired
+                        failure["launch-timeout"] = failure["lookup-hang"] = failure["install-hang"] = subprocess.TimeoutExpired
                         with self.assertRaises(failure.get(case, SystemExit)):
                             launch("phone", output, "Vapor.app", "host-access")
                         if case == "late":
@@ -3862,7 +3879,10 @@ class CIScopeTests(unittest.TestCase):
                         self.assertNotIn("uninstall", actions)
                         if case not in ("timeout-terminate", "timeout-budget"):
                             self.assertNotIn("terminate", actions)
-                        self.assertEqual(actions.count("launch"), int(case not in ("wrong-device", "stale", "lookup-hang")))
+                        no_launch = ("wrong-device", "stale", "lookup-hang", "install-hang", "install-exhausted")
+                        self.assertEqual(actions.count("launch"), int(case not in no_launch))
+                        if case in ("install-hang", "install-exhausted"):
+                            self.assertEqual((actions, elapsed), (["install"], 240))
                         if case == "wrong-device":
                             self.assertEqual(actions, [])
                         if case == "lookup-hang":

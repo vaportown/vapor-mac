@@ -319,12 +319,20 @@ def after_timeout(options):
         options = {"stderr": subprocess.PIPE, "text": True}
     print(f"::warning::Simulator preview {action} timed out. Retrying once.", file=sys.stderr, flush=True)
     try:
-        result = subprocess.run(command, timeout=remaining() if stopping else 60, check=True, **options)
+        # Reserve the last 15 seconds for readback. A second slow reply
+        # still needs positive evidence before deleting the checkpoint.
+        retry = min(45, remaining()) if stopping else 60
+        result = subprocess.run(command, timeout=retry, check=True, **options)
         if stopping:
             remaining()
         return result
     except subprocess.TimeoutExpired:
-        sys.exit(f"Simulator preview {action} timed out again after 60s.")
+        if stopping:
+            unchanged()
+            if not running():
+                confirm_stopped()
+                return
+        sys.exit(f"Simulator preview {action} timed out again after {retry:g}s.")
     except subprocess.CalledProcessError as error:
         if not stopping:
             raise

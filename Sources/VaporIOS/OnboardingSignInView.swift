@@ -194,7 +194,7 @@ struct IOSDesktopHelp: View {
                             .font(.title2.bold()).accessibilityAddTraits(.isHeader)
                         Text("Keep your Mac or Linux computer awake with Vapor open in Rex.")
                         Text("In Rex on this device, choose Add Remote Host if you haven’t connected that computer yet. Select the computer and open the Vapor pane.")
-                        Text("Your agents, logins and files stay on that computer. Vapor 0.8 sessions appear in Rex. Cloud Relay sign-in and Nearby sessions work with earlier setups.")
+                        Text("Your agents, logins, and files stay on your computer. Use Nearby sessions with a Mac on this network, open a Vapor pane in Rex, or sign in for computers already connected to Cloud Relay.")
                             .foregroundStyle(.secondary)
                         Link(destination: CompanionStorePolicy.remoteGuide) {
                             Label("Remote access guide", systemImage: "safari")
