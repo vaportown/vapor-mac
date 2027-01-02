@@ -18,6 +18,11 @@ signing = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(signing)
 require, run = signing.require, signing.run
 
+# Keep the bundled LaunchAgent's existing identity. The standalone
+# package links its own vapord to vapor and never copies this daemon.
+HELPERS = {"vapor": "town.vapor.vapor", "vapord": "vapord",
+           "vapor-plugin-host": "town.vapor.vapor-plugin-host"}
+SOURCE = "Resources/VaporSource.txt"
 APP = "Vapor.app"
 BUNDLE = "town.vapor.app"
 FEED = "https://vapor.town/mac/appcast.xml"
@@ -44,6 +49,7 @@ def unpack(archive, output):
 
 def inspect_bundle(app, version, build):
     contents = app / "Contents"
+    require(not os.path.lexists(contents / SOURCE), "The signer records the reviewed source")
     info = plistlib.loads((contents / "Info.plist").read_bytes())
     require(info["CFBundleIdentifier"] == BUNDLE and info["CFBundleExecutable"] == "Vapor", "Wrong app")
     require(info["CFBundleShortVersionString"] == version and info["CFBundleVersion"] == build, "Wrong version")
@@ -71,15 +77,25 @@ def inspect_bundle(app, version, build):
 
 def sign_bundle(app, sign, private):
     contents = app / "Contents"
+    source = os.environ.get("DESKTOP_SOURCE", "")
+    require(re.fullmatch("[0-9a-f]{40}", source), "Expected the pinned desktop commit")
+    # Seal the signer's pin in the same app and Sparkle archive as the runtime.
+    require((contents / "Resources").is_dir() and not (contents / "Resources").is_symlink(), "Missing resources")
+    with (contents / SOURCE).open("x") as stamp:
+        stamp.write(source + "\n")
     framework = contents / ROOT
     # Replace candidate signatures, including their entitlements. The app is not sandboxed.
     for target in [*(framework / "XPCServices" / (name + ".xpc") for name in XPC),
                    framework / "Autoupdate", framework / "Updater.app", contents / FRAMEWORK,
                    *sorted((contents / "Helpers").iterdir()), app]:
-        run(*sign, "--options", "runtime", target)
+        identifier = HELPERS.get(target.name) if target.parent == contents / "Helpers" else None
+        identity = ("--identifier", identifier, "--pagesize", "16384") if identifier else ()
+        run(*sign, "--options", "runtime", *identity, target)
         requirement = f'anchor apple generic and certificate leaf[subject.OU] = "{signing.TEAM}"'
         if target == app:
             requirement += f' and identifier "{BUNDLE}"'
+        elif identifier:
+            requirement += f' and identifier "{identifier}"'
         run("codesign", "--verify", "--strict", "-R=" + requirement, target)
     run("codesign", "--verify", "--deep", "--strict", app)
 

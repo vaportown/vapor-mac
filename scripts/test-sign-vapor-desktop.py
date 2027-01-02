@@ -69,6 +69,44 @@ class DesktopSigningTests(unittest.TestCase):
         self.assertIn("app.processIdentifier", qualify)
         self.assertIn("activationPolicy == .regular", qualify)
 
+    def test_shared_cli_helpers_and_existing_desktop_daemon_keep_their_identifiers(self):
+        source = "c" * 40
+        resources = self.contents / "Resources"
+        resources.mkdir()
+        with patch.object(desktop, "run") as signed, patch.dict(desktop.os.environ, DESKTOP_SOURCE=source):
+            desktop.sign_bundle(self.app, ("codesign", "--sign", "fixture"), self.root)
+        self.assertEqual((resources / "VaporSource.txt").read_text(), source + "\n")
+        helpers = self.contents / "Helpers"
+        for helper, identifier in (("vapor", "town.vapor.vapor"), ("vapord", "vapord"),
+                                   ("vapor-plugin-host", "town.vapor.vapor-plugin-host")):
+            commands = [c.args for c in signed.call_args_list if c.args[-1] == helpers / helper]
+            self.assertEqual(len(commands), 2)
+            create, verify = commands
+            self.assertEqual(create[create.index("--identifier") + 1], identifier)
+            self.assertEqual(create[create.index("--pagesize") + 1], "16384")
+            self.assertIn("--verify", verify)
+            self.assertIn(f'identifier "{identifier}"', str(verify))
+        others = [c for c in signed.call_args_list if c.args[-1] not in
+                  (helpers / "vapor", helpers / "vapord", helpers / "vapor-plugin-host")]
+        self.assertTrue(all("--identifier" not in c.args for c in others))
+        with patch.dict(desktop.os.environ, DESKTOP_SOURCE=source), self.assertRaises(ValueError):
+            self.inspect()
+
+    def test_rejects_an_injected_source_file_and_a_missing_pin(self):
+        resources = self.contents / "Resources"
+        resources.mkdir()
+        stamp = resources / "VaporSource.txt"
+        with patch.object(desktop, "run") as signed, patch.dict(desktop.os.environ, DESKTOP_SOURCE="main"):
+            with self.assertRaises(ValueError):
+                desktop.sign_bundle(self.app, ("codesign",), self.root)
+            signed.assert_not_called()
+        stamp.write_text("candidate")
+        with patch.object(desktop, "run") as signed, patch.dict(desktop.os.environ, DESKTOP_SOURCE="e" * 40):
+            with self.assertRaises(FileExistsError):
+                desktop.sign_bundle(self.app, ("codesign",), self.root)
+            signed.assert_not_called()
+        self.assertEqual(stamp.read_text(), "candidate")
+
     def test_refuses_redirected_updates_legacy_app_and_extra_programs(self):
         self.inspect()
         for key, replacement in (("SUFeedURL", "https://example.org/"), ("SUPublicEDKey", "other"),
