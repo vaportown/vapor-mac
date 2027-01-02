@@ -273,7 +273,18 @@ final class CompanionRecoveryTests: XCTestCase {
         button("vapor.compact.tab.settings").tap()
         func reveal(_ id: String) -> XCUIElement {
             let choice = button(id)
-            for _ in 0..<4 where !choice.isHittable { app.swipeUp(velocity: .slow) }
+            let scroll = app.scrollViews.firstMatch
+            XCTAssertTrue(scroll.waitForExistence(timeout: 5))
+            // A role moves when the previous group folds. Reveal it in
+            // either direction and keep the whole target out of the tabs.
+            for _ in 0..<8 {
+                let frame = scroll.frame
+                if choice.isHittable && frame.insetBy(dx: -1, dy: 1).contains(choice.frame) { break }
+                let above = choice.frame.midY < frame.midY
+                let start = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: above ? 0.25 : 0.71))
+                let end = scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.68, dy: above ? 0.71 : 0.25))
+                start.press(forDuration: 0.1, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
+            }
             XCTAssertTrue(choice.wait(for: \.isHittable, toEqual: true, timeout: 6), id)
             assertTapTarget(choice)
             return choice
@@ -284,28 +295,35 @@ final class CompanionRecoveryTests: XCTestCase {
             XCTAssertTrue(choice.wait(for: \.isSelected, toEqual: true, timeout: 5), id)
         }
         let settings = "ios.settings.typefaces"
+        func closeStyles() {
+            reveal(settings).tap()
+            XCTAssertTrue(app.buttons["vapor.type.role.ui"].waitForNonExistence(timeout: 5))
+            XCTAssertFalse(app.buttons["vapor.type.role.code"].exists)
+            XCTAssertTrue(app.buttons[settings].isHittable)
+        }
+        XCTAssertFalse(app.buttons["vapor.type.role.ui"].exists)
         reveal(settings).tap()
-        XCTAssertTrue(button("vapor.type.role.ui").isHittable)
-        XCTAssertTrue(app.buttons[settings].waitForNonExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["ios.settings.macs"].exists)
+        XCTAssertTrue(app.buttons[settings].isHittable)
+        XCTAssertTrue(app.buttons["ios.settings.macs"].exists)
         choose("ui.plexMono")
         reveal("vapor.type.role.reading").tap()
+        XCTAssertTrue(app.buttons["vapor.type.ui.plexMono"].waitForNonExistence(timeout: 5))
         choose("reading.plexSerif")
         capture("ios-text-reading")
-        button("Done").tap()
+        closeStyles()
+        button("vapor.compact.tab.sessions").tap()
+        button("vapor.compact.tab.settings").tap()
         reveal(settings).tap()
-        XCTAssertTrue(button("vapor.type.ui.plexMono").isSelected)
+        XCTAssertTrue(reveal("vapor.type.ui.plexMono").isSelected)
         choose("ui.host")
         reveal("vapor.type.role.reading").tap()
-        XCTAssertTrue(button("vapor.type.reading.plexSerif").isSelected)
+        XCTAssertTrue(reveal("vapor.type.reading.plexSerif").isSelected)
         choose("reading.host")
         reveal("vapor.type.role.code").tap()
-        XCTAssertTrue(button("vapor.type.code.host").isSelected)
+        XCTAssertTrue(reveal("vapor.type.code.host").isSelected)
         capture("ios-text-code")
-        button("Done").tap()
-        XCTAssertTrue(app.buttons[settings].wait(for: \.isHittable, toEqual: true, timeout: 6))
+        closeStyles()
         XCTAssertTrue(app.buttons["ios.settings.macs"].exists)
-        XCTAssertFalse(app.buttons["vapor.type.role.code"].exists)
     }
 
     // spec[verify ui.settings.current] spec[verify ui.settings.confirm] spec[verify app.notes.transcribe]

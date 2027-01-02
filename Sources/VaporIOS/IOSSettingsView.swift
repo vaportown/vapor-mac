@@ -12,7 +12,6 @@ struct IOSSettingsView: View {
     @State private var advancedExpanded = false
     @State private var confirmLeave = false
     @State private var choosingType = false
-    @AccessibilityFocusState private var textRowFocused: Bool
     @State private var copiedDiagnostics = false
     @AppStorage(VaporHaptics.preferenceKey) private var hapticsEnabled = true
 
@@ -70,12 +69,18 @@ struct IOSSettingsView: View {
                     IOSGroup(title: "Appearance") {
                         VaporAppearancePicker().fixedSize(horizontal: false, vertical: true).padding(14)
                         IOSRowDivider()
-                        IOSActionRow(title: "Text styles", chevron: true) {
-                            textRowFocused = false
-                            choosingType = true
+                        // Keep edits and reminders on the same page. A second
+                        // controller over this scroll view exposed covered
+                        // controls to accessibility clients.
+                        VaporDisclosure("Text styles", detail: "Interface, reading, and code",
+                                        role: .description, expanded: $choosingType, stacked: true,
+                                        identifier: "ios.settings.typefaces") {
+                            VaporPhoneTypefaces()
+                                .frame(maxWidth: 650, alignment: .leading)
+                                .accessibilityAction(.escape) { choosingType = false }
                         }
-                        .accessibilityIdentifier("ios.settings.typefaces")
-                        .accessibilityFocused($textRowFocused)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
                     }
 
                     // spec[impl ui.surfaces.shared]
@@ -154,27 +159,6 @@ struct IOSSettingsView: View {
             .background(VaporTheme.panelBg)
         }
         .background(VaporTheme.panelBg)
-        // Give the chooser its own iOS presentation and accessibility
-        // scope. Settings keeps its scroll position and unfinished forms.
-        .fullScreenCover(isPresented: $choosingType, onDismiss: {
-            if store.accountDeletion.phase == .idle { textRowFocused = true }
-        }) {
-            VStack(spacing: 0) {
-                IOSSheetHeader(title: "Text styles", cancelTitle: "Done", onCancel: { choosingType = false }) {
-                    EmptyView()
-                }
-                VaporSmoothScrollView {
-                    VaporPhoneTypefaces().padding(IOSMetric.gutter)
-                        .frame(maxWidth: 650, alignment: .leading)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-            .background(VaporTheme.panelBg)
-            .accessibilityAction(.escape) { choosingType = false }
-        }
-        .onChange(of: store.accountDeletion.phase != .idle) { _, deleting in
-            if deleting { choosingType = false }
-        }
         .disabled(store.accountDeletion.phase != .idle)
         .accessibilityHidden(store.accountDeletion.phase != .idle)
         .overlay {
