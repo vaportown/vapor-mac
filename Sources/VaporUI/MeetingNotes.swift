@@ -109,6 +109,38 @@ struct SaveMeetingNote: View {
     @State private var message: String?
     @State private var pending: MeetingNote?
 
+    private enum Input: Hashable { case search, title }
+    @FocusState private var editing: Input?
+
+    @ViewBuilder private func field(_ label: String, _ binding: Binding<String>, search: Bool) -> some View {
+        #if os(iOS)
+        let slot: Input = search ? .search : .title
+        TextField(label, text: binding)
+            .font(VaporFont.regular(15))
+            .textInputAutocapitalization(search ? .never : .sentences)
+            .autocorrectionDisabled(search)
+            .textFieldStyle(.plain)
+            .submitLabel(search ? .search : .done)
+            .focused($editing, equals: slot)
+            .onSubmit { editing = nil }
+            .submitScope()
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .frame(minHeight: VaporTheme.actionTouch)
+            .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(editing == slot ? VaporTheme.accent : VaporTheme.rule))
+            .contentShape(Rectangle())
+            .onTapGesture { editing = slot }
+            .accessibilityLabel(Text(label))
+            .accessibilityAddTraits(search ? .isSearchField : [])
+            .accessibilityIdentifier(search ? "vapor.notes.search" : "vapor.notes.title")
+        #else
+        TextField(label, text: binding)
+            .font(search ? VaporFont.regular(12) : VaporFont.code(12))
+            .textFieldStyle(.plain).padding(6).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
+        #endif
+    }
+
     private func request(_ destination: MeetingNoteSource.Destination) -> MeetingNote? {
         guard !draft.hasMarkedText, !draft.hasUnfinishedSpeech, !draft.isTransforming(item.id),
               draft.transcripts.contains(item), item.action != .summarize,
@@ -122,7 +154,7 @@ struct SaveMeetingNote: View {
         let destinations = source.sessions()
         VStack(alignment: .leading, spacing: 6) {
             HStack {
-                Text("Save to Notes").font(VaporFont.bold(13))
+                Text("Save to Notes").font(VaporFont.bold(13)).accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("Cancel", action: cancel).disabled(sending)
             }
@@ -132,11 +164,10 @@ struct SaveMeetingNote: View {
                 let canSave = valid && note != nil && (pending == nil || pending == note)
                 Button { self.chosen = nil } label: { row(chosen) }
                     .markdownRowActions().disabled(sending || pending != nil)
-                TextField("Meeting title", text: $title).font(VaporFont.code(12))
-                    .textFieldStyle(.plain).padding(6).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
+                field("Meeting title", $title, search: false)
                     .disabled(sending || pending != nil)
                 Text(source.device == .ios
-                     ? "Only this transcript stays on this iPhone until sign-out. No prompt or audio is sent."
+                     ? "This transcript stays on this device until sign-out. No prompt or audio is sent."
                      : "Save this transcript on this Mac. Your prompt stays unchanged. No prompt or audio is sent.")
                     .font(VaporFont.reading(12))
                     .foregroundStyle(VaporTheme.inkMuted).fixedSize(horizontal: false, vertical: true)
@@ -161,7 +192,7 @@ struct SaveMeetingNote: View {
                             cancel()
                         } catch MeetingNoteSource.Failure.savedWithoutTab {
                             message = source.device == .ios
-                                ? "Saved on this iPhone. Reconnect to the session and retry to open this note."
+                                ? "Saved on this device. Reconnect to the session and retry to open this note."
                                 : "Saved. Couldn’t open the tab. Check the session, close a tab if needed, then retry."
                         } catch {
                             message = "Couldn’t confirm the save. Check Notes in this session before retrying."
@@ -174,8 +205,7 @@ struct SaveMeetingNote: View {
                     .font(VaporFont.reading(12))
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                TextField("Find a session or project", text: $search)
-                    .textFieldStyle(.plain).padding(6).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
+                field("Find a session or project", $search, search: true)
                     .onChange(of: search) { _, _ in limit = noteRowStep }
                 let matches = destinations.filter { target in
                     search.isEmpty || target.task.project.localizedCaseInsensitiveContains(search) ||
@@ -209,7 +239,7 @@ struct SaveMeetingNote: View {
             Spacer(minLength: 2)
             Text(verbatim: destination.task.project).lineLimit(1).foregroundStyle(VaporTheme.inkMuted)
         }
-        .frame(maxWidth: .infinity, minHeight: source.device == .ios ? 44 : nil)
+        .frame(maxWidth: .infinity, minHeight: source.device == .ios ? VaporTheme.actionTouch : nil)
         .contentShape(Rectangle())
     }
 }
@@ -681,7 +711,7 @@ public struct MeetingControls: View {
         if let connection = source?.library?.connection {
             Button("All notes") { browsing = connection }
                 .accessibilityIdentifier("vapor.notes.library")
-                .help(source?.device == .ios ? "Read meetings on this iPhone for the selected computer, including meetings from removed sessions"
+                .help(source?.device == .ios ? "Read meetings on this device for the selected computer, including meetings from removed sessions"
                       : "Read saved meetings on this Mac, including meetings from removed sessions")
         } else if source?.device == .ios {
             Text("To read saved notes, choose an online device in the prompt’s Computer menu.")

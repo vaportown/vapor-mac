@@ -251,7 +251,16 @@ final class PromptDraftRecoveryTests: XCTestCase {
         tap("vapor.meeting.stop")
         XCTAssertTrue(interrupted.waitForExistence(timeout: 6))
         tap("vapor.meeting.save")
+        func checkField(_ id: String, label: String) {
+            let field = app.descendants(matching: .any).matching(identifier: id).firstMatch
+            XCTAssertTrue(field.waitForExistence(timeout: 5), id)
+            XCTAssertTrue(field.elementType == .textField || field.elementType == .searchField, id)
+            XCTAssertEqual(field.label, label)
+            assertTapTarget(field)
+        }
+        checkField("vapor.notes.search", label: "Find a session or project")
         tap("vapor.notes.session.studio-build")
+        checkField("vapor.notes.title", label: "Meeting title")
         tap("vapor.notes.save")
         let retry = app.buttons["vapor.notes.save"]
         XCTAssertTrue(retry.wait(for: \.label, toEqual: "Retry save and open", timeout: 6))
