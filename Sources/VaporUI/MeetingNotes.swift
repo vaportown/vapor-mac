@@ -94,6 +94,28 @@ public extension EnvironmentValues {
 
 private let noteRowStep = 32
 
+private struct MeetingSearch: View {
+    let label: String
+    @Binding var text: String
+    let scope: String
+    #if os(iOS)
+    @FocusState private var editing: Bool
+    #endif
+
+    var body: some View {
+        #if os(iOS)
+        VaporMobileSearch(prompt: label, text: $text, focus: $editing, scope: scope,
+                          font: VaporFont.regular(15), caption: VaporFont.regular(12)) {
+            editing = false
+        }
+        #else
+        TextField(label, text: $text)
+            .font(VaporFont.regular(12)).textFieldStyle(.plain)
+            .padding(6).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
+        #endif
+    }
+}
+
 // spec[impl app.notes.save]
 struct SaveMeetingNote: View {
     let source: MeetingNoteSource
@@ -109,34 +131,32 @@ struct SaveMeetingNote: View {
     @State private var message: String?
     @State private var pending: MeetingNote?
 
-    private enum Input: Hashable { case search, title }
-    @FocusState private var editing: Input?
+    #if os(iOS)
+    @FocusState private var editingTitle: Bool
+    #endif
 
-    @ViewBuilder private func field(_ label: String, _ binding: Binding<String>, search: Bool) -> some View {
+    @ViewBuilder private var titleField: some View {
         #if os(iOS)
-        let slot: Input = search ? .search : .title
-        TextField(label, text: binding)
+        TextField("Meeting title", text: $title)
             .font(VaporFont.regular(15))
-            .textInputAutocapitalization(search ? .never : .sentences)
-            .autocorrectionDisabled(search)
+            .textInputAutocapitalization(.sentences)
             .textFieldStyle(.plain)
-            .submitLabel(search ? .search : .done)
-            .focused($editing, equals: slot)
-            .onSubmit { editing = nil }
+            .submitLabel(.done)
+            .focused($editingTitle)
+            .onSubmit { editingTitle = false }
             .submitScope()
             .padding(.horizontal, 10)
             .padding(.vertical, 6)
             .frame(minHeight: VaporTheme.actionTouch)
             .background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(editing == slot ? VaporTheme.accent : VaporTheme.rule))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(editingTitle ? VaporTheme.accent : VaporTheme.rule))
             .contentShape(Rectangle())
-            .onTapGesture { editing = slot }
-            .accessibilityLabel(Text(label))
-            .accessibilityAddTraits(search ? .isSearchField : [])
-            .accessibilityIdentifier(search ? "vapor.notes.search" : "vapor.notes.title")
+            .onTapGesture { editingTitle = true }
+            .accessibilityLabel("Meeting title")
+            .accessibilityIdentifier("vapor.notes.title")
         #else
-        TextField(label, text: binding)
-            .font(search ? VaporFont.regular(12) : VaporFont.code(12))
+        TextField("Meeting title", text: $title)
+            .font(VaporFont.code(12))
             .textFieldStyle(.plain).padding(6).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
         #endif
     }
@@ -164,7 +184,7 @@ struct SaveMeetingNote: View {
                 let canSave = valid && note != nil && (pending == nil || pending == note)
                 Button { self.chosen = nil } label: { row(chosen) }
                     .markdownRowActions().disabled(sending || pending != nil)
-                field("Meeting title", $title, search: false)
+                titleField
                     .disabled(sending || pending != nil)
                 Text(source.device == .ios
                      ? "This transcript stays on this device until sign-out. No prompt or audio is sent."
@@ -205,7 +225,7 @@ struct SaveMeetingNote: View {
                     .font(VaporFont.reading(12))
                     .fixedSize(horizontal: false, vertical: true)
             } else {
-                field("Find a session or project", $search, search: true)
+                MeetingSearch(label: "Find a session or project", text: $search, scope: "vapor.notes")
                     .onChange(of: search) { _, _ in limit = noteRowStep }
                 let matches = destinations.filter { target in
                     search.isEmpty || target.task.project.localizedCaseInsensitiveContains(search) ||
@@ -369,9 +389,7 @@ private struct MeetingNoteReader: View {
         let matches = page.matches(search)
         let request = revision
         return VStack(alignment: .leading, spacing: 6) {
-            TextField("Find a note by title", text: $search)
-                .textFieldStyle(.plain)
-                .padding(6).background(VaporTheme.fieldBg, in: RoundedRectangle(cornerRadius: 5))
+            MeetingSearch(label: "Find a note by title", text: $search, scope: "vapor.notes.list")
                 .onChange(of: search) { _, _ in
                     limit = noteRowStep
                     loadingOffset = nil
