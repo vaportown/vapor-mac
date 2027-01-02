@@ -84,6 +84,7 @@ final class SessionRowActionTests: XCTestCase {
         guard ready(field), waitForPromptValue(reply, in: field), ready(button("respond")) else {
             return XCTFail("Return lost the draft.")
         }
+        assertTapTarget(button("respond"))
         checkpoint("ios-reply-edit", in: app) {
             field.value as? String == reply && !accept.exists && button("respond").label == "Practice"
         }

@@ -163,7 +163,7 @@ private struct NearbySessionsView: View {
                     ProgressView("Waiting for your Mac")
                 } else {
                     Text("Reply from this device").font(VaporFont.bold(IOSHomeStyle.title)).accessibilityAddTraits(.isHeader)
-                    Text("On your Mac, choose Vapor > Nearby Sessions, then Pair a device. In the earlier menu bar app, open Settings > Sessions on iPhone.")
+                    Text("On your Mac, choose Vapor > Nearby Sessions, then Pair a device.")
                     Text("Keep both devices on the same network. You can read and reply to every open session for up to eight hours. To end access, stop sharing on your Mac.")
                     Button {
                         guard DataScannerViewController.isSupported else {
@@ -174,7 +174,7 @@ private struct NearbySessionsView: View {
                     } label: {
                         Label("Scan Mac code", systemImage: "qrcode.viewfinder").frame(maxWidth: .infinity, minHeight: IOSHomeStyle.promptLine)
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.ios(.primary, fill: true))
                     Button("Try a practice session") {
                         list = NearbyExample.board
                         selected = list?.sessions.first
@@ -562,7 +562,7 @@ private struct NearbyConversation: View {
                 review = nil
                 Task { await reader.send(proposed.timing, to: proposed.target, seen: seen) }
             }
-            .buttonStyle(.borderedProminent).controlSize(.large)
+            .buttonStyle(.ios(.primary))
             .disabled(phase != .active || checkedTurn != item.id || !reader.canSend || !reader.accepts(seen))
             .accessibilityIdentifier("ios.nearby.confirm")
         } else if seen.delivery == .queued || seen.delivery == .waiting {
@@ -572,14 +572,14 @@ private struct NearbyConversation: View {
                 review = nil
                 Task { await reader.check(cancel: true, seen: seen) }
             }
-            .buttonStyle(.bordered).controlSize(.large).disabled(!reader.accepts(seen))
+            .buttonStyle(.ios(.secondary)).disabled(!reader.accepts(seen))
         } else if seen.delivery == .unconfirmed {
             Text("Discard removes this draft from this device. A reply already sent can still reach the session.")
             Button("Discard draft", role: .destructive) {
                 guard review?.id == item.id else { return }
                 if reader.discardUnconfirmed(seen) { review = nil }
             }
-            .buttonStyle(.bordered).controlSize(.large).disabled(!reader.accepts(seen))
+            .buttonStyle(.ios(.secondary)).disabled(!reader.accepts(seen))
         } else {
             deliveryStatus
         }
@@ -591,7 +591,7 @@ private struct NearbyConversation: View {
                 Button("Steer…") {
                     openReview(seen, target: target, timing: .steer)
                 }
-                .buttonStyle(.bordered).controlSize(.large)
+                .buttonStyle(.ios(.secondary))
                 .accessibilityHint("Review how to change the current turn")
             }
             Button(practice ? "Practice" : first == .queue ? "Queue" : "Send") {
@@ -603,7 +603,7 @@ private struct NearbyConversation: View {
                 focused = false
                 Task { await reader.send(first, to: target, seen: seen) }
             }
-            .buttonStyle(.borderedProminent).controlSize(.large)
+            .buttonStyle(.ios(.primary))
             .accessibilityHint(practice ? "Read this reply without sending it" :
                                 first == .queue ? "For the next turn" : "Reply to this session")
             .accessibilityIdentifier("ios.nearby.respond")
