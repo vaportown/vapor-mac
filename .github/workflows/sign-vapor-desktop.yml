@@ -171,6 +171,12 @@ jobs:
           ditto -x -k "$package.zip" "$RUNNER_TEMP/update"
           for copy in "$app" "$RUNNER_TEMP/update/Vapor.app"; do
             codesign --verify --strict --deep "$copy"
+            cmp dist/source.txt "$copy/Contents/Resources/VaporSource.txt"
+            for helper in vapor vapord vapor-plugin-host; do
+              name=town.vapor.vapor
+              if [[ "$helper" == vapor-plugin-host ]]; then name=town.vapor.vapor-plugin-host; fi
+              codesign --verify --strict "-R=identifier \"$name\" and anchor apple generic and certificate leaf[subject.OU] = \"8AAP53VTW3\"" "$copy/Contents/Helpers/$helper"
+            done
             xcrun stapler validate "$copy"
             spctl --assess --type execute "$copy"
             test "$(plutil -extract CFBundleVersion raw "$copy/Contents/Info.plist")" = "$VAPOR_MAC_BUILD"
