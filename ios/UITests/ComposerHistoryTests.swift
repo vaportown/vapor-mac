@@ -217,8 +217,15 @@ final class ComposerHistoryTests: XCTestCase {
         let computer = app.staticTexts["ios.prompt.expandedComputer"]
         XCTAssertTrue(computer.waitForExistence(timeout: 5))
         XCTAssertEqual(computer.value as? String, "Mac Studio")
-        XCTAssertLessThanOrEqual(computer.frame.maxY, prompt.frame.minY + 1)
-        XCTAssertLessThanOrEqual(computer.frame.maxY, keyboard.frame.minY)
+        XCTAssertLessThanOrEqual(computer.frame.maxY, send.frame.minY + 1)
+        XCTAssertLessThanOrEqual(send.frame.maxY, prompt.frame.minY + 1)
+        // The accessory sits above the keys and can cover a control even
+        // when that control's center is still hittable.
+        let hold = app.buttons["vapor.prompt.hold"]
+        assertTapTarget(hold)
+        XCTAssertTrue(hold.isHittable)
+        XCTAssertLessThanOrEqual(hold.frame.maxY, hide.frame.minY + 1)
+        XCTAssertLessThanOrEqual(hold.frame.maxY, keyboard.frame.minY + 1)
         assertTapTarget(expand)
         capture("ios-prompt-expanded", in: app)
         tapSheetTarget(expand, in: app, "Collapse prompt")

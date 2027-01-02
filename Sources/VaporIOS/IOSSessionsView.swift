@@ -1694,7 +1694,8 @@ private struct IOSNewTaskSheet: View {
 
     private var header: some View {
         IOSSheetHeader(title: "New session", cancelTitle: expanded ? "Back" : "Cancel",
-                       onCancel: expanded ? leaveExpanded : closeComposer) {
+                       onCancel: expanded ? leaveExpanded : closeComposer,
+                       destination: expanded && typeSize.isAccessibilitySize ? computerName : nil) {
             let offer = sendOffer
             let send = offer.label
             let primary = VaporAction.primary([(send.action, send.isEnabled)])
@@ -1850,18 +1851,6 @@ private struct IOSNewTaskSheet: View {
         return VaporFormGroup(verticalInset: tight ? IOSHomeStyle.compactGap : 12, spacing: gap) {
             VStack(alignment: .leading, spacing: gap) {
                 editorToolbar
-                if expanded && typeSize.isAccessibilitySize {
-                    Text(verbatim: computerName)
-                        .font(IOSType.caption)
-                        .foregroundStyle(VaporTheme.ink)
-                        .lineLimit(2)
-                        .truncationMode(.middle)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .accessibilityLabel("Computer")
-                        .accessibilityValue(Text(verbatim: computerName))
-                        .accessibilityIdentifier("ios.prompt.expandedComputer")
-                        .privacySensitive()
-                }
                 IOSPromptEditor(selection: selection, font: font, draft: store.currentDraft,
                                 requestFocus: $requestPromptFocus, dismissOverlay: dismissOverlay,
                                 didLeaveEditor: didLeaveEditor,
