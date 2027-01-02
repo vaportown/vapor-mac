@@ -26,7 +26,7 @@ public struct VaporMobileIcon: View {
 
     // The bundled font paints a plus 0.6 em wide. The fallback image uses
     // its frame in points, so both sizes produce an 18 pt mark on a 44 pt button.
-    public static func iconSize(_ glyph: VaporGlyph) -> CGFloat {
+    public nonisolated static func iconSize(_ glyph: VaporGlyph) -> CGFloat {
         guard VaporFontRegistry.isRegularAvailable else { return 18 }
         switch glyph {
         case .mic: return 22
