@@ -31,6 +31,9 @@ final class CompanionAppStoreTests: XCTestCase {
         let mixed = CompanionSessionActivity(state, hasSessionList: true)
         XCTAssertEqual(mixed.counts.sessions, 1)
         XCTAssertEqual(mixed.counts.needsYou, 1)
+        XCTAssertEqual(mixed.currentSection(manager), .needsYou)
+        XCTAssertNil(mixed.currentSection(saved))
+        XCTAssertEqual(mixed.currentSection(done), .done)
         let sections = mixed.sections(groups)
         XCTAssertEqual(sections.map(\.id), [.needsYou, nil, .done])
         XCTAssertEqual(sections.map(\.rows), [[live], [saved], [done]])
@@ -46,6 +49,9 @@ final class CompanionAppStoreTests: XCTestCase {
         XCTAssertTrue(filtered.waitingTargets(managers: [manager], sessions: [live], context: [:]).isEmpty)
         state.selectedHostId = nil
         func expectPaused(_ activity: CompanionSessionActivity) {
+            XCTAssertNil(activity.currentSection(manager))
+            XCTAssertNil(activity.currentSection(live))
+            XCTAssertEqual(activity.currentSection(finished), .done)
             XCTAssertEqual(activity.counts.sessions, 0)
             XCTAssertEqual(activity.counts.needsYou, 0)
             XCTAssertTrue(activity.waitingTargets(managers: [manager], sessions: [live, saved], context: [:]).isEmpty)

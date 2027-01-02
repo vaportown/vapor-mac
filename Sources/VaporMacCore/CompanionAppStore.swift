@@ -183,6 +183,13 @@ public struct CompanionSessionActivity {
         }
     }
 
+    /// Closed chapters remain history. An active row with an offline
+    /// or ambiguous host has no live status, even if its last request is saved.
+    public func currentSection(_ task: TaskRecord) -> TaskSection? {
+        let section = TaskPresentation.section(for: task)
+        return section == .done || isCurrent(task) ? section : nil
+    }
+
     /// Keep the SDK's search results and row order within each section.
     public func sections(_ groups: TaskGroups) -> [Section] {
         var sections: [Section] = []

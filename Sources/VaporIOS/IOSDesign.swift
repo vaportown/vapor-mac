@@ -256,7 +256,7 @@ struct IOSSearchField: View {
     }
 }
 
-/// The sheet uses the same live actions for keys, VoiceOver, and taps.
+/// Keys, VoiceOver, and taps use the same live actions.
 /// A removed command cannot transfer Return to a different command.
 struct IOSActionList: View {
     let items: [VaporMenuItem]
@@ -266,12 +266,25 @@ struct IOSActionList: View {
 
     @State private var scroll = VaporScrollController()
 
+    @ViewBuilder private func row(_ item: VaporMenuItem) -> some View {
+        let action = IOSActionRow(title: item.title, tint: item.isDestructive ? VaporTheme.err : VaporTheme.ink,
+                                  detail: item.detail, checked: item.isSelected,
+                                  minimumHeight: IOSMetric.sheetTouch, action: item.action)
+        if let identifier = item.accessibilityId {
+            action.accessibilityLabel(item.title)
+                .accessibilityValue(item.detail ?? "")
+                .accessibilityIdentifier(identifier)
+                .accessibilityAddTraits(item.isSelected ? .isSelected : [])
+        } else {
+            action.accessibilityAddTraits(selection == item.id ? .isSelected : [])
+        }
+    }
+
     var body: some View {
         VaporSmoothScrollView(controller: scroll) {
             VStack(spacing: 0) {
                 ForEach(items) { item in
-                    IOSActionRow(title: item.title, tint: item.isDestructive ? VaporTheme.err : VaporTheme.ink,
-                                 minimumHeight: IOSMetric.sheetTouch, action: item.action)
+                    row(item)
                         .background {
                             if selection == item.id {
                                 GeometryReader { bounds in
@@ -280,7 +293,6 @@ struct IOSActionList: View {
                                 }
                             }
                         }
-                        .accessibilityAddTraits(selection == item.id ? .isSelected : [])
                 }
             }
             .coordinateSpace(name: "iosActions")
@@ -366,6 +378,7 @@ struct IOSActionRow: View {
     let title: String
     var tint: Color = VaporTheme.ink
     var detail: String?
+    var checked = false
     var chevron = false
     var minimumHeight: CGFloat = IOSMetric.touch
     let action: () -> Void
@@ -376,6 +389,10 @@ struct IOSActionRow: View {
                 Text(title).font(IOSType.bodyBold).foregroundStyle(tint)
                 Spacer(minLength: 8)
                 if let detail { Text(detail).font(IOSType.caption).foregroundStyle(VaporTheme.inkMuted) }
+                if checked {
+                    VaporGlyphIcon(glyph: .check, size: 20)
+                        .foregroundStyle(VaporTheme.accent).accessibilityHidden(true)
+                }
                 if chevron {
                     VaporGlyphIcon(glyph: .chevronRight, size: 12)
                         .foregroundStyle(VaporTheme.inkSubtle)

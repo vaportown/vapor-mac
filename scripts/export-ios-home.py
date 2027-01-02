@@ -30,6 +30,26 @@ def export(policy):
     row.argtypes = (c.c_uint8, c.c_uint8, c.c_uint8)
     row.restype = c.c_uint8
 
+    sections = policy.vapor_sections_v1
+    sections.argtypes = (c.c_uint8, c.POINTER(c.c_uint8), c.c_size_t, c.POINTER(c.c_uint32), c.c_size_t)
+    sections.restype = c.c_uint8
+
+    # Pass the six live codes in each of the seven filter positions.
+    # Also replay a varied list so a position or duplicate cannot change the decision.
+    visibility = []
+    for choice in range(7):
+        for source in (list(range(1, 7)), [5, 3, 1, 4, 3, 2, 6, 6, 1, 3]):
+            keep = (c.c_uint8 * len(source))(*source)
+            counts = (c.c_uint32 * 7)()
+            if sections(choice, keep, len(keep), counts, len(counts)) != 1:
+                raise ValueError("Review the session filter domain.")
+            if list(counts) != [len(source), *(source.count(i) for i in range(1, 7))]:
+                raise ValueError("Review the session filter counts.")
+            if list(keep) != [int(choice == 0 or choice == group) for group in source]:
+                raise ValueError("Review the session filter decisions.")
+            if len(source) == 6:
+                visibility.append(list(keep))
+
     # Preserve the entire domain, including section transitions that
     # iOS rarely encounters. Deduplicate equal patterns only after running
     # all 672 cases. Never invent flags the view cannot render.
@@ -124,6 +144,16 @@ enum IOSHomeStyle {{
     /// Section codes and row flags from vapor_row_v1. A paused list
     /// has no live section and cannot inherit a previous alert.
     enum Section: Int {{ case needsYou = 1, working, idle, done, landing, closed }}
+
+    /// Keep existing order. Match each live group using the same six
+    /// codes as the desktop. A paused feed has no current status.
+    private static let visibility: [[UInt8]] = [
+{table(visibility)}
+    ]
+
+    static func includes(_ section: Section, filter: Section?) -> Bool {{
+        visibility[filter?.rawValue ?? 0][section.rawValue - 1] == 1
+    }}
 
     struct Row {{
         fileprivate let mask: UInt8

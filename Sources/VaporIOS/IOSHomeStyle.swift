@@ -27,6 +27,22 @@ enum IOSHomeStyle {
     /// has no live section and cannot inherit a previous alert.
     enum Section: Int { case needsYou = 1, working, idle, done, landing, closed }
 
+    /// Keep existing order. Match each live group using the same six
+    /// codes as the desktop. A paused feed has no current status.
+    private static let visibility: [[UInt8]] = [
+        [1, 1, 1, 1, 1, 1],
+        [1, 0, 0, 0, 0, 0],
+        [0, 1, 0, 0, 0, 0],
+        [0, 0, 1, 0, 0, 0],
+        [0, 0, 0, 1, 0, 0],
+        [0, 0, 0, 0, 1, 0],
+        [0, 0, 0, 0, 0, 1],
+    ]
+
+    static func includes(_ section: Section, filter: Section?) -> Bool {
+        visibility[filter?.rawValue ?? 0][section.rawValue - 1] == 1
+    }
+
     struct Row {
         fileprivate let mask: UInt8
         var beginsGroup: Bool { mask & 1 != 0 }

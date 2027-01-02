@@ -1,0 +1,1 @@
+- Tap Filter beside search to see how many sessions need you, are working, are ready, have paused updates, or are done. Clear the filter to keep searching across all groups.

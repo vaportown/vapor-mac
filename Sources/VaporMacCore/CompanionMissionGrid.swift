@@ -49,6 +49,12 @@ public final class CompanionMissionGrid {
             }
         }
 
+        /// Narrow the mission rows without detaching a running session
+        /// from its owner. The ranked session groups are filtered separately.
+        public func withManagers(_ include: (TaskRecord) -> Bool) -> Projection {
+            Projection(rows: rows.filter { $0.manager.map(include) == true }, sessions: sessions)
+        }
+
         /// Managers are displayed in their own rows above the paged list.
         /// Include both groups before choosing names for the list and VoiceOver.
         public func rowContexts(visibleSessions: [TaskRecord]) -> [String: String] {

@@ -80,8 +80,8 @@
   "journeys.replay": {
     "assessment": "supported",
     "date": "2027-01-02",
-    "evidence": "Traced ios-prompt-expanded from ComposerHistoryTests through the writing replay to the checkpoint after ios-prompt-large-text. The pinned vlint 0.9.3 map lists 99 journeys and all 13 images for ios-prompt-history. It rejected map version 2. A missing action, an extra step and a changed image each broke this claim in a Cumulus probe. Changing the expected behavior reopened review. An unrelated note left it alone.",
-    "fingerprint": "60ed3a02cd7bb0a1f085bb84f1095a41edd782a4f6ed9d9e76d1d6c71c777778"
+    "evidence": "Traced ios-session-filter and ios-session-waiting from ComposerHistoryTests to the writing replay and its output directory in scripts/replay-ios.sh. Checked all 15 image names in order against ComposerHistoryTests and PromptDraftRecoveryTests with the pinned vlint map. The reordered and missing-step probes still detect drift.",
+    "fingerprint": "8896db33ca7597b6ef4ba9af6eee0e7a402292788311a3b8232a9319888f3e3b"
   },
   "mac.minimum": {
     "assessment": "supported",
@@ -122,8 +122,8 @@
   "review.scope": {
     "assessment": "supported",
     "date": "2027-01-02",
-    "evidence": "Compared scripts/check-cumulus.py with AGENTS.md and the review and coverage steps in ci.yml at 6932d4f. All 637 registry cases, 92 individual edits and 30 passage edits passed. Three image tests moved unchanged to the individual probes to fit the JSON budget. The three added probes catch incorrect destinations and image order. Coverage passed against main.",
-    "fingerprint": "de86761073a0891bd8f21984b07347c5ee8b1f46195d0b741184aea9426e4442"
+    "evidence": "Verified the action digest and used Cumulus 0.16.0 to replay 638 cases, 94 iPhone edits and 30 passage edits. In a disposable clone, each command and version edit reopened review.scope. Changes-only omitted the prose edit. Splits, moves, term additions and removals, exclusion and missing base matched the documented checks. The Required step rejected skipped, failed and canceled detection.",
+    "fingerprint": "1a534ef6c1e80572a6dbf33bf2686cb662ddfc68d12350cf9779ac5a4d8c9033"
   },
   "rex.requirements": {
     "assessment": "supported",

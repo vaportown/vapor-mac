@@ -1,0 +1,1 @@
+- Search Notes by title. Return hides the keyboard and keeps the matches. Clear search brings the whole list back.

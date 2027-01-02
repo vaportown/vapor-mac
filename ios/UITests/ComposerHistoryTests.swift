@@ -88,6 +88,57 @@ final class ComposerHistoryTests: XCTestCase {
         XCTAssertTrue(sessions.wait(for: \.isSelected, toEqual: true, timeout: 5))
     }
 
+    // spec[verify ui.focus.navigation] spec[verify ui.focus.touch] spec[verify session.grid.layout]
+    func testFilteringTheListKeepsTheSearchAndReturnsToItsResults() {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        // Give this interactive preview one actionable request.
+        app.launchEnvironment["VAPOR_IOS_PREVIEW_SCENARIO"] = "session-row-actions"
+        app.launchEnvironment["VAPOR_IOS_ACTIVITY_UPDATES"] = "session-filter"
+        app.launch()
+        let filter = app.buttons["ios.sessions.filter"]
+        let clear = app.buttons["ios.sessions.filter.clear"]
+        let waiting = app.buttons["vapor.sessions.row.studio:studio-review"]
+        let working = app.buttons["vapor.sessions.row.studio:studio-build"]
+        XCTAssertTrue(working.wait(for: \.isHittable, toEqual: true, timeout: 10))
+        XCTAssertTrue(waiting.isHittable)
+        assertTapTarget(filter)
+        filter.tap()
+        let needsYou = app.buttons["ios.sessions.filter.needsYou"]
+        let all = app.buttons["ios.sessions.filter.all"]
+        XCTAssertNotNil(assertSheetTarget(all, "All sessions"))
+        XCTAssertTrue(all.isSelected)
+        XCTAssertFalse(working.exists)
+        XCTAssertNotNil(assertSheetTarget(app.buttons["ios.sessions.filter.working"], "Working"))
+        XCTAssertNotNil(assertSheetTarget(needsYou, "Needs you"))
+        XCTAssertEqual(needsYou.value as? String, "1 session")
+        capture("ios-session-filter", in: app)
+        tapSheetTarget(needsYou, in: app, "Needs you")
+        XCTAssertTrue(clear.wait(for: \.isHittable, toEqual: true, timeout: 6))
+        XCTAssertTrue(working.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(waiting.isHittable)
+        XCTAssertEqual(clear.value as? String, "Needs you")
+        assertTapTarget(clear)
+        capture("ios-session-waiting", in: app)
+
+        let search = app.descendants(matching: .any).matching(identifier: "ios.sessions.search").firstMatch
+        search.tap()
+        let intro = app.otherElements["UIContinuousPathIntroductionView"]
+        if intro.waitForExistence(timeout: 2) { intro.buttons["Continue"].tap() }
+        search.typeText("build")
+        let results = app.buttons["ios.sessions.results"]
+        XCTAssertTrue(results.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        results.tap()
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 6))
+        XCTAssertTrue(waiting.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(working.exists)
+        clear.tap()
+        XCTAssertTrue(working.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertEqual(search.value as? String, "build")
+        XCTAssertFalse(waiting.exists)
+        XCTAssertFalse(clear.exists)
+    }
+
     // spec[verify ui.focus.navigation] spec[verify ui.focus.touch]
     func testSessionSearchAndVisibleActionsKeepTheFilter() {
         continueAfterFailure = false

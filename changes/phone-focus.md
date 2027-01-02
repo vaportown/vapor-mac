@@ -1,0 +1,1 @@
+- Tap Expand in New session to give the draft more room on a small screen. Collapse brings the tabs back and keeps the text and selection.

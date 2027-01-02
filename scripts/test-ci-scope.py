@@ -1517,6 +1517,7 @@ class CIScopeTests(unittest.TestCase):
         self.assertTrue({"replay.scene-summary-gap", "replay.session-summary-cutoff"} <= images)
         self.assertEqual(cases.keys() - images, {
             "replay.ios-large-prompt", "replay.ios-summary-gap",
+            "replay.ios-session-filter", "replay.ios-session-waiting",
             "replay.session-summary-cutoff-expect", "replay.scene-summary-gap-action",
             "replay.session-confirm-action", "replay.nearby-run",
         })

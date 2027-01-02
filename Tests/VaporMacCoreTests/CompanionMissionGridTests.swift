@@ -70,6 +70,12 @@ import XCTest
         XCTAssertEqual(Set(list.cursors).count, 4)
         XCTAssertEqual(list.cursors.first, .mission(try XCTUnwrap(list.rows.first).id))
         let snapshot = try XCTUnwrap(list.rows.first { SessionIdentity.same($0.id.host, a) })
+        let narrow = list.withManagers { $0.hostIdentity == tasks[0].hostIdentity }
+        XCTAssertEqual(narrow.cursors, [.mission(snapshot.id), .session(tasks[0].hostIdentity)])
+        XCTAssertEqual(narrow.sessions, list.sessions)
+        XCTAssertEqual(narrow.owner(of: tasks[0]), snapshot.id)
+        XCTAssertNil(narrow.owner(of: tasks[1]))
+        XCTAssertTrue(list.withManagers { _ in false }.cursors.isEmpty)
         grid.observe(state([a, b], selected: a), visit: visit, allowed: true)
         XCTAssertFalse(grid.contains(snapshot.id))
         XCTAssertTrue(show().rows.isEmpty)

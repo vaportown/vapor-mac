@@ -10,7 +10,7 @@ export = runpy.run_path(str(Path(__file__).with_name("export-ios-home.py")))["ex
 
 
 class HomeExportTests(unittest.TestCase):
-    def project(self, *, change=None, reading=(6, 3), version=1, cue=None):
+    def project(self, *, change=None, reading=(6, 3), version=1, cue=None, decision=None):
         # Use different breakpoints from the shipped layout to catch
         # accidental hard-coding. CI also checks the real pinned library.
         seen = set()
@@ -38,7 +38,21 @@ class HomeExportTests(unittest.TestCase):
             inputs.add((previous, section, flags))
             return (section + flags + previous) % 16
 
-        result = export(SimpleNamespace(vapor_style_v1=style, vapor_panes_v1=panes, vapor_row_v1=row))
+        batches = []
+
+        def sections(choice, rows, length, counts, size):
+            self.assertEqual((len(rows), len(counts), size), (length, 7, 7))
+            source = list(rows)
+            batches.append((choice, source))
+            counts[:] = [length, *(source.count(code) for code in range(1, 7))]
+            rows[:] = [int(choice == 0 or code == choice) for code in source]
+            return 1 if decision is None else decision(rows, counts)
+
+        result = export(SimpleNamespace(vapor_style_v1=style, vapor_panes_v1=panes, vapor_row_v1=row,
+                                        vapor_sections_v1=sections))
+        self.assertEqual([choice for choice, _ in batches], [i // 2 for i in range(14)])
+        self.assertEqual([batch for _, batch in batches[::2]], [list(range(1, 7))] * 7)
+        self.assertTrue(all(len(set(group)) < len(group) for _, group in batches[1::2]))
         if not cue:
             self.assertEqual(inputs, {(a, b, f) for a in range(7) for b in range(1, 7) for f in range(16)})
         self.assertEqual(seen, {(w, compact) for w in range(4097) for compact in (True, False)})
@@ -83,6 +97,18 @@ class HomeExportTests(unittest.TestCase):
             for current, group in enumerate(slots, start=1):
                 expected = [(before + current + flags) % 16 for flags in range(16)]
                 self.assertEqual(patterns[group], expected)
+
+    def test_rejects_changed_filter_decisions_counts_and_failures(self):
+        for cause in ("refused", "count", "mask", "repeat"):
+            def mutate(rows, counts):
+                if cause == "count":
+                    counts[0] += 1
+                if cause == "mask" or (cause == "repeat" and len(rows) > 6):
+                    rows[0] ^= 1
+                return int(cause != "refused")
+
+            with self.subTest(cause=cause), self.assertRaisesRegex(ValueError, "session filter"):
+                self.project(decision=mutate)
 
     def test_refuses_new_sections_and_unknown_row_cues(self):
         for result in (16, 128, 255, 0):
